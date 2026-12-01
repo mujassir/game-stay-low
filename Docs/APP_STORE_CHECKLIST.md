@@ -24,14 +24,15 @@
 - [ ] Age rating questionnaire
 
 ## Ship path
-1. Archive in Xcode (Product → Archive)
+1. Archive in Xcode (Product → Archive) **or** CLI archive/export (see README)
 2. Distribute to TestFlight (internal)
-3. Verify Game Center auth + leaderboard on a real device
-4. Submit for App Review
+3. Current TestFlight target: **1.0.0 (1)**
+4. Verify Game Center auth + leaderboard on a real device
+5. Submit for App Review
 
 ## Device install (dev)
 ```bash
 xcodegen generate
-xcodebuild -scheme "Stay Low" -destination 'id=<DEVICE_UDID>' -allowProvisioningUpdates build
+xcodebuild -scheme StayLow -destination 'id=<DEVICE_UDID>' -allowProvisioningUpdates build
 ```
 Or: connect iPhone → trust computer → Run in Xcode.
