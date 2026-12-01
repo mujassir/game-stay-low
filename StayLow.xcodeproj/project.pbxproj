@@ -1,0 +1,463 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72758748872AC1F11282C199 /* AppSettings.swift */; };
+		264BC17C0C30323845F8C621 /* bgm_stay_low.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 49B6F8785C3BC45B8D872784 /* bgm_stay_low.m4a */; };
+		29A3343268220348D3174DF5 /* LocalLeaderboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */; };
+		30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C33D81FB5599CCF210BB0BC /* AppTheme.swift */; };
+		4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92CC415C2B73988B9D918F8F /* Haptics.swift */; };
+		4E33A330CBAEE6A65411CB74 /* GameState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE9A7C6518177542E8B88EB /* GameState.swift */; };
+		58FEEF02C51A0FF4C44FFDC6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7C2D497A75450EBE01EFFB90 /* Assets.xcassets */; };
+		63BE38EFCAABBACE727496C6 /* GameCenterManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCD7D9136ECDB0FC2538ECF /* GameCenterManager.swift */; };
+		6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */; };
+		72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */; };
+		7E5B208B930256EEF3F1264C /* GameCenterIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3D629BD2CC79998232825F /* GameCenterIDs.swift */; };
+		93D859389553D459A8D8D30B /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D17E7B4D0007D27591594F /* GameScene.swift */; };
+		BBA01141113703DFB58CF798 /* SlowdownStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */; };
+		C3109DB4880A49F0C54C5469 /* MovePadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */; };
+		CA4A0E1E49229969BC0412E1 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */; };
+		D0FBC20396CD6D7D074579B2 /* RingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06DDCF4B8D37502BA1C841E /* RingStyle.swift */; };
+		D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */; };
+		F6F4A073BCBD875D5876270E /* MagnetStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */; };
+		FB1E5D75EA045CF527113589 /* GameCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */; };
+		FB8B259D51C1CC17242FEDE4 /* GameOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */; };
+		FD15B0AC19DCF20043049984 /* GameSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC4359A8D79B99A7C66E7B /* GameSession.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0FE9A7C6518177542E8B88EB /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameState.swift; sourceTree = "<group>"; };
+		33CC4359A8D79B99A7C66E7B /* GameSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSession.swift; sourceTree = "<group>"; };
+		49B6F8785C3BC45B8D872784 /* bgm_stay_low.m4a */ = {isa = PBXFileReference; path = bgm_stay_low.m4a; sourceTree = "<group>"; };
+		4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowdownStyle.swift; sourceTree = "<group>"; };
+		6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLeaderboard.swift; sourceTree = "<group>"; };
+		72758748872AC1F11282C199 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayLowApp.swift; sourceTree = "<group>"; };
+		7C2D497A75450EBE01EFFB90 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCanvasView.swift; sourceTree = "<group>"; };
+		8C33D81FB5599CCF210BB0BC /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		92CC415C2B73988B9D918F8F /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagnetStyle.swift; sourceTree = "<group>"; };
+		A3D17E7B4D0007D27591594F /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScene.swift; sourceTree = "<group>"; };
+		A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameOverlayView.swift; sourceTree = "<group>"; };
+		A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpecialWeapon.swift; sourceTree = "<group>"; };
+		AB3D629BD2CC79998232825F /* GameCenterIDs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterIDs.swift; sourceTree = "<group>"; };
+		AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundManager.swift; sourceTree = "<group>"; };
+		ADCD7D9136ECDB0FC2538ECF /* GameCenterManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterManager.swift; sourceTree = "<group>"; };
+		B06DDCF4B8D37502BA1C841E /* RingStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingStyle.swift; sourceTree = "<group>"; };
+		B0737A485DAE84B6B8F3F9C9 /* StayLow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StayLow.entitlements; sourceTree = "<group>"; };
+		D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovePadView.swift; sourceTree = "<group>"; };
+		FFC9BB33953F0DDC9425F529 /* StayLow.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = StayLow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		10ED8F7A22813EA5EFB50997 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FFC9BB33953F0DDC9425F529 /* StayLow.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		2FA72B7D83013769F8F8FDE7 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */,
+				D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		53C165BFD1636472FBB97D1D /* App */ = {
+			isa = PBXGroup;
+			children = (
+				D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */,
+				7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		5D90D38FA63FAF9A900B0E09 /* Game */ = {
+			isa = PBXGroup;
+			children = (
+				72758748872AC1F11282C199 /* AppSettings.swift */,
+				8C33D81FB5599CCF210BB0BC /* AppTheme.swift */,
+				8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */,
+				A3D17E7B4D0007D27591594F /* GameScene.swift */,
+				33CC4359A8D79B99A7C66E7B /* GameSession.swift */,
+				0FE9A7C6518177542E8B88EB /* GameState.swift */,
+				92CC415C2B73988B9D918F8F /* Haptics.swift */,
+				6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */,
+				9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */,
+				B06DDCF4B8D37502BA1C841E /* RingStyle.swift */,
+				4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */,
+				AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */,
+				A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */,
+			);
+			path = Game;
+			sourceTree = "<group>";
+		};
+		9EC011D477D634BA021E9285 /* GameCenter */ = {
+			isa = PBXGroup;
+			children = (
+				AB3D629BD2CC79998232825F /* GameCenterIDs.swift */,
+				ADCD7D9136ECDB0FC2538ECF /* GameCenterManager.swift */,
+			);
+			path = GameCenter;
+			sourceTree = "<group>";
+		};
+		A34EB90969D68E7598EB6CBF = {
+			isa = PBXGroup;
+			children = (
+				C0F082928128EB812CF501F4 /* StayLow */,
+				10ED8F7A22813EA5EFB50997 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B203D1D5D3E30DB93F6BA968 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				49B6F8785C3BC45B8D872784 /* bgm_stay_low.m4a */,
+			);
+			path = Audio;
+			sourceTree = "<group>";
+		};
+		C0F082928128EB812CF501F4 /* StayLow */ = {
+			isa = PBXGroup;
+			children = (
+				B0737A485DAE84B6B8F3F9C9 /* StayLow.entitlements */,
+				53C165BFD1636472FBB97D1D /* App */,
+				5D90D38FA63FAF9A900B0E09 /* Game */,
+				9EC011D477D634BA021E9285 /* GameCenter */,
+				CFAC9DA707136680B612C001 /* Resources */,
+				2FA72B7D83013769F8F8FDE7 /* UI */,
+			);
+			path = StayLow;
+			sourceTree = "<group>";
+		};
+		CFAC9DA707136680B612C001 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				7C2D497A75450EBE01EFFB90 /* Assets.xcassets */,
+				B203D1D5D3E30DB93F6BA968 /* Audio */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3D70D0D4D7EBEAD47987805E /* StayLow */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8E7DAB96ED8AF46C9CEAD160 /* Build configuration list for PBXNativeTarget "StayLow" */;
+			buildPhases = (
+				D8744B4FBFB780CC2B466143 /* Sources */,
+				BBB5E6B387F5F3C4BBC4D239 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = StayLow;
+			packageProductDependencies = (
+			);
+			productName = StayLow;
+			productReference = FFC9BB33953F0DDC9425F529 /* StayLow.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4E7446F20E5E07B8949EC728 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					3D70D0D4D7EBEAD47987805E = {
+						DevelopmentTeam = KMW97A6XG2;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 087993B50405D528F835C8C9 /* Build configuration list for PBXProject "StayLow" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = A34EB90969D68E7598EB6CBF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 10ED8F7A22813EA5EFB50997 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				3D70D0D4D7EBEAD47987805E /* StayLow */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BBB5E6B387F5F3C4BBC4D239 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				58FEEF02C51A0FF4C44FFDC6 /* Assets.xcassets in Resources */,
+				264BC17C0C30323845F8C621 /* bgm_stay_low.m4a in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D8744B4FBFB780CC2B466143 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */,
+				30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */,
+				CA4A0E1E49229969BC0412E1 /* ContentView.swift in Sources */,
+				FB1E5D75EA045CF527113589 /* GameCanvasView.swift in Sources */,
+				7E5B208B930256EEF3F1264C /* GameCenterIDs.swift in Sources */,
+				63BE38EFCAABBACE727496C6 /* GameCenterManager.swift in Sources */,
+				FB8B259D51C1CC17242FEDE4 /* GameOverlayView.swift in Sources */,
+				93D859389553D459A8D8D30B /* GameScene.swift in Sources */,
+				FD15B0AC19DCF20043049984 /* GameSession.swift in Sources */,
+				4E33A330CBAEE6A65411CB74 /* GameState.swift in Sources */,
+				4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */,
+				29A3343268220348D3174DF5 /* LocalLeaderboard.swift in Sources */,
+				F6F4A073BCBD875D5876270E /* MagnetStyle.swift in Sources */,
+				C3109DB4880A49F0C54C5469 /* MovePadView.swift in Sources */,
+				D0FBC20396CD6D7D074579B2 /* RingStyle.swift in Sources */,
+				BBA01141113703DFB58CF798 /* SlowdownStyle.swift in Sources */,
+				6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */,
+				72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */,
+				D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1545131D54373DAAEC2521DE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = StayLow/StayLow.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = KMW97A6XG2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Stay Low";
+				INFOPLIST_KEY_CFBundleName = "Stay Low";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mujassir.staylow;
+				PRODUCT_NAME = "Stay Low";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		19ECA766BD388AF3C87EBF74 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = StayLow/StayLow.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = KMW97A6XG2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Stay Low";
+				INFOPLIST_KEY_CFBundleName = "Stay Low";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mujassir.staylow;
+				PRODUCT_NAME = "Stay Low";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9C27F99FCA8E470E7461FF6A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Stay Low";
+				INFOPLIST_KEY_CFBundleName = "Stay Low";
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		B7BF1CC289523B03643D01FE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Stay Low";
+				INFOPLIST_KEY_CFBundleName = "Stay Low";
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		087993B50405D528F835C8C9 /* Build configuration list for PBXProject "StayLow" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7BF1CC289523B03643D01FE /* Debug */,
+				9C27F99FCA8E470E7461FF6A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8E7DAB96ED8AF46C9CEAD160 /* Build configuration list for PBXNativeTarget "StayLow" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1545131D54373DAAEC2521DE /* Debug */,
+				19ECA766BD388AF3C87EBF74 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4E7446F20E5E07B8949EC728 /* Project object */;
+}
