@@ -1,0 +1,51 @@
+import SwiftUI
+import SpriteKit
+import UIKit
+
+struct ContentView: View {
+    @EnvironmentObject private var session: GameSession
+    @EnvironmentObject private var gameCenter: GameCenterManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var theme: AppTheme {
+        AppTheme.resolve(colorScheme: colorScheme)
+    }
+
+    var body: some View {
+        ZStack {
+            GameCanvasView(session: session)
+                .ignoresSafeArea()
+
+            GameOverlayView()
+        }
+        .background(theme.canvas.ignoresSafeArea())
+        .environment(\.appTheme, theme)
+        .alert(
+            "Game Center",
+            isPresented: Binding(
+                get: { gameCenter.statusMessage != nil },
+                set: { if !$0 { gameCenter.statusMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                gameCenter.statusMessage = nil
+            }
+        } message: {
+            Text(gameCenter.statusMessage ?? "")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            session.clearMove()
+            if session.state == .play {
+                session.requestPause()
+            }
+        }
+    }
+}
+
+#Preview {
+    ContentView()
+        .environmentObject(GameCenterManager.shared)
+        .environmentObject(GameSession())
+        .environmentObject(AppSettings.shared)
+        .environmentObject(LocalLeaderboard.shared)
+}

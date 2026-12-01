@@ -1,0 +1,1576 @@
+import SpriteKit
+import UIKit
+
+final class GameScene: SKScene {
+    weak var session: GameSession?
+
+    private enum Constants {
+        static let barGap: CGFloat = 78
+        static let barHeight: CGFloat = 12
+        static let ballRadius: CGFloat = 12.1 // +10% from 11
+        static let landPoints = 100
+        static let ringPoints = 25
+        /// Collision radius — half of the shared HUD-style glyph size.
+        static let ringRadius: CGFloat = RingStyle.gameSize * 0.5
+        static let ringHover: CGFloat = 26
+        static let ringGold = SKColor(red: 1.0, green: 0.84, blue: 0.18, alpha: 1)
+        /// Max collectible rings that can sit on one bar.
+        static let maxRingsPerBar = 4
+        /// First skip in a streak; each next consecutive skip doubles (400, 800, 1600, 3200…).
+        static let skipStreakBase = 400
+        static let barsPerLevel = 20
+        /// Streak 1 → 2x … streak 5 → 6x (display = streak + 1).
+        static let maxSkipStreak = 5
+        /// Burst fill costs escalate: 50 → 100 → 150 (cap).
+        static let blastCapacities = [50, 100, 150]
+        /// Game-over continue cost (lifetime ring bank).
+        static let resumeRingCost = 250
+        /// A little above the bottom edge — temporary catch platform after a blast.
+        static let virtualFloorInset: CGFloat = 52
+        static let magnetDuration: TimeInterval = 10
+        static let magnetMinLevel = 5
+        static let magnetSpawnChance: CGFloat = 0.10
+        /// Keep magnet low over the bar so landing on that bar can pick it up.
+        static let magnetHover: CGFloat = 18
+        /// When rings share the bar, lift the magnet above them.
+        static let magnetHoverAboveRings: CGFloat = 48
+        static let magnetSize: CGFloat = 22
+        /// Min horizontal gap between magnet center and any ring center.
+        static let magnetRingClearance: CGFloat = 28
+        static let slowdownDuration: TimeInterval = 10
+        static let slowdownMinLevel = 10
+        static let slowdownSpawnChance: CGFloat = 0.10
+        static let slowdownHover: CGFloat = 18
+        static let slowdownHoverAboveRings: CGFloat = 48
+        static let slowdownSize: CGFloat = 30
+        static let slowdownRingClearance: CGFloat = 28
+        /// Active Slowdown subtracts this many level-steps of rise speed.
+        static let slowdownLevelSteps = 5
+        /// Approximate riseSpeed gained per level (~elapsed growth).
+        static let speedPerLevel: CGFloat = 20
+        /// Level-up marker bars.
+        static let levelBarBlue = SKColor(red: 0.22, green: 0.52, blue: 1.0, alpha: 1)
+        static let levelBarPurple = SKColor(red: 0.62, green: 0.28, blue: 0.95, alpha: 1)
+        static let levelBarYellow = SKColor(red: 1.0, green: 0.84, blue: 0.12, alpha: 1)
+    }
+
+    private var playfield = PlayfieldTheme.dark
+    private var isLightTheme = false
+
+    private var gameState: GameState = .title
+    private var lastUpdateTime: TimeInterval = 0
+    private var elapsed: TimeInterval = 0
+    private var score: Int = 0
+    private var barsCleared: Int = 0
+    private var ringsCollected: Int = 0
+    private var blastCharge: Int = 0
+    /// Times Burst has been used this run — drives 50 / 100 / 150 fill cost.
+    private var blastUses: Int = 0
+    private var blastCapacity: Int {
+        let index = min(blastUses, Constants.blastCapacities.count - 1)
+        return Constants.blastCapacities[index]
+    }
+    private var skipStreak: Int = 0
+    /// Rings already pushed into the lifetime bank this run.
+    private var ringsBanked: Int = 0
+    /// Score / achievements still need writing when the player leaves game over.
+    private var runNeedsFinalize = false
+    /// Skip combo points stay here until a safe land; discarded on death.
+    private var pendingSkipScore: Int = 0
+    private var animTime: TimeInterval = 0
+    private var virtualFloorActive = false
+    private var onVirtualFloor = false
+    private var virtualFloorY: CGFloat = 0
+    private var magnetRemaining: TimeInterval = 0
+    private var slowdownRemaining: TimeInterval = 0
+    private var doubleSpeedMode: DoubleSpeedMode = .off
+
+    private var level: Int {
+        barsCleared / Constants.barsPerLevel + 1
+    }
+    private var riseSpeed: CGFloat = 70
+    /// 2× effect applies only while armed and the ball is in the lower 75%.
+    private var doubleSpeedActive: Bool {
+        doubleSpeedMode != .off && isInDoubleSpeedZone
+    }
+    private var scoreMul: Int { doubleSpeedActive ? 2 : 1 }
+    private var speedMul: CGFloat { doubleSpeedActive ? 2 : 1 }
+    private var shake: CGFloat = 0
+    private var flash: CGFloat = 0
+    private var deadTimer: TimeInterval = 0
+    private var nextBarY: CGFloat = 0
+    private var countdownRemaining: TimeInterval = 0
+
+    private var moveLeft = false
+    private var moveRight = false
+
+    private static let resumeDelay: TimeInterval = 3.0
+
+    private let worldNode = SKNode()
+    private let ballNode = SKShapeNode(circleOfRadius: Constants.ballRadius)
+    private let dangerLine = SKShapeNode()
+    private let dangerWash = SKShapeNode()
+    private let flashNode = SKSpriteNode(color: .white, size: .zero)
+    private let virtualFloorNode = SKShapeNode()
+
+    private var bars: [BarData] = []
+    private var barNodes: [SKShapeNode] = []
+    private var onBar: BarData?
+
+    private var ballX: CGFloat = 0
+    private var ballY: CGFloat = 0
+    private var ballVX: CGFloat = 0
+    private var ballVY: CGFloat = 0
+
+    private struct RingData {
+        let node: SKSpriteNode
+        let localX: CGFloat
+    }
+
+    private struct BarData {
+        let id: UUID
+        var x: CGFloat
+        var y: CGFloat
+        var w: CGFloat
+        let h: CGFloat
+        let node: SKShapeNode
+        let shadow: SKShapeNode
+        var rings: [RingData]
+        var magnetNode: SKSpriteNode?
+        var magnetLocalX: CGFloat
+        var hasMagnet: Bool
+        var slowdownNode: SKSpriteNode?
+        var slowdownLocalX: CGFloat
+        var hasSlowdown: Bool
+        /// Optional level-marker tint (blue / purple / yellow).
+        var tint: SKColor?
+        var scored: Bool
+    }
+
+    override func didMove(to view: SKView) {
+        backgroundColor = playfield.background
+        anchorPoint = .zero
+        addChild(worldNode)
+
+        ballNode.fillColor = playfield.ink
+        ballNode.strokeColor = .clear
+        ballNode.zPosition = 10
+        ballNode.name = "ball"
+        worldNode.addChild(ballNode)
+
+        let highlight = SKShapeNode(circleOfRadius: 3)
+        highlight.name = "ballHighlight"
+        highlight.fillColor = playfield.ballHighlight
+        highlight.strokeColor = .clear
+        highlight.position = CGPoint(x: -3, y: 3)
+        ballNode.addChild(highlight)
+
+        dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
+        dangerLine.strokeColor = .clear
+        dangerLine.zPosition = 5
+        addChild(dangerLine)
+
+        dangerWash.fillColor = playfield.danger.withAlphaComponent(0.08)
+        dangerWash.strokeColor = .clear
+        dangerWash.zPosition = 4
+        addChild(dangerWash)
+
+        flashNode.alpha = 0
+        flashNode.zPosition = 100
+        flashNode.anchorPoint = .zero
+        addChild(flashNode)
+
+        virtualFloorNode.fillColor = Constants.ringGold.withAlphaComponent(0.85)
+        virtualFloorNode.strokeColor = Constants.ringGold
+        virtualFloorNode.lineWidth = 1
+        virtualFloorNode.zPosition = 3
+        virtualFloorNode.alpha = 0
+        virtualFloorNode.isHidden = true
+        worldNode.addChild(virtualFloorNode)
+
+        Haptics.prepare()
+        layoutChrome()
+        setupTitle()
+        publishSession()
+    }
+
+    override func didChangeSize(_ oldSize: CGSize) {
+        layoutChrome()
+        flashNode.size = size
+        if gameState == .title {
+            setupTitle()
+        }
+    }
+
+    private func layoutChrome() {
+        dangerLine.path = CGPath(rect: CGRect(x: 0, y: size.height - 3, width: size.width, height: 3), transform: nil)
+        dangerWash.path = CGPath(rect: CGRect(x: 0, y: size.height - 36, width: size.width, height: 36), transform: nil)
+        flashNode.size = size
+        flashNode.position = .zero
+        layoutVirtualFloor()
+    }
+
+    private func layoutVirtualFloor() {
+        virtualFloorY = size.height - Constants.virtualFloorInset
+        let h: CGFloat = 5
+        let skY = size.height - virtualFloorY - h / 2
+        virtualFloorNode.path = CGPath(
+            rect: CGRect(x: 0, y: -h / 2, width: size.width, height: h),
+            transform: nil
+        )
+        virtualFloorNode.position = CGPoint(x: 0, y: skY)
+    }
+
+    func applyTheme(isLight: Bool) {
+        guard isLightTheme != isLight else { return }
+        isLightTheme = isLight
+        playfield = PlayfieldTheme.resolve(isLight: isLight)
+        backgroundColor = playfield.background
+        dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
+        dangerWash.fillColor = playfield.danger.withAlphaComponent(0.08)
+        if let highlight = ballNode.childNode(withName: "ballHighlight") as? SKShapeNode {
+            highlight.fillColor = playfield.ballHighlight
+        }
+        for i in bars.indices {
+            applyBarAppearance(&bars[i])
+        }
+        virtualFloorNode.fillColor = Constants.ringGold.withAlphaComponent(0.85)
+        virtualFloorNode.strokeColor = Constants.ringGold
+        syncBallNode()
+    }
+
+    // MARK: - Setup
+
+    private func clearBars() {
+        for bar in bars {
+            bar.node.removeFromParent()
+            bar.shadow.removeFromParent()
+            for ring in bar.rings {
+                ring.node.removeFromParent()
+            }
+            bar.magnetNode?.removeFromParent()
+            bar.slowdownNode?.removeFromParent()
+        }
+        bars.removeAll()
+        barNodes.removeAll()
+        onBar = nil
+    }
+
+    private func makeMagnetNode() -> SKSpriteNode {
+        let node = SKSpriteNode(texture: MagnetStyle.gameTexture())
+        node.size = CGSize(width: Constants.magnetSize, height: Constants.magnetSize)
+        node.zPosition = 9
+        node.name = "magnet"
+        worldNode.addChild(node)
+        return node
+    }
+
+    private func makeSlowdownNode() -> SKSpriteNode {
+        let node = SKSpriteNode(texture: SlowdownStyle.gameTexture())
+        node.size = CGSize(width: Constants.slowdownSize, height: Constants.slowdownSize)
+        node.zPosition = 9
+        node.name = "slowdown"
+        worldNode.addChild(node)
+        return node
+    }
+
+    private var magnetPickupOnScreen: Bool {
+        bars.contains { $0.hasMagnet }
+    }
+
+    private var slowdownPickupOnScreen: Bool {
+        bars.contains { $0.hasSlowdown }
+    }
+
+    private func shouldSpawnMagnet() -> Bool {
+        guard level >= Constants.magnetMinLevel else { return false }
+        guard magnetRemaining <= 0 else { return false }
+        guard !magnetPickupOnScreen else { return false }
+        return CGFloat.random(in: 0...1) < Constants.magnetSpawnChance
+    }
+
+    private func shouldSpawnSlowdown() -> Bool {
+        guard level >= Constants.slowdownMinLevel else { return false }
+        guard slowdownRemaining <= 0 else { return false }
+        guard !slowdownPickupOnScreen else { return false }
+        return CGFloat.random(in: 0...1) < Constants.slowdownSpawnChance
+    }
+
+    private func makeBarNode(width: CGFloat) -> (SKShapeNode, SKShapeNode) {
+        let node = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: 0)
+        node.fillColor = playfield.ink
+        node.strokeColor = .clear
+        node.zPosition = 2
+
+        let shadow = SKShapeNode(rectOf: CGSize(width: width, height: 2), cornerRadius: 0)
+        shadow.fillColor = playfield.ink.withAlphaComponent(0.15)
+        shadow.strokeColor = .clear
+        shadow.zPosition = 1
+
+        worldNode.addChild(node)
+        worldNode.addChild(shadow)
+        return (node, shadow)
+    }
+
+    private func makeRingNode() -> SKSpriteNode {
+        // Exact same drawing as the top HUD ring (SwiftUI → texture).
+        let node = SKSpriteNode(texture: RingStyle.gameTexture())
+        node.size = CGSize(width: RingStyle.gameSize, height: RingStyle.gameSize)
+        node.zPosition = 8
+        node.name = "ring"
+        worldNode.addChild(node)
+        return node
+    }
+
+    /// 0–4 rings; most bars carry several.
+    private func rollRingCount(forWidth w: CGFloat) -> Int {
+        let roll = CGFloat.random(in: 0...1)
+        if roll < 0.10 { return 0 }
+        if roll < 0.32 { return 1 }
+        if roll < 0.60 { return 2 }
+        if roll < 0.82 { return 3 }
+        return w >= 120 ? Constants.maxRingsPerBar : 3
+    }
+
+    private func makeRings(count: Int, barWidth w: CGFloat) -> [RingData] {
+        guard count > 0 else { return [] }
+        var rings: [RingData] = []
+        rings.reserveCapacity(count)
+        let margin = w * 0.16
+        let usable = max(1, w - margin * 2)
+        for i in 0..<count {
+            let t = count == 1 ? 0.5 : CGFloat(i) / CGFloat(count - 1)
+            let jitter = count > 1 ? rand(-w * 0.02, w * 0.02) : 0
+            let localX = margin + usable * t + jitter
+            rings.append(RingData(node: makeRingNode(), localX: min(w - 8, max(8, localX))))
+        }
+        return rings
+    }
+
+    private func addBar(x: CGFloat, y: CGFloat, w: CGFloat, scored: Bool = false, ringCount: Int? = nil) -> BarData {
+        let (node, shadow) = makeBarNode(width: w)
+        let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w))
+        let rings = makeRings(count: count, barWidth: w)
+        let spawnMagnet = !scored && shouldSpawnMagnet()
+        let spawnSlowdown = !scored && !spawnMagnet && shouldSpawnSlowdown()
+        let magnetLocalX = spawnMagnet
+            ? giftSlotX(barWidth: w, rings: rings)
+            : w * 0.5
+        let slowdownLocalX = spawnSlowdown
+            ? giftSlotX(barWidth: w, rings: rings, avoidX: [])
+            : w * 0.5
+        var bar = BarData(
+            id: UUID(),
+            x: x,
+            y: y,
+            w: w,
+            h: Constants.barHeight,
+            node: node,
+            shadow: shadow,
+            rings: rings,
+            magnetNode: spawnMagnet ? makeMagnetNode() : nil,
+            magnetLocalX: magnetLocalX,
+            hasMagnet: spawnMagnet,
+            slowdownNode: spawnSlowdown ? makeSlowdownNode() : nil,
+            slowdownLocalX: slowdownLocalX,
+            hasSlowdown: spawnSlowdown,
+            tint: nil,
+            scored: scored
+        )
+        applyBarAppearance(&bar)
+        positionBar(&bar)
+        bars.append(bar)
+        return bar
+    }
+
+    private func applyBarAppearance(_ bar: inout BarData) {
+        let fill = bar.tint ?? playfield.ink
+        bar.node.fillColor = fill
+        bar.shadow.fillColor = fill.withAlphaComponent(0.15)
+    }
+
+    /// Pick a horizontal slot on the bar that stays clear of ring centers and other gifts.
+    private func giftSlotX(barWidth w: CGFloat, rings: [RingData], avoidX: [CGFloat] = []) -> CGFloat {
+        let margin = max(12, w * 0.14)
+        let minX = margin
+        let maxX = max(minX + 1, w - margin)
+        let clearance = Constants.magnetRingClearance
+
+        if rings.isEmpty && avoidX.isEmpty {
+            return w * 0.5
+        }
+
+        // Candidate slots: ends + midpoints between sorted rings.
+        var candidates: [CGFloat] = [minX, maxX, w * 0.5]
+        let sorted = rings.map(\.localX).sorted()
+        if sorted.count >= 2 {
+            for i in 0..<(sorted.count - 1) {
+                candidates.append((sorted[i] + sorted[i + 1]) * 0.5)
+            }
+        }
+        if let first = sorted.first, let last = sorted.last {
+            candidates.append(first - clearance)
+            candidates.append(last + clearance)
+        }
+
+        let clamped = candidates.map { min(maxX, max(minX, $0)) }
+        // Prefer the slot with the largest gap to the nearest ring / gift.
+        let best = clamped.max(by: { a, b in
+            minObstacleDistance(a, rings: rings, avoidX: avoidX)
+                < minObstacleDistance(b, rings: rings, avoidX: avoidX)
+        }) ?? (w * 0.5)
+
+        // If still too close, shove to the freer end.
+        if minObstacleDistance(best, rings: rings, avoidX: avoidX) < clearance {
+            let leftClear = minObstacleDistance(minX, rings: rings, avoidX: avoidX)
+            let rightClear = minObstacleDistance(maxX, rings: rings, avoidX: avoidX)
+            return leftClear >= rightClear ? minX : maxX
+        }
+        return best
+    }
+
+    private func minObstacleDistance(_ x: CGFloat, rings: [RingData], avoidX: [CGFloat]) -> CGFloat {
+        var best = rings.reduce(CGFloat.greatestFiniteMagnitude) { partial, ring in
+            min(partial, abs(ring.localX - x))
+        }
+        for other in avoidX {
+            best = min(best, abs(other - x))
+        }
+        return best
+    }
+
+    private func positionBar(_ bar: inout BarData) {
+        // SpriteKit Y grows upward; bar.y is top-of-bar in screen-ish coords matching prototype (y from top? No)
+        // Prototype uses canvas with y increasing downward. We store prototype-style y (from top of screen).
+        let skY = size.height - bar.y - bar.h / 2
+        bar.node.position = CGPoint(x: bar.x + bar.w / 2, y: skY)
+        bar.shadow.position = CGPoint(x: bar.x + bar.w / 2, y: skY - bar.h / 2 - 1)
+        let ringProtoY = bar.y - Constants.ringHover
+        let ringSKYbase = size.height - ringProtoY
+        for (index, ring) in bar.rings.enumerated() {
+            let phase = Double(bar.id.hashValue % 1000) * 0.01 + Double(index) * 0.7
+            let bob = sin(animTime * 4.2 + phase) * 3.0
+            ring.node.position = CGPoint(x: bar.x + ring.localX, y: ringSKYbase + CGFloat(bob))
+        }
+        if let magnet = bar.magnetNode, bar.hasMagnet {
+            let phase = Double(bar.id.hashValue % 1000) * 0.01 + 1.3
+            let bob = sin(animTime * 3.6 + phase) * 2.5
+            let hover = bar.rings.isEmpty ? Constants.magnetHover : Constants.magnetHoverAboveRings
+            let magnetProtoY = bar.y - hover
+            let magnetSKY = size.height - magnetProtoY
+            magnet.position = CGPoint(x: bar.x + bar.magnetLocalX, y: magnetSKY + CGFloat(bob))
+        }
+        if let slowdown = bar.slowdownNode, bar.hasSlowdown {
+            let phase = Double(bar.id.hashValue % 1000) * 0.01 + 2.1
+            let bob = sin(animTime * 3.4 + phase) * 2.5
+            let hover = bar.rings.isEmpty ? Constants.slowdownHover : Constants.slowdownHoverAboveRings
+            let slowProtoY = bar.y - hover
+            let slowSKY = size.height - slowProtoY
+            slowdown.position = CGPoint(x: bar.x + bar.slowdownLocalX, y: slowSKY + CGFloat(bob))
+        }
+    }
+
+    /// Bottom half of the screen (prototype y grows downward).
+    private var isInBonusZone: Bool {
+        ballY > size.height * 0.5
+    }
+
+    /// Lower 75% of the screen — 2× stays on until the ball enters the top 25%.
+    private var isInDoubleSpeedZone: Bool {
+        ballY > size.height * 0.25
+    }
+
+    /// Single tap: off → manual (needs lower 75%); manual/auto → off.
+    func doubleSpeedSingleTap() {
+        guard gameState == .play else { return }
+        switch doubleSpeedMode {
+        case .off:
+            guard isInDoubleSpeedZone else {
+                Haptics.ui()
+                return
+            }
+            doubleSpeedMode = .manual
+            Haptics.start()
+        case .manual, .auto:
+            doubleSpeedMode = .off
+            Haptics.ui()
+        }
+        publishSession()
+    }
+
+    /// Double tap / long press: arm auto mode (or turn off if already auto).
+    func doubleSpeedArmAuto() {
+        guard gameState == .play else { return }
+        if doubleSpeedMode == .auto {
+            doubleSpeedMode = .off
+            Haptics.ui()
+        } else {
+            doubleSpeedMode = .auto
+            Haptics.start()
+        }
+        publishSession()
+    }
+
+    /// Screen split into 4 vertical bands (y grows downward from the top).
+    private enum BallZone {
+        case topRed
+        case upperOrange
+        case lowerGreen
+        case bottomParrot
+    }
+
+    private var ballZone: BallZone {
+        let h = max(1, size.height)
+        let t = ballY / h
+        if t < 0.25 { return .topRed }
+        if t < 0.50 { return .upperOrange }
+        if t < 0.75 { return .lowerGreen }
+        return .bottomParrot
+    }
+
+    private func syncBallNode() {
+        let skY = size.height - ballY
+        ballNode.position = CGPoint(x: ballX, y: skY)
+        ballNode.fillColor = ballFillColor()
+    }
+
+    private func ballFillColor() -> SKColor {
+        switch ballZone {
+        case .topRed:
+            // Top 25%
+            return SKColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
+        case .upperOrange:
+            // 25% → 50%
+            return SKColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
+        case .lowerGreen:
+            // 50% → 75% — dark green
+            return SKColor(red: 0.08, green: 0.48, blue: 0.22, alpha: 1)
+        case .bottomParrot:
+            // Bottom 25% — bright parrot / lime green
+            return SKColor(red: 0.55, green: 1.0, blue: 0.15, alpha: 1)
+        }
+    }
+
+    private func rand(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+        a + CGFloat.random(in: 0...(b - a))
+    }
+
+    private func makeBar(y: CGFloat, minW: CGFloat = 100, maxW: CGFloat = 190, x: CGFloat? = nil) -> BarData {
+        let w = rand(minW, maxW)
+        let margin: CGFloat = 20
+        let maxX = max(margin + 1, size.width - w - margin)
+        let barX = x ?? rand(margin, maxX)
+        return addBar(x: barX, y: y, w: w)
+    }
+
+    private func setupTitle() {
+        clearBars()
+        elapsed = 0
+        score = 0
+        barsCleared = 0
+        ringsCollected = 0
+        ringsBanked = 0
+        blastCharge = 0
+        blastUses = 0
+        skipStreak = 0
+        pendingSkipScore = 0
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        riseSpeed = 70
+        shake = 0
+        flash = 0
+        animTime = 0
+        hideVirtualFloor(animated: false)
+        gameState = .title
+
+        let y = size.height - 120
+        let start = addBar(x: size.width / 2 - 90, y: y, w: 180, scored: true, ringCount: 0)
+        ballX = size.width / 2
+        ballY = y - Constants.ballRadius
+        ballVX = 0
+        ballVY = 0
+        onBar = start
+        syncBallNode()
+        worldNode.position = .zero
+        publishSession()
+    }
+
+    func startPlay() {
+        finalizeRunIfNeeded()
+        Haptics.start()
+        resetGame()
+        // Fresh runs start immediately — no countdown delay.
+        moveLeft = false
+        moveRight = false
+        countdownRemaining = 0
+        gameState = .play
+        lastUpdateTime = 0
+        publishSession()
+    }
+
+    func pauseGame() {
+        guard gameState == .play else { return }
+        moveLeft = false
+        moveRight = false
+        gameState = .paused
+        Haptics.ui()
+        publishSession()
+    }
+
+    func resumeGame() {
+        guard gameState == .paused else { return }
+        Haptics.ui()
+        beginCountdown()
+    }
+
+    func returnToTitle() {
+        finalizeRunIfNeeded()
+        moveLeft = false
+        moveRight = false
+        countdownRemaining = 0
+        setupTitle()
+        publishSession()
+    }
+
+    /// Game-over continue — spends 250 banked rings and revives on a safe bar.
+    @discardableResult
+    func resumeAfterDeath() -> Bool {
+        guard gameState == .dead else { return false }
+        guard LocalLeaderboard.shared.spendRings(Constants.resumeRingCost) else { return false }
+
+        Haptics.start()
+        placeBallAfterContinue()
+        doubleSpeedMode = .off
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        discardPendingSkipScore()
+        skipStreak = 0
+        shake = 0
+        flash = 0
+        deadTimer = 0
+        beginCountdown()
+        publishSession()
+        return true
+    }
+
+    private func placeBallAfterContinue() {
+        hideVirtualFloor(animated: false)
+
+        // Always spawn a fresh rescue bar on-screen in the safe lower band.
+        // Picking the "lowest" existing bar often placed the ball below the screen → instant kill.
+        let rescueY = size.height * 0.72
+        let rescueW: CGFloat = 200
+        let rescueX = size.width * 0.5 - rescueW * 0.5
+        let rescue = addBar(
+            x: rescueX,
+            y: rescueY,
+            w: rescueW,
+            scored: true,
+            ringCount: 0
+        )
+
+        ballX = size.width * 0.5
+        ballY = rescueY - Constants.ballRadius
+        ballVX = 0
+        ballVY = 0
+        onBar = rescue
+        onVirtualFloor = false
+        ensureBars()
+        syncBallNode()
+        worldNode.position = .zero
+    }
+
+    private func beginCountdown() {
+        moveLeft = false
+        moveRight = false
+        countdownRemaining = Self.resumeDelay
+        gameState = .countdown
+        // Avoid a huge dt spike when leaving pause/menus.
+        lastUpdateTime = 0
+        publishSession()
+    }
+
+    private func resetGame() {
+        clearBars()
+        elapsed = 0
+        score = 0
+        barsCleared = 0
+        ringsCollected = 0
+        ringsBanked = 0
+        runNeedsFinalize = false
+        blastCharge = 0
+        blastUses = 0
+        skipStreak = 0
+        pendingSkipScore = 0
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        riseSpeed = 70
+        shake = 0
+        flash = 0
+        deadTimer = 0
+        animTime = 0
+        hideVirtualFloor(animated: false)
+
+        let startY = size.height - 110
+        // Starter bar is already under the ball — no land bonus for it.
+        let startBar = addBar(x: size.width / 2 - 100, y: startY, w: 200, scored: true, ringCount: 0)
+
+        // Only bars below the ball at start — nothing between the ball and the top.
+        // Rising lower bars fill the playfield as the run goes on.
+        for i in 1...10 {
+            _ = makeBar(y: startY + CGFloat(i) * Constants.barGap)
+        }
+
+        nextBarY = startY + 11 * Constants.barGap
+
+        ballX = size.width / 2
+        ballY = startY - Constants.ballRadius
+        ballVX = 0
+        ballVY = 0
+        onBar = startBar
+        syncBallNode()
+        worldNode.position = .zero
+    }
+
+    // MARK: - Update
+
+    override func update(_ currentTime: TimeInterval) {
+        if lastUpdateTime == 0 {
+            lastUpdateTime = currentTime
+        }
+        let dt = min(0.033, currentTime - lastUpdateTime)
+        lastUpdateTime = currentTime
+        animTime += dt
+
+        if shake > 0 {
+            shake = max(0, shake - CGFloat(dt) * 30)
+            worldNode.position = CGPoint(
+                x: CGFloat.random(in: -shake...shake),
+                y: CGFloat.random(in: -shake...shake)
+            )
+        } else {
+            worldNode.position = .zero
+        }
+
+        if flash > 0 {
+            flash = max(0, flash - CGFloat(dt) * 1.5)
+            flashNode.alpha = flash * 0.3
+            flashNode.color = playfield.ink
+        } else {
+            flashNode.alpha = 0
+        }
+
+        switch gameState {
+        case .title:
+            if let bar = onBar {
+                ballY = bar.y - Constants.ballRadius + sin(currentTime * (2 * .pi / 0.7)) * 2
+                syncBallNode()
+            }
+        case .paused:
+            break
+        case .countdown:
+            // Keep the ball locked to its bar so a continue revive can’t drift into a kill zone.
+            if var riding = onBar,
+               let idx = bars.firstIndex(where: { $0.node === riding.node }) {
+                riding = bars[idx]
+                onBar = riding
+                ballY = riding.y - Constants.ballRadius
+                syncBallNode()
+            } else if onVirtualFloor {
+                ballY = virtualFloorY - Constants.ballRadius
+                syncBallNode()
+            }
+            countdownRemaining = max(0, countdownRemaining - dt)
+            if countdownRemaining <= 0 {
+                countdownRemaining = 0
+                gameState = .play
+                Haptics.start()
+            }
+        case .dead:
+            deadTimer += dt
+            ballVY += 900 * CGFloat(dt)
+            ballY += ballVY * CGFloat(dt)
+            syncBallNode()
+        case .play:
+            updatePlay(dt: CGFloat(dt))
+        }
+
+        publishSession()
+    }
+
+    private func updatePlay(dt: CGFloat) {
+        elapsed += TimeInterval(dt)
+
+        // Manual 2×: leaving the lower 75% fully disables (must re-tap).
+        // Auto 2×: stays armed and reactivates when the ball is back in the lower 75%.
+        if doubleSpeedMode == .manual && !isInDoubleSpeedZone {
+            doubleSpeedMode = .off
+        }
+
+        let baseSpeed = min(400, 70 + CGFloat(elapsed) * 1.8)
+        if slowdownRemaining > 0 {
+            let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
+            riseSpeed = max(70, baseSpeed - reduction)
+        } else {
+            riseSpeed = baseSpeed
+        }
+        // 2× only accelerates rising bars — ball move / fall stay at normal speed.
+        riseSpeed *= speedMul
+
+        for i in bars.indices {
+            bars[i].y -= riseSpeed * dt
+            positionBar(&bars[i])
+        }
+        nextBarY -= riseSpeed * dt
+
+        // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
+        let moveSpeed: CGFloat = 260
+        if moveLeft && !moveRight {
+            ballVX = -moveSpeed
+        } else if moveRight && !moveLeft {
+            ballVX = moveSpeed
+        } else {
+            ballVX = 0
+        }
+        ballX += ballVX * dt
+
+        let minX = Constants.ballRadius + 4
+        let maxX = size.width - Constants.ballRadius - 4
+        if ballX < minX {
+            ballX = minX
+            ballVX = 0
+        } else if ballX > maxX {
+            ballX = maxX
+            ballVX = 0
+        }
+
+        if onVirtualFloor {
+            ballY = virtualFloorY - Constants.ballRadius
+            ballVY = 0
+            if let pickup = tryPickupFromVirtualFloor() {
+                hideVirtualFloor(animated: true)
+                onBar = pickup
+                Haptics.land()
+                if let idx = bars.firstIndex(where: { $0.id == pickup.id }) {
+                    commitSafeLanding(at: idx)
+                } else {
+                    bankPendingSkipScore()
+                    skipStreak = 0
+                }
+            }
+        } else if var riding = onBar {
+            // Find matching bar by identity of node
+            if let idx = bars.firstIndex(where: { $0.node === riding.node }) {
+                riding = bars[idx]
+                onBar = riding
+                ballY = riding.y - Constants.ballRadius
+                if ballX < riding.x - 1 || ballX > riding.x + riding.w + 1 {
+                    leaveBar()
+                    ballVY = 40
+                    Haptics.leaveBar()
+                }
+            } else {
+                leaveBar()
+            }
+        } else {
+            let prevBottom = ballY + Constants.ballRadius
+            ballVY += 1600 * dt
+            if ballVY > 780 { ballVY = 780 }
+            ballY += ballVY * dt
+            let currBottom = ballY + Constants.ballRadius
+
+            if virtualFloorActive,
+               ballVY >= 0,
+               prevBottom <= virtualFloorY + 4,
+               currBottom >= virtualFloorY {
+                ballY = virtualFloorY - Constants.ballRadius
+                ballVY = 0
+                onVirtualFloor = true
+            } else {
+                let landedID = tryLand(dt: dt, prevBottom: prevBottom)
+                if landedID != nil, virtualFloorActive {
+                    hideVirtualFloor(animated: true)
+                }
+                // Score fall-through skips into pending first, then bank on land.
+                scoreSkippedBars(prevBottom: prevBottom, currBottom: currBottom, landedID: landedID)
+                if let landedID,
+                   let idx = bars.firstIndex(where: { $0.id == landedID }) {
+                    commitSafeLanding(at: idx)
+                }
+            }
+        }
+
+        // Gift timers tick in real time (not accelerated by 2×).
+        if magnetRemaining > 0 {
+            magnetRemaining = max(0, magnetRemaining - TimeInterval(dt))
+        }
+        if slowdownRemaining > 0 {
+            slowdownRemaining = max(0, slowdownRemaining - TimeInterval(dt))
+        }
+
+        // Bars that rise fully above the ball without being used count as skips.
+        scoreBarsPassedAbove()
+        // Safe on a platform → lock in any pending skip combo points.
+        if onBar != nil || onVirtualFloor {
+            bankPendingSkipScore()
+        }
+        collectNearbyRings()
+        collectNearbyMagnets()
+        collectNearbySlowdowns()
+
+        syncBallNode()
+
+        if ballY - Constants.ballRadius > size.height + 40 {
+            kill()
+            return
+        }
+
+        // Top of screen in prototype coords is y near 0
+        if ballY - Constants.ballRadius <= 8 {
+            kill()
+            return
+        }
+
+        ensureBars()
+    }
+
+    private func tryPickupFromVirtualFloor() -> BarData? {
+        for i in bars.indices {
+            let bar = bars[i]
+            let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
+            // Rising bar meets the virtual catch line under the ball.
+            if withinX,
+               bar.y <= virtualFloorY + 8,
+               bar.y >= virtualFloorY - 20 {
+                ballY = bar.y - Constants.ballRadius
+                ballVY = 0
+                return bars[i]
+            }
+        }
+        return nil
+    }
+
+    private func collectNearbyRings() {
+        let collectR = Constants.ballRadius + Constants.ringRadius + 4
+        let collectR2 = collectR * collectR
+        for i in bars.indices {
+            guard !bars[i].rings.isEmpty else { continue }
+            let ringY = bars[i].y - Constants.ringHover
+            // Walk indices backward so removals stay safe.
+            for r in bars[i].rings.indices.reversed() {
+                let ringX = bars[i].x + bars[i].rings[r].localX
+                let dx = ballX - ringX
+                let dy = ballY - ringY
+                if dx * dx + dy * dy <= collectR2 {
+                    collectRing(barIndex: i, ringIndex: r)
+                }
+            }
+        }
+    }
+
+    private func collectRing(barIndex: Int, ringIndex: Int, playHaptic: Bool = true) {
+        guard bars.indices.contains(barIndex),
+              bars[barIndex].rings.indices.contains(ringIndex) else { return }
+        let ringNode = bars[barIndex].rings[ringIndex].node
+        bars[barIndex].rings.remove(at: ringIndex)
+        awardRingPickup(playHaptic: playHaptic)
+
+        let pop = SKAction.group([
+            SKAction.scale(to: 1.55, duration: 0.12),
+            SKAction.fadeOut(withDuration: 0.14)
+        ])
+        ringNode.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+    }
+
+    private func awardRingPickup(playHaptic: Bool) {
+        ringsCollected += 1
+        if blastCharge < blastCapacity {
+            blastCharge += 1
+        }
+        score += Constants.ringPoints * scoreMul
+        if playHaptic {
+            Haptics.ring()
+        }
+    }
+
+    /// Magnet vacuum: rings fly toward the ball, then vanish.
+    private func vacuumRingsOnBar(at index: Int) {
+        guard bars.indices.contains(index), !bars[index].rings.isEmpty else { return }
+        let pulled = bars[index].rings
+        bars[index].rings.removeAll()
+
+        for (offset, ring) in pulled.enumerated() {
+            awardRingPickup(playHaptic: false)
+            animateRingMagnetPull(ring.node, stagger: TimeInterval(offset) * 0.045)
+        }
+        Haptics.ring()
+    }
+
+    private func animateRingMagnetPull(_ node: SKSpriteNode, stagger: TimeInterval) {
+        node.removeAllActions()
+        node.zPosition = 40
+        let start = node.position
+        let duration: CGFloat = 0.38
+
+        let wait = SKAction.wait(forDuration: stagger)
+        let pull = SKAction.customAction(withDuration: duration) { [weak self] n, elapsed in
+            guard let self else { return }
+            let u = min(1, CGFloat(elapsed) / duration)
+            // Ease-in so they accelerate into the ball.
+            let e = u * u * u
+            let target = self.ballNode.position
+            n.position = CGPoint(
+                x: start.x + (target.x - start.x) * e,
+                y: start.y + (target.y - start.y) * e
+            )
+            n.setScale(1.0 - 0.65 * e)
+            n.zRotation = CGFloat(elapsed) * 10
+        }
+        let fade = SKAction.sequence([
+            SKAction.wait(forDuration: duration * 0.55),
+            SKAction.fadeOut(withDuration: duration * 0.45)
+        ])
+        node.run(SKAction.sequence([
+            wait,
+            SKAction.group([pull, fade]),
+            SKAction.removeFromParent()
+        ]))
+    }
+
+    private func collectNearbyMagnets() {
+        // Generous hitbox — magnet may sit above rings on the same bar.
+        let collectR = Constants.ballRadius + Constants.magnetSize + 14
+        let collectR2 = collectR * collectR
+        for i in bars.indices {
+            guard bars[i].hasMagnet else { continue }
+            // Riding the magnet bar always collects.
+            if let riding = onBar, riding.node === bars[i].node {
+                collectMagnet(at: i)
+                continue
+            }
+            let hover = bars[i].rings.isEmpty ? Constants.magnetHover : Constants.magnetHoverAboveRings
+            let magnetX = bars[i].x + bars[i].magnetLocalX
+            let magnetY = bars[i].y - hover
+            let dx = ballX - magnetX
+            let dy = ballY - magnetY
+            if dx * dx + dy * dy <= collectR2 {
+                collectMagnet(at: i)
+            }
+        }
+    }
+
+    private func collectMagnet(at index: Int) {
+        guard bars.indices.contains(index), bars[index].hasMagnet else { return }
+        bars[index].hasMagnet = false
+        let node = bars[index].magnetNode
+        bars[index].magnetNode = nil
+        magnetRemaining = Constants.magnetDuration
+        Haptics.start()
+
+        guard let node else { return }
+        let pop = SKAction.group([
+            SKAction.scale(to: 1.6, duration: 0.14),
+            SKAction.fadeOut(withDuration: 0.16)
+        ])
+        node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+    }
+
+    private func collectNearbySlowdowns() {
+        let collectR = Constants.ballRadius + Constants.slowdownSize + 14
+        let collectR2 = collectR * collectR
+        for i in bars.indices {
+            guard bars[i].hasSlowdown else { continue }
+            if let riding = onBar, riding.node === bars[i].node {
+                collectSlowdown(at: i)
+                continue
+            }
+            let hover = bars[i].rings.isEmpty ? Constants.slowdownHover : Constants.slowdownHoverAboveRings
+            let giftX = bars[i].x + bars[i].slowdownLocalX
+            let giftY = bars[i].y - hover
+            let dx = ballX - giftX
+            let dy = ballY - giftY
+            if dx * dx + dy * dy <= collectR2 {
+                collectSlowdown(at: i)
+            }
+        }
+    }
+
+    private func collectSlowdown(at index: Int) {
+        guard bars.indices.contains(index), bars[index].hasSlowdown else { return }
+        bars[index].hasSlowdown = false
+        let node = bars[index].slowdownNode
+        bars[index].slowdownNode = nil
+        slowdownRemaining = Constants.slowdownDuration
+        Haptics.start()
+
+        guard let node else { return }
+        let pop = SKAction.group([
+            SKAction.scale(to: 1.6, duration: 0.14),
+            SKAction.fadeOut(withDuration: 0.16)
+        ])
+        node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+    }
+
+    func activateBlast() {
+        guard gameState == .play, blastCharge >= blastCapacity else { return }
+        blastCharge = 0
+        blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
+        discardPendingSkipScore()
+        onBar = nil
+        moveLeft = false
+        moveRight = false
+
+        // Score 2× land points for every bar currently on screen, then blow them away.
+        let snapshot = bars
+        for i in bars.indices where !bars[i].scored {
+            markBarCleared(at: i)
+        }
+        score += snapshot.count * Constants.landPoints * 2 * scoreMul
+
+        for bar in snapshot {
+            let skPoint = CGPoint(
+                x: bar.x + bar.w / 2,
+                y: size.height - bar.y - bar.h / 2
+            )
+            spawnBurst(at: skPoint, count: 10)
+            spawnBurst(at: CGPoint(x: skPoint.x, y: skPoint.y + 18), count: 6)
+        }
+        clearBars()
+
+        shake = 14
+        flash = 0.55
+        Haptics.blast()
+        showVirtualFloor()
+        // Drop onto the virtual catch line.
+        ballVY = 120
+        onVirtualFloor = false
+
+        nextBarY = max(nextBarY, virtualFloorY + Constants.barGap)
+        ensureBars()
+        publishSession()
+    }
+
+    private func showVirtualFloor() {
+        layoutVirtualFloor()
+        virtualFloorActive = true
+        onVirtualFloor = false
+        virtualFloorNode.fillColor = Constants.ringGold.withAlphaComponent(0.9)
+        virtualFloorNode.strokeColor = Constants.ringGold
+        virtualFloorNode.isHidden = false
+        virtualFloorNode.alpha = 0
+        virtualFloorNode.setScale(1)
+        virtualFloorNode.removeAllActions()
+        virtualFloorNode.run(SKAction.fadeAlpha(to: 1, duration: 0.12))
+        // Soft pulse while waiting for the next bar.
+        let pulse = SKAction.sequence([
+            SKAction.fadeAlpha(to: 0.55, duration: 0.45),
+            SKAction.fadeAlpha(to: 1.0, duration: 0.45)
+        ])
+        virtualFloorNode.run(SKAction.repeatForever(pulse), withKey: "virtualPulse")
+    }
+
+    private func hideVirtualFloor(animated: Bool = true) {
+        virtualFloorActive = false
+        onVirtualFloor = false
+        virtualFloorNode.removeAction(forKey: "virtualPulse")
+        if animated, !virtualFloorNode.isHidden {
+            virtualFloorNode.run(SKAction.sequence([
+                SKAction.fadeOut(withDuration: 0.15),
+                SKAction.run { [weak self] in
+                    self?.virtualFloorNode.isHidden = true
+                    self?.virtualFloorNode.alpha = 0
+                }
+            ]))
+        } else {
+            virtualFloorNode.removeAllActions()
+            virtualFloorNode.isHidden = true
+            virtualFloorNode.alpha = 0
+        }
+    }
+
+    private func leaveBar() {
+        onBar = nil
+    }
+
+    @discardableResult
+    private func tryLand(dt: CGFloat, prevBottom: CGFloat) -> UUID? {
+        if ballVY < 0 { return nil }
+        for i in bars.indices {
+            let bar = bars[i]
+            let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
+            let top = bar.y
+            if withinX,
+               prevBottom <= top + 4,
+               ballY + Constants.ballRadius >= top,
+               ballY + Constants.ballRadius <= top + 24 {
+                ballY = top - Constants.ballRadius
+                ballVY = 0
+                onBar = bars[i]
+                Haptics.land()
+                return bars[i].id
+            }
+        }
+        return nil
+    }
+
+    /// Banks pending skip points and awards land score after a safe touchdown.
+    private func commitSafeLanding(at index: Int) {
+        bankPendingSkipScore()
+        skipStreak = 0
+        if !bars[index].scored {
+            markBarCleared(at: index)
+            addLandScore()
+        }
+    }
+
+    private func bankPendingSkipScore() {
+        guard pendingSkipScore > 0 else { return }
+        // Pending already includes any 2× applied when the skip was earned.
+        score += pendingSkipScore
+        pendingSkipScore = 0
+    }
+
+    private func discardPendingSkipScore() {
+        pendingSkipScore = 0
+        skipStreak = 0
+    }
+
+    private func scoreSkippedBars(prevBottom: CGFloat, currBottom: CGFloat, landedID: UUID?) {
+        guard ballVY >= 0 else { return }
+        for i in bars.indices {
+            guard !bars[i].scored else { continue }
+            if let landedID, bars[i].id == landedID { continue }
+            let top = bars[i].y
+            // Fell through the bar's top without landing on it.
+            if prevBottom <= top + 4 && currBottom > top {
+                markBarCleared(at: i)
+                addSkipScore(barIndex: i, at: CGPoint(x: bars[i].x + bars[i].w / 2, y: bars[i].y))
+            }
+        }
+    }
+
+    private func scoreBarsPassedAbove() {
+        let ballTop = ballY - Constants.ballRadius
+        for i in bars.indices {
+            guard !bars[i].scored else { continue }
+            // Fully above the ball → never landed, counts as skipped.
+            if bars[i].y + bars[i].h < ballTop {
+                markBarCleared(at: i)
+                addSkipScore(barIndex: i, at: CGPoint(x: bars[i].x + bars[i].w / 2, y: bars[i].y))
+            }
+        }
+    }
+
+    private func markBarCleared(at index: Int) {
+        guard !bars[index].scored else { return }
+        let previousLevel = level
+        bars[index].scored = true
+        barsCleared += 1
+        if level > previousLevel {
+            spawnLevelUpPopup()
+            Haptics.start()
+            paintLevelChangeBars()
+            // Testing: guarantee a magnet pickup on every level-up.
+            spawnMagnetForTesting()
+        }
+    }
+
+    /// Next upcoming bars get blue → purple → yellow as a level-change marker.
+    private func paintLevelChangeBars() {
+        let colors = [
+            Constants.levelBarBlue,
+            Constants.levelBarPurple,
+            Constants.levelBarYellow
+        ]
+        // Bars below the ball (still rising toward it), nearest first.
+        var upcoming = bars.indices.filter { !bars[$0].scored && bars[$0].y >= ballY - 10 }
+            .sorted { bars[$0].y < bars[$1].y }
+        if upcoming.count < colors.count {
+            // Fall back to any unscored bars farther down.
+            let extra = bars.indices.filter { !bars[$0].scored && !upcoming.contains($0) }
+                .sorted { bars[$0].y < bars[$1].y }
+            upcoming.append(contentsOf: extra)
+        }
+        for (offset, color) in colors.enumerated() {
+            guard offset < upcoming.count else { break }
+            let i = upcoming[offset]
+            bars[i].tint = color
+            applyBarAppearance(&bars[i])
+        }
+    }
+
+    /// Testing helper — places a magnet on the very bottom bar after each level complete.
+    private func spawnMagnetForTesting() {
+        // Bottom of screen = highest prototype y.
+        guard let i = bars.indices.max(by: { bars[$0].y < bars[$1].y }) else { return }
+
+        // Clear any other pending magnet pickups so only the bottom one matters.
+        for j in bars.indices where j != i && bars[j].hasMagnet {
+            bars[j].hasMagnet = false
+            bars[j].magnetNode?.removeFromParent()
+            bars[j].magnetNode = nil
+        }
+
+        bars[i].hasMagnet = true
+        bars[i].magnetLocalX = giftSlotX(barWidth: bars[i].w, rings: bars[i].rings)
+        bars[i].magnetNode?.removeFromParent()
+        bars[i].magnetNode = makeMagnetNode()
+        positionBar(&bars[i])
+    }
+
+    private func addLandScore() {
+        // Land still awards points, but no floating popup.
+        let awarded = isInBonusZone ? Constants.landPoints * 2 : Constants.landPoints
+        score += awarded * scoreMul
+    }
+
+    /// Consecutive skips: 400, then +800, then +1600… Held pending until a safe land.
+    private func addSkipScore(barIndex: Int, at protoPoint: CGPoint) {
+        if magnetRemaining > 0 {
+            vacuumRingsOnBar(at: barIndex)
+        }
+        skipStreak = min(skipStreak + 1, Constants.maxSkipStreak)
+        let shift = skipStreak - 1
+        let awarded = (Constants.skipStreakBase << shift) * scoreMul
+        pendingSkipScore += awarded
+
+        // Skip is already double land — display starts at 2x, then 3x, 4x…
+        let displayMultiplier = skipStreak + 1
+        spawnSkipMultiplierPopup("\(displayMultiplier)x", streak: skipStreak, at: protoPoint)
+    }
+
+    private func spawnLevelUpPopup() {
+        let label = SKLabelNode(fontNamed: "Menlo-Bold")
+        label.text = "LEVEL \(level)"
+        label.fontSize = 22
+        label.fontColor = playfield.ink
+        label.horizontalAlignmentMode = .center
+        label.verticalAlignmentMode = .center
+        label.position = CGPoint(x: size.width / 2, y: size.height * 0.62)
+        label.zPosition = 60
+        label.alpha = 0
+        addChild(label)
+
+        let fadeIn = SKAction.fadeIn(withDuration: 0.12)
+        let hold = SKAction.wait(forDuration: 0.55)
+        let fadeOut = SKAction.fadeOut(withDuration: 0.35)
+        label.run(SKAction.sequence([fadeIn, hold, fadeOut, SKAction.removeFromParent()]))
+    }
+
+    private func spawnSkipMultiplierPopup(_ text: String, streak: Int, at protoPoint: CGPoint) {
+        let fontSize = CGFloat(42 + min(streak, 6) * 5)
+        let fill: UIColor = isInBonusZone ? playfield.green : playfield.ink
+        // Same face as the resume countdown timer (system black rounded).
+        let font = countdownStyleFont(size: fontSize)
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: fill,
+            .strokeColor: playfield.popupStroke,
+            .strokeWidth: -6 // negative = fill + thick outline
+        ]
+
+        let label = SKLabelNode()
+        label.attributedText = NSAttributedString(string: text, attributes: attrs)
+        label.horizontalAlignmentMode = .center
+        label.verticalAlignmentMode = .center
+        label.position = CGPoint(x: protoPoint.x, y: size.height - protoPoint.y + 22)
+        label.zPosition = 80
+        label.alpha = 0
+        label.setScale(0.45)
+        worldNode.addChild(label)
+
+        let popIn = SKAction.group([
+            SKAction.fadeAlpha(to: 1, duration: 0.08),
+            SKAction.scale(to: 1.28, duration: 0.1)
+        ])
+        let settle = SKAction.scale(to: 1.0, duration: 0.1)
+        let rise = SKAction.moveBy(x: 0, y: 58, duration: 0.75)
+        rise.timingMode = .easeOut
+        let fade = SKAction.fadeOut(withDuration: 0.35)
+        label.run(SKAction.sequence([
+            popIn,
+            settle,
+            SKAction.group([rise, SKAction.sequence([SKAction.wait(forDuration: 0.3), fade])]),
+            SKAction.removeFromParent()
+        ]))
+    }
+
+    /// Matches the resume countdown: `.system(size:weight:.black, design:.rounded)`.
+    private func countdownStyleFont(size: CGFloat) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: .black)
+        if let rounded = base.fontDescriptor.withDesign(.rounded) {
+            return UIFont(descriptor: rounded, size: size)
+        }
+        return base
+    }
+
+    private func ensureBars() {
+        let difficulty = min(1, elapsed / 60)
+        while nextBarY < size.height + 200 {
+            _ = makeBar(
+                y: nextBarY,
+                minW: 110 - CGFloat(difficulty) * 25,
+                maxW: 200 - CGFloat(difficulty) * 40
+            )
+            nextBarY += Constants.barGap + rand(-6, 10)
+        }
+
+        bars = bars.filter { bar in
+            if bar.y < -80 {
+                bar.node.removeFromParent()
+                bar.shadow.removeFromParent()
+                for ring in bar.rings {
+                    ring.node.removeFromParent()
+                }
+                bar.magnetNode?.removeFromParent()
+                bar.slowdownNode?.removeFromParent()
+                return false
+            }
+            return true
+        }
+
+        var lowest: CGFloat = -.infinity
+        for bar in bars where bar.y > lowest {
+            lowest = bar.y
+        }
+        if lowest > -.infinity {
+            nextBarY = max(nextBarY, lowest + Constants.barGap)
+        }
+    }
+
+    private func kill() {
+        guard gameState == .play else { return }
+        gameState = .dead
+        deadTimer = 0
+        shake = 12
+        flash = 0.45
+        onBar = nil
+        moveLeft = false
+        moveRight = false
+        // Skips that never landed safely do not count toward game over score.
+        discardPendingSkipScore()
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        hideVirtualFloor(animated: false)
+        spawnBurst(at: CGPoint(x: ballX, y: size.height - ballY), count: 24)
+        Haptics.death()
+
+        // Bank rings now so they can fund a continue; score waits until they leave game over.
+        runNeedsFinalize = true
+        let unbanked = ringsCollected - ringsBanked
+        let ringsToBank = max(0, unbanked)
+        if ringsToBank > 0 {
+            ringsBanked = ringsCollected
+        }
+        Task { @MainActor in
+            if ringsToBank > 0 {
+                LocalLeaderboard.shared.recordRings(ringsToBank)
+            }
+            self.publishSession()
+        }
+    }
+
+    private func bankUnbankedRings() {
+        let delta = ringsCollected - ringsBanked
+        guard delta > 0 else { return }
+        ringsBanked = ringsCollected
+        Task { @MainActor in
+            LocalLeaderboard.shared.recordRings(delta)
+        }
+    }
+
+    private func finalizeRunIfNeeded() {
+        guard runNeedsFinalize else { return }
+        runNeedsFinalize = false
+        bankUnbankedRings()
+
+        let finalScore = score
+        let finalLevel = level
+        let survived = Int(floor(elapsed))
+        Task { @MainActor in
+            LocalLeaderboard.shared.submit(score: finalScore, level: finalLevel)
+            GameCenterManager.shared.submitScore(finalScore)
+            GameCenterManager.shared.reportSurvivalAchievements(seconds: survived)
+        }
+    }
+
+    private func spawnBurst(at point: CGPoint, count: Int) {
+        for _ in 0..<count {
+            let particle = SKShapeNode(rectOf: CGSize(width: 2, height: 2))
+            particle.fillColor = playfield.ink
+            particle.strokeColor = .clear
+            particle.position = point
+            particle.zPosition = 20
+            worldNode.addChild(particle)
+
+            let angle = CGFloat.random(in: 0...(2 * .pi))
+            let speed = CGFloat.random(in: 40...180)
+            let dx = cos(angle) * speed
+            let dy = sin(angle) * speed
+            let life = TimeInterval.random(in: 0.2...0.5)
+
+            // Convert velocity: prototype y down → SK y up so invert dy for motion in world space
+            let move = SKAction.moveBy(x: dx * CGFloat(life), y: -dy * CGFloat(life), duration: life)
+            let fade = SKAction.fadeOut(withDuration: life)
+            particle.run(SKAction.sequence([
+                SKAction.group([move, fade]),
+                SKAction.removeFromParent()
+            ]))
+        }
+    }
+
+    private func publishSession() {
+        guard let session else { return }
+        let danger = gameState == .play && (ballY - Constants.ballRadius) < size.height * 0.28
+        let hint = gameState == .play
+        let publishedState = gameState
+        let publishedElapsed = elapsed
+        let publishedScore = score
+        let publishedLevel = level
+        let publishedBars = barsCleared
+        let publishedRings = ringsCollected
+        let publishedBlast = blastCharge
+        let publishedBlastCapacity = blastCapacity
+        let publishedMagnet = magnetRemaining
+        let publishedSlowdown = slowdownRemaining
+        let publishedDoubleMode = doubleSpeedMode
+        let publishedCountdown = countdownRemaining
+        let publishedCanContinue = gameState == .dead
+            && LocalLeaderboard.shared.totalRings >= Constants.resumeRingCost
+        Task { @MainActor in
+            session.state = publishedState
+            session.elapsed = publishedElapsed
+            session.score = publishedScore
+            session.finalScore = publishedScore
+            session.level = publishedLevel
+            session.barsCleared = publishedBars
+            session.rings = publishedRings
+            session.blastCharge = publishedBlast
+            session.blastCapacity = publishedBlastCapacity
+            session.magnetRemaining = publishedMagnet
+            session.magnetDuration = Constants.magnetDuration
+            session.slowdownRemaining = publishedSlowdown
+            session.slowdownDuration = Constants.slowdownDuration
+            session.doubleSpeedMode = publishedDoubleMode
+            session.canContinueFromDeath = publishedCanContinue
+            session.resumeRingCost = Constants.resumeRingCost
+            session.dangerHot = danger
+            session.showControlsHint = hint
+            session.countdownRemaining = publishedCountdown
+        }
+    }
+
+    // MARK: - Input (driven from SwiftUI hold zones — more reliable than SK edge touches)
+
+    func setMove(left: Bool, right: Bool) {
+        moveLeft = left
+        moveRight = right
+    }
+
+    // Menus are handled in SwiftUI — SpriteKit ignores taps outside play.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+}

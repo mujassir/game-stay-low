@@ -1,0 +1,5 @@
+bgm_stay_low.m4a
+-----------------
+Original background music synthesized for Stay Low.
+Created for this project; released as CC0 1.0 (public domain).
+No third-party samples or copyrighted material.
