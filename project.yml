@@ -42,6 +42,8 @@ targets:
         INFOPLIST_KEY_CFBundleName: Stay Low
         INFOPLIST_KEY_UIStatusBarHidden: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        # Uses only exempt / OS encryption (e.g. HTTPS via system APIs) — skips App Store Connect export questionnaire.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: false
         CODE_SIGN_ENTITLEMENTS: StayLow/StayLow.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
