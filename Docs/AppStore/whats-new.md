@@ -14,7 +14,8 @@ A fresh look and a lot more to play for.
 • New Burst, 2× and pause buttons, and a new Burst effect
 • New Game Over screen, with safer buttons and a Resume button that shows rings and gems
 • Redrawn How to Play
-• New music in menus and in play, and a game over sound (turn music on in Settings)
+• Music in menus and in play, with sounds for Burst and game over (turn music on in Settings)
+• Quick left and right touches now respond right away
 • Game Center is now in Settings
 ```
 
@@ -29,8 +30,9 @@ A fresh look and a lot more to play for.
 • Missions: claim a reward
 • Forge: turn 1,000 rings into gems
 • Game Center (in Settings): does the leaderboard show your longest time in seconds?
-• Music (Settings): one track in menus, pause and Game Over, another while playing, and a trumpet when you die
+• Music (Settings): one track in menus, pause and Game Over, another while playing that speeds up every two levels, a Burst sound, and different sounds for dying at the top and the bottom
+• Touch left and right quickly with both thumbs: does the ball always follow the newest touch?
 • Small iPhones and dark appearance: anything cut off or hard to read?
 ```
 
-How to Play changes and the new music are not in build 2. They need build 3.
+Everything above is in build 3.

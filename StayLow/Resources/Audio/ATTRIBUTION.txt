@@ -1,6 +1,6 @@
 bgm_game.m4a
 ------------
-"EuropaIce" by Cosmo Myzrail Gorynych (CoMiGo), from CoMiGo's Short Music Loops.
+"OrientalParty" by Cosmo Myzrail Gorynych (CoMiGo), from CoMiGo's Short Music Loops.
 https://comigo.itch.io/music-loops
 CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from WAV to AAC.
 
@@ -9,6 +9,18 @@ sfx_death.m4a
 "Game Over Trumpet SFX" by 0new4y.
 https://opengameart.org/content/game-over-trumpet-sfx
 CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from WAV to AAC.
+
+sfx_death_bottom.m4a
+--------------------
+"Game Over sound, old school" by den_yes.
+https://opengameart.org/content/game-over-soundold-school
+CC0 1.0 (public domain); commercial use allowed, credit not required. Raised 3 dB and converted from WAV to AAC.
+
+sfx_burst.m4a
+-------------
+"Power-Up Sound Effects" (version 1) by Spring Spring.
+https://opengameart.org/content/power-up-sound-effects
+CC0 1.0 (public domain); commercial use allowed, credit not required. Trimmed to 1.6 s and converted from OGG to AAC.
 
 bgm_stay_low.m4a (earlier game track, no longer in the app)
 -----------------------------------------------------------

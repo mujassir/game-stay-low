@@ -1,6 +1,6 @@
 # App Store metadata: Stay Low 1.1.0
 
-For 1.1.0. Build 2 was uploaded to TestFlight on December 2, 2026. The text for build 3 is in [metadata-build3.md](metadata-build3.md).
+For 1.1.0 (3), uploaded to TestFlight on December 2, 2026. The text for 1.0.0 (3) is in [metadata-build3.md](metadata-build3.md).
 
 Every claim matches the code in this repo. No other apps' names or trademarks (Guideline 2.3.7).
 

@@ -1,11 +1,10 @@
 # App Review notes: Stay Low 1.1.0
 
-For 1.1.0. Build 2 was uploaded to TestFlight on December 2, 2026. The text for build 3 is in [review-notes-build3.md](review-notes-build3.md).
+For 1.1.0 (3), uploaded to TestFlight on December 2, 2026. The text for 1.0.0 (3) is in [review-notes-build3.md](review-notes-build3.md).
 
 **Before using this text:**
 - Section 4 says the leaderboard is the longest survival time. The code now sends seconds; confirm the board shows a correct time on a real device.
 - Section 1 describes a recording that still has to be made (shot list in [review-readiness.md](review-readiness.md)). Make it match what you record.
-- Build 2's tutorial still says Magnet starts at level 5. Use a build with the new How to Play.
 
 Paste the text below into App Store Connect → version page → App Review Information → Notes (plain text, under 4,000 characters).
 
@@ -37,7 +36,7 @@ The only external service is Apple Game Center (GameKit), used for an optional l
 None. The app works the same in every region where it is available. The interface is in English.
 
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
-Not a regulated industry. Music is off by default and can be turned on in Settings. The two tracks and the death sound are third-party, released under CC0 1.0 (public domain), which allows commercial use: "Sketchbook 2024-09-18" (menus) by Abstraction (Tallbeard Studios), https://tallbeard.itch.io/music-loop-bundle; "EuropaIce" (in play) by Cosmo Myzrail Gorynych (CoMiGo), https://comigo.itch.io/music-loops; "Game Over Trumpet SFX" by 0new4y, https://opengameart.org/content/game-over-trumpet-sfx. There is no other third-party content. All graphics are drawn in code or made for the app.
+Not a regulated industry. Music is off by default and can be turned on in Settings. All music and sounds are third-party, released under CC0 1.0 (public domain), which allows commercial use: "Sketchbook 2024-09-18" (menus) by Abstraction (Tallbeard Studios), https://tallbeard.itch.io/music-loop-bundle; "OrientalParty" (in play) by Cosmo Myzrail Gorynych (CoMiGo), https://comigo.itch.io/music-loops; and from opengameart.org, "Power-Up Sound Effects" by Spring Spring (Burst), "Game Over Trumpet SFX" by 0new4y and "Game Over sound, old school" by den_yes (end of a round). There is no other third-party content. All graphics are drawn in code or made for the app.
 
 Permissions: none. Stay Low does not request camera, microphone, photos, location, contacts, tracking or notifications.
 Privacy policy: https://mujassir.com/staylow/privacy/

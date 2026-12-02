@@ -1,8 +1,8 @@
 # Stay Low: Game Center challenge ideas
 
-Written December 2, 2026 from build 3 and Apple's docs; checked again the same day against the code of 1.1.0 (1). This is a proposal: no Game Center challenge is built or created in App Store Connect.
+Written December 2, 2026 from 1.0.0 (3) and Apple's docs; the game facts were checked again the same day against the code of 1.1.0 (3). This is a proposal: no Game Center challenge is built or created in App Store Connect.
 
-The in-app Daily / Weekly / Overall goals are now called **Missions** (`StayLow/Game/Challenges.swift`) so they aren't confused with Game Center challenges. Missions run on the device, pay rings or gems, and don't use Game Center, so they need no Game Center setup or review submission. Full mission goals and rewards: [missions.md](../missions.md). Boards and fixes are in [leaderboard-ideas.md](leaderboard-ideas.md).
+The in-app Daily / Weekly / Overall goals are now called **Missions** (`StayLow/Game/Challenges.swift`) so they aren't confused with Game Center challenges. Missions run on the device, pay rings or gems, and don't use Game Center, so they need no Game Center setup or review submission. They already reward reaching levels, collecting rings, playing time and rounds, so the challenges below are best kept to single-game contests between friends. Full mission goals and rewards: [missions.md](../missions.md). Boards and fixes are in [leaderboard-ideas.md](leaderboard-ideas.md).
 
 ## How challenges work
 
@@ -22,7 +22,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 |---|---|---|---|---|
 | 1 | High Score Duel | Final points | Score more than your friends in one game. | Ready: `score` |
 | 2 | Ring Rush | Rings picked up | Grab the most rings in one game. | Ready: `ringsCollected` |
-| 3 | Last Ball Standing | Seconds survived | Stay off the top the longest. | Ready: `elapsed` |
+| 3 | Last Ball Standing | Seconds survived | Survive the longest: don't touch the top or fall off the bottom. | Ready: `elapsed` |
 | 4 | Bar Hopper | Bars landed on or skipped | Pass the most bars in one game. | Counter (`barsCleared` no longer counts Burst bars, but it does count bars dodged without a safe landing) |
 | 5 | Skip Master | Skips banked by a landing | Skip the most bars and land safely. | Counters |
 
@@ -33,7 +33,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 | 6 | Biggest Drop | Skip points banked in one landing | Bank the biggest combo in a single landing. | Counter at landing |
 | 7 | Combo King | Landings that bank a 6× combo | Land the most 6× combos. | Counter |
 | 8 | Chain Leap | Bars skipped in one drop | Skip the most bars in one drop, then land. | Counter (`skipStreak` stops at 5) |
-| 9 | Green Machine | Landings in the lower half | Make the most landings in the green zone. | Counter (`isInBonusZone`) |
+| 9 | Green Machine | Landings in the lower half | Make the most landings in the green zone. | Counter (`isInBonusZone`, the lower half) |
 | 10 | Smooth Rider | Landings in a row with no skip | Land on bar after bar without skipping one. | Counter |
 
 ### Power-ups
@@ -52,7 +52,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 |---|---|---|---|---|
 | 16 | 60-Second Sprint | Banked points at 60 seconds of play | Score the most in your first 60 seconds. | Snapshot at `elapsed` = 60 |
 | 17 | Ring Sprint | Rings at 60 seconds of play | Grab the most rings in your first 60 seconds. | Snapshot |
-| 18 | One Life | Points up to the first top-out | Set a high score without Resume. | Snapshot at first death |
+| 18 | One Life | Points up to the first death, top or bottom | Set a high score without Resume. | Snapshot at first death, in `kill(atBottom:)` |
 | 19 | Red Line | Seconds in the top quarter of the screen | Spend the longest near the red line. | Counter (`ballZone` = `.topRed`) |
 | 20 | Race to Level 5 | Seconds to reach level 5, lowest wins | Reach level 5 the fastest. | Snapshot; submit only if reached |
 
@@ -70,13 +70,14 @@ Next: 18, 6, 9, 11 and 4. The Burst and magnet points that held back 5, 7, 14 an
 
 ## Settle first
 
-- **Survival value (fixed, not in build 3).** The survival leaderboard now receives seconds. Remove any points entries left from older builds before #3.
-- **Burst farming (fixed).** A bar dodged on the gold catch line is worth a flat 100 with no combo, and Burst now puts the ball on the next bar instead of the catch line.
+- **Survival value (fixed since 1.1.0 (1)).** The survival leaderboard now receives seconds. Remove any points entries left from older builds before #3.
+- **Burst farming (fixed).** Burst now puts the ball on the next bar, and the gold catch line is never shown any more (`showVirtualFloor()` has no caller).
 - **Burst points (open).** Burst scores every bar in play, including bars below the screen, so it can pay a lot at the start of a run. This affects 1 and 16.
 - **Magnet (settled).** The level-up magnet is now a game rule: one on every second level-up (levels 3, 5, 7…). It counts for 2 and 14.
 - **Burst and levels (fixed).** Burst-cleared bars no longer count toward levels, so #20 is fair.
 - **Resume.** A player's first 5 resumes ever cost 250 rings, the next 2 cost 5 gems each, and later ones 10 gems; the 250 and 10 double with each resume in the same run. There is still no limit, so players with a big bank get more tries. Consider One Life (#18) as the fair version.
-- **When to submit (mostly fixed).** Apple says to submit the latest score of each attempt when gameplay ends, after any revive decision. Today's submit on leaving Game Over fits that. Quitting from Pause now records the run, and a run lost to an app kill is sent at the next launch. Send each attempt once: submitting at death and again after Resume could count as two attempts.
+- **When to submit (mostly fixed).** Apple says to submit the latest score of each attempt when gameplay ends, after any revive decision. Today's submit on leaving Game Over fits that. Quitting from Pause now records the run, and a run lost to an app kill on Pause or Game Over is sent at the next launch. That saved run holds only score, level and seconds, so add any new value to it. Send each attempt once: submitting at death and again after Resume could count as two attempts.
+- **Overlapping touches (fixed in 1.1.0 (3)).** A second finger now steers right away. Use a build with this fix as the minimum game version, so everyone competes with the same controls.
 - **Best score per attempt.** Apple wants each attempt's latest score. Don't filter to personal bests in code. The offline store keeps only the best pending value, so check how late scores behave in challenges.
 
 ## App Store Connect setup
@@ -102,7 +103,8 @@ Apple allows alphanumerics, spaces and periods in challenge IDs, so these use pe
 
 - The challenge APIs need iOS 26; the app supports iOS 17. Guard new calls with `if #available(iOS 26, *)`.
 - The core adoption need is an active leaderboard. An in-app button is optional: `GKAccessPoint.shared.triggerForPlayTogether()` opens the system challenge list, and `trigger(challengeDefinitionID:)` opens one challenge.
-- New counters reset in `resetGame()` and survive Resume, except #18.
+- New counters reset in `resetGame()` and survive Resume, except #18. Submit them from `finalizeRunIfNeeded()`.
+- A mission counter is not a challenge score: `pendingPlay` is cleared every 2 seconds of play, so one-game counts need their own variable.
 - Update `review-notes.md`, `metadata.md` and the readiness doc before submitting.
 
 ## Sources
