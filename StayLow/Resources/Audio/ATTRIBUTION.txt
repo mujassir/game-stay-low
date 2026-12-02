@@ -1,8 +1,8 @@
-bgm_game.m4a
-------------
-"OrientalParty" by Cosmo Myzrail Gorynych (CoMiGo), from CoMiGo's Short Music Loops.
-https://comigo.itch.io/music-loops
-CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from WAV to AAC.
+sfx_pickup.m4a
+--------------
+"Secret Coin" by Aeva.
+https://opengameart.org/content/secret-coin
+CC0 1.0 (public domain); commercial use allowed, credit not required. Trimmed to 0.7 s, lowered 10 dB and converted from FLAC to AAC.
 
 sfx_death.m4a
 -------------

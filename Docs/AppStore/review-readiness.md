@@ -1,10 +1,10 @@
-# App Review readiness: Stay Low 1.1.0 (3)
+# App Review readiness: Stay Low 1.1.0 (4)
 
-Checked on December 2, 2026 against the App Review Guidelines, the code, the archived build and the website. The full audit was on build 2; for build 3 only its changes (music, sounds, touch handling, How to Play) and the archive's settings were checked. The report for build 3 of 1.0.0 is in [review-readiness-build3.md](review-readiness-build3.md).
+Updated December 3, 2026 for build 4. Checked on December 2, 2026 against the App Review Guidelines, the code, the archived build and the website. The full audit was on build 2; for build 3 only its changes (music, sounds, touch handling, How to Play) and the archive's settings were checked. For build 4 the text was matched to the code; the guidelines, website and App Store Connect were not checked again. The report for build 3 of 1.0.0 is in [review-readiness-build3.md](review-readiness-build3.md).
 
 **Verdict: not ready to submit yet.** The code side is clean. Still needed: screenshots, a recording, website text, the iPad decision and a check of App Store Connect.
 
-**Not checked:** App Store Connect. It asked for sign-in. Rows marked *last seen* come from the 1.0.0 (3) report. Processing of the 1.1.0 (3) upload is also unchecked.
+**Not checked:** App Store Connect. It asked for sign-in. Rows marked *last seen* come from the 1.0.0 (3) report. Processing of the 1.1.0 (4) upload is also unchecked.
 
 ## Checklist
 
@@ -18,11 +18,11 @@ Checked on December 2, 2026 against the App Review Guidelines, the code, the arc
 | Release build hygiene | ITMS-91306 | OK. Metal debug info off in Release; Game Center is the only entitlement. |
 | Placeholder content | 2.1, 2.3 | OK. None found. |
 | Review notes numbers | 2.1 | OK. Resume, Forge and daily gift match the code. |
-| How to Play | 2.3.1 | **Fixed in build 3.** Redrawn; Magnet said "from level 5", now level 3. |
-| Build | — | **Uploaded.** 1.1.0 (3). Check that processing finished and attach it. |
+| How to Play | 2.3.1 | **Fixed in build 3.** Redrawn; Magnet said "from level 5", now level 3. Build 4 adds the saw, the new combos and the new Magnet. |
+| Build | — | **Uploaded.** 1.1.0 (4). Check that processing finished and attach it. |
 | iPad | 2.1, 2.3.3 | **To do (you).** The archive supports iPhone and iPad, though the project means iPhone only (`project.yml` sets it at project level; the target default overrides it). Either set the target to iPhone only or test on iPad and supply iPad 13" screenshots. If an approved version already supports iPad, Apple may not allow dropping it. |
-| iPhone screenshots | 2.3.3 | **To do.** 1206 × 2622. The old ones show the old design. |
-| iPad 13" screenshots | 2.3.3 | **To do** if iPad stays. 2064 × 2752. |
+| iPhone screenshots | 2.3.3 | **To do.** 1206 × 2622. The ones in the repo show build 3, without the saw and the new combo label. |
+| iPad 13" screenshots | 2.3.3 | **To do** if iPad stays. 2064 × 2752. The ones in the repo show build 3. |
 | Screen recording | 2.1 | **To do (you).** Shot list below. The attached one shows the old build. |
 | Review notes | 2.1 | **Updated** in [review-notes.md](review-notes.md). Section 1 describes the recording still to be made. |
 | Description, keywords | 2.3.1, 2.3.7 | **Updated** in [metadata.md](metadata.md). No third-party names. |
@@ -38,7 +38,8 @@ Checked on December 2, 2026 against the App Review Guidelines, the code, the arc
 
 ## Website text to update
 
-- Magnet is from level 3, not level 5.
+- Magnet is from level 3, not level 5, and pulls in all rings above the ball.
+- Add the saw at the bottom, the new combos and the Sweep.
 - Burst pulses when full; it does not blink.
 - Resume: 250 rings for the first 5 resumes, then 5 gems for 2, then 10 gems. The 250 and 10 double within a round.
 - Daily gift is a 7-day streak, 250 to 1,250 rings.
@@ -52,7 +53,8 @@ Checked on December 2, 2026 against the App Review Guidelines, the code, the arc
 - Smaller iPhones: How to Play page 5 with the welcome bonus, and Forge
 - iPad, if it stays
 - Reduce Motion, and a partly filled Burst meter
-- Music and sounds by ear, and quick overlapping left and right touches
+- Build 4: the saw, combos, a Magnet picked up in play, and the magnet ball in the red zone
+- Music, pickup sound and volume sliders by ear, and quick overlapping left and right touches
 - Tinted and dark icons on the Home Screen
 
 ## Screen recording: what to record
@@ -68,7 +70,7 @@ Checked on December 2, 2026 against the App Review Guidelines, the code, the arc
 ## Steps, in order
 
 1. Decide on iPad.
-2. Test build 3 on a device.
+2. Test build 4 on a device.
 3. Take the screenshots and the recording.
 4. Update the website.
 5. In App Store Connect: set the version to 1.1.0, attach the build, paste the metadata and review notes, replace the screenshots and recording, and check the *last seen* rows.

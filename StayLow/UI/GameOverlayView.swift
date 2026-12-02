@@ -111,15 +111,11 @@ struct GameOverlayView: View {
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
                     case .dead:
-                        gameOverMenu
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 28)
-                            .frame(maxWidth: .infinity)
-                            .background { gameOverPanelBackground }
-                            .scaleEffect(gameOverShows(.panel) ? 1 : 0.8)
-                            .offset(y: gameOverShows(.panel) ? -40 : 60)
-                            .opacity(gameOverShows(.panel) ? 1 : 0)
-                            .allowsHitTesting(gameOverShows(.panel))
+                        // A little above the middle, or centered on short screens.
+                        ViewThatFits(in: .vertical) {
+                            gameOverPanel.padding(.bottom, 80)
+                            gameOverPanel
+                        }
                     default:
                         EmptyView()
                     }
@@ -618,6 +614,12 @@ struct GameOverlayView: View {
                     title: "Music",
                     isOn: $settings.musicEnabled
                 )
+                if settings.musicEnabled {
+                    SettingsVolumeRow(title: "Background music", volume: $settings.musicVolume)
+                    SettingsVolumeRow(title: "Pickup music", volume: $settings.pickupVolume) {
+                        SoundManager.shared.playPickup()
+                    }
+                }
                 SettingsToggleRow(
                     title: "Haptics",
                     isOn: $settings.hapticsEnabled
@@ -724,6 +726,29 @@ struct GameOverlayView: View {
         }
     }
 
+    /// How the score compares with the best one, when it is close or better. The run
+    /// itself is only recorded on leaving Game Over.
+    private var chaseText: String? {
+        let best = leaderboard.bestScore
+        let score = session.finalScore
+        guard best > 0, score * 5 >= best * 4 else { return nil }
+        if score > best { return "New best!" }
+        if score == best { return "You matched your best" }
+        return "\((best - score).formatted()) to beat your best"
+    }
+
+    private var gameOverPanel: some View {
+        gameOverMenu
+            .padding(.horizontal, 22)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+            .background { gameOverPanelBackground }
+            .scaleEffect(gameOverShows(.panel) ? 1 : 0.8)
+            .offset(y: gameOverShows(.panel) ? 0 : 100)
+            .opacity(gameOverShows(.panel) ? 1 : 0)
+            .allowsHitTesting(gameOverShows(.panel))
+    }
+
     private var gameOverMenu: some View {
         VStack(spacing: 16) {
             GameTitle(
@@ -746,6 +771,15 @@ struct GameOverlayView: View {
                     .foregroundStyle(game.text)
                     .minimumScaleFactor(0.4)
                     .lineLimit(1)
+                if let chase = chaseText {
+                    Text(chase)
+                        .font(.gameLabel(14))
+                        .monospacedDigit()
+                        .foregroundStyle(game.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .opacity(gameOverShows(.results) ? 1 : 0)
+                }
             }
 
             HStack(spacing: 8) {
@@ -1046,6 +1080,43 @@ private struct SettingsToggleRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct SettingsVolumeRow: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    @Binding var volume: Double
+    /// Called when the slider is let go, to play a sample.
+    var onRelease: () -> Void = {}
+
+    private var percent: Int { Int((volume * 100).rounded()) }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.gameLabel(12))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                Spacer()
+                Text("\(percent)%")
+                    .font(.gameLabel(12))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(theme.controlLabel)
+            .accessibilityHidden(true)
+
+            Slider(value: $volume, in: 0...1, step: 0.05) { editing in
+                if !editing { onRelease() }
+            }
+            .tint(theme.controlTint)
+            .accessibilityLabel(title)
+            .accessibilityValue("\(percent)%")
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 4)
     }
 }
 

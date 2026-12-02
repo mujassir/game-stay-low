@@ -43,7 +43,7 @@ Claiming every daily and weekly mission pays 44 gems a week. The first forge eac
 ### 2. Looks
 - Ball trails, burst effects, bar styles, menu themes and app icons.
 - Scenario: a player who never resumes wants the comet trail, is 12 gems short, and plays today's missions.
-- The ball's color shows how close it is to the top, so offer trails and patterns, not ball colors. Blue, purple and yellow bars already mark a new level, so bar styles must stay distinct from them.
+- The ball's color shows how close it is to the top, so offer trails and patterns, not ball colors.
 
 ### 3. Head start
 - Start at level 5 for 5 gems or level 10 for 12, only up to half the player's best level.

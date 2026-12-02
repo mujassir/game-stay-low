@@ -37,6 +37,21 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// 0…1, scales the background music.
+    @Published var musicVolume: Double {
+        didSet {
+            UserDefaults.standard.set(musicVolume, forKey: Keys.musicVolume)
+            SoundManager.shared.applyMusicVolume()
+        }
+    }
+
+    /// 0…1, scales the pickup sound.
+    @Published var pickupVolume: Double {
+        didSet {
+            UserDefaults.standard.set(pickupVolume, forKey: Keys.pickupVolume)
+        }
+    }
+
     @Published var hapticsEnabled: Bool {
         didSet {
             UserDefaults.standard.set(hapticsEnabled, forKey: Keys.haptics)
@@ -59,6 +74,8 @@ final class AppSettings: ObservableObject {
     private enum Keys {
         // Bumped key so existing installs pick up the new default (music off).
         static let music = "settings.musicEnabled.v2"
+        static let musicVolume = "settings.musicVolume.v1"
+        static let pickupVolume = "settings.pickupVolume.v1"
         static let haptics = "settings.hapticsEnabled"
         static let appearance = "settings.appearance"
         static let tutorialSeen = "onboarding.tutorialSeen.v1"
@@ -71,6 +88,8 @@ final class AppSettings: ObservableObject {
         } else {
             musicEnabled = defaults.bool(forKey: Keys.music)
         }
+        musicVolume = defaults.object(forKey: Keys.musicVolume) as? Double ?? 0.5
+        pickupVolume = defaults.object(forKey: Keys.pickupVolume) as? Double ?? 0.5
         if defaults.object(forKey: Keys.haptics) == nil {
             hapticsEnabled = true
         } else {

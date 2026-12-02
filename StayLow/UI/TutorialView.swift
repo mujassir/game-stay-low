@@ -112,7 +112,7 @@ private struct TutorialPage {
     static let all: [TutorialPage] = [
         TutorialPage(
             title: "Stay low",
-            body: "Bars rise forever and carry you up with them. Touch the red line at the top and it’s game over.",
+            body: "Bars rise forever and carry you up with them. Touch the red line at the top or the saw at the bottom and it’s game over.",
             art: .rise
         ),
         TutorialPage(
@@ -127,7 +127,7 @@ private struct TutorialPage {
         ),
         TutorialPage(
             title: "Rings and combos",
-            body: "Rings on bars are +25 each. Fall past several bars at once for a 2× to 6× combo. It only counts if you land safely.",
+            body: "Rings are +25 each, and +100 for all 3 or 4 on a bar. Fall past several bars for a combo, double from the lower half. Land safely to keep it.",
             art: .rings
         ),
         TutorialPage(
@@ -341,6 +341,9 @@ private struct ScoreTag: View {
 }
 
 private struct RiseArt: View {
+    // Drawn once. Its lower edge sits under the frame.
+    private static let saw = SawStyle.stripImage(width: 260, height: 28)
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lift = false
 
@@ -349,9 +352,9 @@ private struct RiseArt: View {
             ZStack {
                 Group {
                     Bar(color: c.ink, width: 80, strength: 0.35).at(64, 82)
-                    Bar(color: c.ink, width: 86, strength: 0.6).at(188, 122)
-                    Bar(color: c.ink, width: 112).at(100, 166)
-                    Ball(tint: BallTint.orange).at(100, 148)
+                    Bar(color: c.ink, width: 86, strength: 0.6).at(188, 118)
+                    Bar(color: c.ink, width: 112).at(100, 156)
+                    Ball(tint: BallTint.orange).at(100, 138)
                 }
                 .offset(y: lift ? -16 : 0)
                 .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: lift)
@@ -370,6 +373,9 @@ private struct RiseArt: View {
                     .padding(.vertical, 4)
                     .background { Capsule().fill(c.danger) }
                     .at(130, 27)
+
+                Image(uiImage: Self.saw)
+                    .at(130, 176)
             }
         }
         .onAppear {
@@ -500,11 +506,9 @@ private struct RingsArt: View {
                 Bar(color: c.ink, width: 74, strength: 0.35).at(202, 58)
                 Bar(color: c.ink, width: 74, strength: 0.35).at(58, 92)
                 Bar(color: c.ink, width: 74, strength: 0.35).at(202, 126)
-                ScoreTag(text: "2×", color: c.green, size: 15).at(202, 38)
-                ScoreTag(text: "3×", color: c.green, size: 18).at(58, 70)
-                ScoreTag(text: "4×", color: c.green, size: 22).at(202, 102)
 
-                FallStreaks(color: c.ink.opacity(0.25)).at(130, 116)
+                FallStreaks(color: c.ink.opacity(0.25)).at(130, 70)
+                ScoreTag(text: "3x Combo", color: c.green, size: 16).at(130, 110)
                 Bar(color: c.ink, width: 170).at(130, 168)
                 Ball(tint: BallTint.green).at(130, 150)
                 ForEach(0..<2, id: \.self) { i in
@@ -565,7 +569,7 @@ private struct PowerUpsArt: View {
             GridRow {
                 PowerUpTile(
                     title: "Magnet",
-                    detail: "Bars you skip give up their rings.",
+                    detail: "Pulls in all rings above the ball.",
                     tag: "From level 3",
                     tint: Color(uiColor: MagnetStyle.red),
                     edge: Color(red: 0.62, green: 0.08, blue: 0.10),

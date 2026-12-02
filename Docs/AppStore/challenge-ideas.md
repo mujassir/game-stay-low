@@ -22,7 +22,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 |---|---|---|---|---|
 | 1 | High Score Duel | Final points | Score more than your friends in one game. | Ready: `score` |
 | 2 | Ring Rush | Rings picked up | Grab the most rings in one game. | Ready: `ringsCollected` |
-| 3 | Last Ball Standing | Seconds survived | Survive the longest: don't touch the top or fall off the bottom. | Ready: `elapsed` |
+| 3 | Last Ball Standing | Seconds survived | Survive the longest: don't touch the top or the saw at the bottom. | Ready: `elapsed` |
 | 4 | Bar Hopper | Bars landed on or skipped | Pass the most bars in one game. | Counter (`barsCleared` no longer counts Burst bars, but it does count bars dodged without a safe landing) |
 | 5 | Skip Master | Skips banked by a landing | Skip the most bars and land safely. | Counters |
 
@@ -32,7 +32,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 |---|---|---|---|---|
 | 6 | Biggest Drop | Skip points banked in one landing | Bank the biggest combo in a single landing. | Counter at landing |
 | 7 | Combo King | Landings that bank a 6× combo | Land the most 6× combos. | Counter |
-| 8 | Chain Leap | Bars skipped in one drop | Skip the most bars in one drop, then land. | Counter (`skipStreak` stops at 5) |
+| 8 | Chain Leap | Bars skipped in one drop | Skip the most bars in one drop, then land. | Counter (`skipStreak` counts every bar; it resets on landing) |
 | 9 | Green Machine | Landings in the lower half | Make the most landings in the green zone. | Counter (`isInBonusZone`, the lower half) |
 | 10 | Smooth Rider | Landings in a row with no skip | Land on bar after bar without skipping one. | Counter |
 
@@ -43,7 +43,7 @@ All scores are for one game, and higher wins except #20. "Counter" means new tra
 | 11 | Double Trouble | Points earned while 2× is active | Score the most points with 2× on. | Counter |
 | 12 | Fast Lane | Seconds with 2× active | Survive the longest at double speed. | Counter |
 | 13 | Burst Boss | Bursts used | Set off the most Bursts in one game. | Counter (`blastUses` stops at 2) |
-| 14 | Magnet Haul | Rings pulled in by Magnet | Pull in the most rings with Magnet. | Counter in `vacuumRingsOnBar` |
+| 14 | Magnet Haul | Rings pulled in by Magnet | Pull in the most rings with Magnet. | Counter in `vacuumRingsOnBar` (since 1.1.0 (4) it also takes rings from bars already passed) |
 | 15 | Bare Hands | Points with no Burst, 2×, Magnet or Slowdown used | Set a high score with no power-ups. | Flag; submit only clean runs |
 
 ### Sprints and nerve

@@ -18,23 +18,24 @@ final class GameScene: SKScene {
         static let ringGold = SKColor(red: 1.0, green: 0.84, blue: 0.18, alpha: 1)
         /// Max collectible rings that can sit on one bar.
         static let maxRingsPerBar = 4
-        /// First skip in a streak; each next consecutive skip doubles (400, 800, 1600, 3200…).
-        static let skipStreakBase = 400
+        /// Points for each bar skipped in one drop; the last value repeats.
+        static let skipPoints = [200, 300, 400, 500]
+        /// Drops started in the lower half pay double.
+        static let lowerSkipMul = 2
+        /// Touching every ring of a bar that has at least this many.
+        static let sweepPoints = 100
+        static let sweepMinRings = 3
         static let barsPerLevel = 20
-        /// Streak 1 → 2x … streak 5 → 6x (display = streak + 1).
-        static let maxSkipStreak = 5
         /// Burst fill costs escalate: 50 → 100 → 150 (cap).
         static let blastCapacities = [50, 100, 150]
+        /// Saw along the bottom edge; touching it ends the run.
+        static let sawHeight: CGFloat = 28
         /// A little above the bottom edge — temporary catch platform after a blast.
         static let virtualFloorInset: CGFloat = 52
         static let magnetDuration: TimeInterval = 10
         static let magnetMinLevel = 5
         static let magnetSpawnChance: CGFloat = 0.10
         static let levelUpsPerMagnet = 2
-        /// Keep magnet low over the bar so landing on that bar can pick it up.
-        static let magnetHover: CGFloat = 18
-        /// When rings share the bar, lift the magnet above them.
-        static let magnetHoverAboveRings: CGFloat = 48
         static let magnetSize: CGFloat = 22
         /// Min horizontal gap between magnet center and any ring center.
         static let magnetRingClearance: CGFloat = 28
@@ -55,10 +56,6 @@ final class GameScene: SKScene {
         static let gemSpawnChance: CGFloat = 0.05
         static let gemSize: CGFloat = 22
         static let gemRingClearance: CGFloat = 22
-        /// Level-up marker bars.
-        static let levelBarBlue = SKColor(red: 0.22, green: 0.52, blue: 1.0, alpha: 1)
-        static let levelBarPurple = SKColor(red: 0.62, green: 0.28, blue: 0.95, alpha: 1)
-        static let levelBarYellow = SKColor(red: 1.0, green: 0.84, blue: 0.12, alpha: 1)
     }
 
     private var playfield = PlayfieldTheme.dark
@@ -85,6 +82,8 @@ final class GameScene: SKScene {
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
     private var pendingSkipScore: Int = 0
+    /// Whether the drop started in the lower half, set when the ball leaves a bar.
+    private var dropStartedLow = false
     private var animTime: TimeInterval = 0
     private var virtualFloorActive = false
     private var onVirtualFloor = false
@@ -135,6 +134,7 @@ final class GameScene: SKScene {
     )
     private let dangerLine = SKShapeNode()
     private let dangerWash = SKShapeNode()
+    private let sawNode = SKNode()
     private let flashNode = SKSpriteNode(color: .white, size: .zero)
     private let virtualFloorNode = SKShapeNode()
 
@@ -161,6 +161,8 @@ final class GameScene: SKScene {
         let node: SKShapeNode
         let shadow: SKShapeNode
         var rings: [RingData]
+        /// Collecting all of its rings by touch pays the Sweep.
+        var sweepable: Bool
         var magnetNode: SKSpriteNode?
         var magnetLocalX: CGFloat
         var hasMagnet: Bool
@@ -170,8 +172,6 @@ final class GameScene: SKScene {
         var gemNode: SKSpriteNode?
         var gemLocalX: CGFloat
         var hasGem: Bool
-        /// Optional level-marker tint (blue / purple / yellow).
-        var tint: SKColor?
         var scored: Bool
     }
 
@@ -193,6 +193,10 @@ final class GameScene: SKScene {
         dangerWash.strokeColor = .clear
         dangerWash.zPosition = 4
         addChild(dangerWash)
+
+        // In front of the bars and the ball: bars rise out from behind it.
+        sawNode.zPosition = 11
+        addChild(sawNode)
 
         flashNode.alpha = 0
         flashNode.zPosition = 100
@@ -225,10 +229,37 @@ final class GameScene: SKScene {
     private func layoutChrome() {
         dangerLine.path = CGPath(rect: CGRect(x: 0, y: size.height - 3, width: size.width, height: 3), transform: nil)
         dangerWash.path = CGPath(rect: CGRect(x: 0, y: size.height - 36, width: size.width, height: 36), transform: nil)
+        layoutSaw()
         flashNode.size = size
         flashNode.position = .zero
         layoutVirtualFloor()
     }
+
+    private func layoutSaw() {
+        sawNode.removeAllChildren()
+        guard size.width > 0 else { return }
+        let spins = !UIAccessibility.isReduceMotionEnabled
+        for (i, x) in SawStyle.bladeCenters(width: size.width).enumerated() {
+            let blade = SKSpriteNode(texture: SawStyle.bladeTexture)
+            blade.size = CGSize(width: SawStyle.bladeSide, height: SawStyle.bladeSide)
+            blade.position = CGPoint(x: x, y: Constants.sawHeight - SawStyle.bladeSide / 2)
+            // Neighbors face and turn opposite ways.
+            let facing: CGFloat = i.isMultiple(of: 2) ? 1 : -1
+            blade.xScale *= facing
+            if spins {
+                blade.run(.repeatForever(.rotate(byAngle: -2 * .pi * facing, duration: 5)))
+            }
+            sawNode.addChild(blade)
+        }
+        let base = SKSpriteNode(texture: SawStyle.baseTexture(width: size.width))
+        base.size = CGSize(width: size.width, height: SawStyle.baseHeight)
+        base.anchorPoint = .zero
+        base.zPosition = 1
+        sawNode.addChild(base)
+    }
+
+    /// Reach of the saw teeth, measured from the top of the screen.
+    private var sawTop: CGFloat { size.height - Constants.sawHeight }
 
     private func layoutVirtualFloor() {
         virtualFloorY = size.height - Constants.virtualFloorInset
@@ -392,16 +423,14 @@ final class GameScene: SKScene {
         let spawnGem = !scored && !spawnMagnet && !spawnSlowdown && shouldSpawnGem()
         let gemLocalX = spawnGem ? giftSlotX(barWidth: w, rings: rings) : w * 0.5
         if spawnGem {
-            // Crowded bar: drop any ring the gem would cover.
-            rings.removeAll { ring in
-                guard abs(ring.localX - gemLocalX) < Constants.gemRingClearance else { return false }
-                ring.node.removeFromParent()
-                return true
-            }
+            dropRings(&rings, coveredAt: gemLocalX)
         }
         let magnetLocalX = spawnMagnet
             ? giftSlotX(barWidth: w, rings: rings)
             : w * 0.5
+        if spawnMagnet {
+            dropRings(&rings, coveredAt: magnetLocalX)
+        }
         let slowdownLocalX = spawnSlowdown
             ? giftSlotX(barWidth: w, rings: rings, avoidX: [])
             : w * 0.5
@@ -414,6 +443,7 @@ final class GameScene: SKScene {
             node: node,
             shadow: shadow,
             rings: rings,
+            sweepable: rings.count >= Constants.sweepMinRings,
             magnetNode: spawnMagnet ? makeMagnetNode() : nil,
             magnetLocalX: magnetLocalX,
             hasMagnet: spawnMagnet,
@@ -423,7 +453,6 @@ final class GameScene: SKScene {
             gemNode: spawnGem ? makeGemNode() : nil,
             gemLocalX: gemLocalX,
             hasGem: spawnGem,
-            tint: nil,
             scored: scored
         )
         applyBarAppearance(&bar)
@@ -433,9 +462,18 @@ final class GameScene: SKScene {
     }
 
     private func applyBarAppearance(_ bar: inout BarData) {
-        let fill = bar.tint ?? playfield.ink
+        let fill = playfield.ink
         bar.node.fillColor = fill
         bar.shadow.fillColor = fill.withAlphaComponent(0.15)
+    }
+
+    /// Crowded bar: drop any ring a gem or magnet in the ring row would cover.
+    private func dropRings(_ rings: inout [RingData], coveredAt x: CGFloat) {
+        rings.removeAll { ring in
+            guard abs(ring.localX - x) < Constants.gemRingClearance else { return false }
+            ring.node.removeFromParent()
+            return true
+        }
     }
 
     /// Pick a horizontal slot on the bar that stays clear of ring centers and other gifts.
@@ -504,8 +542,7 @@ final class GameScene: SKScene {
         if let magnet = bar.magnetNode, bar.hasMagnet {
             let phase = Double(bar.id.hashValue % 1000) * 0.01 + 1.3
             let bob = sin(animTime * 3.6 + phase) * 2.5
-            let hover = bar.rings.isEmpty ? Constants.magnetHover : Constants.magnetHoverAboveRings
-            let magnetProtoY = bar.y - hover
+            let magnetProtoY = bar.y - Constants.ringHover
             let magnetSKY = size.height - magnetProtoY
             magnet.position = CGPoint(x: bar.x + bar.magnetLocalX, y: magnetSKY + CGFloat(bob))
         }
@@ -585,7 +622,8 @@ final class GameScene: SKScene {
     private func syncBallNode() {
         let skY = size.height - ballY
         ballNode.position = CGPoint(x: ballX, y: skY)
-        ballNode.texture = BallStyle.texture(ballFillColor())
+        let zoneColor = ballFillColor()
+        ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture(zoneColor) : BallStyle.texture(zoneColor)
     }
 
     private func ballFillColor() -> SKColor {
@@ -841,6 +879,7 @@ final class GameScene: SKScene {
         let dt = min(0.033, currentTime - lastUpdateTime)
         lastUpdateTime = currentTime
         animTime += dt
+        sawNode.isPaused = gameState == .paused
 
         if shake > 0 {
             shake = max(0, shake - CGFloat(dt) * 30)
@@ -1019,12 +1058,13 @@ final class GameScene: SKScene {
         }
         collectNearbyRings()
         collectNearbyMagnets()
+        pullRingsAboveBall()
         collectNearbySlowdowns()
         collectNearbyGems()
 
         syncBallNode()
 
-        if ballY - Constants.ballRadius > size.height + 40 {
+        if ballY + Constants.ballRadius >= sawTop {
             kill(atBottom: true)
             return
         }
@@ -1077,7 +1117,12 @@ final class GameScene: SKScene {
               bars[barIndex].rings.indices.contains(ringIndex) else { return }
         let ringNode = bars[barIndex].rings[ringIndex].node
         bars[barIndex].rings.remove(at: ringIndex)
+        score += Constants.ringPoints * scoreMul
         awardRingPickup(playHaptic: playHaptic)
+        if bars[barIndex].sweepable, bars[barIndex].rings.isEmpty {
+            bars[barIndex].sweepable = false
+            score += Constants.sweepPoints * scoreMul
+        }
 
         let pop = SKAction.group([
             SKAction.scale(to: 1.55, duration: 0.12),
@@ -1086,23 +1131,35 @@ final class GameScene: SKScene {
         ringNode.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
     }
 
+    /// Counts the ring itself; its points are for touching it, so the caller adds those.
     private func awardRingPickup(playHaptic: Bool) {
         ringsCollected += 1
         pendingPlay.rings += 1
         if blastCharge < blastCapacity {
             blastCharge += 1
         }
-        score += Constants.ringPoints * scoreMul
+        SoundManager.shared.playPickup()
         if playHaptic {
             Haptics.ring()
         }
     }
 
-    /// Magnet vacuum: rings fly toward the ball, then vanish.
+    /// While the magnet is active, every bar on screen above the ball gives up its rings:
+    /// all of them at pickup, then each bar as the ball drops below it.
+    private func pullRingsAboveBall() {
+        guard magnetRemaining > 0 else { return }
+        let ballTop = ballY - Constants.ballRadius
+        for i in bars.indices where bars[i].y > 0 && bars[i].y + bars[i].h < ballTop {
+            vacuumRingsOnBar(at: i)
+        }
+    }
+
+    /// Magnet vacuum: rings fly toward the ball, then vanish. They pay no points.
     private func vacuumRingsOnBar(at index: Int) {
         guard bars.indices.contains(index), !bars[index].rings.isEmpty else { return }
         let pulled = bars[index].rings
         bars[index].rings.removeAll()
+        bars[index].sweepable = false
 
         for (offset, ring) in pulled.enumerated() {
             awardRingPickup(playHaptic: false)
@@ -1143,22 +1200,12 @@ final class GameScene: SKScene {
     }
 
     private func collectNearbyMagnets() {
-        // Generous hitbox — magnet may sit above rings on the same bar.
-        let collectR = Constants.ballRadius + Constants.magnetSize + 14
-        let collectR2 = collectR * collectR
-        for i in bars.indices {
-            guard bars[i].hasMagnet else { continue }
-            // Riding the magnet bar always collects.
-            if let riding = onBar, riding.node === bars[i].node {
-                collectMagnet(at: i)
-                continue
-            }
-            let hover = bars[i].rings.isEmpty ? Constants.magnetHover : Constants.magnetHoverAboveRings
-            let magnetX = bars[i].x + bars[i].magnetLocalX
-            let magnetY = bars[i].y - hover
-            let dx = ballX - magnetX
-            let dy = ballY - magnetY
-            if dx * dx + dy * dy <= collectR2 {
+        // Like rings and gems: the ball has to touch it.
+        let collectR = Constants.ballRadius + Constants.magnetSize * 0.5 + 4
+        for i in bars.indices where bars[i].hasMagnet {
+            let dx = ballX - (bars[i].x + bars[i].magnetLocalX)
+            let dy = ballY - (bars[i].y - Constants.ringHover)
+            if dx * dx + dy * dy <= collectR * collectR {
                 collectMagnet(at: i)
             }
         }
@@ -1171,6 +1218,7 @@ final class GameScene: SKScene {
         bars[index].magnetNode = nil
         magnetRemaining = Constants.magnetDuration
         pendingPlay.magnets += 1
+        SoundManager.shared.playPickup()
         Haptics.start()
 
         guard let node else { return }
@@ -1207,6 +1255,7 @@ final class GameScene: SKScene {
         let node = bars[index].slowdownNode
         bars[index].slowdownNode = nil
         slowdownRemaining = Constants.slowdownDuration
+        SoundManager.shared.playPickup()
         Haptics.start()
 
         guard let node else { return }
@@ -1234,6 +1283,7 @@ final class GameScene: SKScene {
         bars[index].hasGem = false
         bars[index].gemNode = nil
         pendingPlay.gems += 1
+        SoundManager.shared.playPickup()
         Haptics.start()
         Task { @MainActor in
             LocalLeaderboard.shared.recordGems(1)
@@ -1259,11 +1309,11 @@ final class GameScene: SKScene {
         // Score 2× land points for every bar currently on screen, then blow them away.
         let snapshot = bars
         // They don't count toward levels.
-        let points = snapshot.count * Constants.landPoints * 2 * scoreMul
-        score += points
+        let burstPoints = snapshot.count * Constants.landPoints * 2 * scoreMul
+        score += burstPoints
 
         let origin = CGPoint(x: ballX, y: size.height - ballY)
-        playBurstEffect(from: origin, bars: snapshot, points: points)
+        playBurstEffect(from: origin, bars: snapshot, points: burstPoints)
         clearBars()
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
@@ -1344,7 +1394,7 @@ final class GameScene: SKScene {
 
     /// Pieces stand in for the bar until `delay`, then fly off and tumble.
     private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval) {
-        let color = bar.tint ?? playfield.ink
+        let color = playfield.ink
         let count = max(3, Int(bar.w / 24))
         let pieceW = bar.w / CGFloat(count)
         for index in 0..<count {
@@ -1495,6 +1545,7 @@ final class GameScene: SKScene {
     }
 
     private func leaveBar() {
+        dropStartedLow = isInBonusZone
         onBar = nil
     }
 
@@ -1505,7 +1556,9 @@ final class GameScene: SKScene {
             let bar = bars[i]
             let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
             let top = bar.y
+            // A bar still behind the saw can't save the ball.
             if withinX,
+               top < sawTop,
                prevBottom <= top + 4,
                ballY + Constants.ballRadius >= top,
                ballY + Constants.ballRadius <= top + 24 {
@@ -1522,6 +1575,16 @@ final class GameScene: SKScene {
     /// Banks pending skip points and awards land score after a safe touchdown.
     private func commitSafeLanding(at index: Int) {
         bankPendingSkipScore()
+        if skipStreak > 1 {
+            // Bars skipped in the drop, green when it paid double.
+            spawnComboPopup(
+                "\(skipStreak)x Combo",
+                fontSize: CGFloat(22 + min(skipStreak, 6)),
+                fill: dropStartedLow ? playfield.green : playfield.ink,
+                // A little above the ball.
+                at: CGPoint(x: ballX, y: bars[index].y - Constants.ringHover)
+            )
+        }
         skipStreak = 0
         if !bars[index].scored {
             markBarCleared(at: index)
@@ -1550,7 +1613,7 @@ final class GameScene: SKScene {
             // Fell through the bar's top without landing on it.
             if prevBottom <= top + 4 && currBottom > top {
                 markBarCleared(at: i)
-                addSkipScore(barIndex: i, at: CGPoint(x: bars[i].x + bars[i].w / 2, y: bars[i].y))
+                addSkipScore()
             }
         }
     }
@@ -1562,7 +1625,7 @@ final class GameScene: SKScene {
             // Fully above the ball → never landed, counts as skipped.
             if bars[i].y + bars[i].h < ballTop {
                 markBarCleared(at: i)
-                addSkipScore(barIndex: i, at: CGPoint(x: bars[i].x + bars[i].w / 2, y: bars[i].y))
+                addSkipScore()
             }
         }
     }
@@ -1575,35 +1638,10 @@ final class GameScene: SKScene {
         if level > previousLevel {
             spawnLevelUpPopup()
             Haptics.start()
-            paintLevelChangeBars()
             // Guaranteed magnet on every second level-up (levels 3, 5, 7…).
             if (level - 1) % Constants.levelUpsPerMagnet == 0 {
                 spawnLevelUpMagnet()
             }
-        }
-    }
-
-    /// Next upcoming bars get blue → purple → yellow as a level-change marker.
-    private func paintLevelChangeBars() {
-        let colors = [
-            Constants.levelBarBlue,
-            Constants.levelBarPurple,
-            Constants.levelBarYellow
-        ]
-        // Bars below the ball (still rising toward it), nearest first.
-        var upcoming = bars.indices.filter { !bars[$0].scored && bars[$0].y >= ballY - 10 }
-            .sorted { bars[$0].y < bars[$1].y }
-        if upcoming.count < colors.count {
-            // Fall back to any unscored bars farther down.
-            let extra = bars.indices.filter { !bars[$0].scored && !upcoming.contains($0) }
-                .sorted { bars[$0].y < bars[$1].y }
-            upcoming.append(contentsOf: extra)
-        }
-        for (offset, color) in colors.enumerated() {
-            guard offset < upcoming.count else { break }
-            let i = upcoming[offset]
-            bars[i].tint = color
-            applyBarAppearance(&bars[i])
         }
     }
 
@@ -1625,6 +1663,9 @@ final class GameScene: SKScene {
             rings: bars[i].rings,
             avoidX: bars[i].hasGem ? [bars[i].gemLocalX] : []
         )
+        let magnetX = bars[i].magnetLocalX
+        dropRings(&bars[i].rings, coveredAt: magnetX)
+        bars[i].sweepable = bars[i].rings.count >= Constants.sweepMinRings
         bars[i].magnetNode?.removeFromParent()
         bars[i].magnetNode = makeMagnetNode()
         positionBar(&bars[i])
@@ -1636,25 +1677,18 @@ final class GameScene: SKScene {
         score += awarded * scoreMul
     }
 
-    /// Consecutive skips: 400, then +800, then +1600… Held pending until a safe land.
-    private func addSkipScore(barIndex: Int, at protoPoint: CGPoint) {
-        if magnetRemaining > 0 {
-            vacuumRingsOnBar(at: barIndex)
-        }
+    /// Skips in one drop: 200, +300, +400, then +500 each, doubled for a drop from the lower
+    /// half. Held pending until a safe land.
+    private func addSkipScore() {
         // Waiting on the catch line is safe, so a dodged bar is worth normal points only:
         // no combo, no 2×, no streak.
         if onVirtualFloor {
             score += Constants.landPoints
             return
         }
-        skipStreak = min(skipStreak + 1, Constants.maxSkipStreak)
-        let shift = skipStreak - 1
-        let awarded = (Constants.skipStreakBase << shift) * scoreMul
-        pendingSkipScore += awarded
-
-        // Skip is already double land — display starts at 2x, then 3x, 4x…
-        let displayMultiplier = skipStreak + 1
-        spawnSkipMultiplierPopup("\(displayMultiplier)x", streak: skipStreak, at: protoPoint)
+        let base = Constants.skipPoints[min(skipStreak, Constants.skipPoints.count - 1)]
+        skipStreak += 1
+        pendingSkipScore += base * (dropStartedLow ? Constants.lowerSkipMul : 1) * scoreMul
     }
 
     private func spawnLevelUpPopup() {
@@ -1676,9 +1710,7 @@ final class GameScene: SKScene {
         label.run(SKAction.sequence([fadeIn, hold, fadeOut, SKAction.removeFromParent()]))
     }
 
-    private func spawnSkipMultiplierPopup(_ text: String, streak: Int, at protoPoint: CGPoint) {
-        let fontSize = CGFloat(42 + min(streak, 6) * 5)
-        let fill: UIColor = isInBonusZone ? playfield.green : playfield.ink
+    private func spawnComboPopup(_ text: String, fontSize: CGFloat, fill: UIColor, at protoPoint: CGPoint) {
         // Same face as the resume countdown timer.
         let font = UIFont.gameDisplay(fontSize)
 
@@ -1693,7 +1725,11 @@ final class GameScene: SKScene {
         label.attributedText = NSAttributedString(string: text, attributes: attrs)
         label.horizontalAlignmentMode = .center
         label.verticalAlignmentMode = .center
-        label.position = CGPoint(x: protoPoint.x, y: size.height - protoPoint.y + 22)
+        // Stay on screen at the top of the pop, and clear of the Burst and 2× buttons on the left.
+        let halfWidth = label.frame.width * 0.64
+        let minX = halfWidth + 64
+        let x = min(max(protoPoint.x, minX), max(minX, size.width - halfWidth - 8))
+        label.position = CGPoint(x: x, y: size.height - protoPoint.y + 22)
         label.zPosition = 80
         label.alpha = 0
         label.setScale(0.45)

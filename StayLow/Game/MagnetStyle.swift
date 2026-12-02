@@ -17,7 +17,10 @@ enum MagnetStyle {
         return renderer.image { ctx in
             let c = ctx.cgContext
             let s = side
-            // Horseshoe opening faces down (classic magnet).
+            // Drawn opening down, then turned to open to the right.
+            c.translateBy(x: s / 2, y: s / 2)
+            c.rotate(by: -.pi / 2)
+            c.translateBy(x: -s / 2, y: -s / 2)
             let stroke = s * 0.22
             let inset = s * 0.12
             let outer = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
