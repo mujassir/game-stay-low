@@ -41,6 +41,8 @@ final class GameScene: SKScene {
         static let slowdownDuration: TimeInterval = 10
         static let slowdownMinLevel = 10
         static let slowdownSpawnChance: CGFloat = 0.10
+        /// Play time from one Slowdown appearing until the next may appear.
+        static let slowdownSpawnInterval: TimeInterval = 30
         static let slowdownHover: CGFloat = 18
         static let slowdownHoverAboveRings: CGFloat = 48
         static let slowdownSize: CGFloat = 30
@@ -89,6 +91,8 @@ final class GameScene: SKScene {
     private var virtualFloorY: CGFloat = 0
     private var magnetRemaining: TimeInterval = 0
     private var slowdownRemaining: TimeInterval = 0
+    /// Counts down from each Slowdown appearance, collected or not. Kept through Resume.
+    private var slowdownSpawnWait: TimeInterval = 0
     /// Overrides the screen flash colour until the flash ends.
     private var flashColor: SKColor?
     private var doubleSpeedMode: DoubleSpeedMode = .off
@@ -325,6 +329,7 @@ final class GameScene: SKScene {
         guard level >= Constants.slowdownMinLevel else { return false }
         guard slowdownRemaining <= 0 else { return false }
         guard !slowdownPickupOnScreen else { return false }
+        guard slowdownSpawnWait <= 0 else { return false }
         return CGFloat.random(in: 0...1) < Constants.slowdownSpawnChance
     }
 
@@ -383,6 +388,7 @@ final class GameScene: SKScene {
         var rings = makeRings(count: count, barWidth: w)
         let spawnMagnet = !scored && shouldSpawnMagnet()
         let spawnSlowdown = !scored && !spawnMagnet && shouldSpawnSlowdown()
+        if spawnSlowdown { slowdownSpawnWait = Constants.slowdownSpawnInterval }
         let spawnGem = !scored && !spawnMagnet && !spawnSlowdown && shouldSpawnGem()
         let gemLocalX = spawnGem ? giftSlotX(barWidth: w, rings: rings) : w * 0.5
         if spawnGem {
@@ -795,6 +801,7 @@ final class GameScene: SKScene {
         pendingSkipScore = 0
         magnetRemaining = 0
         slowdownRemaining = 0
+        slowdownSpawnWait = 0
         doubleSpeedMode = .off
         riseSpeed = 70
         shake = 0
@@ -999,6 +1006,9 @@ final class GameScene: SKScene {
         }
         if slowdownRemaining > 0 {
             slowdownRemaining = max(0, slowdownRemaining - TimeInterval(dt))
+        }
+        if slowdownSpawnWait > 0 {
+            slowdownSpawnWait = max(0, slowdownSpawnWait - TimeInterval(dt))
         }
 
         // Bars that rise fully above the ball without being used count as skips.
