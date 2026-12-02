@@ -31,19 +31,21 @@ struct TutorialView: View {
             VStack(spacing: 0) {
                 HStack {
                     Text("\(page + 1) / \(pages.count)")
-                        .font(.gameLabel(12))
-                        .tracking(0.3)
-                        .foregroundStyle(theme.mutedText)
+                        .font(.gameDisplay(13))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.game.softText)
                     Spacer()
                     Button {
                         Haptics.ui()
                         onSkip()
                     } label: {
                         Text("Skip")
-                            .font(.gameLabel(13))
-                            .tracking(0.3)
+                            .font(.gameDisplay(13))
                             .textCase(.uppercase)
-                            .foregroundStyle(theme.softText)
+                            .foregroundStyle(theme.game.text)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 34)
+                            .background { Capsule().fill(theme.game.key) }
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -73,7 +75,7 @@ struct TutorialView: View {
                     ForEach(pages.indices, id: \.self) { index in
                         Capsule()
                             .fill(index == page ? theme.game.accentInk : theme.dimText.opacity(0.5))
-                            .frame(width: index == page ? 20 : 7, height: 7)
+                            .frame(width: index == page ? 24 : 8, height: 8)
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: page)
@@ -154,24 +156,27 @@ private struct TutorialPageView: View {
                 case .powerUps: PowerUpsArt()
                 }
             }
-            .accessibilityHidden(true)
+            .accessibilityHidden(page.art != .powerUps)
 
             VStack(spacing: 12) {
                 GameTitle(text: page.title, size: 28)
 
-                Text(page.body)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(theme.softText)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                // The welcome bonus takes the text's place.
+                if welcomeBonus == nil || page.art != .powerUps {
+                    Text(page.body)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(theme.softText)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: 440)
 
             if page.art == .powerUps, let welcomeBonus {
                 WelcomeBonusBadge(rings: welcomeBonus, gems: LocalLeaderboard.welcomeBonusGems)
-                    .padding(.top, 34)
+                    .padding(.top, 8)
             }
 
             // Twice the space below as above: content sits in the upper part of the page.
@@ -186,43 +191,33 @@ private struct WelcomeBonusBadge: View {
     let rings: Int
     let gems: Int
 
-    private var gold: Color {
-        Color(uiColor: PlayfieldTheme.resolve(isLight: theme.isLight).ring)
-    }
-
     var body: some View {
         VStack(spacing: 8) {
             Text("Welcome Bonus")
-                .font(.gameLabel(13))
-                .tracking(0.3)
+                .font(.gameDisplay(13))
                 .textCase(.uppercase)
                 .foregroundStyle(theme.primaryText)
 
-            HStack(spacing: 10) {
-                RingStyle.Icon(size: 26)
-                Text("\(rings) Rings")
-                    .font(.gameDisplay(28))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.primaryText)
+            HStack(spacing: 20) {
+                HStack(spacing: 8) {
+                    RingStyle.Icon(size: 24)
+                    Text("\(rings)").foregroundStyle(theme.game.gold)
+                }
+                HStack(spacing: 8) {
+                    GemStyle.Icon(size: 24)
+                    Text("\(gems)").foregroundStyle(theme.game.gem)
+                }
             }
-
-            HStack(spacing: 10) {
-                GemStyle.Icon(size: 26)
-                Text("\(gems) Gems")
-                    .font(.gameDisplay(28))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.primaryText)
-            }
+            .font(.gameDisplay(24))
+            .monospacedDigit()
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 14)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(gold.opacity(0.12))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(gold.opacity(0.6), lineWidth: 1)
-                }
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            shape.fill(theme.game.key)
+                .overlay { shape.strokeBorder(RingStyle.gold, lineWidth: 3) }
+                .background { shape.fill(RingStyle.gold).offset(y: 5) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Welcome bonus, \(rings) rings and \(gems) gems")
@@ -231,16 +226,25 @@ private struct WelcomeBonusBadge: View {
 
 // MARK: - Illustrations
 
-/// Mini playfield: fixed 260×190 canvas that uses the in-game palette.
+/// Ball colours by height, as in the game.
+private enum BallTint {
+    static let red = UIColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
+    static let orange = UIColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
+    static let green = UIColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)
+}
+
+/// Mini playfield on a raised key: a 260×190 canvas in the in-game palette, shown larger.
 private struct Playfield<Content: View>: View {
     @Environment(\.appTheme) private var theme
     var showsGreenZone = false
     @ViewBuilder let content: (PlayfieldColors) -> Content
 
-    static var size: CGSize { CGSize(width: 260, height: 190) }
+    private static var size: CGSize { CGSize(width: 260, height: 190) }
+    private static var zoom: CGFloat { 1.15 }
 
     var body: some View {
         let colors = PlayfieldColors(isLight: theme.isLight)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         ZStack(alignment: .topLeading) {
             colors.background
             if showsGreenZone {
@@ -248,16 +252,19 @@ private struct Playfield<Content: View>: View {
                     .frame(height: Self.size.height * 0.36)
                     .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            colors.danger
-                .frame(height: 6)
+            LinearGradient(colors: [colors.danger.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 40)
             content(colors)
+            colors.danger
+                .frame(height: 11)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(theme.panelStroke, lineWidth: 1)
-        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(theme.game.key, lineWidth: 5) }
+        .background { shape.fill(theme.game.keyEdge).offset(y: 6) }
+        .scaleEffect(Self.zoom)
+        .frame(width: Self.size.width * Self.zoom, height: Self.size.height * Self.zoom)
+        .padding(.bottom, 6)
     }
 }
 
@@ -266,7 +273,6 @@ private struct PlayfieldColors {
     let ink: Color
     let green: Color
     let danger: Color
-    let ring: Color
 
     init(isLight: Bool) {
         let p = PlayfieldTheme.resolve(isLight: isLight)
@@ -274,7 +280,6 @@ private struct PlayfieldColors {
         ink = Color(uiColor: p.ink)
         green = Color(uiColor: p.green)
         danger = Color(uiColor: p.danger)
-        ring = Color(uiColor: p.ring)
     }
 }
 
@@ -285,103 +290,134 @@ private extension View {
     }
 }
 
+/// Pill bar with the in-game shadow. Its ball sits 18 points above its center.
 private struct Bar: View {
     let color: Color
     var width: CGFloat = 90
+    var strength: Double = 1
     var body: some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+        Capsule()
             .fill(color)
-            .frame(width: width, height: 8)
+            .frame(width: width, height: 12)
+            .background { Capsule().fill(color.opacity(0.15)).offset(y: 4) }
+            .compositingGroup()
+            .opacity(strength)
     }
 }
 
 private struct Ball: View {
+    let tint: UIColor
+    var body: some View {
+        Image(uiImage: BallStyle.image(tint))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 24, height: 24)
+    }
+}
+
+/// Streaks above a falling ball, as on the app icon.
+private struct FallStreaks: View {
     let color: Color
     var body: some View {
-        Circle().fill(color).frame(width: 20, height: 20)
+        HStack(alignment: .bottom, spacing: 5) {
+            Capsule().frame(width: 3, height: 14)
+            Capsule().frame(width: 3, height: 22).padding(.bottom, 5)
+            Capsule().frame(width: 3, height: 14)
+        }
+        .foregroundStyle(color)
     }
 }
 
 private struct ScoreTag: View {
     let text: String
     let color: Color
+    var size: CGFloat = 14
     var body: some View {
         Text(text)
-            .font(.gameLabel(13))
+            .font(.gameDisplay(size))
             .foregroundStyle(color)
+            .fixedSize()
     }
 }
 
 private struct RiseArt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lift = false
 
     var body: some View {
         Playfield { c in
             ZStack {
                 Group {
-                    Bar(color: c.ink.opacity(0.4), width: 80).at(70, 58)
-                    Bar(color: c.ink.opacity(0.7), width: 90).at(185, 104)
-                    Bar(color: c.ink, width: 100).at(95, 156)
-                    Ball(color: c.ink).at(95, 142)
+                    Bar(color: c.ink, width: 80, strength: 0.35).at(64, 82)
+                    Bar(color: c.ink, width: 86, strength: 0.6).at(188, 122)
+                    Bar(color: c.ink, width: 112).at(100, 166)
+                    Ball(tint: BallTint.orange).at(100, 148)
                 }
-                .offset(y: lift ? -14 : 0)
+                .offset(y: lift ? -16 : 0)
                 .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: lift)
 
-                ForEach([40, 130, 220], id: \.self) { x in
+                ForEach([60, 130, 200], id: \.self) { x in
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(c.ink.opacity(0.35))
-                        .at(CGFloat(x), 28)
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(c.danger.opacity(0.5))
+                        .at(CGFloat(x), 48)
                 }
-                Text("DON’T TOUCH")
-                    .font(.gameLabel(10))
-                    .tracking(0.3)
-                    .foregroundStyle(c.danger)
-                    .at(206, 17)
+                Text("Don’t touch")
+                    .font(.gameLabel(11))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background { Capsule().fill(c.danger) }
+                    .at(130, 27)
             }
-            .frame(width: 260, height: 190)
         }
         .onAppear {
+            guard !reduceMotion else { return }
             lift = true
         }
     }
 }
 
 private struct MoveArt: View {
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var right = false
 
     var body: some View {
         Playfield { c in
             ZStack {
                 HStack(spacing: 0) {
-                    c.ink.opacity(right ? 0.03 : 0.11)
-                    c.ink.opacity(right ? 0.11 : 0.03)
+                    theme.game.accent.opacity(right ? 0 : 0.28)
+                    theme.game.accent.opacity(right ? 0.28 : 0)
                 }
-                Rectangle()
-                    .fill(c.ink.opacity(0.25))
-                    .frame(width: 1)
-                    .at(130, 95)
+                Capsule()
+                    .fill(c.ink.opacity(0.18))
+                    .frame(width: 2, height: 110)
+                    .at(130, 78)
 
-                HoldHand(label: "LEFT", mirrored: false, pressed: !right, ink: c.ink)
-                    .at(65, 58)
-                HoldHand(label: "RIGHT", mirrored: true, pressed: right, ink: c.ink)
-                    .at(195, 58)
+                HoldHand(label: "Left", mirrored: false, pressed: !right, ink: theme.game.text)
+                    .at(68, 72)
+                HoldHand(label: "Right", mirrored: true, pressed: right, ink: theme.game.text)
+                    .at(192, 72)
 
-                Bar(color: c.ink, width: 180).at(130, 150)
-                Ball(color: c.ink).at(right ? 175 : 85, 136)
+                Bar(color: c.ink, width: 190).at(130, 164)
+                Ball(tint: BallTint.green).at(right ? 178 : 82, 146)
                 Image(systemName: "arrow.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(c.ink.opacity(right ? 0 : 0.5))
-                    .at(60, 136)
+                    .font(.system(size: 14, weight: .black))
+                    .foregroundStyle(theme.game.accentInk.opacity(right ? 0 : 1))
+                    .at(54, 146)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(c.ink.opacity(right ? 0.5 : 0))
-                    .at(200, 136)
+                    .font(.system(size: 14, weight: .black))
+                    .foregroundStyle(theme.game.accentInk.opacity(right ? 1 : 0))
+                    .at(206, 146)
             }
-            .frame(width: 260, height: 190)
             .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: right)
         }
-        .onAppear { right = true }
+        .onAppear {
+            guard !reduceMotion else { return }
+            right = true
+        }
     }
 }
 
@@ -400,171 +436,219 @@ private struct HoldHand: View {
                     .frame(width: 46, height: 46)
                     .offset(x: mirrored ? 6 : -6, y: -8)
                 Image(systemName: "hand.point.up.left.fill")
-                    .font(.system(size: 28))
+                    .font(.system(size: 30))
                     .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                    .foregroundStyle(ink.opacity(pressed ? 0.85 : 0.22))
+                    .foregroundStyle(ink.opacity(pressed ? 1 : 0.25))
                     .scaleEffect(pressed ? 0.9 : 1)
             }
             Text(label)
-                .font(.gameLabel(10))
-                .tracking(0.3)
-                .foregroundStyle(ink.opacity(pressed ? 0.7 : 0.3))
+                .font(.gameLabel(12))
+                .textCase(.uppercase)
+                .foregroundStyle(ink.opacity(pressed ? 1 : 0.45))
         }
     }
 }
 
 private struct DropArt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fallen = false
 
     var body: some View {
         Playfield(showsGreenZone: true) { c in
             ZStack {
-                Bar(color: c.ink.opacity(0.7), width: 100).at(80, 60)
-                Bar(color: c.ink, width: 110).at(160, 166)
+                Bar(color: c.ink, width: 110, strength: 0.6).at(78, 76)
+                Bar(color: c.ink, width: 120).at(162, 166)
 
                 Circle()
-                    .stroke(c.ink.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                    .frame(width: 20, height: 20)
-                    .at(122, 46)
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 13, weight: .bold))
+                    .stroke(c.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    .frame(width: 22, height: 22)
+                    .at(112, 58)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .black))
                     .foregroundStyle(c.ink.opacity(0.4))
-                    .at(148, 96)
+                    .at(134, 58)
 
-                Ball(color: c.ink)
-                    .at(140, fallen ? 152 : 46)
-                    .opacity(fallen ? 1 : 0.9)
+                ZStack {
+                    FallStreaks(color: c.ink.opacity(0.25))
+                        .offset(y: -30)
+                        .opacity(fallen ? 0 : 1)
+                    Ball(tint: BallTint.orange).opacity(fallen ? 0 : 1)
+                    Ball(tint: BallTint.green).opacity(fallen ? 1 : 0)
+                }
+                .at(162, fallen ? 148 : 76)
 
-                ScoreTag(text: "+200", color: c.green)
-                    .at(210, 140)
+                ScoreTag(text: "+100", color: c.ink.opacity(0.6)).at(48, 54)
+                ScoreTag(text: "+200", color: c.green, size: 18)
+                    .at(216, 140)
                     .opacity(fallen ? 1 : 0)
-                ScoreTag(text: "+100", color: c.ink.opacity(0.55))
-                    .at(40, 38)
             }
-            .frame(width: 260, height: 190)
             .animation(.easeIn(duration: 0.9).delay(0.3).repeatForever(autoreverses: false), value: fallen)
         }
-        .onAppear { fallen = true }
+        .onAppear {
+            guard !reduceMotion else { return }
+            fallen = true
+        }
     }
 }
 
 private struct RingsArt: View {
+    @Environment(\.appTheme) private var theme
+
     var body: some View {
         Playfield { c in
             ZStack {
-                Bar(color: c.ink.opacity(0.35), width: 70).at(190, 56)
-                Bar(color: c.ink.opacity(0.35), width: 70).at(60, 92)
-                Bar(color: c.ink.opacity(0.35), width: 70).at(200, 128)
-                Bar(color: c.ink, width: 130).at(105, 168)
+                Bar(color: c.ink, width: 74, strength: 0.35).at(202, 58)
+                Bar(color: c.ink, width: 74, strength: 0.35).at(58, 92)
+                Bar(color: c.ink, width: 74, strength: 0.35).at(202, 126)
+                ScoreTag(text: "2×", color: c.green, size: 15).at(202, 38)
+                ScoreTag(text: "3×", color: c.green, size: 18).at(58, 70)
+                ScoreTag(text: "4×", color: c.green, size: 22).at(202, 102)
 
-                ForEach(0..<3, id: \.self) { i in
-                    RingStyle.Icon(size: 16)
-                        .at(130 + CGFloat(i) * 22, 154)
+                FallStreaks(color: c.ink.opacity(0.25)).at(130, 116)
+                Bar(color: c.ink, width: 170).at(130, 168)
+                Ball(tint: BallTint.green).at(130, 150)
+                ForEach(0..<2, id: \.self) { i in
+                    RingStyle.Icon(size: 18).at(72 + CGFloat(i) * 24, 148)
+                    RingStyle.Icon(size: 18).at(164 + CGFloat(i) * 24, 148)
                 }
-                Ball(color: c.ink).at(70, 154)
-
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(c.ink.opacity(0.35))
-                    .at(130, 110)
-
-                Text("3× COMBO")
-                    .font(.gameLabel(12))
-                    .tracking(0.3)
-                    .foregroundStyle(c.green)
-                    .at(130, 28)
-                ScoreTag(text: "+25", color: c.ring).at(214, 158)
+                ScoreTag(text: "+25", color: theme.game.gold).at(230, 148)
             }
-            .frame(width: 260, height: 190)
         }
     }
 }
 
 private struct PowerUpsArt: View {
     @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    // Drawn once: a new image on every update would cross-fade.
+    private static let magnet = MagnetStyle.makeImage(side: 40)
+    private static let slowdown = SlowdownStyle.makeImage(side: 60)
+    private static let burstInk = Color(red: 0.62, green: 0.26, blue: 0)
+    private static func gradient(_ top: Color, _ bottom: Color) -> AnyShapeStyle {
+        AnyShapeStyle(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+    }
 
     var body: some View {
-        VStack(spacing: 12) {
-            PowerUpRow(
-                icon: AnyView(
-                    ZStack {
-                        Circle().fill(
-                            LinearGradient(
-                                colors: [Color(red: 1.0, green: 0.90, blue: 0.36), Color(red: 1.0, green: 0.56, blue: 0.06)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        BurstShape().fill(.white).frame(width: 18, height: 18)
-                    }
-                    .frame(width: 34, height: 34)
-                ),
-                title: "Burst",
-                detail: "Rings fill it. Tap when it pulses to clear every bar."
-            )
-            PowerUpRow(
-                icon: AnyView(
-                    ZStack {
-                        Circle().fill(theme.game.accent)
-                        Text("2×")
-                            .font(.gameLabel(14))
-                            .foregroundStyle(theme.game.onAccent)
-                    }
-                    .frame(width: 34, height: 34)
-                ),
-                title: "2×",
-                detail: "Bottom-left. Faster rise, double points down low."
-            )
-            PowerUpRow(
-                icon: AnyView(
-                    Image(uiImage: MagnetStyle.makeImage(side: 32)).resizable().frame(width: 32, height: 32)
-                ),
-                title: "Magnet",
-                detail: "From level 5. Bars you skip give up their rings."
-            )
-            PowerUpRow(
-                icon: AnyView(
-                    Image(uiImage: SlowdownStyle.makeImage(side: 32)).resizable().frame(width: 32, height: 32)
-                ),
-                title: "Slowdown",
-                detail: "From level 10. Slows the game for 10 seconds."
-            )
-        }
-        .padding(16)
-        .frame(width: 300)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(theme.game.key)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(theme.panelStroke, lineWidth: 1)
+        Grid(horizontalSpacing: 14, verticalSpacing: 30) {
+            GridRow {
+                PowerUpTile(
+                    title: "Burst",
+                    detail: "Fill it with rings, tap to clear every bar.",
+                    tag: "Button",
+                    tint: Color(red: 0.95, green: 0.48, blue: 0.02),
+                    edge: Color(red: 0.70, green: 0.34, blue: 0),
+                    fill: Self.gradient(Color(red: 1.0, green: 0.90, blue: 0.36), Color(red: 1.0, green: 0.56, blue: 0.06))
+                ) {
+                    BurstShape().fill(.white)
+                        .shadow(color: Self.burstInk.opacity(0.7), radius: 0, y: 2)
+                        .frame(width: 32, height: 32)
+                        .scaleEffect(pulse ? 1.15 : 0.95)
                 }
+                PowerUpTile(
+                    title: "2×",
+                    detail: "Faster rise. Double points down low.",
+                    tag: "Button",
+                    tint: theme.game.accentInk,
+                    edge: theme.game.accentEdge,
+                    fill: AnyShapeStyle(theme.game.accent)
+                ) {
+                    VStack(spacing: 0) {
+                        Image(systemName: "forward.fill").font(.system(size: 15, weight: .black))
+                            .offset(x: pulse ? 3 : -2)
+                        Text("2×").font(.gameLabel(18))
+                    }
+                    .foregroundStyle(theme.game.onAccent)
+                }
+            }
+            GridRow {
+                PowerUpTile(
+                    title: "Magnet",
+                    detail: "Bars you skip give up their rings.",
+                    tag: "From level 3",
+                    tint: Color(uiColor: MagnetStyle.red),
+                    edge: Color(red: 0.62, green: 0.08, blue: 0.10),
+                    fill: Self.gradient(Color(red: 1.0, green: 0.80, blue: 0.78), Color(red: 0.98, green: 0.60, blue: 0.58))
+                ) {
+                    Image(uiImage: Self.magnet).resizable().frame(width: 38, height: 38)
+                        .rotationEffect(.degrees(pulse ? 10 : -10))
+                }
+                PowerUpTile(
+                    title: "Slowdown",
+                    detail: "Slows the game for 10 seconds.",
+                    tag: "From level 10",
+                    tint: Color(uiColor: SlowdownStyle.cyanDeep),
+                    edge: Color(uiColor: SlowdownStyle.cyanDeep),
+                    fill: AnyShapeStyle(Color(uiColor: SlowdownStyle.cyan))
+                ) {
+                    Image(uiImage: Self.slowdown).resizable().frame(width: 52, height: 52)
+                        .offset(x: pulse ? 1.5 : -1.5)
+                }
+            }
+        }
+        .frame(maxWidth: 350)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
         }
     }
 }
 
-private struct PowerUpRow: View {
+/// Raised tile with the power-up's round key standing out of the top.
+private struct PowerUpTile<Icon: View>: View {
     @Environment(\.appTheme) private var theme
-    let icon: AnyView
     let title: String
     let detail: String
+    let tag: String
+    let tint: Color
+    let edge: Color
+    let fill: AnyShapeStyle
+    @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        HStack(spacing: 14) {
-            icon.frame(width: 36, height: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.gameLabel(13))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.primaryText)
-                Text(detail)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.softText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        VStack(spacing: 4) {
+            icon()
+                .frame(width: 58, height: 58)
+                .background {
+                    Circle().fill(fill)
+                        .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2.5) }
+                        .background { Circle().fill(edge).offset(y: 4) }
+                }
+                .padding(.bottom, 6)
+                .padding(.top, -20)
+            Text(title)
+                .font(.gameDisplay(15))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.game.text)
+            Text(tag)
+                .font(.gameLabel(10))
+                .textCase(.uppercase)
+                .foregroundStyle(tint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background { Capsule().fill(tint.opacity(0.12)) }
+            Text(detail)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.game.softText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
             Spacer(minLength: 0)
         }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 140)
+        .background {
+            shape.fill(theme.game.key)
+                .background { shape.fill(theme.game.keyEdge).offset(y: 5) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(tag). \(detail)")
     }
 }
 

@@ -1,16 +1,17 @@
 # App Review notes: Stay Low 1.1.0
 
-For 1.1.0 (1), uploaded to TestFlight on December 2, 2026. The text for build 3 is in [review-notes-build3.md](review-notes-build3.md).
+For 1.1.0. Build 2 was uploaded to TestFlight on December 2, 2026. The text for build 3 is in [review-notes-build3.md](review-notes-build3.md).
 
 **Before using this text:**
 - Section 4 says the leaderboard is the longest survival time. The code now sends seconds; confirm the board shows a correct time on a real device.
-- The attached recording shows build 3. Re-record it on the new build and update section 1.
+- Section 1 describes a recording that still has to be made (shot list in [review-readiness.md](review-readiness.md)). Make it match what you record.
+- Build 2's tutorial still says Magnet starts at level 5. Use a build with the new How to Play.
 
 Paste the text below into App Store Connect → version page → App Review Information → Notes (plain text, under 4,000 characters).
 
 ```
 1. SCREEN RECORDING
-Attached in the App Review attachments: recorded on a physical iPhone 17 Pro running the latest iOS. It starts on the Stay Low main menu, taps Play and plays one full round from level 1 to level 16, showing movement, landings, ring collection, 2x to 6x combos, the Burst meter and the Magnet and Slowdown power-ups, and ends on the Game Over screen (score 797,300). The first-launch tutorial is also reachable at any time from How to Play on the main menu. Stay Low has no accounts, no user-generated content and no paid content.
+Attached in the App Review attachments: recorded on a physical iPhone, starting from launch. It shows the first-launch tutorial, a round of play (movement, landings, rings, combos, Burst and 2x), Game Over, Resume, and then Missions, Forge, Leaderboard, How to Play and Settings. Stay Low has no accounts, no user-generated content and no paid content.
 
 2. PURPOSE AND TARGET AUDIENCE
 Stay Low is a one-thumb arcade game for casual players of all ages. Bars rise up the screen and carry the ball with them; the player moves left and right to drop to lower bars and must never touch the red line at the top. It is designed for short sessions: no account, no ads, no purchases and no internet connection needed to play.
@@ -36,7 +37,7 @@ The only external service is Apple Game Center (GameKit), used for an optional l
 None. The app works the same in every region where it is available. The interface is in English.
 
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
-Not applicable. Stay Low is not in a regulated industry and contains no third-party content. The background music is original, created for Stay Low by the developer with the help of AI tools, with no third-party samples; it is off by default and can be turned on in Settings. All graphics are drawn in code or made for the app.
+Not a regulated industry. Music is off by default and can be turned on in Settings. The two tracks and the death sound are third-party, released under CC0 1.0 (public domain), which allows commercial use: "Sketchbook 2024-09-18" (menus) by Abstraction (Tallbeard Studios), https://tallbeard.itch.io/music-loop-bundle; "EuropaIce" (in play) by Cosmo Myzrail Gorynych (CoMiGo), https://comigo.itch.io/music-loops; "Game Over Trumpet SFX" by 0new4y, https://opengameart.org/content/game-over-trumpet-sfx. There is no other third-party content. All graphics are drawn in code or made for the app.
 
 Permissions: none. Stay Low does not request camera, microphone, photos, location, contacts, tracking or notifications.
 Privacy policy: https://mujassir.com/staylow/privacy/

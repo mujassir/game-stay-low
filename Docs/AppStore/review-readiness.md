@@ -1,62 +1,74 @@
-# App Review readiness: Stay Low 1.0.0 (3)
+# App Review readiness: Stay Low 1.1.0 (2)
 
-Checked on December 2, 2026 against the App Review Guidelines, the code, the website and the App Store Connect record (app 6841689693, listed as "Stay Low 2D").
+Checked on December 2, 2026 against the App Review Guidelines, the code, the uploaded build and the website. The report for build 3 of 1.0.0 is in [review-readiness-build3.md](review-readiness-build3.md).
 
-**Update, later on December 2:** this report is for build 3. The code has changed since (Missions, Forge, gems, new Resume prices, Game Center moved into Settings, new icons) and was uploaded to TestFlight as 1.1.0 (1). Submitting that build needs: `review-notes.md` and `metadata.md` (updated; build 3 text kept in the `-build3` files), new screenshots, a new recording, website text, and the tutorial's Magnet level. The survival leaderboard now receives seconds; confirm it on a real device and remove any points entries left by older builds.
+**Verdict: not ready to submit yet.** The code side is clean. Still needed: a new build (the tutorial changed), screenshots, a recording, website text, the iPad decision and a check of App Store Connect.
 
-**Verdict:** the code, website and App Store Connect setup are ready. Seven steps below need you, then Add for Review → Submit for Review.
+**Not checked:** App Store Connect. It asked for sign-in. Rows marked *last seen* come from the build 3 report. Processing of the 1.1.0 (2) upload is also unchecked.
 
 ## Checklist
 
 | Area | Guideline | Status |
 |---|---|---|
-| Crash-free on a physical device | 2.1 | OK. Played on iPhone 17 Pro to level 16 (screen recording). |
-| Complete, no placeholder content | 2.1, 2.3 | OK. |
-| Network and third-party code | 5.1.1 | OK. Only Apple Game Center. No SDKs, analytics, ads or other network calls. |
+| Network and third-party code | 5.1.1 | OK. Only Apple Game Center. |
 | Permissions | 5.1.1 | OK. None requested, none declared. |
-| Privacy manifest | 5.1.1, ITMS-91053 | **Fixed.** `StayLow/Resources/PrivacyInfo.xcprivacy` (no tracking, no data, UserDefaults CA92.1). In build 3. |
-| Accounts, purchases, UGC | 5.1.1(v), 3.1.1, 1.2 | Not applicable. |
+| Privacy manifest | 5.1.1, ITMS-91053 | OK. No tracking, no data, UserDefaults CA92.1. |
+| Accounts, purchases, user content | 5.1.1(v), 3.1.1, 1.2 | Not applicable. Rings and gems are only earned. |
 | Export compliance | — | OK. `ITSAppUsesNonExemptEncryption = NO`. |
-| Release build hygiene | ITMS-91306 | OK. Metal debug info off in Release. |
-| Build | — | **Done.** Build 3 (1.0.0) attached to the version. |
-| Version string | — | **Fixed.** App Store Connect said "1.0"; changed to "1.0.0" to match the build. |
-| Description, promotional text, keywords | 2.3.1, 2.3.7 | **Done.** From `Docs/AppStore/metadata.md`; no third-party names. |
-| Support / marketing / privacy URLs | 1.5, 5.1.1 | **Done.** mujassir.com/staylow/ pages, all HTTP 200. |
-| Copyright | — | **Done.** 2026 Mujassir Nasir. |
-| Subtitle, category | — | **Done.** "One-Thumb Falling Arcade"; Games → Casual, Action. |
-| Content Rights | — | **Done.** No third-party content. |
-| Age rating | 1.3 | **Done.** 4+ (all answers None/No). |
-| App Privacy | 5.1.1 | **Published.** Data Not Collected, policy URL set. |
-| Pricing | — | **Done.** Free. |
-| Availability | — | **Done.** 145 countries/regions: China mainland, the 27 EU countries, Korea and Vietnam removed (Hong Kong, Macao, Taiwan kept). |
-| China / EU compliance (Security Assessment, AIGC, DSA) | — | Not applicable now that those regions are removed. |
-| Korea rating number (RCN) | — | Not applicable: Korea removed. |
-| Vietnam game license | — | Not applicable: Vietnam removed. |
-| Mac / Vision Pro availability | — | On (Apple's default). Turn off in Pricing and Availability if you don't want the iPhone app on Apple silicon Macs or Vision Pro. |
-| Game Center | — | **Done.** Enabled on the version. Leaderboard `staylow_survival_seconds` (Longest Survival, elapsed time, high to low). Achievements `staylow_survive_30/60/120` (10/25/50 pts) with images. |
-| Sign-in required | 2.1 | **Fixed.** Was checked; unchecked (no login). |
-| Review notes | 2.1 | **Done.** Saved in App Store Connect (`Docs/AppStore/review-notes.md`). |
-| Review contact (name, phone, email) | 2.1 | **Done** (you). |
-| iPad 13-inch screenshots | 2.3.3 | **Uploaded for build 3.** Local files removed; new ones needed for the next build. |
-| iPhone screenshots | 2.3.3 | **Uploaded.** 10 × 1206×2622 in Asset Library (iPhone with Dynamic Island, medium display), status "Add for Review": include them in the submission. Local files removed; new ones needed for the next build. |
-| Screen recording | 2.1 | **Attached for build 3** (local file removed; record a new one). `stay_low_game_play.mp4` saved under App Review Information. Starts on the main menu, not at launch (notes say so). |
-| Release option | — | Currently **Automatically release** after approval. Change to manual if you want to pick the day. |
+| Release build hygiene | ITMS-91306 | OK. Metal debug info off in Release; Game Center is the only entitlement. |
+| Placeholder content | 2.1, 2.3 | OK. None found. |
+| Review notes numbers | 2.1 | OK. Resume, Forge and daily gift match the code. |
+| How to Play | 2.3.1 | **Fixed, not in build 2.** Redrawn; Magnet said "from level 5", now level 3. |
+| Build | — | **To do.** 1.1.0 (2) is uploaded. A new build (3) is needed for How to Play and the new music. |
+| iPad | 2.1, 2.3.3 | **To do (you).** The archive supports iPhone and iPad, though the project means iPhone only (`project.yml` sets it at project level; the target default overrides it). Either set the target to iPhone only or test on iPad and supply iPad 13" screenshots. If an approved version already supports iPad, Apple may not allow dropping it. |
+| iPhone screenshots | 2.3.3 | **To do.** 1206 × 2622. The old ones show the old design. |
+| iPad 13" screenshots | 2.3.3 | **To do** if iPad stays. 2064 × 2752. |
+| Screen recording | 2.1 | **To do (you).** Shot list below. The attached one shows the old build. |
+| Review notes | 2.1 | **Updated** in [review-notes.md](review-notes.md). Section 1 describes the recording still to be made. |
+| Description, keywords | 2.3.1, 2.3.7 | **Updated** in [metadata.md](metadata.md). No third-party names. |
+| Content Rights | 5.2 | **To do (you).** Both music tracks and the death sound are third-party (CC0: Abstraction, CoMiGo and 0new4y). Change "no third-party content" in App Information to yes, with rights to use it. |
+| What's New | 2.3.12 | **Written** in [whats-new.md](whats-new.md). |
+| Support, marketing, privacy URLs | 1.5, 5.1.1 | OK. All HTTP 200. |
+| Website text | 2.3 | **To do (you).** See below. |
+| Game Center leaderboard | 2.1 | **To do (you).** It now gets seconds. Confirm on a real device and remove old points entries. |
+| Version string | — | **To do (you).** Last seen as 1.0.0; must be 1.1.0. |
+| App Privacy, age rating, pricing, regions | 5.1.1, 1.3 | Last seen done: Data Not Collected (published), 4+, free, 145 regions. |
+| Release option | — | Last seen as automatic after approval. |
+| Device testing | 2.1 | **To do (you).** See below. |
 
-## Your steps, in order
+## Website text to update
 
-1. ~~Publish App Privacy~~ (done).
-2. ~~Contact information~~ (done).
-3. ~~Upload screenshots~~ (done; they're in Asset Library waiting to be added to the submission).
-4. ~~Attach the screen recording~~ (done).
-5. ~~Korea and Vietnam~~ (removed).
-6. **Add for Review** on the version, then add the 10 screenshots (Asset Library), the leaderboard and the three achievements to the same submission.
-7. **Submit for Review**.
+- Magnet is from level 3, not level 5.
+- Burst pulses when full; it does not blink.
+- Resume: 250 rings for the first 5 resumes, then 5 gems for 2, then 10 gems. The 250 and 10 double within a round.
+- Daily gift is a 7-day streak, 250 to 1,250 rings.
+- Add gems, Missions and Forge.
+- Privacy page: add gems and mission progress to what is stored on the device.
+- "iPhone only", if iPad stays.
 
-## Screen recording: if you re-record
+## Device testing not done yet
 
-1. Delete Stay Low, install build 3 from TestFlight (so the tutorial and welcome bonus show).
+- Dark appearance: How to Play, Game Over and Resume
+- Smaller iPhones: How to Play page 5 with the welcome bonus, and Forge
+- iPad, if it stays
+- Reduce Motion, and a partly filled Burst meter
+- Tinted and dark icons on the Home Screen
+
+## Screen recording: what to record
+
+1. Delete Stay Low and install the final build from TestFlight, so the tutorial and welcome bonus show.
 2. Start Screen Recording, go to the Home Screen, open Stay Low.
-3. Step through the tutorial and tap Let's Begin.
-4. Play to Game Over, tap Resume (250 rings), play to Game Over again.
-5. Open Leaderboard, How to Play and Settings.
-6. Stop, AirDrop to the Mac, keep a lowercase `.mp4`, attach it, and update section 1 of the review notes to match.
+3. Step through the five tutorial pages and tap Let's Begin.
+4. Play a round: collect rings and a gem, land a combo, use Burst and 2×, then let the ball reach the top.
+5. Tap Resume, play to Game Over again, go to the Main Menu.
+6. Open Missions, Forge (turn rings into gems if there are 1,000), Leaderboard, How to Play and Settings.
+7. Stop. Keep a lowercase `.mp4`, attach it, and make section 1 of the review notes match what it shows.
+
+## Steps, in order
+
+1. Decide on iPad.
+2. Upload build 3 and test it on a device.
+3. Take the screenshots and the recording.
+4. Update the website.
+5. In App Store Connect: set the version to 1.1.0, attach the build, paste the metadata and review notes, replace the screenshots and recording, and check the *last seen* rows.
+6. Add the leaderboard and three achievements if they are not live, then Add for Review and Submit for Review.

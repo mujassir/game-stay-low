@@ -14,6 +14,8 @@ enum DoubleSpeedMode: String, Equatable {
 @MainActor
 final class GameSession: ObservableObject {
     @Published var state: GameState = .title
+    /// Fell off the bottom, rather than touching the top. Set with `state` on death.
+    var diedAtBottom = false
     @Published var elapsed: TimeInterval = 0
     @Published var score: Int = 0
     @Published var finalScore: Int = 0

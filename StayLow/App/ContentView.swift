@@ -20,6 +20,16 @@ struct ContentView: View {
         }
         .background(theme.canvas.ignoresSafeArea())
         .environment(\.appTheme, theme)
+        .onChange(of: session.state, initial: true) { _, state in
+            switch state {
+            case .play, .countdown: SoundManager.shared.play(.game)
+            case .dead: SoundManager.shared.playDeath(atBottom: session.diedAtBottom)
+            case .title, .paused: SoundManager.shared.play(.menu)
+            }
+        }
+        .onChange(of: session.level, initial: true) { _, level in
+            SoundManager.shared.setGameLevel(level)
+        }
         .alert(
             "Game Center",
             isPresented: Binding(

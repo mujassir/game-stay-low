@@ -10,7 +10,7 @@ struct MovePadView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MovePadUIView {
         let view = MovePadUIView()
-        view.isMultipleTouchEnabled = false
+        view.isMultipleTouchEnabled = true
         view.backgroundColor = .clear
         view.onMove = onMove
         view.onRelease = onRelease
@@ -34,7 +34,9 @@ final class MovePadUIView: UIView {
     var onMove: ((Bool, Bool) -> Void)?
     var onRelease: (() -> Void)?
 
-    private var activeTouch: UITouch?
+    /// Fingers on the pad, oldest first. The newest one steers; lifting it hands
+    /// control back to the one still held.
+    private var activeTouches: [UITouch] = []
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard isUserInteractionEnabled else { return false }
@@ -42,36 +44,40 @@ final class MovePadUIView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
-        activeTouch = touch
-        report(touch)
+        activeTouches += touches.sorted { $0.timestamp < $1.timestamp }
+        steer()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let activeTouch, touches.contains(activeTouch) else { return }
-        report(activeTouch)
+        guard let newest = activeTouches.last, touches.contains(newest) else { return }
+        steer()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let activeTouch, touches.contains(activeTouch) else { return }
-        self.activeTouch = nil
-        onRelease?()
+        lift(touches)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let activeTouch, touches.contains(activeTouch) else { return }
-        self.activeTouch = nil
-        onRelease?()
+        lift(touches)
     }
 
     func forceRelease() {
-        activeTouch = nil
+        activeTouches.removeAll()
         onRelease?()
     }
 
-    private func report(_ touch: UITouch) {
-        let x = touch.location(in: self).x
-        let goLeft = x < bounds.width * 0.5
+    private func lift(_ touches: Set<UITouch>) {
+        guard activeTouches.contains(where: touches.contains) else { return }
+        activeTouches.removeAll(where: touches.contains)
+        steer()
+    }
+
+    private func steer() {
+        guard let newest = activeTouches.last else {
+            onRelease?()
+            return
+        }
+        let goLeft = newest.location(in: self).x < bounds.width * 0.5
         onMove?(goLeft, !goLeft)
     }
 }

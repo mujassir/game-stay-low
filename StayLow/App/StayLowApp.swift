@@ -18,7 +18,6 @@ struct StayLowApp: App {
                 .statusBarHidden(true)
                 .onAppear {
                     gameCenter.authenticate()
-                    SoundManager.shared.startBGM()
                 }
         }
     }

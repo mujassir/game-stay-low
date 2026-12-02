@@ -8,7 +8,7 @@ Native iPhone game built with **Swift**, **SpriteKit**, **SwiftUI**, and **GameK
 
 - Display name: **Stay Low**
 - Bundle ID: `com.mujassir.staylow`
-- Version: **1.1.0 (2)**
+- Version: **1.1.0 (3)**
 
 ## Requirements
 
@@ -67,6 +67,10 @@ Overall is split into **Levels**, **Time**, **Rounds**, and **Collect**.
 
 Full goals, targets, and rewards: [Docs/missions.md](Docs/missions.md)  
 Code: `StayLow/Game/Challenges.swift`
+
+## Music and sound
+
+Off by default (Settings → Music). Tracks, speeds, timing, volumes and sources: [Docs/music-and-sound.md](Docs/music-and-sound.md)
 
 ## Forge
 

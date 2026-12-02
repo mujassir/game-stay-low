@@ -1,6 +1,6 @@
 # App Store metadata: Stay Low 1.1.0
 
-For 1.1.0 (1), uploaded to TestFlight on December 2, 2026. The text for build 3 is in [metadata-build3.md](metadata-build3.md).
+For 1.1.0. Build 2 was uploaded to TestFlight on December 2, 2026. The text for build 3 is in [metadata-build3.md](metadata-build3.md).
 
 Every claim matches the code in this repo. No other apps' names or trademarks (Guideline 2.3.7).
 
@@ -29,7 +29,7 @@ HOW TO PLAY
 • Every 20 bars is a new level, and the bars rise faster.
 
 POWER-UPS
-• Burst: rings fill the meter. When it blinks, tap it to clear every bar.
+• Burst: rings fill the meter. When it pulses, tap it to clear every bar.
 • 2×: double the rise speed and the points in the lower part of the screen.
 • Magnet (from level 3): collect the rings from bars you skip.
 • Slowdown (from level 10): slow the game down for 10 seconds.
@@ -48,7 +48,7 @@ ALSO
 • Game Center leaderboard and achievements
 • Light and dark appearance, music and haptics settings
 
-No account, no ads, no in-app purchases and no tracking. Your scores stay on your iPhone.
+No account, no ads, no in-app purchases and no tracking. Your progress stays on your device. Game Center is optional.
 
 ## URLs
 - Support: https://mujassir.com/staylow/support/

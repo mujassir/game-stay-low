@@ -14,6 +14,16 @@ enum BallStyle {
         return texture
     }
 
+    private static var images: [UIColor: UIImage] = [:]
+
+    /// The same ball for SwiftUI drawings.
+    static func image(_ color: UIColor) -> UIImage {
+        if let cached = images[color] { return cached }
+        let image = makeImage(color: color, side: 32)
+        images[color] = image
+        return image
+    }
+
     private static func makeImage(color: UIColor, side: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat.default()
         format.opaque = false

@@ -1,5 +1,23 @@
-bgm_stay_low.m4a
------------------
+bgm_game.m4a
+------------
+"EuropaIce" by Cosmo Myzrail Gorynych (CoMiGo), from CoMiGo's Short Music Loops.
+https://comigo.itch.io/music-loops
+CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from WAV to AAC.
+
+sfx_death.m4a
+-------------
+"Game Over Trumpet SFX" by 0new4y.
+https://opengameart.org/content/game-over-trumpet-sfx
+CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from WAV to AAC.
+
+bgm_stay_low.m4a (earlier game track, no longer in the app)
+-----------------------------------------------------------
 Original background music synthesized for Stay Low.
 Created for this project; released as CC0 1.0 (public domain).
 No third-party samples or copyrighted material.
+
+bgm_menu.m4a
+------------
+"Sketchbook 2024-09-18" by Abstraction (Tallbeard Studios), from the Music Loop Bundle.
+https://tallbeard.itch.io/music-loop-bundle
+CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from OGG to AAC.

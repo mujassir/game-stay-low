@@ -63,6 +63,7 @@ final class GameScene: SKScene {
     private var isLightTheme = false
 
     private var gameState: GameState = .title
+    private var diedAtBottom = false
     private var lastUpdateTime: TimeInterval = 0
     private var elapsed: TimeInterval = 0
     private var score: Int = 0
@@ -1014,13 +1015,13 @@ final class GameScene: SKScene {
         syncBallNode()
 
         if ballY - Constants.ballRadius > size.height + 40 {
-            kill()
+            kill(atBottom: true)
             return
         }
 
         // Top of screen in prototype coords is y near 0
         if ballY - Constants.ballRadius <= 8 {
-            kill()
+            kill(atBottom: false)
             return
         }
 
@@ -1259,6 +1260,7 @@ final class GameScene: SKScene {
         flash = 1
         flashColor = Constants.ringGold
         Haptics.blast()
+        SoundManager.shared.playBurst()
         seatBallOnNextBar()
         publishSession()
     }
@@ -1739,8 +1741,9 @@ final class GameScene: SKScene {
         }
     }
 
-    private func kill() {
+    private func kill(atBottom: Bool) {
         guard gameState == .play else { return }
+        diedAtBottom = atBottom
         gameState = .dead
         deadTimer = 0
         shake = 12
@@ -1856,6 +1859,7 @@ final class GameScene: SKScene {
 
     private func publishSession() {
         guard let session else { return }
+        let publishedDiedAtBottom = diedAtBottom
         let danger = gameState == .play && (ballY - Constants.ballRadius) < size.height * 0.28
         let hint = gameState == .play
         let publishedState = gameState
@@ -1874,6 +1878,7 @@ final class GameScene: SKScene {
             && LocalLeaderboard.shared.canAfford(resumePrice)
         let publishedResumePrice = resumePrice
         Task { @MainActor in
+            session.diedAtBottom = publishedDiedAtBottom
             session.state = publishedState
             session.elapsed = publishedElapsed
             session.score = publishedScore
