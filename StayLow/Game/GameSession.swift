@@ -14,6 +14,8 @@ enum DoubleSpeedMode: String, Equatable {
 @MainActor
 final class GameSession: ObservableObject {
     @Published var state: GameState = .title
+    /// Fell off the bottom, rather than touching the top. Set with `state` on death.
+    var diedAtBottom = false
     @Published var elapsed: TimeInterval = 0
     @Published var score: Int = 0
     @Published var finalScore: Int = 0
@@ -31,7 +33,7 @@ final class GameSession: ObservableObject {
     @Published var countdownRemaining: TimeInterval = 0
     @Published var doubleSpeedMode: DoubleSpeedMode = .off
     @Published var canContinueFromDeath: Bool = false
-    @Published var resumeRingCost: Int = 250
+    @Published var resumePrice = RingEconomy.resumePrice(resumesEver: 0, fullPriceInRun: 0)
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }

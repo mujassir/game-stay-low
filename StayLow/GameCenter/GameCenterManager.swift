@@ -13,12 +13,14 @@ final class GameCenterManager: NSObject, ObservableObject {
     /// User-facing prompt — only set from explicit Game Center button taps.
     @Published var statusMessage: String?
 
-    private let pendingScoreKey = "pendingSurvivalScore"
+    private let pendingScoreKey = "pendingSurvivalSeconds.v2"
     private var isPresentingGameCenter = false
     private var didConfigureAuthHandler = false
 
     private override init() {
         super.init()
+        // Older builds queued points here instead of seconds.
+        UserDefaults.standard.removeObject(forKey: "pendingSurvivalScore")
     }
 
     /// Call on launch. Failures stay silent — no alert spam.
@@ -94,7 +96,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         host.present(gcVC, animated: true)
     }
 
-    func submitScore(_ seconds: Int) {
+    func submitSurvival(seconds: Int) {
         guard seconds > 0 else { return }
 
         if !GKLocalPlayer.local.isAuthenticated {
@@ -145,7 +147,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         let pending = UserDefaults.standard.integer(forKey: pendingScoreKey)
         guard pending > 0 else { return }
         UserDefaults.standard.removeObject(forKey: pendingScoreKey)
-        submitScore(pending)
+        submitSurvival(seconds: pending)
     }
 
     private func presentAuth(_ viewController: UIViewController) {

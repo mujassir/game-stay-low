@@ -1,0 +1,55 @@
+# App Store metadata: Stay Low 1.0.0
+
+Every claim matches the code in this repo. No other apps' names or trademarks (Guideline 2.3.7).
+
+## Name
+Stay Low 2D (App Store name; the Home Screen name is "Stay Low")
+
+## Subtitle (30)
+One-Thumb Falling Arcade
+
+## Promotional text (170)
+Bars rise forever. Drop down, chain 6× combos and never touch the red line. One thumb, no ads, no purchases.
+
+## Keywords (100, no spaces after commas; words in the name are indexed already)
+arcade,one thumb,falling ball,drop,bars,reflex,endless,casual,combo,rings,high score,offline,quick
+
+## Description (4000)
+Bars rise forever and carry you up with them. Drop down, chain combos and never touch the red line at the top.
+
+Stay Low is a one-thumb arcade game built for quick rounds. Hold the left or right half of the screen to roll the ball, walk off the edge of a bar to fall to a lower one, and stay away from the top as the bars speed up.
+
+HOW TO PLAY
+• Hold left or right to move. Let go to stop.
+• Each landing scores +100, or +200 in the green zone near the bottom.
+• Fall past several bars at once for a 2× to 6× combo. It only counts if you land safely.
+• Grab gold rings on the bars for +25 each.
+• Every 20 bars is a new level, and the bars rise faster.
+
+POWER-UPS
+• Burst: rings fill the meter. When it blinks, tap it to clear every bar.
+• 2×: double the rise speed and the points in the lower part of the screen.
+• Magnet (from level 5): collect the rings from bars you skip.
+• Slowdown (from level 10): slow the game down for 10 seconds.
+
+RINGS AND RESUME
+Every ring goes into your ring bank. Hit the top and spend 250 rings to resume right where you were. New players start with a 500-ring welcome bonus, and there's a daily gift when you come back. Rings are earned by playing. There's nothing to buy.
+
+ALSO
+• A short tutorial on first launch, replayable any time
+• Local top 10 leaderboard
+• Game Center leaderboard and achievements
+• Light and dark appearance, music and haptics settings
+
+No account, no ads, no in-app purchases and no tracking. Your scores stay on your iPhone.
+
+## URLs
+- Support: https://mujassir.com/staylow/support/
+- Marketing: https://mujassir.com/staylow/
+- Privacy policy: https://mujassir.com/staylow/privacy/
+
+## Copyright
+2026 Mujassir Nasir
+
+## Category
+Games → Casual, Action (App Store Connect has no Arcade subcategory)

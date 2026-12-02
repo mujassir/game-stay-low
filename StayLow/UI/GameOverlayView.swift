@@ -4,8 +4,9 @@ import UIKit
 private enum MenuScreen: Equatable {
     case root
     case settings
-    case howToPlay
     case leaderboard
+    case challenges
+    case forge
 }
 
 struct GameOverlayView: View {
@@ -13,10 +14,24 @@ struct GameOverlayView: View {
     @EnvironmentObject private var gameCenter: GameCenterManager
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var leaderboard: LocalLeaderboard
+    @ObservedObject private var challenges = ChallengeStore.shared
     @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// How far the Game Over reveal has got.
+    private enum GameOverStage: Int {
+        case hidden, panel, results, buttons
+    }
+
+    @State private var gameOverStage: GameOverStage = .hidden
     @State private var menuScreen: MenuScreen = .root
-    @State private var showWelcomeBack = false
+    /// Gift shown in the Welcome Back popup; nil hides it.
+    @State private var welcomeBackOffer: DailyStreak.Claim?
+    @State private var showTutorial = false
+    @State private var tutorialStartsGame = false
+    /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
+    /// doesn't vanish mid-fade after the rings are granted.
+    @State private var tutorialBonus: Int?
 
     var body: some View {
         ZStack {
@@ -36,13 +51,17 @@ struct GameOverlayView: View {
             }
 
             VStack {
-                HStack(alignment: .top) {
-                    // Reserve space for pause + rings on the left during play.
-                    Color.clear.frame(width: session.state == .play ? 110 : 44, height: 44)
-                    Spacer(minLength: 0)
-                    levelHeader
-                    Spacer(minLength: 0)
-                    scoreHeader
+                if session.state != .title {
+                    HStack(alignment: .top) {
+                        // Reserve space for pause + rings on the left during play.
+                        Color.clear.frame(width: session.state == .play ? 110 : 44, height: 44)
+                        Spacer(minLength: 0)
+                        levelHeader
+                        Spacer(minLength: 0)
+                        scoreHeader
+                            // Long scores keep their width; the level shrinks first.
+                            .layoutPriority(1)
+                    }
                 }
                 Spacer()
             }
@@ -54,7 +73,7 @@ struct GameOverlayView: View {
                 doubleSpeedControl
             } else if session.isInRun {
                 // Keep ring count visible while paused / countdown.
-                ringHeader
+                bankHeader
                     .padding(.top, 18)
                     .padding(.leading, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -69,8 +88,16 @@ struct GameOverlayView: View {
 
             if showsMenuChrome {
                 menuScrim
+                    .opacity(session.state == .dead && !gameOverShows(.panel) ? 0 : 1)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
+
+                if isHome {
+                    homeBankHeader
+                        .padding(.top, 12)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .allowsHitTesting(false)
+                }
 
                 Group {
                     switch session.state {
@@ -84,11 +111,11 @@ struct GameOverlayView: View {
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
                     case .dead:
-                        gameOverMenu
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 28)
-                            .frame(maxWidth: .infinity)
-                            .background { gameOverPanelBackground }
+                        // A little above the middle, or centered on short screens.
+                        ViewThatFits(in: .vertical) {
+                            gameOverPanel.padding(.bottom, 80)
+                            gameOverPanel
+                        }
                     default:
                         EmptyView()
                     }
@@ -98,26 +125,47 @@ struct GameOverlayView: View {
                 .contentShape(Rectangle())
             }
 
-            if showWelcomeBack {
-                welcomeBackOverlay
+            if let welcomeBackOffer {
+                welcomeBackOverlay(offer: welcomeBackOffer)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(40)
             }
+
+            if showTutorial {
+                TutorialView(
+                    welcomeBonus: tutorialBonus,
+                    finishTitle: tutorialStartsGame ? "Let’s Begin" : "Back",
+                    onSkip: { finishTutorial(startGame: tutorialStartsGame) },
+                    onBegin: { finishTutorial(startGame: tutorialStartsGame) }
+                )
+                    .transition(.opacity)
+                    .zIndex(50)
+            }
         }
         .onAppear {
-            presentWelcomeBackIfNeeded()
+            if !settings.hasSeenTutorial && session.state == .title {
+                // First launch opens on the tutorial; finishing or skipping it starts the first run.
+                presentTutorial(startsGame: true)
+            } else {
+                presentWelcomeBackIfNeeded()
+            }
+        }
+        .task(id: session.state) {
+            await revealGameOver()
         }
         .onChange(of: session.state) { _, newState in
             if newState != .play {
                 session.clearMove()
             }
             if newState == .title {
+                challenges.refresh()
                 presentWelcomeBackIfNeeded()
             }
             // Keep menuScreen as-is so Game Over → Leaderboard can land on that page.
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             leaderboard.refreshDailyBonusAvailability()
+            challenges.refresh()
             if session.state == .title {
                 presentWelcomeBackIfNeeded()
             }
@@ -126,47 +174,58 @@ struct GameOverlayView: View {
 
     private func presentWelcomeBackIfNeeded() {
         leaderboard.refreshDailyBonusAvailability()
-        guard session.state == .title, leaderboard.dailyBonusAvailable, !showWelcomeBack else { return }
+        guard session.state == .title,
+              let claim = leaderboard.nextDailyClaim,
+              welcomeBackOffer == nil,
+              !showTutorial else { return }
         withAnimation(.easeOut(duration: 0.22)) {
-            showWelcomeBack = true
+            welcomeBackOffer = claim
         }
     }
 
-    private var welcomeBackOverlay: some View {
+    /// Opens the tutorial. From the first Play tap, skipping it still starts the run;
+    /// from How to Play, skipping just closes it.
+    private func presentTutorial(startsGame: Bool) {
+        tutorialStartsGame = startsGame
+        tutorialBonus = startsGame && leaderboard.welcomeBonusAvailable
+            ? LocalLeaderboard.welcomeBonusRings
+            : nil
+        withAnimation(.easeOut(duration: 0.2)) {
+            showTutorial = true
+        }
+    }
+
+    private func finishTutorial(startGame: Bool) {
+        settings.hasSeenTutorial = true
+        if tutorialBonus != nil {
+            leaderboard.claimWelcomeBonus()
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            showTutorial = false
+        }
+        if startGame {
+            menuScreen = .root
+            session.requestStart()
+        } else {
+            presentWelcomeBackIfNeeded()
+        }
+    }
+
+    private func welcomeBackOverlay(offer: DailyStreak.Claim) -> some View {
         ZStack {
             Color.black.opacity(0.55)
                 .ignoresSafeArea()
                 .allowsHitTesting(true)
 
-            VStack(spacing: 18) {
-                Text("Welcome Back")
-                    .font(.system(size: 26, weight: .bold, design: .monospaced))
-                    .tracking(3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.primaryText)
-
-                Text("Your daily gift is ready.")
-                    .font(.system(size: 13, weight: .regular, design: .monospaced))
-                    .foregroundStyle(theme.dimText)
-                    .multilineTextAlignment(.center)
-
-                HStack(spacing: 8) {
-                    RingStyle.Icon(size: 22)
-                    Text("\(LocalLeaderboard.dailyBonusRings)")
-                        .font(.system(size: 36, weight: .bold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.18))
-                }
-                .padding(.vertical, 6)
-
-                MenuButton(title: "Claim", style: .primary) {
-                    Haptics.start()
-                    _ = leaderboard.claimDailyBonus()
+            DailyGiftView(
+                offer: offer,
+                onClaim: { leaderboard.claimDailyBonus() },
+                onClose: {
                     withAnimation(.easeOut(duration: 0.18)) {
-                        showWelcomeBack = false
+                        welcomeBackOffer = nil
                     }
                 }
-            }
+            )
             .padding(.horizontal, 28)
             .padding(.vertical, 30)
             .frame(maxWidth: 340)
@@ -174,6 +233,13 @@ struct GameOverlayView: View {
             .padding(.horizontal, 28)
         }
     }
+
+    /// Main menu's first page.
+    private var isHome: Bool {
+        session.state == .title && menuScreen == .root
+    }
+
+    private var game: GamePalette { theme.game }
 
     private var showsMenuChrome: Bool {
         switch session.state {
@@ -197,21 +263,13 @@ struct GameOverlayView: View {
             .allowsHitTesting(false)
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .center, spacing: 4) {
-                        Button {
+                    HStack(alignment: .center, spacing: 8) {
+                        PauseButton {
                             Haptics.ui()
                             session.requestPause()
-                        } label: {
-                            Image(systemName: "pause.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(theme.pauseIcon)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Pause")
 
-                        ringHeader
+                        bankHeader
                     }
 
                     if session.magnetActive {
@@ -243,11 +301,10 @@ struct GameOverlayView: View {
         VStack {
             Spacer(minLength: 0)
             HStack {
-                VStack(spacing: 8) {
-                    BlastPipButton(
+                VStack(spacing: 12) {
+                    BurstButton(
                         charge: session.blastCharge,
-                        capacity: session.blastCapacity,
-                        isLight: theme.isLight
+                        capacity: session.blastCapacity
                     ) {
                         session.requestBlast()
                     }
@@ -268,9 +325,12 @@ struct GameOverlayView: View {
 
     private var levelHeader: some View {
         Text(session.isInRun ? "Level \(session.level)" : "")
-            .font(.system(size: 14, weight: .semibold, design: .monospaced))
-            .tracking(1.5)
-            .foregroundStyle(theme.hudLevel)
+            .font(.gameDisplay(14))
+            .textCase(.uppercase)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(game.text)
             .padding(.top, 18)
             .opacity(session.isInRun ? 1 : 0)
             .accessibilityLabel("Level \(session.level)")
@@ -278,22 +338,49 @@ struct GameOverlayView: View {
 
     private var ringHeader: some View {
         HStack(spacing: 6) {
-            RingStyle.Icon(size: 12)
+            RingStyle.Icon()
             Text("\(session.rings)")
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .font(.gameLabel(15))
                 .monospacedDigit()
-                .foregroundStyle(RingStyle.gold)
+                .foregroundStyle(game.gold)
         }
         .frame(minHeight: 44, alignment: .center)
         .accessibilityLabel("Rings \(session.rings)")
     }
 
+    private var gemHeader: some View {
+        HStack(spacing: 5) {
+            GemStyle.Icon(size: 14)
+            Text("\(leaderboard.totalGems)")
+                .font(.gameLabel(15))
+                .monospacedDigit()
+                .foregroundStyle(game.gem)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Gems \(leaderboard.totalGems)")
+    }
+
+    /// Top-left counts: the gem bank, then this run's rings.
+    private var bankHeader: some View {
+        HStack(spacing: 10) {
+            gemHeader
+            ringHeader
+        }
+    }
+
+    /// Home screen top bar: lifetime ring bank and gem bank.
+    private var homeBankHeader: some View {
+        BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+    }
+
     private var scoreHeader: some View {
-        Text(session.isInRun ? "\(session.score)" : "")
-            .font(.system(size: 16, weight: .medium, design: .monospaced))
-            .tracking(2.5)
-            .foregroundStyle(theme.hudScore)
-            .padding(.top, 18)
+        Text(session.isInRun ? session.score.formatted() : "")
+            .font(.gameLabel(20))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(game.text)
+            .padding(.top, 14)
             .padding(.trailing, 4)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .opacity(session.isInRun ? 1 : 0)
@@ -308,12 +395,10 @@ struct GameOverlayView: View {
 
             VStack(spacing: 10) {
                 Text("\(secondsLeft)")
-                    .font(.system(size: 140, weight: .black, design: .rounded))
+                    .font(.gameDisplay(140))
                     .monospacedDigit()
-                    .foregroundStyle(theme.countdown)
-                    .shadow(color: theme.countdownShadow, radius: 0, x: 0, y: 0)
-                    .shadow(color: theme.isLight ? .white : .black, radius: 0, x: 4, y: 4)
-                    .shadow(color: theme.isLight ? Color.black.opacity(0.25) : Color.white.opacity(0.35), radius: 18, y: 0)
+                    .foregroundStyle(game.accent)
+                    .shadow(color: game.accentEdge, radius: 0, y: 8)
                     .scaleEffect(1.0)
                     .id(secondsLeft)
                     .transition(.asymmetric(
@@ -322,9 +407,8 @@ struct GameOverlayView: View {
                     ))
 
                 Text("GET READY")
-                    .font(.system(size: 16, weight: .bold, design: .monospaced))
-                    .tracking(4)
-                    .foregroundStyle(theme.softText)
+                    .font(.gameDisplay(18))
+                    .foregroundStyle(game.text)
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: secondsLeft)
         }
@@ -339,79 +423,121 @@ struct GameOverlayView: View {
             mainMenuRoot
         case .settings:
             settingsMenu
-        case .howToPlay:
-            howToPlayMenu
         case .leaderboard:
             leaderboardMenu
+        case .challenges:
+            ChallengesView {
+                menuScreen = .root
+            }
+        case .forge:
+            ForgeView {
+                menuScreen = .root
+            }
         }
     }
 
     private var mainMenuRoot: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 10) {
-                Text("Stay Low")
-                    .font(.system(size: 40, weight: .semibold, design: .monospaced))
-                    .tracking(4)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.primaryText)
+        VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                homeLogo
 
                 Text("Stay down. Don’t hit the top.")
-                    .font(.system(size: 13, weight: .regular, design: .monospaced))
-                    .foregroundStyle(theme.dimText)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(game.softText)
                     .multilineTextAlignment(.center)
 
                 if leaderboard.bestScore > 0 {
-                    Text("BEST \(leaderboard.bestScore)")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(theme.mutedText)
-                        .padding(.top, 4)
+                    HStack(spacing: 6) {
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .accessibilityHidden(true)
+                        Text("BEST \(leaderboard.bestScore.formatted())")
+                            .font(.gameLabel(15))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .foregroundStyle(game.gold)
                 }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
 
-            VStack(spacing: 12) {
-                MenuButton(title: "Play", style: .primary) {
-                    Haptics.ui()
+            Button {
+                Haptics.ui()
+                if settings.hasSeenTutorial {
                     session.requestStart()
+                } else {
+                    presentTutorial(startsGame: true)
                 }
-                MenuButton(title: "Leaderboard") {
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 22, weight: .black))
+                        .accessibilityHidden(true)
+                    Text("Play")
+                        .font(.gameDisplay(26))
+                        .textCase(.uppercase)
+                }
+                .foregroundStyle(game.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 72)
+            }
+            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
+
+            HStack(spacing: 12) {
+                GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
+                    Haptics.ui()
+                    menuScreen = .challenges
+                }
+                GameTile(palette: game, title: "Forge", icon: "flame.fill", tint: game.flame) {
+                    Haptics.ui()
+                    menuScreen = .forge
+                }
+            }
+
+            HStack(spacing: 12) {
+                GameTile(palette: game, title: "Leaderboard", icon: "trophy.fill", tint: game.gold, height: 78) {
                     Haptics.ui()
                     menuScreen = .leaderboard
                 }
-                MenuButton(title: "How to Play") {
+                GameTile(palette: game, title: "How to Play", icon: "questionmark.circle.fill", tint: game.accentInk, height: 78) {
                     Haptics.ui()
-                    menuScreen = .howToPlay
+                    presentTutorial(startsGame: false)
                 }
-                MenuButton(title: "Settings") {
+                GameTile(palette: game, title: "Settings", icon: "gearshape.fill", tint: game.gem, height: 78) {
                     Haptics.ui()
                     menuScreen = .settings
                 }
-                MenuButton(title: "Game Center") {
-                    Haptics.ui()
-                    session.openGameCenter()
-                }
             }
         }
+    }
+
+    private var homeLogo: some View {
+        VStack(spacing: -12) {
+            Text("STAY")
+                .font(.gameDisplay(58))
+                .foregroundStyle(game.text)
+                .shadow(color: game.glow, radius: 0, y: 4)
+            Text("LOW")
+                .font(.gameDisplay(82))
+                .foregroundStyle(game.accent)
+                .shadow(color: game.accentEdge, radius: 0, y: 5)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stay Low")
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var leaderboardMenu: some View {
         VStack(spacing: 18) {
             menuTitle("Leaderboard")
 
-            HStack(spacing: 8) {
-                RingStyle.Icon(size: 14)
-                Text("TOTAL RINGS \(leaderboard.totalRings)")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
-                    .foregroundStyle(RingStyle.gold)
-                    .monospacedDigit()
-            }
-            .frame(maxWidth: .infinity)
+            BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
             if leaderboard.entries.isEmpty {
                 Text("No scores yet.\nPlay a run to set a record.")
-                    .font(.system(size: 13, weight: .regular, design: .monospaced))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.mutedText)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -428,8 +554,8 @@ struct GameOverlayView: View {
                         Text("LV")
                             .frame(width: 32, alignment: .trailing)
                     }
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .tracking(1.2)
+                    .font(.gameLabel(11))
+                    .tracking(0.3)
                     .foregroundStyle(theme.dimText)
                     .padding(.bottom, 10)
 
@@ -438,7 +564,8 @@ struct GameOverlayView: View {
                             Text("\(index + 1)")
                                 .frame(width: 28, alignment: .leading)
                                 .foregroundStyle(index == 0 ? theme.leaderboardTop : theme.mutedText)
-                            Text("\(entry.score)")
+                            Text(entry.score.formatted())
+                                .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .foregroundStyle(index == 0 ? theme.leaderboardTop : theme.secondaryText)
                             Text(Self.leaderboardDateString(entry.date))
@@ -448,7 +575,8 @@ struct GameOverlayView: View {
                                 .frame(width: 32, alignment: .trailing)
                                 .foregroundStyle(theme.softText)
                         }
-                        .font(.system(size: 14, weight: index == 0 ? .bold : .medium, design: .monospaced))
+                        .font(.system(size: 15, weight: index == 0 ? .black : .semibold))
+                        .monospacedDigit()
                         .padding(.vertical, 8)
 
                         if index < leaderboard.entries.count - 1 {
@@ -458,12 +586,13 @@ struct GameOverlayView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background { GameCard() }
             }
 
             VStack(spacing: 12) {
-                MenuButton(title: "Game Center Boards", style: .secondaryStrong) {
+                MenuButton(title: "Game Center Boards") {
                     Haptics.ui()
                     session.openGameCenterLeaderboards()
                 }
@@ -485,44 +614,30 @@ struct GameOverlayView: View {
                     title: "Music",
                     isOn: $settings.musicEnabled
                 )
+                if settings.musicEnabled {
+                    SettingsVolumeRow(title: "Background music", volume: $settings.musicVolume)
+                    SettingsVolumeRow(title: "Pickup music", volume: $settings.pickupVolume) {
+                        SoundManager.shared.playPickup()
+                    }
+                }
                 SettingsToggleRow(
                     title: "Haptics",
                     isOn: $settings.hapticsEnabled
                 )
             }
-            .padding(.vertical, 4)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background { GameCard() }
 
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                menuScreen = .root
-            }
-        }
-    }
-
-    private var howToPlayMenu: some View {
-        VStack(spacing: 18) {
-            menuTitle("How to Play")
-
-            VStack(alignment: .leading, spacing: 12) {
-                HowToLine(number: "1", text: "Bars rise forever. Ride them, then drop.")
-                HowToLine(number: "2", text: "Hold the left or right half of the screen to move.")
-                HowToLine(number: "3", text: "Walk off a bar to fall onto a lower one.")
-                HowToLine(number: "4", text: "Land = +100 (+200 in the green zone).")
-                HowToLine(number: "5", text: "Grab gold rings on bars (+25 each). Bars often hold several (up to 4). Count shows top-left.")
-                HowToLine(number: "6", text: "Fill Burst (above 2×) with rings — 50, then 100, then 150 max. When it blinks, tap to clear all bars (+200 each) and catch on a bottom line.")
-                HowToLine(number: "7", text: "Skip combo: 2x→6x max (+400, +800…); only banks if you land safely. Die mid-skip and those points are lost.")
-                HowToLine(number: "8", text: "After Level 5, grab Magnet. For 10s, skipped bars auto-collect their rings.")
-                HowToLine(number: "9", text: "After Level 10, grab Slowdown. For 10s, game speed drops by 5 levels.")
-                HowToLine(number: "10", text: "2× (bottom-left): single tap = manual (off above 75%); double-tap or long-press = auto (re-arms in lower 75%).")
-                HowToLine(number: "11", text: "Ball color by height: red → orange → green → parrot green. Every 20 bars = +1 level.")
-                HowToLine(number: "12", text: "If the ball hits the top, it’s game over. Resume costs 250 rings from your bank.")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 8)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                menuScreen = .root
+            VStack(spacing: 12) {
+                MenuButton(title: "Game Center") {
+                    Haptics.ui()
+                    session.openGameCenter()
+                }
+                MenuButton(title: "Back") {
+                    Haptics.ui()
+                    menuScreen = .root
+                }
             }
         }
     }
@@ -531,49 +646,21 @@ struct GameOverlayView: View {
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
-            Text("Paused")
-                .font(.system(size: 30, weight: .bold, design: .monospaced))
-                .tracking(4)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.primaryText)
+            GameTitle(text: "Paused", size: 34)
 
-            HStack(spacing: 24) {
-                VStack(spacing: 4) {
-                    Text("LEVEL")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(theme.mutedText)
-                    Text("\(session.level)")
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(theme.primaryText)
-                }
-                VStack(spacing: 4) {
-                    Text("RINGS")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(theme.mutedText)
-                    Text("\(session.rings)")
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.18))
-                }
-                VStack(spacing: 4) {
-                    Text("SCORE")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(theme.mutedText)
-                    Text("\(session.score)")
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(theme.primaryText)
-                }
+            HStack(spacing: 8) {
+                statTile("Level", session.level, game.sky)
+                statTile("Rings", session.rings, game.gold)
+                statTile("Score", session.score, game.text)
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
 
             VStack(spacing: 12) {
                 MenuButton(title: "Resume", style: .primary) {
                     Haptics.ui()
                     session.requestResume()
                 }
-                MenuButton(title: "Main Menu", style: .secondaryStrong) {
+                MenuButton(title: "Main Menu") {
                     Haptics.ui()
                     menuScreen = .root
                     session.requestMenu()
@@ -582,80 +669,160 @@ struct GameOverlayView: View {
         }
     }
 
+    private func statTile(_ name: String, _ value: Int, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(name)
+                .font(.gameLabel(12))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+            Text(value.formatted())
+                .font(.system(size: 24, weight: .black))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 68)
+        .background { GameCard(radius: 14) }
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: - Game over
 
+    private func gameOverShows(_ stage: GameOverStage) -> Bool {
+        gameOverStage.rawValue >= stage.rawValue
+    }
+
+    /// Lets the ball fall first, then brings in the panel, the result and the buttons.
+    private func revealGameOver() async {
+        guard session.state == .dead else {
+            gameOverStage = .hidden
+            return
+        }
+        guard !reduceMotion else {
+            withAnimation(.easeOut(duration: 0.25)) { gameOverStage = .buttons }
+            return
+        }
+        let steps: [(GameOverStage, Int, Animation)] = [
+            (.panel, 700, .spring(response: 0.4, dampingFraction: 0.72)),
+            (.results, 350, .easeOut(duration: 0.55)),
+            (.buttons, 600, .spring(response: 0.4, dampingFraction: 0.7))
+        ]
+        for (stage, wait, animation) in steps {
+            try? await Task.sleep(for: .milliseconds(wait))
+            guard !Task.isCancelled else { return }
+            withAnimation(animation) { gameOverStage = stage }
+        }
+    }
+
+    /// Set by the final score, so the size holds still while the number counts up.
+    private var finalScoreSize: CGFloat {
+        switch session.finalScore {
+        case ..<1_000_000: return 54
+        case ..<10_000_000: return 44
+        case ..<100_000_000: return 38
+        default: return 34
+        }
+    }
+
+    /// How the score compares with the best one, when it is close or better. The run
+    /// itself is only recorded on leaving Game Over.
+    private var chaseText: String? {
+        let best = leaderboard.bestScore
+        let score = session.finalScore
+        guard best > 0, score * 5 >= best * 4 else { return nil }
+        if score > best { return "New best!" }
+        if score == best { return "You matched your best" }
+        return "\((best - score).formatted()) to beat your best"
+    }
+
+    private var gameOverPanel: some View {
+        gameOverMenu
+            .padding(.horizontal, 22)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+            .background { gameOverPanelBackground }
+            .scaleEffect(gameOverShows(.panel) ? 1 : 0.8)
+            .offset(y: gameOverShows(.panel) ? 0 : 100)
+            .opacity(gameOverShows(.panel) ? 1 : 0)
+            .allowsHitTesting(gameOverShows(.panel))
+    }
+
     private var gameOverMenu: some View {
-        VStack(spacing: 18) {
-            Text("Game Over")
-                .font(.system(size: 22, weight: .bold, design: .monospaced))
-                .tracking(3)
-                .textCase(.uppercase)
-                .foregroundStyle(Color(red: 0.86, green: 0.22, blue: 0.22))
+        VStack(spacing: 16) {
+            GameTitle(
+                text: "Game Over",
+                size: 32,
+                color: theme.isLight
+                    ? Color(red: 0.78, green: 0.18, blue: 0.18)
+                    : Color(red: 1.0, green: 0.30, blue: 0.34)
+            )
+            .scaleEffect(gameOverShows(.panel) ? 1 : 1.6)
 
-            VStack(spacing: 6) {
-                HStack(spacing: 16) {
-                    Text("LEVEL \(session.level)")
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(theme.softText)
-                    Text("RINGS \(session.rings)")
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.18))
-                }
-
-                Text("SCORE")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .tracking(2)
+            VStack(spacing: 0) {
+                Text("Score")
+                    .font(.gameLabel(13))
+                    .textCase(.uppercase)
                     .foregroundStyle(theme.mutedText)
-
-                Text("\(session.finalScore)")
-                    .font(.system(size: 64, weight: .bold, design: .monospaced))
-                    .foregroundStyle(theme.primaryText)
-                    .minimumScaleFactor(0.5)
+                CountingNumber(value: gameOverShows(.results) ? Double(session.finalScore) : 0)
+                    .font(.gameDisplay(finalScoreSize))
+                    .monospacedDigit()
+                    .foregroundStyle(game.text)
+                    .minimumScaleFactor(0.4)
                     .lineLimit(1)
+                if let chase = chaseText {
+                    Text(chase)
+                        .font(.gameLabel(14))
+                        .monospacedDigit()
+                        .foregroundStyle(game.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .opacity(gameOverShows(.results) ? 1 : 0)
+                }
             }
-            .padding(.bottom, 10)
+
+            HStack(spacing: 8) {
+                statTile("Level", session.level, game.sky)
+                    .modifier(PopIn(shown: gameOverShows(.results), order: 0))
+                statTile("Rings", session.rings, game.gold)
+                    .modifier(PopIn(shown: gameOverShows(.results), order: 1))
+            }
+
+            BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+                .modifier(PopIn(shown: gameOverShows(.results), order: 2))
 
             VStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Text("Ring Bank:")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .tracking(1.5)
-                        .textCase(.uppercase)
-                        .foregroundStyle(theme.mutedText)
-                    RingStyle.Icon(size: 12)
-                    Text("\(leaderboard.totalRings)")
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.18))
+                MenuButton(title: "Play Again", style: .primary) {
+                    Haptics.ui()
+                    session.requestStart()
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel("Ring bank \(leaderboard.totalRings)")
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 0))
+                HStack(spacing: 12) {
+                    GameTile(palette: game, title: "Leaderboard", icon: "trophy.fill", tint: game.gold, height: 70) {
+                        Haptics.ui()
+                        menuScreen = .leaderboard
+                        session.requestMenu()
+                    }
+                    GameTile(palette: game, title: "Main Menu", icon: "house.fill", tint: game.sky, height: 70) {
+                        Haptics.ui()
+                        menuScreen = .root
+                        session.requestMenu()
+                    }
+                }
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 1))
 
-                ResumeRingButton(
-                    cost: session.resumeRingCost,
+                ResumeButton(
+                    price: session.resumePrice,
+                    balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
                     isEnabled: session.canContinueFromDeath
                 ) {
                     Haptics.ui()
                     session.requestContinueFromDeath()
                 }
-
-                MenuButton(title: "Play Again", style: .secondaryStrong) {
-                    Haptics.ui()
-                    session.requestStart()
-                }
-                MenuButton(title: "Leaderboard", style: .secondaryStrong) {
-                    Haptics.ui()
-                    menuScreen = .leaderboard
-                    session.requestMenu()
-                }
-                MenuButton(title: "Main Menu", style: .secondaryStrong) {
-                    Haptics.ui()
-                    menuScreen = .root
-                    session.requestMenu()
-                }
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
             }
+            .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
     }
 
@@ -663,7 +830,11 @@ struct GameOverlayView: View {
 
     private var menuScrim: some View {
         ZStack {
-            (session.state == .title ? theme.scrimTitle : theme.scrimModal)
+            if session.state == .title {
+                GameBackdrop()
+            } else {
+                game.canvas.opacity(0.82)
+            }
             if session.state == .paused || session.state == .dead {
                 Rectangle()
                     .fill(.ultraThinMaterial)
@@ -674,29 +845,25 @@ struct GameOverlayView: View {
     }
 
     private func menuTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 28, weight: .semibold, design: .monospaced))
-            .tracking(3)
-            .textCase(.uppercase)
-            .foregroundStyle(theme.primaryText)
+        GameTitle(text: text)
     }
 
     private var pausePanelBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(theme.panelFill)
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(theme.panelStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(theme.panelStroke, lineWidth: 2)
             }
             .shadow(color: theme.panelShadow, radius: 24, y: 10)
     }
 
     private var gameOverPanelBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(theme.gameOverPanelFill)
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color(red: 0.75, green: 0.22, blue: 0.22).opacity(0.85), lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color(red: 0.75, green: 0.22, blue: 0.22).opacity(0.85), lineWidth: 2)
             }
             .shadow(color: theme.panelShadow, radius: 28, y: 12)
     }
@@ -722,57 +889,142 @@ struct GameOverlayView: View {
 
 // MARK: - Menu controls
 
-private enum MenuButtonStyle {
+enum MenuButtonStyle {
     case primary
     case secondary
-    case secondaryStrong
 }
 
-private struct ResumeRingButton: View {
-    @Environment(\.appTheme) private var theme
+/// Ignores touches until the buttons have been on screen for a moment, so a
+/// thumb still steering when the run ends can't press anything. Dimmed until then.
+private struct TouchGuard: ViewModifier {
+    let shown: Bool
+    @State private var unlocked = false
 
-    let cost: Int
-    var isEnabled: Bool = true
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text("Resume")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .tracking(2)
-                    .textCase(.uppercase)
-
-                RingStyle.Icon(size: 14)
-
-                Text("\(cost)")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .tracking(1)
-                    .monospacedDigit()
+    func body(content: Content) -> some View {
+        content
+            .disabled(!unlocked)
+            .allowsHitTesting(unlocked)
+            .opacity(unlocked ? 1 : 0.35)
+            .task(id: shown) {
+                unlocked = false
+                guard shown else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { unlocked = true }
             }
-            .foregroundStyle(theme.secondaryButtonText)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .background {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(theme.secondaryStrongFill)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(
-                        theme.secondaryStrongStroke,
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
-                    )
-            }
-            .contentShape(Rectangle())
-            .opacity(isEnabled ? 1 : 0.38)
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .accessibilityLabel("Resume for \(cost) rings")
     }
 }
 
-private struct MenuButton: View {
+/// Springs a view up into place, each `order` a beat after the last.
+private struct PopIn: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let shown: Bool
+    let order: Int
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || reduceMotion ? 1 : 0.8)
+            .offset(y: shown || reduceMotion ? 0 : 24)
+            .opacity(shown ? 1 : 0)
+            .animation(
+                reduceMotion
+                    ? .easeOut(duration: 0.25)
+                    : .spring(response: 0.4, dampingFraction: 0.65).delay(Double(order) * 0.08),
+                value: shown
+            )
+    }
+}
+
+/// Counts through whole numbers when its value is animated.
+private struct CountingNumber: View, Animatable {
+    var value: Double
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text(Int(value.rounded()).formatted())
+    }
+}
+
+private struct ResumeButton: View {
+    let price: RingEconomy.ResumePrice
+    let balance: Int
+    var isEnabled: Bool = true
+    let action: () -> Void
+
+    /// Pale tint of the currency, bordered in its full colour; both greyer when out of reach.
+    private var fill: Color {
+        if price.usesRings {
+            return isEnabled ? Color(red: 1.0, green: 0.96, blue: 0.80) : Color(red: 0.96, green: 0.94, blue: 0.88)
+        }
+        return isEnabled ? Color(red: 0.95, green: 0.89, blue: 1.0) : Color(red: 0.93, green: 0.91, blue: 0.96)
+    }
+
+    private var edge: Color {
+        if price.usesRings {
+            return isEnabled ? RingStyle.gold : Color(red: 0.87, green: 0.82, blue: 0.64)
+        }
+        return isEnabled ? Color(red: 0.54, green: 0.16, blue: 0.86) : Color(red: 0.78, green: 0.71, blue: 0.87)
+    }
+
+    private var ink: Color {
+        price.usesRings ? Color(red: 0.42, green: 0.25, blue: 0.0) : Color(red: 0.30, green: 0.05, blue: 0.52)
+    }
+
+    private func amount(_ count: Int) -> String {
+        "\(count.formatted()) " + (price.usesRings ? "ring" : "gem") + (count == 1 ? "" : "s")
+    }
+
+    private var shortfall: String {
+        let missing = max(1, price.cost - balance)
+        return "Need \(missing.formatted()) more " + (price.usesRings ? "ring" : "gem") + (missing == 1 ? "" : "s")
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 1) {
+                HStack(spacing: 8) {
+                    Text("Resume")
+                        .textCase(.uppercase)
+
+                    Group {
+                        if price.usesRings {
+                            RingStyle.Icon(size: isEnabled ? 24 : 20)
+                        } else {
+                            GemStyle.Icon(size: isEnabled ? 24 : 20)
+                        }
+                    }
+                    .opacity(isEnabled ? 1 : 0.6)
+
+                    Text(price.cost.formatted())
+                        .monospacedDigit()
+                }
+                .font(.gameDisplay(16))
+
+                if !isEnabled {
+                    Text(shortfall)
+                        .font(.gameLabel(12))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(ink.opacity(isEnabled ? 1 : 0.8))
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(edge, lineWidth: 3)
+            }
+        }
+        .buttonStyle(GameKeyStyle(fill: fill, edge: edge))
+        .disabled(!isEnabled)
+        .accessibilityLabel("Resume for \(amount(price.cost))" + (isEnabled ? "" : ". \(shortfall)"))
+    }
+}
+
+struct MenuButton: View {
     @Environment(\.appTheme) private var theme
 
     let title: String
@@ -783,50 +1035,20 @@ private struct MenuButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                .tracking(2)
+                .font(.gameDisplay(16))
                 .textCase(.uppercase)
-                .foregroundStyle(foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
+                .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 54)
-                .background {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(fill)
-                }
-                .overlay {
-                    if showsStroke {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(strokeColor, lineWidth: style == .secondaryStrong ? 1.5 : 1)
-                    }
-                }
-                .contentShape(Rectangle())
-                .opacity(isEnabled ? 1 : 0.38)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GameKeyStyle(
+            fill: style == .primary ? theme.game.accent : theme.game.key,
+            edge: style == .primary ? theme.game.accentEdge : theme.game.keyEdge
+        ))
+        .opacity(isEnabled ? 1 : 0.38)
         .disabled(!isEnabled)
-        .contentShape(Rectangle())
-    }
-
-    private var foreground: Color {
-        switch style {
-        case .primary: return theme.primaryButtonText
-        case .secondary, .secondaryStrong: return theme.secondaryButtonText
-        }
-    }
-
-    private var fill: Color {
-        switch style {
-        case .primary: return theme.primaryButtonFill
-        case .secondary: return Color.clear
-        case .secondaryStrong: return theme.secondaryStrongFill
-        }
-    }
-
-    private var showsStroke: Bool {
-        style == .secondary || style == .secondaryStrong
-    }
-
-    private var strokeColor: Color {
-        style == .secondaryStrong ? theme.secondaryStrongStroke : theme.secondaryStroke
     }
 }
 
@@ -843,8 +1065,8 @@ private struct SettingsToggleRow: View {
         } label: {
             HStack {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium, design: .monospaced))
-                    .tracking(1.5)
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.controlLabel)
                 Spacer()
@@ -861,6 +1083,43 @@ private struct SettingsToggleRow: View {
     }
 }
 
+private struct SettingsVolumeRow: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    @Binding var volume: Double
+    /// Called when the slider is let go, to play a sample.
+    var onRelease: () -> Void = {}
+
+    private var percent: Int { Int((volume * 100).rounded()) }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.gameLabel(12))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                Spacer()
+                Text("\(percent)%")
+                    .font(.gameLabel(12))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(theme.controlLabel)
+            .accessibilityHidden(true)
+
+            Slider(value: $volume, in: 0...1, step: 0.05) { editing in
+                if !editing { onRelease() }
+            }
+            .tint(theme.controlTint)
+            .accessibilityLabel(title)
+            .accessibilityValue("\(percent)%")
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 4)
+    }
+}
+
 private struct SettingsAppearanceRow: View {
     @Environment(\.appTheme) private var theme
     @Binding var selection: AppearanceMode
@@ -868,8 +1127,8 @@ private struct SettingsAppearanceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Appearance")
-                .font(.system(size: 14, weight: .medium, design: .monospaced))
-                .tracking(1.5)
+                .font(.gameLabel(14))
+                .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.controlLabel)
 
@@ -880,32 +1139,7 @@ private struct SettingsAppearanceRow: View {
                         selection = mode
                         Haptics.ui()
                     } label: {
-                        Text(mode.title)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .tracking(1)
-                            .textCase(.uppercase)
-                            .foregroundStyle(
-                                selection == mode
-                                    ? theme.appearanceSelectedText
-                                    : theme.appearanceIdleText
-                            )
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(
-                                        selection == mode
-                                            ? theme.appearanceSelectedFill
-                                            : theme.appearanceIdleFill
-                                    )
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .stroke(
-                                        selection == mode ? Color.clear : theme.appearanceIdleStroke,
-                                        lineWidth: 1
-                                    )
-                            }
-                            .contentShape(Rectangle())
+                        GameChip(text: mode.title, selected: selection == mode)
                     }
                     .buttonStyle(.plain)
                 }
@@ -913,26 +1147,6 @@ private struct SettingsAppearanceRow: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 8)
-    }
-}
-
-private struct HowToLine: View {
-    @Environment(\.appTheme) private var theme
-
-    let number: String
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(number)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundStyle(theme.mutedText)
-                .frame(width: 16, alignment: .leading)
-            Text(text)
-                .font(.system(size: 13, weight: .regular, design: .monospaced))
-                .foregroundStyle(theme.softText)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 
@@ -970,81 +1184,6 @@ private struct MagnetTimerBadge: View {
     }
 }
 
-private struct DoubleSpeedButton: View {
-    let mode: DoubleSpeedMode
-    let onSingleTap: () -> Void
-    let onAuto: () -> Void
-
-    private var green: Color { Color(red: 0.18, green: 0.82, blue: 0.38) }
-    private var autoAccent: Color { Color(red: 0.20, green: 0.92, blue: 0.72) }
-    private var idle: Color { Color(red: 0.55, green: 0.58, blue: 0.62) }
-
-    private var isArmed: Bool { mode != .off }
-    private var isAuto: Bool { mode == .auto }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(fillColor)
-                .frame(width: 34, height: 34)
-
-            Circle()
-                .stroke(ringColor, lineWidth: isArmed ? 3.2 : 2)
-                .frame(width: 34, height: 34)
-
-            if isAuto {
-                Circle()
-                    .stroke(autoAccent.opacity(0.85), style: StrokeStyle(lineWidth: 1.6, dash: [3, 2.5]))
-                    .frame(width: 42, height: 42)
-            }
-
-            Text("2×")
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .foregroundStyle(labelColor)
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
-        .onTapGesture(count: 2) { onAuto() }
-        .onTapGesture(count: 1) { onSingleTap() }
-        .onLongPressGesture(minimumDuration: 0.45) { onAuto() }
-        .accessibilityLabel(accessibilityTitle)
-        .accessibilityHint("Single tap for manual 2x in the lower 75%. Double tap or long press for auto re-enable.")
-        .animation(.easeOut(duration: 0.15), value: mode)
-    }
-
-    private var fillColor: Color {
-        switch mode {
-        case .off: return Color.black.opacity(0.28)
-        case .manual: return green.opacity(0.18)
-        case .auto: return autoAccent.opacity(0.20)
-        }
-    }
-
-    private var ringColor: Color {
-        switch mode {
-        case .off: return idle.opacity(0.55)
-        case .manual: return green
-        case .auto: return autoAccent
-        }
-    }
-
-    private var labelColor: Color {
-        switch mode {
-        case .off: return Color.white.opacity(0.85)
-        case .manual: return green
-        case .auto: return autoAccent
-        }
-    }
-
-    private var accessibilityTitle: String {
-        switch mode {
-        case .off: return "2x speed off"
-        case .manual: return "2x speed manual"
-        case .auto: return "2x speed auto"
-        }
-    }
-}
-
 private struct SlowdownTimerBadge: View {
     let remaining: TimeInterval
     let duration: TimeInterval
@@ -1076,82 +1215,5 @@ private struct SlowdownTimerBadge: View {
         }
         .frame(width: 44, height: 44)
         .accessibilityLabel("Slowdown \(Int(ceil(remaining))) seconds")
-    }
-}
-
-private struct BlastPipButton: View {
-    let charge: Int
-    let capacity: Int
-    let isLight: Bool
-    let action: () -> Void
-
-    @State private var blinkBright = true
-
-    private var progress: CGFloat {
-        guard capacity > 0 else { return 0 }
-        return min(1, CGFloat(charge) / CGFloat(capacity))
-    }
-
-    private var ready: Bool { charge >= capacity }
-
-    private var gold: Color { Color(red: 1.0, green: 0.84, blue: 0.18) }
-
-    var body: some View {
-        Button {
-            guard ready else { return }
-            action()
-        } label: {
-            ZStack {
-                Circle()
-                    .stroke(isLight ? Color.black.opacity(0.12) : Color.white.opacity(0.18), lineWidth: 3)
-                    .frame(width: 34, height: 34)
-
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(
-                        gold,
-                        style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
-                    )
-                    .frame(width: 34, height: 34)
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.2), value: charge)
-
-                if ready {
-                    Image(systemName: "burst.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(gold)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .opacity(ready ? (blinkBright ? 1 : 0.22) : 0.92)
-            .scaleEffect(ready ? 1.06 : 1)
-            .animation(
-                ready
-                    ? .easeInOut(duration: 0.45).repeatForever(autoreverses: true)
-                    : .spring(response: 0.3, dampingFraction: 0.7),
-                value: ready ? blinkBright : ready
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(!ready)
-        .accessibilityLabel(ready ? "Burst ready" : "Burst charge \(charge) of \(capacity)")
-        .onChange(of: ready) { _, isReady in
-            if isReady {
-                blinkBright = false
-                withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) {
-                    blinkBright = true
-                }
-            } else {
-                blinkBright = true
-            }
-        }
-        .onAppear {
-            guard ready else { return }
-            blinkBright = false
-            withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) {
-                blinkBright = true
-            }
-        }
     }
 }

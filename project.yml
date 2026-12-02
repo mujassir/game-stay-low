@@ -14,8 +14,8 @@ settings:
     INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     INFOPLIST_KEY_CFBundleDisplayName: Stay Low
     INFOPLIST_KEY_CFBundleName: Stay Low
-    CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: 4
+    MARKETING_VERSION: "1.1.0"
 targets:
   StayLow:
     type: application
@@ -26,7 +26,22 @@ targets:
           - "Resources/**"
       - path: StayLow/Resources/Assets.xcassets
         buildPhase: resources
-      - path: StayLow/Resources/Audio/bgm_stay_low.m4a
+      - path: StayLow/Resources/Audio/bgm_menu.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_burst.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_death.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_death_bottom.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_pickup.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
         type: file
     settings:

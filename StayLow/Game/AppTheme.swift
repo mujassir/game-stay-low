@@ -10,13 +10,6 @@ struct AppTheme {
     var mutedText: Color
     var dimText: Color
     var softText: Color
-    var hudLevel: Color
-    var hudScore: Color
-    var pauseIcon: Color
-    var countdown: Color
-    var countdownShadow: Color
-    var scrimTitle: Color
-    var scrimModal: Color
     var panelFill: Color
     var panelStroke: Color
     var gameOverPanelFill: Color
@@ -25,15 +18,12 @@ struct AppTheme {
     var primaryButtonText: Color
     var secondaryButtonText: Color
     var secondaryStrongFill: Color
-    var secondaryStroke: Color
-    var secondaryStrongStroke: Color
     var controlLabel: Color
     var controlTint: Color
     var appearanceSelectedFill: Color
     var appearanceSelectedText: Color
     var appearanceIdleFill: Color
     var appearanceIdleText: Color
-    var appearanceIdleStroke: Color
     var leaderboardTop: Color
     var materialScheme: ColorScheme
     var panelShadow: Color
@@ -41,36 +31,26 @@ struct AppTheme {
     static let dark = AppTheme(
         isLight: false,
         canvas: .black,
-        primaryText: .white,
-        secondaryText: Color(white: 0.88),
-        mutedText: Color(white: 0.55),
-        dimText: Color(white: 0.42),
-        softText: Color(white: 0.72),
-        hudLevel: Color(white: 0.72),
-        hudScore: Color(white: 0.42),
-        pauseIcon: Color(white: 0.85),
-        countdown: Color(white: 0.94),
-        countdownShadow: .black.opacity(0.6),
-        scrimTitle: Color.black.opacity(0.62),
-        scrimModal: Color.black.opacity(0.82),
-        panelFill: Color(white: 0.08).opacity(0.94),
-        panelStroke: Color(white: 0.28),
-        gameOverPanelFill: Color(white: 0.07).opacity(0.96),
-        divider: Color(white: 0.18),
-        primaryButtonFill: Color(white: 0.96),
-        primaryButtonText: .black,
-        secondaryButtonText: Color(white: 0.96),
-        secondaryStrongFill: Color.white.opacity(0.10),
-        secondaryStroke: Color(white: 0.35),
-        secondaryStrongStroke: Color(white: 0.72),
-        controlLabel: Color(white: 0.85),
-        controlTint: Color(white: 0.85),
-        appearanceSelectedFill: Color(white: 0.96),
-        appearanceSelectedText: .black,
-        appearanceIdleFill: Color.white.opacity(0.10),
-        appearanceIdleText: Color(white: 0.85),
-        appearanceIdleStroke: Color(white: 0.35),
-        leaderboardTop: .white,
+        primaryText: Color(red: 1.000, green: 1.000, blue: 1.000),
+        secondaryText: Color(red: 0.894, green: 0.878, blue: 1.000),
+        mutedText: Color(red: 0.635, green: 0.608, blue: 0.816),
+        dimText: Color(red: 0.549, green: 0.522, blue: 0.741),
+        softText: Color(red: 0.765, green: 0.741, blue: 0.910),
+        panelFill: Color(red: 0.075, green: 0.059, blue: 0.180),
+        panelStroke: Color(red: 0.239, green: 0.208, blue: 0.467),
+        gameOverPanelFill: Color(red: 0.075, green: 0.059, blue: 0.180),
+        divider: Color(red: 0.090, green: 0.075, blue: 0.184),
+        primaryButtonFill: Color(red: 0.549, green: 1.000, blue: 0.149),
+        primaryButtonText: Color(red: 0.063, green: 0.133, blue: 0.039),
+        secondaryButtonText: Color(red: 1.000, green: 1.000, blue: 1.000),
+        secondaryStrongFill: Color(red: 0.227, green: 0.196, blue: 0.439),
+        controlLabel: Color(red: 1.000, green: 1.000, blue: 1.000),
+        controlTint: Color(red: 0.373, green: 0.769, blue: 0.102),
+        appearanceSelectedFill: Color(red: 0.549, green: 1.000, blue: 0.149),
+        appearanceSelectedText: Color(red: 0.063, green: 0.133, blue: 0.039),
+        appearanceIdleFill: Color(red: 0.165, green: 0.141, blue: 0.349),
+        appearanceIdleText: Color(red: 0.765, green: 0.741, blue: 0.910),
+        leaderboardTop: Color(red: 1.000, green: 0.839, blue: 0.180),
         materialScheme: .dark,
         panelShadow: .black.opacity(0.55)
     )
@@ -78,36 +58,26 @@ struct AppTheme {
     static let light = AppTheme(
         isLight: true,
         canvas: Color(red: 0.96, green: 0.96, blue: 0.94),
-        primaryText: Color(white: 0.08),
-        secondaryText: Color(white: 0.18),
-        mutedText: Color(white: 0.42),
-        dimText: Color(white: 0.48),
-        softText: Color(white: 0.28),
-        hudLevel: Color(white: 0.28),
-        hudScore: Color(white: 0.45),
-        pauseIcon: Color(white: 0.18),
-        countdown: Color(white: 0.10),
-        countdownShadow: .white.opacity(0.55),
-        scrimTitle: Color.white.opacity(0.72),
-        scrimModal: Color.white.opacity(0.88),
-        panelFill: Color.white.opacity(0.96),
-        panelStroke: Color(white: 0.78),
-        gameOverPanelFill: Color.white.opacity(0.97),
-        divider: Color(white: 0.82),
-        primaryButtonFill: Color(white: 0.10),
-        primaryButtonText: .white,
-        secondaryButtonText: Color(white: 0.12),
-        secondaryStrongFill: Color.black.opacity(0.06),
-        secondaryStroke: Color(white: 0.55),
-        secondaryStrongStroke: Color(white: 0.28),
-        controlLabel: Color(white: 0.18),
-        controlTint: Color(white: 0.22),
-        appearanceSelectedFill: Color(white: 0.10),
-        appearanceSelectedText: .white,
-        appearanceIdleFill: Color.black.opacity(0.05),
-        appearanceIdleText: Color(white: 0.22),
-        appearanceIdleStroke: Color(white: 0.70),
-        leaderboardTop: Color(white: 0.08),
+        primaryText: Color(red: 0.106, green: 0.078, blue: 0.251),
+        secondaryText: Color(red: 0.173, green: 0.141, blue: 0.341),
+        mutedText: Color(red: 0.392, green: 0.361, blue: 0.549),
+        dimText: Color(red: 0.420, green: 0.388, blue: 0.573),
+        softText: Color(red: 0.267, green: 0.231, blue: 0.439),
+        panelFill: Color(red: 0.949, green: 0.941, blue: 0.984),
+        panelStroke: Color(red: 0.776, green: 0.749, blue: 0.902),
+        gameOverPanelFill: Color(red: 0.949, green: 0.941, blue: 0.984),
+        divider: Color(red: 0.875, green: 0.855, blue: 0.953),
+        primaryButtonFill: Color(red: 0.482, green: 0.878, blue: 0.118),
+        primaryButtonText: Color(red: 0.063, green: 0.133, blue: 0.039),
+        secondaryButtonText: Color(red: 0.106, green: 0.078, blue: 0.251),
+        secondaryStrongFill: Color(red: 0.910, green: 0.894, blue: 0.969),
+        controlLabel: Color(red: 0.106, green: 0.078, blue: 0.251),
+        controlTint: Color(red: 0.310, green: 0.682, blue: 0.063),
+        appearanceSelectedFill: Color(red: 0.482, green: 0.878, blue: 0.118),
+        appearanceSelectedText: Color(red: 0.063, green: 0.133, blue: 0.039),
+        appearanceIdleFill: Color(red: 0.875, green: 0.855, blue: 0.953),
+        appearanceIdleText: Color(red: 0.267, green: 0.231, blue: 0.439),
+        leaderboardTop: Color(red: 0.580, green: 0.376, blue: 0.000),
         materialScheme: .light,
         panelShadow: .black.opacity(0.18)
     )
@@ -133,7 +103,6 @@ struct PlayfieldTheme {
     let ink: SKColor
     let green: SKColor
     let danger: SKColor
-    let ballHighlight: SKColor
     let popupStroke: SKColor
     let ring: SKColor
 
@@ -142,7 +111,6 @@ struct PlayfieldTheme {
         ink: SKColor(red: 0.957, green: 0.957, blue: 0.941, alpha: 1),
         green: SKColor(red: 0.35, green: 0.85, blue: 0.45, alpha: 1),
         danger: SKColor(red: 0.706, green: 0.196, blue: 0.196, alpha: 1),
-        ballHighlight: SKColor(white: 0, alpha: 0.2),
         popupStroke: .black,
         ring: SKColor(red: 1.0, green: 0.84, blue: 0.18, alpha: 1)
     )
@@ -152,7 +120,6 @@ struct PlayfieldTheme {
         ink: SKColor(red: 0.10, green: 0.10, blue: 0.11, alpha: 1),
         green: SKColor(red: 0.18, green: 0.62, blue: 0.32, alpha: 1),
         danger: SKColor(red: 0.78, green: 0.18, blue: 0.18, alpha: 1),
-        ballHighlight: SKColor(white: 1, alpha: 0.28),
         popupStroke: .white,
         ring: SKColor(red: 0.92, green: 0.68, blue: 0.08, alpha: 1)
     )
