@@ -8,7 +8,7 @@ Native iPhone game built with **Swift**, **SpriteKit**, **SwiftUI**, and **GameK
 
 - Display name: **Stay Low**
 - Bundle ID: `com.mujassir.staylow`
-- Version: **1.0.0 (1)**
+- Version: **1.1.0 (1)**
 
 ## Requirements
 
@@ -52,24 +52,37 @@ xcodebuild \
 
 | Feature | Unlock / use | Effect |
 | --- | --- | --- |
-| **Burst** | Fill pip with rings (50 → 100 → 150 max) | Clears all bars when ready (blinks); catch on a bottom line |
-| **Magnet** | After Level 5 | 10s — skipped bars auto-collect their rings |
+| **Burst** | Fill pip with rings (50 → 100 → 150 max) | Clears all bars when ready (blinks); the ball moves onto the next bar at the bottom. Cleared bars don’t count toward levels |
+| **Magnet** | Every 2nd level-up (3, 5, 7…); random after Level 5 | 10s — skipped bars auto-collect their rings |
 | **Slowdown** | After Level 10 | 10s — game rise speed drops by 5 levels |
 | **2×** | Bottom-left control | Double rise speed + double points in the lower 75%. Single tap = manual; double-tap / long-press = auto re-arm |
-| **Resume** | Game Over | Continue for **250** rings from Ring Bank |
-| **Welcome Back** | Once per day | Claim **250** free rings |
+| **Resume** | Game Over | First **5** resumes ever: **250** rings. Next **2**: **5** gems each. After that: **10** gems. The 250-ring and 10-gem prices double with each resume in the same run |
+| **Welcome Back** | Once per day | 7-day streak: **250, 250, 250, 300, 300, 350, 250 + 1,000** rings, then repeats. One missed day forgiven per cycle |
+
+## Missions
+
+Main menu → **Missions**: Daily, Weekly (from Monday) and Overall, with progress and a Claim button each.
+A red count on the menu shows how many are ready. Unclaimed Daily and Weekly rewards expire when the period ends.
+The list is in `StayLow/Game/Challenges.swift`.
+
+## Forge
+
+Main menu → **Forge** burns **1,000 rings** into gems: **10** for the first forge each day, **5** after (×1, ×5 or Max). One way only.
 
 ## Rings & leaderboard
 
-- Run rings show top-left during play
-- Lifetime **Ring Bank** funds Resume and shows on Game Over
-- Local leaderboard + Game Center survival score / achievements
+- **Gem Bank** and run rings show top-left during play
+- Purple **gems** appear on bars at random (about 1 in 20, one on screen at a time) and bank as soon as they are collected
+- Lifetime **Ring Bank** (first 5 resumes, Forge) and **Gem Bank** (later resumes) show on Game Over
+- Local leaderboard + Game Center survival time (seconds) / achievements
 
 ## Appearance
 
 Settings → Appearance: **System**, **Light**, or **Dark**
 
 ## Game Center
+
+Open it from Settings → **Game Center** (or Leaderboard → Game Center Boards).
 
 Leaderboard / achievement IDs live in `StayLow/GameCenter/GameCenterIDs.swift`.  
 Configure the same IDs in App Store Connect — see [Docs/APP_STORE_CHECKLIST.md](Docs/APP_STORE_CHECKLIST.md).

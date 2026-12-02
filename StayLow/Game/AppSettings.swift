@@ -49,11 +49,19 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// False until the first-launch tutorial is finished or skipped.
+    @Published var hasSeenTutorial: Bool {
+        didSet {
+            UserDefaults.standard.set(hasSeenTutorial, forKey: Keys.tutorialSeen)
+        }
+    }
+
     private enum Keys {
         // Bumped key so existing installs pick up the new default (music off).
         static let music = "settings.musicEnabled.v2"
         static let haptics = "settings.hapticsEnabled"
         static let appearance = "settings.appearance"
+        static let tutorialSeen = "onboarding.tutorialSeen.v1"
     }
 
     private init() {
@@ -74,5 +82,6 @@ final class AppSettings: ObservableObject {
         } else {
             appearance = .system
         }
+        hasSeenTutorial = defaults.bool(forKey: Keys.tutorialSeen)
     }
 }

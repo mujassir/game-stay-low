@@ -26,7 +26,7 @@
 ## Ship path
 1. Archive in Xcode (Product → Archive) **or** CLI archive/export (see README)
 2. Distribute to TestFlight (internal)
-3. Current TestFlight target: **1.0.0 (1)**
+3. Current TestFlight target: **1.1.0 (1)**
 4. Verify Game Center auth + leaderboard on a real device
 5. Submit for App Review
 

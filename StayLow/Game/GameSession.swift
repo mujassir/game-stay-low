@@ -31,7 +31,7 @@ final class GameSession: ObservableObject {
     @Published var countdownRemaining: TimeInterval = 0
     @Published var doubleSpeedMode: DoubleSpeedMode = .off
     @Published var canContinueFromDeath: Bool = false
-    @Published var resumeRingCost: Int = 250
+    @Published var resumePrice = RingEconomy.resumePrice(resumesEver: 0, fullPriceInRun: 0)
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
