@@ -25,14 +25,14 @@ struct TutorialView: View {
 
     var body: some View {
         ZStack {
-            theme.canvas
+            GameBackdrop()
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 HStack {
                     Text("\(page + 1) / \(pages.count)")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .tracking(2)
+                        .font(.gameLabel(12))
+                        .tracking(0.3)
                         .foregroundStyle(theme.mutedText)
                     Spacer()
                     Button {
@@ -40,8 +40,8 @@ struct TutorialView: View {
                         onSkip()
                     } label: {
                         Text("Skip")
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .tracking(2)
+                            .font(.gameLabel(13))
+                            .tracking(0.3)
                             .textCase(.uppercase)
                             .foregroundStyle(theme.softText)
                             .frame(minWidth: 44, minHeight: 44)
@@ -72,7 +72,7 @@ struct TutorialView: View {
                 HStack(spacing: 8) {
                     ForEach(pages.indices, id: \.self) { index in
                         Capsule()
-                            .fill(index == page ? theme.primaryText : theme.dimText.opacity(0.5))
+                            .fill(index == page ? theme.game.accentInk : theme.dimText.opacity(0.5))
                             .frame(width: index == page ? 20 : 7, height: 7)
                     }
                 }
@@ -157,15 +157,10 @@ private struct TutorialPageView: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 12) {
-                Text(page.title)
-                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
-                    .tracking(3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.primaryText)
-                    .multilineTextAlignment(.center)
+                GameTitle(text: page.title, size: 28)
 
                 Text(page.body)
-                    .font(.system(size: 14, weight: .regular, design: .monospaced))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(theme.softText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -198,15 +193,15 @@ private struct WelcomeBonusBadge: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("Welcome Bonus")
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .tracking(2.5)
+                .font(.gameLabel(13))
+                .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.primaryText)
 
             HStack(spacing: 10) {
                 RingStyle.Icon(size: 26)
                 Text("\(rings) Rings")
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .font(.gameDisplay(28))
                     .monospacedDigit()
                     .foregroundStyle(theme.primaryText)
             }
@@ -214,7 +209,7 @@ private struct WelcomeBonusBadge: View {
             HStack(spacing: 10) {
                 GemStyle.Icon(size: 26)
                 Text("\(gems) Gems")
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .font(.gameDisplay(28))
                     .monospacedDigit()
                     .foregroundStyle(theme.primaryText)
             }
@@ -312,7 +307,7 @@ private struct ScoreTag: View {
     let color: Color
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .bold, design: .monospaced))
+            .font(.gameLabel(13))
             .foregroundStyle(color)
     }
 }
@@ -339,8 +334,8 @@ private struct RiseArt: View {
                         .at(CGFloat(x), 28)
                 }
                 Text("DON’T TOUCH")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
+                    .font(.gameLabel(10))
+                    .tracking(0.3)
                     .foregroundStyle(c.danger)
                     .at(206, 17)
             }
@@ -411,8 +406,8 @@ private struct HoldHand: View {
                     .scaleEffect(pressed ? 0.9 : 1)
             }
             Text(label)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .tracking(1.5)
+                .font(.gameLabel(10))
+                .tracking(0.3)
                 .foregroundStyle(ink.opacity(pressed ? 0.7 : 0.3))
         }
     }
@@ -474,8 +469,8 @@ private struct RingsArt: View {
                     .at(130, 110)
 
                 Text("3× COMBO")
-                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
-                    .tracking(1)
+                    .font(.gameLabel(12))
+                    .tracking(0.3)
                     .foregroundStyle(c.green)
                     .at(130, 28)
                 ScoreTag(text: "+25", color: c.ring).at(214, 158)
@@ -493,24 +488,29 @@ private struct PowerUpsArt: View {
             PowerUpRow(
                 icon: AnyView(
                     ZStack {
-                        Circle().stroke(RingStyle.gold, lineWidth: 3).frame(width: 30, height: 30)
-                        Image(systemName: "burst.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(RingStyle.gold)
+                        Circle().fill(
+                            LinearGradient(
+                                colors: [Color(red: 1.0, green: 0.90, blue: 0.36), Color(red: 1.0, green: 0.56, blue: 0.06)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        BurstShape().fill(.white).frame(width: 18, height: 18)
                     }
+                    .frame(width: 34, height: 34)
                 ),
                 title: "Burst",
-                detail: "Rings fill it. Tap when it blinks to clear every bar."
+                detail: "Rings fill it. Tap when it pulses to clear every bar."
             )
             PowerUpRow(
                 icon: AnyView(
                     ZStack {
-                        Circle().stroke(Color(uiColor: PlayfieldTheme.dark.green), lineWidth: 2.5)
-                            .frame(width: 30, height: 30)
+                        Circle().fill(theme.game.accent)
                         Text("2×")
-                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color(uiColor: PlayfieldTheme.dark.green))
+                            .font(.gameLabel(14))
+                            .foregroundStyle(theme.game.onAccent)
                     }
+                    .frame(width: 34, height: 34)
                 ),
                 title: "2×",
                 detail: "Bottom-left. Faster rise, double points down low."
@@ -534,7 +534,7 @@ private struct PowerUpsArt: View {
         .frame(width: 300)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(theme.panelFill)
+                .fill(theme.game.key)
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(theme.panelStroke, lineWidth: 1)
@@ -554,12 +554,12 @@ private struct PowerUpRow: View {
             icon.frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .tracking(1)
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.primaryText)
                 Text(detail)
-                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.softText)
                     .fixedSize(horizontal: false, vertical: true)
             }

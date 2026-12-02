@@ -1,0 +1,271 @@
+import SwiftUI
+import UIKit
+
+// Arcade look of the menus: palette, fonts, raised keys, tiles and bank pills.
+
+struct GamePalette {
+    let canvas: Color
+    let text: Color
+    let softText: Color
+    /// Lime Play key and its darker lip.
+    let accent: Color
+    let accentEdge: Color
+    let onAccent: Color
+    /// Lime for small icons, deep enough to read on the tile.
+    let accentInk: Color
+    /// Neutral tile face and lip.
+    let key: Color
+    let keyEdge: Color
+    let gold: Color
+    let gem: Color
+    let flame: Color
+    let sky: Color
+    let glow: Color
+
+    static let dark = GamePalette(
+        canvas: Color(red: 0.043, green: 0.035, blue: 0.125),
+        text: .white,
+        softText: Color(red: 0.765, green: 0.741, blue: 0.910),
+        accent: Color(red: 0.549, green: 1.0, blue: 0.149),
+        accentEdge: Color(red: 0.298, green: 0.604, blue: 0.047),
+        onAccent: Color(red: 0.063, green: 0.133, blue: 0.039),
+        accentInk: Color(red: 0.549, green: 1.0, blue: 0.149),
+        key: Color(red: 0.165, green: 0.141, blue: 0.349),
+        keyEdge: Color(red: 0.094, green: 0.078, blue: 0.216),
+        gold: Color(red: 1.0, green: 0.84, blue: 0.18),
+        gem: Color(red: 0.796, green: 0.510, blue: 1.0),
+        flame: Color(red: 1.0, green: 0.541, blue: 0.169),
+        sky: Color(red: 0.310, green: 0.784, blue: 1.0),
+        glow: Color(red: 0.357, green: 0.231, blue: 1.0)
+    )
+
+    static let light = GamePalette(
+        canvas: Color(red: 0.949, green: 0.941, blue: 0.984),
+        text: Color(red: 0.106, green: 0.078, blue: 0.251),
+        softText: Color(red: 0.267, green: 0.231, blue: 0.439),
+        accent: Color(red: 0.482, green: 0.878, blue: 0.118),
+        accentEdge: Color(red: 0.271, green: 0.553, blue: 0.031),
+        onAccent: Color(red: 0.063, green: 0.133, blue: 0.039),
+        accentInk: Color(red: 0.231, green: 0.510, blue: 0.024),
+        key: .white,
+        keyEdge: Color(red: 0.776, green: 0.749, blue: 0.902),
+        gold: Color(red: 0.580, green: 0.376, blue: 0.0),
+        gem: Color(red: 0.541, green: 0.122, blue: 0.839),
+        flame: Color(red: 0.851, green: 0.353, blue: 0.020),
+        sky: Color(red: 0.043, green: 0.471, blue: 0.722),
+        glow: Color(red: 0.725, green: 0.651, blue: 1.0)
+    )
+
+    static func resolve(isLight: Bool) -> GamePalette {
+        isLight ? .light : .dark
+    }
+}
+
+extension Font {
+    /// Wide, heavy system face for the logo, titles and buttons.
+    static func gameDisplay(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .black).width(.expanded)
+    }
+
+    /// Tile labels and counters.
+    static func gameLabel(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .heavy)
+    }
+}
+
+extension AppTheme {
+    var game: GamePalette { .resolve(isLight: isLight) }
+}
+
+extension UIFont {
+    /// SpriteKit counterpart of `Font.gameDisplay`.
+    static func gameDisplay(_ size: CGFloat) -> UIFont {
+        .systemFont(ofSize: size, weight: .black, width: .expanded)
+    }
+}
+
+/// Raised arcade key: the face sinks into a solid lip when pressed.
+struct GameKeyStyle: ButtonStyle {
+    let fill: Color
+    let edge: Color
+    var radius: CGFloat = 18
+    var depth: CGFloat = 5
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        configuration.label
+            .background { shape.fill(fill) }
+            .offset(y: configuration.isPressed ? depth : 0)
+            .background { shape.fill(edge).offset(y: depth) }
+            .padding(.bottom, depth)
+            // Fade face and lip as one when a caller dims a disabled key.
+            .compositingGroup()
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// Icon over a label.
+struct GameTile: View {
+    let palette: GamePalette
+    let title: String
+    let icon: String
+    let tint: Color
+    var height: CGFloat = 92
+    var badge: Int = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: height * 0.3, weight: .heavy))
+                    .foregroundStyle(tint)
+                    .frame(height: height * 0.34)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.gameLabel(13))
+                    .textCase(.uppercase)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: height)
+        }
+        .buttonStyle(GameKeyStyle(fill: palette.key, edge: palette.keyEdge))
+        .overlay(alignment: .topTrailing) {
+            NotificationBadge(count: badge)
+                .offset(x: 6, y: -6)
+        }
+    }
+}
+
+/// Ring and gem banks in capsules.
+struct BankPills: View {
+    @Environment(\.appTheme) private var theme
+
+    let rings: Int
+    let gems: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            pill(RingStyle.Icon(size: 18), rings, theme.game.gold, "Rings")
+            pill(GemStyle.Icon(size: 19), gems, theme.game.gem, "Gems")
+        }
+    }
+
+    private func pill(_ icon: some View, _ count: Int, _ tint: Color, _ name: String) -> some View {
+        HStack(spacing: 7) {
+            icon
+            Text(count.formatted())
+                .font(.gameLabel(16))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 38)
+        .background { Capsule().fill(theme.game.key) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) \(count)")
+    }
+}
+
+/// Solid canvas with a soft violet glow near the top.
+struct GameBackdrop: View {
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        ZStack {
+            theme.game.canvas
+            RadialGradient(
+                colors: [theme.game.glow.opacity(0.4), .clear],
+                center: UnitPoint(x: 0.5, y: 0.26),
+                startRadius: 10,
+                endRadius: 360
+            )
+        }
+    }
+}
+
+/// Page or popup heading.
+struct GameTitle: View {
+    @Environment(\.appTheme) private var theme
+
+    let text: String
+    var size: CGFloat = 30
+    var color: Color?
+
+    var body: some View {
+        Text(text)
+            .font(.gameDisplay(size))
+            .textCase(.uppercase)
+            .foregroundStyle(color ?? theme.game.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Tab or option chip.
+struct GameChip: View {
+    @Environment(\.appTheme) private var theme
+
+    let text: String
+    let selected: Bool
+    var size: CGFloat = 14
+    var height: CGFloat = 44
+
+    var body: some View {
+        Text(text)
+            .font(.gameLabel(size))
+            .textCase(.uppercase)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 4)
+            .foregroundStyle(selected ? theme.appearanceSelectedText : theme.appearanceIdleText)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected ? theme.appearanceSelectedFill : theme.appearanceIdleFill)
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+/// Card behind a list, row or stat; an optional outline marks it as active.
+struct GameCard: View {
+    @Environment(\.appTheme) private var theme
+
+    var radius: CGFloat = 18
+    var outline: Color = .clear
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(theme.game.key)
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(outline, lineWidth: 2)
+            }
+    }
+}
+
+struct GameProgressBar: View {
+    @Environment(\.appTheme) private var theme
+
+    let fraction: CGFloat
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(theme.divider)
+                Capsule()
+                    .fill(color)
+                    .frame(width: geo.size.width * min(1, max(0, fraction)))
+            }
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+}

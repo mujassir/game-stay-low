@@ -35,6 +35,10 @@ final class ChallengeStore: ObservableObject {
         Challenge.list(period).filter { canClaim($0) }.count
     }
 
+    func claimableCount(_ category: OverallCategory) -> Int {
+        Challenge.list(overall: category).filter { canClaim($0) }.count
+    }
+
     func value(_ challenge: Challenge) -> Int {
         progress.value(challenge, now: Date())
     }

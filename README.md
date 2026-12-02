@@ -8,7 +8,7 @@ Native iPhone game built with **Swift**, **SpriteKit**, **SwiftUI**, and **GameK
 
 - Display name: **Stay Low**
 - Bundle ID: `com.mujassir.staylow`
-- Version: **1.1.0 (1)**
+- Version: **1.1.0 (2)**
 
 ## Requirements
 
@@ -63,7 +63,10 @@ xcodebuild \
 
 Main menu → **Missions**: Daily, Weekly (from Monday) and Overall, with progress and a Claim button each.
 A red count on the menu shows how many are ready. Unclaimed Daily and Weekly rewards expire when the period ends.
-The list is in `StayLow/Game/Challenges.swift`.
+Overall is split into **Levels**, **Time**, **Rounds**, and **Collect**.
+
+Full goals, targets, and rewards: [Docs/missions.md](Docs/missions.md)  
+Code: `StayLow/Game/Challenges.swift`
 
 ## Forge
 
@@ -71,6 +74,7 @@ Main menu → **Forge** burns **1,000 rings** into gems: **10** for the first fo
 
 ## Rings & leaderboard
 
+- Main menu shows **Ring Bank** and **Gem Bank** at the top
 - **Gem Bank** and run rings show top-left during play
 - Purple **gems** appear on bars at random (about 1 in 20, one on screen at a time) and bank as soon as they are collected
 - Lifetime **Ring Bank** (first 5 resumes, Forge) and **Gem Bank** (later resumes) show on Game Over

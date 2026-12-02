@@ -3,11 +3,13 @@ import SwiftUI
 /// Daily / Weekly / Overall challenges with progress and Claim buttons.
 struct ChallengesView: View {
     @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var store = ChallengeStore.shared
 
     let onBack: () -> Void
 
     @State private var period: ChallengePeriod = .daily
+    @State private var overallCategory: OverallCategory = .levels
 
     private var resetNote: String {
         switch period {
@@ -17,29 +19,42 @@ struct ChallengesView: View {
         }
     }
 
+    private var visibleChallenges: [Challenge] {
+        switch period {
+        case .daily, .weekly:
+            return Challenge.list(period)
+        case .overall:
+            return Challenge.list(overall: overallCategory)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 16) {
-            Text("Missions")
-                .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                .tracking(3)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            GameTitle(text: "Missions")
+
+            BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
             HStack(spacing: 8) {
                 ForEach(ChallengePeriod.allCases) { tab in
-                    tabButton(tab)
+                    periodTab(tab)
+                }
+            }
+
+            if period == .overall {
+                HStack(spacing: 6) {
+                    ForEach(OverallCategory.allCases) { category in
+                        overallTab(category)
+                    }
                 }
             }
 
             Text(resetNote)
-                .font(.system(size: 12, weight: .regular, design: .monospaced))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(theme.mutedText)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
-                    ForEach(Challenge.list(period)) { challenge in
+                    ForEach(visibleChallenges) { challenge in
                         ChallengeRow(
                             challenge: challenge,
                             value: store.value(challenge),
@@ -56,7 +71,7 @@ struct ChallengesView: View {
                 }
                 .padding(.vertical, 2)
             }
-            .id(period)
+            .id("\(period.rawValue)-\(overallCategory.rawValue)")
             .frame(maxHeight: 520)
 
             MenuButton(title: "Back") {
@@ -68,31 +83,36 @@ struct ChallengesView: View {
         .onAppear { store.refresh() }
     }
 
-    private func tabButton(_ tab: ChallengePeriod) -> some View {
+    private func periodTab(_ tab: ChallengePeriod) -> some View {
         let selected = tab == period
         return Button {
             Haptics.ui()
             period = tab
         } label: {
-            Text(tab.title)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .tracking(1)
-                .textCase(.uppercase)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(selected ? theme.appearanceSelectedText : theme.appearanceIdleText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(selected ? theme.appearanceSelectedFill : theme.appearanceIdleFill)
-                }
+            GameChip(text: tab.title, selected: selected)
                 .overlay(alignment: .topTrailing) {
                     NotificationBadge(count: store.claimableCount(tab))
                         .offset(x: 6, y: -6)
                 }
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func overallTab(_ category: OverallCategory) -> some View {
+        let selected = category == overallCategory
+        return Button {
+            Haptics.ui()
+            overallCategory = category
+        } label: {
+            GameChip(text: category.title, selected: selected, size: 12, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    NotificationBadge(count: store.claimableCount(category))
+                        .offset(x: 6, y: -6)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(category.accessibilityTitle)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -148,6 +168,8 @@ private struct ChallengeRow: View {
             return "\(value) / \(target) days"
         case .nextMaxLevel:
             return "Today \(value) / \(target) · Max \(maxLevel)"
+        case .beatMaxLevelTimes:
+            return "\(value) / \(target) · Max \(maxLevel)"
         default:
             return "\(value.formatted()) / \(target.formatted())"
         }
@@ -157,24 +179,15 @@ private struct ChallengeRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(theme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(theme.divider)
-                        Capsule()
-                            .fill(fraction >= 1 ? Color.green : RingStyle.gold)
-                            .frame(width: geo.size.width * fraction)
-                    }
-                }
-                .frame(height: 6)
-                .accessibilityHidden(true)
+                GameProgressBar(fraction: fraction, color: fraction >= 1 ? theme.game.accent : RingStyle.gold)
 
                 HStack(spacing: 8) {
                     Text(progressText)
-                        .font(.system(size: 12, weight: .regular, design: .monospaced))
+                        .font(.system(size: 12, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(theme.mutedText)
                         .lineLimit(1)
@@ -188,12 +201,7 @@ private struct ChallengeRow: View {
         }
         .padding(12)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(theme.panelFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(canClaim ? RingStyle.gold : theme.panelStroke, lineWidth: canClaim ? 1.5 : 1)
-                }
+            GameCard(radius: 16, outline: canClaim ? theme.game.accentInk : .clear)
         }
     }
 
@@ -208,7 +216,7 @@ private struct ChallengeRow: View {
                 Text(count.formatted())
             }
         }
-        .font(.system(size: 13, weight: .bold, design: .monospaced))
+        .font(.gameLabel(13))
         .foregroundStyle(theme.primaryText)
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -230,20 +238,20 @@ private struct ChallengeRow: View {
                         .font(.system(size: 15, weight: .bold))
                 } else {
                     Text("Claim")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .tracking(1)
+                        .font(.gameLabel(12))
+                        .tracking(0.3)
                         .textCase(.uppercase)
                 }
             }
             .foregroundStyle(canClaim ? theme.primaryButtonText : theme.mutedText)
             .frame(width: 70, height: 44)
-            .background {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(canClaim ? theme.primaryButtonFill : theme.secondaryStrongFill)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GameKeyStyle(
+            fill: canClaim ? theme.game.accent : theme.secondaryStrongFill,
+            edge: canClaim ? theme.game.accentEdge : .clear,
+            radius: 12,
+            depth: 4
+        ))
         .disabled(!canClaim)
         .accessibilityLabel(isClaimed ? "\(title), claimed" : "Claim \(title)")
     }

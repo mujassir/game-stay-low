@@ -2,7 +2,7 @@
 
 Written December 2, 2026 from build 3 and Apple's docs; checked again the same day against the code of 1.1.0 (1). This is a proposal: no Game Center challenge is built or created in App Store Connect.
 
-The in-app Daily / Weekly / Overall goals are now called **Missions** (`StayLow/Game/Challenges.swift`) so they aren't confused with Game Center challenges. Missions run on the device, pay rings or gems, and don't use Game Center, so they need no Game Center setup or review submission. Boards and fixes are in [leaderboard-ideas.md](leaderboard-ideas.md).
+The in-app Daily / Weekly / Overall goals are now called **Missions** (`StayLow/Game/Challenges.swift`) so they aren't confused with Game Center challenges. Missions run on the device, pay rings or gems, and don't use Game Center, so they need no Game Center setup or review submission. Full mission goals and rewards: [missions.md](../missions.md). Boards and fixes are in [leaderboard-ideas.md](leaderboard-ideas.md).
 
 ## How challenges work
 

@@ -28,17 +28,11 @@ struct DailyGiftView: View {
     var body: some View {
         VStack(spacing: 18) {
             VStack(spacing: 8) {
-                Text("Welcome Back")
-                    .font(.system(size: 26, weight: .bold, design: .monospaced))
-                    .tracking(3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                GameTitle(text: "Welcome Back", size: 28)
 
                 Text("Day \(shown.day) of \(DailyStreak.length)")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .tracking(2)
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.softText)
             }
@@ -53,16 +47,16 @@ struct DailyGiftView: View {
             HStack(spacing: 8) {
                 RingStyle.Icon(size: 22)
                 Text(shown.rings.formatted())
-                    .font(.system(size: 36, weight: .bold, design: .monospaced))
+                    .font(.gameDisplay(36))
                     .monospacedDigit()
-                    .foregroundStyle(RingStyle.gold)
+                    .foregroundStyle(theme.game.gold)
             }
             .overlay { ringBurst }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(shown.rings) rings")
 
             Text(message)
-                .font(.system(size: 13, weight: .regular, design: .monospaced))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.dimText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -119,7 +113,7 @@ struct DailyGiftView: View {
                         .foregroundStyle(.black)
                 } else {
                     Text("\(day)")
-                        .font(.system(size: size * 0.42, weight: .bold, design: .monospaced))
+                        .font(.gameLabel(size * 0.42))
                         .foregroundStyle(isToday ? theme.primaryText : theme.mutedText)
                 }
             }
@@ -129,7 +123,7 @@ struct DailyGiftView: View {
 
             if isFinal {
                 Text("+\(DailyStreak.finalDayBonus.formatted())")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.gameLabel(10))
                     .foregroundStyle(theme.softText)
                     .fixedSize()
                     .frame(width: size)

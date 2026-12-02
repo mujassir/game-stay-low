@@ -17,12 +17,16 @@ struct ForgeView: View {
     }
 
     private enum Phase {
-        case idle, dropping, glowing, popped
+        /// Rings fly in, the fire flares, gems shoot out, then the total pops up.
+        case idle, dropping, glowing, ejecting, popped
     }
 
     @State private var batch: Batch = .one
     @State private var phase: Phase = .idle
     @State private var lastGems = 0
+    /// Bumped to launch the rings and the gems.
+    @State private var ringRun = 0
+    @State private var gemRun = 0
     @State private var animation: Task<Void, Never>?
 
     private var rings: Int { leaderboard.totalRings }
@@ -38,7 +42,15 @@ struct ForgeView: View {
     private var cost: Int { RingEconomy.forgeCost(times: times) }
     private var gems: Int { RingEconomy.forgeGems(times: times, isHot: leaderboard.isForgeHot) }
     private var canForge: Bool { rings >= cost }
-    private var isAnimating: Bool { phase == .dropping || phase == .glowing }
+    private var isAnimating: Bool { phase == .dropping || phase == .glowing || phase == .ejecting }
+    /// The bank fills when the forged gems land in it.
+    private var shownGems: Int { leaderboard.totalGems - (isAnimating ? lastGems : 0) }
+
+    private static let ringCount = 10
+    private static let gemCount = 8
+    /// Ring and gem pills, relative to the furnace centre.
+    private static let ringPill = CGPoint(x: -44, y: -178)
+    private static let gemPill = CGPoint(x: 48, y: -178)
 
     private var note: String {
         guard canForge else {
@@ -56,16 +68,9 @@ struct ForgeView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Forge")
-                .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                .tracking(3)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.primaryText)
+            GameTitle(text: "Forge")
 
-            HStack(spacing: 24) {
-                bank(icon: RingStyle.Icon(size: 16), count: rings, name: "rings")
-                bank(icon: GemStyle.Icon(size: 18), count: leaderboard.totalGems, name: "gems")
-            }
+            BankPills(rings: rings, gems: shownGems)
 
             furnace
 
@@ -79,26 +84,17 @@ struct ForgeView: View {
             exchangeRow
 
             Text(leaderboard.isForgeHot ? "Hot: \(RingEconomy.hotForgeGems) gems for today’s first forge" : "Hot again tomorrow")
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundStyle(leaderboard.isForgeHot ? Color(red: 0.95, green: 0.42, blue: 0.08) : theme.mutedText)
+                .font(.gameLabel(13))
+                .foregroundStyle(leaderboard.isForgeHot ? theme.game.flame : theme.mutedText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: 8) {
                 if !canForge, !isAnimating {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(theme.divider)
-                            Capsule()
-                                .fill(RingStyle.gold)
-                                .frame(width: geo.size.width * min(1, CGFloat(rings) / CGFloat(cost)))
-                        }
-                    }
-                    .frame(height: 6)
-                    .accessibilityHidden(true)
+                    GameProgressBar(fraction: CGFloat(rings) / CGFloat(cost), color: RingStyle.gold)
                 }
                 Text(note)
-                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                    .font(.system(size: 12, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(theme.mutedText)
                     .multilineTextAlignment(.center)
@@ -140,38 +136,41 @@ struct ForgeView: View {
             finishAnimation()
             return
         }
-        phase = .idle
         animation?.cancel()
+        phase = .dropping
+        ringRun += 1
         animation = Task { @MainActor in
-            withAnimation(.easeIn(duration: 0.4)) { phase = .dropping }
-            try? await Task.sleep(for: .milliseconds(400))
+            // Rings land one after another.
+            try? await Task.sleep(for: .milliseconds(550))
+            for _ in 0..<Self.ringCount {
+                guard !Task.isCancelled else { return }
+                Haptics.ring()
+                try? await Task.sleep(for: .milliseconds(80))
+            }
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.45)) { phase = .glowing }
-            try? await Task.sleep(for: .milliseconds(500))
+            withAnimation(.easeInOut(duration: 0.35)) { phase = .glowing }
+            try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
-            finishAnimation()
+            Haptics.blast()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { phase = .ejecting }
+            gemRun += 1
+            try? await Task.sleep(for: .milliseconds(1550))
+            guard !Task.isCancelled else { return }
+            showTotal()
         }
     }
 
     private func finishAnimation() {
         animation?.cancel()
         Haptics.blast()
+        showTotal()
+    }
+
+    private func showTotal() {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { phase = .popped }
     }
 
     // MARK: - Pieces
-
-    private func bank(icon: some View, count: Int, name: String) -> some View {
-        HStack(spacing: 7) {
-            icon
-            Text(count.formatted())
-                .font(.system(size: 17, weight: .bold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(theme.primaryText)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) \(name)")
-    }
 
     private func batchButton(_ option: Batch) -> some View {
         let selected = option == batch
@@ -179,15 +178,7 @@ struct ForgeView: View {
             Haptics.ui()
             batch = option
         } label: {
-            Text(option.rawValue)
-                .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                .foregroundStyle(selected ? theme.appearanceSelectedText : theme.appearanceIdleText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(selected ? theme.appearanceSelectedFill : theme.appearanceIdleFill)
-                }
-                .contentShape(Rectangle())
+            GameChip(text: option.rawValue, selected: selected, size: 15)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -207,7 +198,7 @@ struct ForgeView: View {
                 Text(gems.formatted())
             }
         }
-        .font(.system(size: 22, weight: .bold, design: .monospaced))
+        .font(.gameDisplay(22))
         .monospacedDigit()
         .foregroundStyle(theme.primaryText)
         .accessibilityElement(children: .ignore)
@@ -215,8 +206,160 @@ struct ForgeView: View {
     }
 
     private var furnace: some View {
-        let lit = phase == .glowing || phase == .popped
-        let heat: Double = phase == .glowing ? 1 : (leaderboard.isForgeHot || lit ? 0.75 : 0.35)
+        ZStack {
+            // Behind the chimney, so rings sink out of sight into it.
+            if phase == .idle {
+                waitingRings
+            }
+            ForEach(0..<Self.ringCount, id: \.self) { index in
+                fallingRing(index)
+            }
+            .opacity(phase == .dropping ? 1 : 0)
+            .accessibilityHidden(true)
+
+            furnaceBody
+
+            ForEach(0..<Self.gemCount, id: \.self) { index in
+                flyingGem(index)
+                    .opacity(phase == .ejecting && index < lastGems ? 1 : 0)
+            }
+            .accessibilityHidden(true)
+
+            if phase == .popped {
+                HStack(spacing: 6) {
+                    GemStyle.Icon(size: 34)
+                    Text("+\(lastGems)")
+                        .font(.gameDisplay(24))
+                        .foregroundStyle(theme.primaryText)
+                }
+                .fixedSize()
+                .offset(y: -108)
+                .transition(.scale(scale: 0.2).combined(with: .opacity))
+                .accessibilityLabel("Forged \(lastGems) gems")
+            }
+        }
+        .frame(height: 216)
+        .offset(y: 14)
+        .padding(.top, 24)
+    }
+
+    private var waitingRings: some View {
+        ForEach(0..<3, id: \.self) { index in
+            RingStyle.Icon(size: 18)
+                .offset(x: CGFloat(index - 1) * 18, y: -104 - CGFloat(index % 2) * 8)
+                .opacity(canForge ? 1 : 0.25)
+        }
+    }
+
+    private struct Flight {
+        var x: CGFloat
+        var y: CGFloat
+        var scale: CGFloat = 1
+        var spin: Double = 0
+        var opacity: Double = 1
+    }
+
+    /// From the ring bank, over the chimney, then down into it.
+    private func fallingRing(_ index: Int) -> some View {
+        let delay = 0.01 + Double(index) * 0.08
+        let start = Self.ringPill
+        let side = CGFloat(index % 3 - 1) * 12
+
+        return RingStyle.Icon(size: 20)
+            .keyframeAnimator(
+                initialValue: Flight(x: start.x, y: start.y, scale: 0.6, opacity: 0),
+                trigger: ringRun
+            ) { ring, flight in
+                ring
+                    .scaleEffect(flight.scale)
+                    .rotationEffect(.degrees(flight.spin))
+                    .offset(x: flight.x, y: flight.y)
+                    .opacity(flight.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.x) {
+                    LinearKeyframe(start.x, duration: delay)
+                    CubicKeyframe(side, duration: 0.36)
+                    LinearKeyframe(side, duration: 0.2)
+                }
+                KeyframeTrack(\.y) {
+                    LinearKeyframe(start.y, duration: delay)
+                    CubicKeyframe(-128, duration: 0.36)
+                    CubicKeyframe(-58, duration: 0.2)
+                }
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0.6, duration: delay)
+                    CubicKeyframe(1, duration: 0.36)
+                    LinearKeyframe(0.85, duration: 0.2)
+                }
+                KeyframeTrack(\.spin) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(300, duration: 0.56)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(1, duration: 0.06)
+                    LinearKeyframe(1, duration: 0.5)
+                    LinearKeyframe(0, duration: 0.02)
+                }
+            }
+    }
+
+    /// Out of the mouth in an arc, a rest on the ground, then up to the gem bank.
+    private func flyingGem(_ index: Int) -> some View {
+        let count = max(1, min(Self.gemCount, lastGems))
+        let delay = 0.01 + Double(index) * 0.05
+        // Fan out evenly; a single gem lands straight ahead.
+        let spread = count == 1 ? 0 : (CGFloat(index) / CGFloat(count - 1) - 0.5) * 230
+        let end = Self.gemPill
+
+        return GemStyle.Icon(size: 28)
+            .keyframeAnimator(
+                initialValue: Flight(x: 0, y: 38, scale: 0.2, opacity: 0),
+                trigger: gemRun
+            ) { gem, flight in
+                gem
+                    .scaleEffect(flight.scale)
+                    .rotationEffect(.degrees(flight.spin))
+                    .offset(x: flight.x, y: flight.y)
+                    .opacity(flight.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.x) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(spread, duration: 0.44)
+                    LinearKeyframe(spread, duration: 0.2)
+                    CubicKeyframe(end.x, duration: 0.42)
+                }
+                KeyframeTrack(\.y) {
+                    LinearKeyframe(38, duration: delay)
+                    CubicKeyframe(-16 - CGFloat(index % 2) * 22, duration: 0.2)
+                    CubicKeyframe(66, duration: 0.24)
+                    LinearKeyframe(66, duration: 0.2)
+                    CubicKeyframe(end.y, duration: 0.42)
+                }
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0.2, duration: delay)
+                    CubicKeyframe(1, duration: 0.2)
+                    LinearKeyframe(1, duration: 0.44)
+                    CubicKeyframe(0.6, duration: 0.42)
+                }
+                KeyframeTrack(\.spin) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(Double(spread) * 0.12, duration: 0.44)
+                    LinearKeyframe(0, duration: 0.62)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: delay)
+                    LinearKeyframe(1, duration: 0.05)
+                    LinearKeyframe(1, duration: 0.97)
+                    LinearKeyframe(0, duration: 0.06)
+                }
+            }
+    }
+
+    private var furnaceBody: some View {
+        let lit = phase == .glowing || phase == .ejecting || phase == .popped
+        let flaring = phase == .glowing || phase == .ejecting
+        let heat: Double = flaring ? 1 : (leaderboard.isForgeHot || lit || isAnimating ? 0.75 : 0.35)
         let brick = Color(red: 0.36, green: 0.27, blue: 0.25)
         let brickDark = Color(red: 0.24, green: 0.18, blue: 0.17)
 
@@ -254,39 +397,19 @@ struct ForgeView: View {
                         ],
                         center: .bottom,
                         startRadius: 2,
-                        endRadius: 72
+                        endRadius: flaring ? 110 : 72
                     )
                 )
                 .frame(width: 78, height: 66)
                 .offset(y: 28)
                 .opacity(heat)
-
-            // Rings fall into the chimney.
-            if phase == .idle || phase == .dropping {
-                ForEach(0..<3, id: \.self) { index in
-                    RingStyle.Icon(size: 18)
-                        .offset(
-                            x: CGFloat(index - 1) * 18,
-                            y: phase == .dropping ? -60 : -104 - CGFloat(index % 2) * 8
-                        )
-                        .opacity(phase == .dropping ? 0 : (canForge ? 1 : 0.25))
-                }
-            }
-
-            if phase == .popped {
-                HStack(spacing: 6) {
-                    GemStyle.Icon(size: 34)
-                    Text("+\(lastGems)")
-                        .font(.system(size: 24, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(theme.primaryText)
-                }
-                .fixedSize()
-                .offset(y: -108)
-                .transition(.scale(scale: 0.2).combined(with: .opacity))
-                .accessibilityLabel("Forged \(lastGems) gems")
-            }
         }
-        .frame(height: 216)
-        .offset(y: 14)
+        // Swells while the fire flares, then kicks back as the gems shoot out.
+        .scaleEffect(
+            x: phase == .glowing ? 1.07 : (phase == .ejecting ? 0.97 : 1),
+            y: phase == .glowing ? 0.95 : (phase == .ejecting ? 1.04 : 1),
+            anchor: .bottom
+        )
+        .shadow(color: Color(red: 1.0, green: 0.45, blue: 0.08).opacity(flaring ? 0.75 : 0), radius: 26)
     }
 }

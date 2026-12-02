@@ -14,16 +14,48 @@ enum ChallengePeriod: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Sub-groups for Overall missions.
+enum OverallCategory: String, CaseIterable, Identifiable {
+    case levels
+    case playTime
+    case rounds
+    case collections
+
+    var id: String { rawValue }
+
+    /// Short labels for the Overall sub-tab row (four equal-width buttons).
+    var title: String {
+        switch self {
+        case .levels: return "Levels"
+        case .playTime: return "Time"
+        case .rounds: return "Rounds"
+        case .collections: return "Collect"
+        }
+    }
+
+    var accessibilityTitle: String {
+        switch self {
+        case .levels: return "Levels"
+        case .playTime: return "Play Time"
+        case .rounds: return "Play rounds"
+        case .collections: return "Collections"
+        }
+    }
+}
+
 enum ChallengeMetric {
     case playSeconds
     case ringsCollected
     case ringsInOneGame
     case gemsCollected
+    case magnetsCollected
     case rounds
     case bestScore
     case bestLevel
     /// One level above the player's best at the start of the day.
     case nextMaxLevel
+    /// Distinct runs that reach one level above the period's starting max.
+    case beatMaxLevelTimes
     case consecutiveDays
     case playDays
     case daysSinceInstall
@@ -55,20 +87,64 @@ struct Challenge: Identifiable {
         Challenge(id: "w.play30m", period: .weekly, title: "Play for 30 minutes", metric: .playSeconds, target: 30 * 60, reward: .gems(3)),
         Challenge(id: "w.rings3000", period: .weekly, title: "Collect 3,000 rings in play", metric: .ringsCollected, target: 3_000, reward: .gems(3)),
         Challenge(id: "w.rounds25", period: .weekly, title: "Play 25 rounds", metric: .rounds, target: 25, reward: .rings(1_500)),
+        Challenge(id: "w.beatMax2", period: .weekly, title: "Beat your max level 2 times", metric: .beatMaxLevelTimes, target: 2, reward: .gems(5)),
 
-        // Overall
-        Challenge(id: "o.installed15", period: .overall, title: "15 days since you installed", metric: .daysSinceInstall, target: 15, reward: .gems(5)),
-        Challenge(id: "o.days30", period: .overall, title: "Play on 30 days", metric: .playDays, target: 30, reward: .gems(20)),
-        Challenge(id: "o.score1m", period: .overall, title: "Score 1 million in a round", metric: .bestScore, target: 1_000_000, reward: .gems(50)),
+        // Overall — Levels
+        Challenge(id: "o.level5", period: .overall, title: "Reach level 5", metric: .bestLevel, target: 5, reward: .gems(1)),
         Challenge(id: "o.level10", period: .overall, title: "Reach level 10", metric: .bestLevel, target: 10, reward: .gems(3)),
+        Challenge(id: "o.level15", period: .overall, title: "Reach level 15", metric: .bestLevel, target: 15, reward: .gems(8)),
         Challenge(id: "o.level20", period: .overall, title: "Reach level 20", metric: .bestLevel, target: 20, reward: .gems(15)),
-        Challenge(id: "o.rings25k", period: .overall, title: "Collect 25,000 rings in play", metric: .ringsCollected, target: 25_000, reward: .gems(15)),
+        Challenge(id: "o.level25", period: .overall, title: "Reach level 25", metric: .bestLevel, target: 25, reward: .gems(20)),
+        Challenge(id: "o.level30", period: .overall, title: "Reach level 30", metric: .bestLevel, target: 30, reward: .gems(25)),
+        Challenge(id: "o.level35", period: .overall, title: "Reach level 35", metric: .bestLevel, target: 35, reward: .gems(30)),
+        Challenge(id: "o.level40", period: .overall, title: "Reach level 40", metric: .bestLevel, target: 40, reward: .gems(35)),
+        Challenge(id: "o.level45", period: .overall, title: "Reach level 45", metric: .bestLevel, target: 45, reward: .gems(40)),
+        Challenge(id: "o.level50", period: .overall, title: "Reach level 50", metric: .bestLevel, target: 50, reward: .gems(50)),
+
+        // Overall — Play Time
+        Challenge(id: "o.installed15", period: .overall, title: "15 days since you installed", metric: .daysSinceInstall, target: 15, reward: .gems(5)),
+        Challenge(id: "o.installed30", period: .overall, title: "30 days since you installed", metric: .daysSinceInstall, target: 30, reward: .gems(10)),
+        Challenge(id: "o.installed60", period: .overall, title: "60 days since you installed", metric: .daysSinceInstall, target: 60, reward: .gems(20)),
+        Challenge(id: "o.installed180", period: .overall, title: "180 days since you installed", metric: .daysSinceInstall, target: 180, reward: .gems(40)),
+        Challenge(id: "o.days30", period: .overall, title: "Play on 30 days", metric: .playDays, target: 30, reward: .gems(20)),
         Challenge(id: "o.play10h", period: .overall, title: "Play for 10 hours", metric: .playSeconds, target: 10 * 3600, reward: .gems(20)),
-        Challenge(id: "o.gems50", period: .overall, title: "Find 50 gems in play", metric: .gemsCollected, target: 50, reward: .rings(10_000))
+        Challenge(id: "o.play24h", period: .overall, title: "Play for 24 hours", metric: .playSeconds, target: 24 * 3600, reward: .gems(35)),
+        Challenge(id: "o.play100h", period: .overall, title: "Play for 100 hours", metric: .playSeconds, target: 100 * 3600, reward: .gems(80)),
+
+        // Overall — Play rounds
+        Challenge(id: "o.rounds100", period: .overall, title: "Play 100 rounds", metric: .rounds, target: 100, reward: .gems(5)),
+        Challenge(id: "o.rounds500", period: .overall, title: "Play 500 rounds", metric: .rounds, target: 500, reward: .gems(15)),
+        Challenge(id: "o.rounds1000", period: .overall, title: "Play 1,000 rounds", metric: .rounds, target: 1_000, reward: .gems(30)),
+        Challenge(id: "o.rounds5000", period: .overall, title: "Play 5,000 rounds", metric: .rounds, target: 5_000, reward: .gems(50)),
+        Challenge(id: "o.score100k", period: .overall, title: "Score 100,000 in a round", metric: .bestScore, target: 100_000, reward: .gems(15)),
+        Challenge(id: "o.score1m", period: .overall, title: "Score 1 million in a round", metric: .bestScore, target: 1_000_000, reward: .gems(50)),
+
+        // Overall — Collections
+        Challenge(id: "o.rings25k", period: .overall, title: "Collect 25,000 rings in play", metric: .ringsCollected, target: 25_000, reward: .gems(15)),
+        Challenge(id: "o.gems50", period: .overall, title: "Find 50 gems in play", metric: .gemsCollected, target: 50, reward: .rings(10_000)),
+        Challenge(id: "o.magnets50", period: .overall, title: "Collect 50 magnets", metric: .magnetsCollected, target: 50, reward: .gems(15))
     ]
 
     static func list(_ period: ChallengePeriod) -> [Challenge] {
         all.filter { $0.period == period }
+    }
+
+    static func list(overall category: OverallCategory) -> [Challenge] {
+        list(.overall).filter { $0.overallCategory == category }
+    }
+
+    var overallCategory: OverallCategory? {
+        guard period == .overall else { return nil }
+        switch metric {
+        case .bestLevel, .nextMaxLevel, .beatMaxLevelTimes:
+            return .levels
+        case .playSeconds, .playDays, .daysSinceInstall, .consecutiveDays:
+            return .playTime
+        case .ringsCollected, .ringsInOneGame, .gemsCollected, .magnetsCollected:
+            return .collections
+        case .rounds, .bestScore:
+            return .rounds
+        }
     }
 }
 
@@ -77,6 +153,7 @@ struct PlayDelta {
     var seconds: Double = 0
     var rings = 0
     var gems = 0
+    var magnets = 0
     var rounds = 0
     var score = 0
     var level = 0
@@ -97,13 +174,19 @@ struct ChallengeStats: Codable, Equatable {
     var claimed: Set<String> = []
     // Optional so progress saved before they existed still loads.
     var bestGameRings: Int?
-    /// Best level when the day began (daily only).
+    var magnets: Int?
+    /// Best level when the day / week began (for beat-max missions).
     var startMaxLevel: Int?
+    /// Runs that reached one above `startMaxLevel` (weekly beat-max mission).
+    var maxLevelBeats: Int?
+    /// Whether the current run already counted toward `maxLevelBeats`.
+    var runCountedMaxBeat: Bool?
 
     mutating func add(_ delta: PlayDelta) {
         seconds += delta.seconds
         rings += delta.rings
         gems += delta.gems
+        magnets = (magnets ?? 0) + delta.magnets
         rounds += delta.rounds
         bestScore = max(bestScore, delta.score)
         bestLevel = max(bestLevel, delta.level)
@@ -176,10 +259,15 @@ struct ChallengeProgress: Codable, Equatable {
             weekKey = week
             weekly = ChallengeStats()
         }
+        // Fixed for the week so "beat max 2 times" keeps the same bar.
+        if weekly.startMaxLevel == nil {
+            weekly.startMaxLevel = overall.bestLevel
+        }
     }
 
     mutating func record(_ delta: PlayDelta, now: Date) {
         roll(now: now)
+        let weekStartMax = weekly.startMaxLevel ?? overall.bestLevel
         daily.add(delta)
         weekly.add(delta)
         overall.add(delta)
@@ -189,6 +277,15 @@ struct ChallengeProgress: Codable, Equatable {
             lastPlayDay = day
             playDays += 1
             weekly.days.append(day)
+        }
+
+        // First flush of a run carries rounds > 0; later flushes must not double-count.
+        if delta.rounds > 0 {
+            weekly.runCountedMaxBeat = false
+        }
+        if delta.level > weekStartMax, !(weekly.runCountedMaxBeat ?? false) {
+            weekly.maxLevelBeats = (weekly.maxLevelBeats ?? 0) + 1
+            weekly.runCountedMaxBeat = true
         }
     }
 
@@ -219,9 +316,11 @@ struct ChallengeProgress: Codable, Equatable {
         case .ringsCollected: raw = stats.rings
         case .ringsInOneGame: raw = stats.bestGameRings ?? 0
         case .gemsCollected: raw = stats.gems
+        case .magnetsCollected: raw = stats.magnets ?? 0
         case .rounds: raw = stats.rounds
         case .bestScore: raw = stats.bestScore
         case .bestLevel, .nextMaxLevel: raw = stats.bestLevel
+        case .beatMaxLevelTimes: raw = stats.maxLevelBeats ?? 0
         case .consecutiveDays: raw = Self.longestRun(stats.days)
         case .playDays: raw = playDays
         case .daysSinceInstall: raw = Self.days(from: installDay, to: Self.dayKey(now))
