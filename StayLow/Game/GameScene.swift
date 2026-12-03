@@ -88,6 +88,10 @@ final class GameScene: SKScene {
     private var ringsEarned: Int { ringsCollected + bonusRings }
     /// Rise speed a head start adds for the whole run.
     private var headStartSpeed: CGFloat = 0
+    /// Looks worn this run, read at its start so one running out mid-run waits for the next.
+    private var runBurstStyle = BurstStyle.classic
+    private var runLandingStyle = LandingStyle.classic
+    private var runBarStyle = BarStyle.classic
     /// Score / achievements still need writing when the player leaves game over.
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
@@ -482,9 +486,9 @@ final class GameScene: SKScene {
         styleBar(bar.node, shadow: bar.shadow)
     }
 
-    /// Colors from the bar style worn in Inventory.
+    /// Colors from the bar style worn this run.
     private func styleBar(_ node: SKShapeNode, shadow: SKShapeNode) {
-        let colors = ShopStore.shared.barStyle.colors(isLight: isLightTheme, ink: playfield.ink)
+        let colors = runBarStyle.colors(isLight: isLightTheme, ink: playfield.ink)
         node.fillColor = colors.fill
         node.strokeColor = colors.edge
         node.lineWidth = colors.edgeWidth
@@ -853,6 +857,10 @@ final class GameScene: SKScene {
     }
 
     private func resetGame() {
+        let shop = ShopStore.shared
+        runBurstStyle = shop.burstStyle
+        runLandingStyle = shop.landingStyle
+        runBarStyle = shop.barStyle
         clearBars()
         elapsed = 0
         score = 0
@@ -1374,7 +1382,7 @@ final class GameScene: SKScene {
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
         flash = 1
-        flashColor = ShopStore.shared.burstStyle.palette.flash
+        flashColor = runBurstStyle.palette.flash
         Haptics.blast()
         SoundManager.shared.playBurst()
         seatBallOnNextBar()
@@ -1385,7 +1393,7 @@ final class GameScene: SKScene {
 
     /// Gold shockwave from the ball; each on-screen bar shatters as the wave reaches it.
     private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoSavesLeft: Int?) {
-        let palette = ShopStore.shared.burstStyle.palette
+        let palette = runBurstStyle.palette
         if !UIAccessibility.isReduceMotionEnabled {
             spawnShockwave(at: origin, color: palette.waves.0, width: 16, delay: 0)
             spawnShockwave(at: origin, color: palette.waves.1, width: 8, delay: 0.09)
@@ -1424,9 +1432,9 @@ final class GameScene: SKScene {
 
     // MARK: - Landing effect
 
-    /// The landing effect worn in Inventory, where the ball meets the bar (SpriteKit coordinates).
+    /// The landing effect worn this run, where the ball meets the bar (SpriteKit coordinates).
     private func spawnLandingEffect(at point: CGPoint) {
-        let style = ShopStore.shared.landingStyle
+        let style = runLandingStyle
         guard style != .classic, !UIAccessibility.isReduceMotionEnabled else { return }
         func fade(_ node: SKNode, _ actions: [SKAction], duration: TimeInterval) {
             worldNode.addChild(node)

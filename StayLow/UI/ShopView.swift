@@ -26,6 +26,7 @@ struct ShopView: View {
         let prices = ShopStore.autoBurstPacks.map(\.gems)
             + HeadStart.allCases.map(\.gems)
             + Doubler.allCases.flatMap { $0.packs.map(\.gems) }
+            + LookKind.allCases.flatMap { $0.passes.map(\.gems) }
         return prices.min() ?? 0
     }
 
@@ -149,7 +150,7 @@ struct ShopView: View {
             )
             HStack(spacing: 8) {
                 ForEach(doubler.packs) { pack in
-                    let length = Doubler.durationText(pack.duration)
+                    let length = TimePass.durationText(pack.duration)
                     priceButton(label: length, gems: pack.gems) {
                         Purchase(title: "\(doubler.title), \(length)", gems: pack.gems) {
                             shop.buy(doubler, pack: pack)
@@ -169,36 +170,16 @@ struct ShopView: View {
 
     // MARK: - Looks
 
+    /// Each style is sold for a time; buying while it runs adds the time on.
     private func lookCard<Style: LookStyle>(_ type: Style.Type) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(Style.kind.title)
                 .font(.gameDisplay(16))
                 .foregroundStyle(theme.primaryText)
-            ForEach(Array(Style.allCases).filter { !$0.isClassic }) { style in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(style.title)
-                            .font(.gameLabel(14))
-                            .foregroundStyle(theme.primaryText)
-                        Text(style.blurb)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(theme.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    if shop.owns(style) {
-                        Text("Owned")
-                            .font(.gameLabel(12))
-                            .textCase(.uppercase)
-                            .foregroundStyle(theme.mutedText)
-                            .frame(width: 84)
-                    } else {
-                        priceButton(label: nil, gems: style.gems, compact: true) {
-                            Purchase(title: "\(style.title) (\(Style.kind.title.lowercased()))", gems: style.gems) {
-                                shop.buy(style)
-                            }
-                        }
-                        .frame(width: 84)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(Style.allCases).filter { !$0.isClassic }) { style in
+                        lookRow(style, now: context.date)
                     }
                 }
             }
@@ -206,6 +187,39 @@ struct ShopView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { GameCard() }
+    }
+
+    private func lookRow<Style: LookStyle>(_ style: Style, now: Date) -> some View {
+        let left = shop.remaining(style, now: now)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(style.title)
+                    .font(.gameLabel(14))
+                    .foregroundStyle(theme.primaryText)
+                Spacer(minLength: 0)
+                if left > 0 {
+                    Text("\(TimePass.remainingText(left)) left")
+                        .font(.gameLabel(12))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.game.gold)
+                }
+            }
+            Text(style.blurb)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                ForEach(Style.passes) { pass in
+                    let length = TimePass.durationText(pass.duration)
+                    priceButton(label: length, gems: pass.gems, compact: true) {
+                        Purchase(title: "\(style.title) (\(Style.kind.title.lowercased())), \(length)", gems: pass.gems) {
+                            shop.buy(style, pass: pass)
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: - Pieces

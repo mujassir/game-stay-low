@@ -334,14 +334,14 @@ struct GameOverlayView: View {
                 ForEach(Doubler.allCases) { doubler in
                     let left = shop.remaining(doubler, now: context.date)
                     if left > 0 {
-                        Text("2× \(doubler == .rings ? "rings" : "gems") · \(Doubler.remainingText(left))")
+                        Text("2× \(doubler == .rings ? "rings" : "gems") · \(TimePass.remainingText(left))")
                             .font(.system(size: 11, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(game.onAccent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(doubler == .rings ? game.gold : game.gem))
-                            .accessibilityLabel("\(doubler.title), \(Doubler.remainingText(left)) left")
+                            .accessibilityLabel("\(doubler.title), \(TimePass.remainingText(left)) left")
                     }
                 }
             }

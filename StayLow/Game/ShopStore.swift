@@ -25,8 +25,9 @@ final class ShopStore: ObservableObject {
     @Published private(set) var autoBurstSaves = 0
     /// Head start uses left, by level.
     @Published private(set) var headStartUses: [HeadStart: Int] = [:]
-    /// Looks owned, by `LookStyle.ownershipID`.
-    @Published private(set) var ownedLooks: Set<String> = []
+    /// When each bought look runs out (seconds since 1970), by `LookStyle.ownershipID`.
+    /// Looks are only sold for a time; an entry stays after it runs out.
+    @Published private(set) var lookEnds: [String: Double] = [:]
     /// When each doubler ends (seconds since 1970); 0 if never bought.
     @Published private(set) var doublerEnds: [Doubler: Double] = [:]
     @Published private(set) var prefs = ShopPrefs()
@@ -45,16 +46,30 @@ final class ShopStore: ObservableObject {
     var landingStyle: LandingStyle { worn(LandingStyle.self) }
     var barStyle: BarStyle { worn(BarStyle.self) }
 
-    /// Classic, or the style picked in Inventory if it's owned.
-    func worn<Style: LookStyle>(_ type: Style.Type) -> Style {
-        guard let raw = prefs.worn[Style.kind.rawValue],
-              let style = Style(rawValue: raw),
-              owns(style) else { return Style.classic }
+    /// Classic, or the style picked in Inventory while its time lasts.
+    func worn<Style: LookStyle>(_ type: Style.Type, now: Date = Date()) -> Style {
+        guard let style = picked(Style.self), owns(style, now: now) else { return Style.classic }
         return style
     }
 
-    func owns<Style: LookStyle>(_ style: Style) -> Bool {
-        style.isClassic || ownedLooks.contains(style.ownershipID)
+    /// The style picked in Inventory, even if its time ran out.
+    func picked<Style: LookStyle>(_ type: Style.Type) -> Style? {
+        prefs.worn[Style.kind.rawValue].flatMap(Style.init(rawValue:))
+    }
+
+    /// Classic, or a bought style with time left.
+    func owns<Style: LookStyle>(_ style: Style, now: Date = Date()) -> Bool {
+        style.isClassic || remaining(style, now: now) > 0
+    }
+
+    /// Bought at some point, running or not.
+    func everBought<Style: LookStyle>(_ style: Style) -> Bool {
+        lookEnds[style.ownershipID] != nil
+    }
+
+    /// Seconds left on a look; 0 when it isn't running.
+    func remaining<Style: LookStyle>(_ style: Style, now: Date = Date()) -> TimeInterval {
+        max(0, (lookEnds[style.ownershipID] ?? 0) - now.timeIntervalSince1970)
     }
 
     func wear<Style: LookStyle>(_ style: Style) {
@@ -99,10 +114,12 @@ final class ShopStore: ObservableObject {
         return true
     }
 
+    /// Starts the look's time, or adds it to time already running.
     @discardableResult
-    func buy<Style: LookStyle>(_ style: Style) -> Bool {
-        guard !owns(style), LocalLeaderboard.shared.spendGems(style.gems) else { return false }
-        ownedLooks.insert(style.ownershipID)
+    func buy<Style: LookStyle>(_ style: Style, pass: TimePass) -> Bool {
+        guard !style.isClassic, LocalLeaderboard.shared.spendGems(pass.gems) else { return false }
+        let now = Date().timeIntervalSince1970
+        lookEnds[style.ownershipID] = max(now, lookEnds[style.ownershipID] ?? 0) + pass.duration
         saveLocally()
         // Wear what was just bought.
         wear(style)
@@ -154,10 +171,10 @@ final class ShopStore: ObservableObject {
 
     private enum Keys {
         static let ledgers = "shop.ledgers.v2"
-        static let looks = "shop.ownedLooks.v1"
+        static let looks = "shop.lookEnds.v1"
         static let doublers = "shop.doublerEnds.v1"
         static let prefs = "shop.prefs.v1"
-        static let cloud = "shop.sync.v2"
+        static let cloud = "shop.sync.v3"
     }
 
     /// Names of the counters in each install's ledger. Each only grows.
@@ -180,8 +197,8 @@ final class ShopStore: ObservableObject {
             ledgers = saved
         }
         if let data = defaults.data(forKey: Keys.looks),
-           let saved = try? decoder.decode(Set<String>.self, from: data) {
-            ownedLooks = saved
+           let saved = try? decoder.decode([String: Double].self, from: data) {
+            lookEnds = saved
         }
         if let data = defaults.data(forKey: Keys.doublers),
            let saved = try? decoder.decode([String: Double].self, from: data) {
@@ -239,7 +256,7 @@ final class ShopStore: ObservableObject {
         let defaults = UserDefaults.standard
         let encoder = JSONEncoder()
         if let data = try? encoder.encode(ledgers) { defaults.set(data, forKey: Keys.ledgers) }
-        if let data = try? encoder.encode(ownedLooks) { defaults.set(data, forKey: Keys.looks) }
+        if let data = try? encoder.encode(lookEnds) { defaults.set(data, forKey: Keys.looks) }
         let ends = Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) })
         if let data = try? encoder.encode(ends) { defaults.set(data, forKey: Keys.doublers) }
         if let data = try? encoder.encode(prefs) { defaults.set(data, forKey: Keys.prefs) }
@@ -248,7 +265,7 @@ final class ShopStore: ObservableObject {
     private var snapshot: ShopSnapshot {
         ShopSnapshot(
             ledgers: ledgers,
-            ownedLooks: ownedLooks,
+            lookEnds: lookEnds,
             doublerEnds: Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) }),
             prefs: prefs
         )
@@ -262,7 +279,7 @@ final class ShopStore: ObservableObject {
         isApplyingCloud = true
         defer { isApplyingCloud = false }
         ledgers = merged.ledgers
-        ownedLooks = merged.ownedLooks
+        lookEnds = merged.lookEnds
         doublerEnds = Dictionary(uniqueKeysWithValues: merged.doublerEnds.compactMap { key, value in
             Doubler(rawValue: key).map { ($0, value) }
         })
@@ -286,7 +303,7 @@ struct ShopPrefs: Codable, Equatable {
 /// What the Shop keeps in iCloud.
 struct ShopSnapshot: CloudMergeable {
     var ledgers: [String: [String: Int]]
-    var ownedLooks: Set<String>
+    var lookEnds: [String: Double]
     var doublerEnds: [String: Double]
     var prefs: ShopPrefs
 
@@ -297,8 +314,8 @@ struct ShopSnapshot: CloudMergeable {
             ledgers: ledgers.merging(other.ledgers) { mine, theirs in
                 mine.merging(theirs) { max($0, $1) }
             },
-            ownedLooks: ownedLooks.union(other.ownedLooks),
             // The later end time.
+            lookEnds: lookEnds.merging(other.lookEnds) { max($0, $1) },
             doublerEnds: doublerEnds.merging(other.doublerEnds) { max($0, $1) },
             prefs: newer
         )

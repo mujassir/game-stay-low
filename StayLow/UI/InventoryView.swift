@@ -168,7 +168,7 @@ struct InventoryView: View {
                                 .font(.gameDisplay(18))
                                 .foregroundStyle(theme.primaryText)
                             Spacer(minLength: 0)
-                            Text("\(Doubler.remainingText(left)) left")
+                            Text("\(TimePass.remainingText(left)) left")
                                 .font(.gameLabel(13))
                                 .monospacedDigit()
                                 .foregroundStyle(doubler == .rings ? theme.game.gold : theme.game.gem)
@@ -215,37 +215,64 @@ struct InventoryView: View {
 
     // MARK: - Looks
 
-    /// Classic and every owned style of one kind; tap to wear.
+    /// Classic and every style ever bought, with its time left; tap one that's running to wear it.
     private func lookPicker<Style: LookStyle>(_ type: Style.Type) -> some View {
-        let owned = Array(Style.allCases).filter { shop.owns($0) }
-        let worn = shop.worn(Style.self)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(Style.kind.title)
-                .font(.gameLabel(13))
-                .textCase(.uppercase)
-                .foregroundStyle(theme.controlLabel)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 6) {
-                ForEach(owned) { style in
-                    Button {
-                        guard style != worn else { return }
-                        Haptics.ui()
-                        shop.wear(style)
-                    } label: {
-                        GameChip(text: style.title, selected: style == worn, size: 12, height: 38)
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date
+            let bought = Array(Style.allCases).filter { $0.isClassic || shop.everBought($0) }
+            let worn = shop.worn(Style.self, now: now)
+            let ranOut = shop.picked(Style.self).flatMap { $0 != worn ? $0 : nil }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(Style.kind.title)
+                    .font(.gameLabel(13))
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.controlLabel)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 8) {
+                    ForEach(bought) { style in
+                        lookChip(style, worn: worn, now: now)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(style == worn ? .isSelected : [])
+                }
+                if let ranOut {
+                    Text("\(ranOut.title) ran out, so Classic is back. Buy more time in the Shop.")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if bought.count == 1 {
+                    Text("More in the Shop.")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.mutedText)
                 }
             }
-            if owned.count == 1 {
-                Text("More in the Shop.")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { GameCard() }
+        }
+    }
+
+    private func lookChip<Style: LookStyle>(_ style: Style, worn: Style, now: Date) -> some View {
+        let left = shop.remaining(style, now: now)
+        let running = style.isClassic || left > 0
+        let status = style.isClassic ? "Free" : (running ? "\(TimePass.remainingText(left)) left" : "Ran out")
+        return Button {
+            guard style != worn else { return }
+            Haptics.ui()
+            shop.wear(style)
+        } label: {
+            VStack(spacing: 3) {
+                GameChip(text: style.title, selected: style == worn, size: 12, height: 38)
+                Text(status)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(running && !style.isClassic ? theme.game.gold : theme.mutedText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { GameCard() }
+        .buttonStyle(.plain)
+        .disabled(!running)
+        .opacity(running ? 1 : 0.45)
+        .accessibilityLabel("\(style.title), \(status)")
+        .accessibilityAddTraits(style == worn ? .isSelected : [])
     }
 
     private func sectionTitle(_ text: String) -> some View {

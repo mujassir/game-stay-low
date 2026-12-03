@@ -7,8 +7,6 @@ protocol LookStyle: CaseIterable, Identifiable, Hashable, RawRepresentable where
     var title: String { get }
     /// One line saying what it looks like.
     var blurb: String { get }
-    /// Gems; 0 for Classic.
-    var gems: Int { get }
 }
 
 extension LookStyle {
@@ -16,6 +14,8 @@ extension LookStyle {
     /// Key for ownership, unique across kinds.
     var ownershipID: String { "\(Self.kind.rawValue).\(rawValue)" }
     var isClassic: Bool { self == Self.classic }
+    /// Looks are only sold for a time; Classic is always free.
+    static var passes: [TimePass] { kind.passes }
 }
 
 enum LookKind: String, CaseIterable {
@@ -29,6 +29,50 @@ enum LookKind: String, CaseIterable {
         case .landing: return "Landing effect"
         case .bar: return "Bar style"
         }
+    }
+
+    /// Nothing is sold forever: each look is worn for a set real time from purchase.
+    var passes: [TimePass] {
+        switch self {
+        case .burst: return [TimePass(duration: TimePass.day, gems: 6), TimePass(duration: 7 * TimePass.day, gems: 20)]
+        case .landing: return [TimePass(duration: TimePass.day, gems: 3), TimePass(duration: 7 * TimePass.day, gems: 10)]
+        case .bar: return [TimePass(duration: TimePass.day, gems: 8), TimePass(duration: 7 * TimePass.day, gems: 25)]
+        }
+    }
+}
+
+/// A length of real time sold for gems. The clock runs whether the player plays or not.
+struct TimePass: Identifiable, Equatable {
+    static let day: TimeInterval = 86_400
+
+    let duration: TimeInterval
+    let gems: Int
+
+    var id: TimeInterval { duration }
+
+    /// "30 min", "1 hour", "1 day", "7 days".
+    static func durationText(_ duration: TimeInterval) -> String {
+        let minutes = Int(duration / 60)
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60
+        if hours >= 24, hours % 24 == 0 {
+            let days = hours / 24
+            return days == 1 ? "1 day" : "\(days) days"
+        }
+        return hours == 1 ? "1 hour" : "\(hours) hours"
+    }
+
+    /// Time left, e.g. "42 min", "23 h 10 min" or "6 d 4 h".
+    static func remainingText(_ remaining: TimeInterval) -> String {
+        let minutes = max(1, Int((remaining / 60).rounded(.up)))
+        guard minutes >= 60 else { return "\(minutes) min" }
+        let hours = minutes / 60
+        if hours >= 24 {
+            let rest = hours % 24
+            return rest == 0 ? "\(hours / 24) d" : "\(hours / 24) d \(rest) h"
+        }
+        let rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
 }
 
@@ -57,8 +101,6 @@ enum BurstStyle: String, LookStyle {
         case .lightning: return "Blue and white flashes."
         }
     }
-
-    var gems: Int { self == .classic ? 0 : 30 }
 }
 
 enum LandingStyle: String, LookStyle {
@@ -86,8 +128,6 @@ enum LandingStyle: String, LookStyle {
         case .stars: return "Gold sparks."
         }
     }
-
-    var gems: Int { self == .classic ? 0 : 15 }
 }
 
 enum BarStyle: String, LookStyle {
@@ -118,8 +158,6 @@ enum BarStyle: String, LookStyle {
         case .candy: return "Pink with a white edge."
         }
     }
-
-    var gems: Int { self == .classic ? 0 : 40 }
 }
 
 /// Doubles what is collected in runs, for a set real time from purchase.
@@ -145,12 +183,7 @@ enum Doubler: String, CaseIterable, Identifiable {
         }
     }
 
-    struct Pack: Identifiable, Equatable {
-        let duration: TimeInterval
-        let gems: Int
-
-        var id: TimeInterval { duration }
-    }
+    typealias Pack = TimePass
 
     var packs: [Pack] {
         switch self {
@@ -158,22 +191,6 @@ enum Doubler: String, CaseIterable, Identifiable {
         // No long Gem Doubler: gems that earn more gems could become a loop.
         case .gems: return [Pack(duration: 1_800, gems: 15)]
         }
-    }
-
-    /// "30 min", "1 hour", "24 hours".
-    static func durationText(_ duration: TimeInterval) -> String {
-        let minutes = Int(duration / 60)
-        if minutes < 60 { return "\(minutes) min" }
-        let hours = minutes / 60
-        return hours == 1 ? "1 hour" : "\(hours) hours"
-    }
-
-    /// Time left, e.g. "42 min" or "23 h 10 min".
-    static func remainingText(_ remaining: TimeInterval) -> String {
-        let minutes = max(1, Int((remaining / 60).rounded(.up)))
-        guard minutes >= 60 else { return "\(minutes) min" }
-        let rest = minutes % 60
-        return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
     }
 }
 
