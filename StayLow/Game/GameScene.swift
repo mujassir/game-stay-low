@@ -912,6 +912,7 @@ final class GameScene: SKScene {
         worldNode.position = .zero
 
         // Head start (Shop): the level's bars and rise speed; score and time start at zero.
+        ShopStore.shared.startRun()
         if let headStart = ShopStore.shared.takeHeadStart() {
             barsCleared = (headStart.level - 1) * Constants.barsPerLevel
             headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
@@ -1361,8 +1362,8 @@ final class GameScene: SKScene {
         node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
     }
 
-    /// `autoSavesLeft` is set when Auto Burst fired it instead of a death.
-    func activateBlast(autoSavesLeft: Int? = nil) {
+    /// `autoNote` is set when Auto Burst fired it instead of a death.
+    func activateBlast(autoNote: String? = nil) {
         guard gameState == .play, blastCharge >= blastCapacity else { return }
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
@@ -1377,7 +1378,7 @@ final class GameScene: SKScene {
         score += burstPoints
 
         let origin = CGPoint(x: ballX, y: size.height - ballY)
-        playBurstEffect(from: origin, bars: snapshot, points: burstPoints, autoSavesLeft: autoSavesLeft)
+        playBurstEffect(from: origin, bars: snapshot, points: burstPoints, autoNote: autoNote)
         clearBars()
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
@@ -1392,7 +1393,7 @@ final class GameScene: SKScene {
     // MARK: - Burst effect
 
     /// Gold shockwave from the ball; each on-screen bar shatters as the wave reaches it.
-    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoSavesLeft: Int?) {
+    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoNote: String?) {
         let palette = runBurstStyle.palette
         if !UIAccessibility.isReduceMotionEnabled {
             spawnShockwave(at: origin, color: palette.waves.0, width: 16, delay: 0)
@@ -1406,7 +1407,7 @@ final class GameScene: SKScene {
                 shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed), colors: palette.pieces)
             }
         }
-        spawnBurstPopup(points: points, autoSavesLeft: autoSavesLeft)
+        spawnBurstPopup(points: points, autoNote: autoNote)
     }
 
     private func spawnShockwave(at point: CGPoint, color: SKColor, width: CGFloat, delay: TimeInterval) {
@@ -1566,7 +1567,24 @@ final class GameScene: SKScene {
         }
     }
 
-    private func spawnBurstPopup(points: Int, autoSavesLeft: Int?) {
+    /// The line under "AUTO BURST!": what paid for it.
+    private func autoBurstNote(_ source: ShopStore.AutoBurstSource) -> String {
+        switch source {
+        case .pass(.unlimited):
+            return "Unlimited pass"
+        case .pass(.oncePerRun):
+            return "This run's pass save"
+        case .save:
+            let left = ShopStore.shared.autoBurstSaves
+            switch left {
+            case 0: return "No saves left"
+            case 1: return "1 save left"
+            default: return "\(left) saves left"
+            }
+        }
+    }
+
+    private func spawnBurstPopup(points: Int, autoNote: String?) {
         let popup = SKNode()
         popup.position = CGPoint(x: size.width / 2, y: size.height * 0.58)
         popup.zPosition = 90
@@ -1590,12 +1608,11 @@ final class GameScene: SKScene {
             }
         }
         let burstStroke = SKColor(red: 0.55, green: 0.24, blue: 0, alpha: 1)
-        if let autoSavesLeft {
+        if let autoNote {
             // Says why the run goes on.
             line("AUTO BURST!", size: 40, fill: Constants.ringGold, stroke: burstStroke, y: 0)
             line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -42)
-            let left = autoSavesLeft == 1 ? "1 save left" : "\(autoSavesLeft) saves left"
-            line(left, size: 18, fill: playfield.ink, stroke: playfield.popupStroke, y: -74)
+            line(autoNote, size: 18, fill: playfield.ink, stroke: playfield.popupStroke, y: -74)
         } else {
             line("BURST!", size: 50, fill: Constants.ringGold, stroke: burstStroke, y: 0)
             line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -46)
@@ -1920,9 +1937,9 @@ final class GameScene: SKScene {
 
     private func kill(atBottom: Bool) {
         guard gameState == .play else { return }
-        // Auto Burst (Shop): a full Burst fires instead, using one save. Both deaths are saved.
-        if blastCharge >= blastCapacity, ShopStore.shared.useAutoBurstSave() {
-            activateBlast(autoSavesLeft: ShopStore.shared.autoBurstSaves)
+        // Auto Burst (Shop): a full Burst fires instead, paid by a pass or one save. Both deaths are saved.
+        if blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
+            activateBlast(autoNote: autoBurstNote(source))
             return
         }
         diedAtBottom = atBottom

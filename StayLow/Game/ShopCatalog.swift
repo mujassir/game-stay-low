@@ -194,6 +194,40 @@ enum Doubler: String, CaseIterable, Identifiable {
     }
 }
 
+/// Auto Burst for an hour of real time, instead of single saves.
+enum AutoBurstPass: String, CaseIterable, Identifiable {
+    /// One save in each run while the hour lasts.
+    case oncePerRun
+    /// Every save while the hour lasts. Burst must still be full.
+    case unlimited
+
+    var id: String { rawValue }
+
+    var duration: TimeInterval { 3_600 }
+
+    var gems: Int {
+        switch self {
+        case .oncePerRun: return 12
+        case .unlimited: return 30
+        }
+    }
+
+    /// Button text.
+    var label: String {
+        switch self {
+        case .oncePerRun: return "1 hour, 1 per run"
+        case .unlimited: return "1 hour, unlimited"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .oncePerRun: return "Auto Burst, 1 per run"
+        case .unlimited: return "Auto Burst, unlimited"
+        }
+    }
+}
+
 /// Start the next run at a higher level. Bought as single uses.
 enum HeadStart: Int, CaseIterable, Identifiable {
     case level5 = 5

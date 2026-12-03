@@ -388,9 +388,9 @@ struct GameOverlayView: View {
             session.requestBlast()
         }
         .overlay(alignment: .topTrailing) {
-            // Auto Burst saves left while it's on.
+            // Auto Burst saves ready this run, or ∞ with the unlimited pass.
             if shop.autoBurstArmed {
-                Text("×\(shop.autoBurstSaves)")
+                Text(shop.autoBurstBadge)
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(game.onAccent)
@@ -399,7 +399,7 @@ struct GameOverlayView: View {
                     .background(Capsule().fill(game.gold))
                     .offset(x: 8, y: -4)
                     .allowsHitTesting(false)
-                    .accessibilityLabel("Auto Burst, \(shop.autoBurstSaves) saves")
+                    .accessibilityLabel(shop.autoBurstBadge == "∞" ? "Auto Burst, unlimited" : "Auto Burst, \(shop.autoBurstBadge.dropFirst()) saves")
             }
         }
     }

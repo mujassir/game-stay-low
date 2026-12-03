@@ -24,6 +24,7 @@ struct ShopView: View {
     /// Cheapest thing for sale, for the Forge link.
     private var cheapest: Int {
         let prices = ShopStore.autoBurstPacks.map(\.gems)
+            + AutoBurstPass.allCases.map(\.gems)
             + HeadStart.allCases.map(\.gems)
             + Doubler.allCases.flatMap { $0.packs.map(\.gems) }
             + LookKind.allCases.flatMap { $0.passes.map(\.gems) }
@@ -102,12 +103,27 @@ struct ShopView: View {
             AutoBurstInfo()
             HStack(spacing: 8) {
                 ForEach(ShopStore.autoBurstPacks) { pack in
-                    priceButton(label: "\(pack.saves) saves", gems: pack.gems) {
-                        Purchase(title: "\(pack.saves) Auto Burst saves", gems: pack.gems) {
+                    let saves = pack.saves == 1 ? "1 save" : "\(pack.saves) saves"
+                    priceButton(label: saves, gems: pack.gems) {
+                        Purchase(title: "\(saves), Auto Burst", gems: pack.gems) {
                             shop.buy(pack)
                         }
                     }
                 }
+            }
+            HStack(spacing: 8) {
+                ForEach(AutoBurstPass.allCases) { pass in
+                    priceButton(label: pass.label, gems: pass.gems) {
+                        Purchase(title: "\(pass.title), 1 hour", gems: pass.gems) {
+                            shop.buy(pass)
+                        }
+                    }
+                }
+            }
+            if AutoBurstPass.allCases.contains(where: { shop.isActive($0) }) {
+                Text("A pass is running: buying it again adds an hour.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
             }
         }
         .padding(14)
@@ -329,7 +345,7 @@ struct AutoBurstInfo: View {
                             .foregroundStyle(theme.game.gold)
                     }
                 }
-                Text("When the ball would die and Burst is full, Burst fires by itself. Uses one save each time it fires.")
+                Text("When the ball would die and Burst is full, Burst fires by itself. Each time uses a save, or buy an hour: one save in every run, or unlimited.")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

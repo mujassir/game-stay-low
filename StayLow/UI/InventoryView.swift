@@ -22,7 +22,7 @@ struct InventoryView: View {
                 VStack(spacing: 10) {
                     sectionTitle("Items")
                     if ownsAnyItem {
-                        if shop.autoBurstSaves > 0 {
+                        if hasAutoBurst {
                             autoBurstCard
                         }
                         if hasHeadStarts {
@@ -108,8 +108,16 @@ struct InventoryView: View {
         shop.headStartUses.values.contains { $0 > 0 }
     }
 
+    private var hasPass: Bool {
+        AutoBurstPass.allCases.contains { shop.isActive($0) }
+    }
+
+    private var hasAutoBurst: Bool {
+        shop.autoBurstSaves > 0 || hasPass
+    }
+
     private var ownsAnyItem: Bool {
-        shop.autoBurstSaves > 0 || hasHeadStarts || Doubler.allCases.contains { shop.isActive($0) }
+        hasAutoBurst || hasHeadStarts || Doubler.allCases.contains { shop.isActive($0) }
     }
 
     /// Uses left, and which one the next run takes.
@@ -183,7 +191,21 @@ struct InventoryView: View {
 
     private var autoBurstCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AutoBurstInfo(count: shop.autoBurstSaves)
+            AutoBurstInfo(count: shop.autoBurstSaves > 0 ? shop.autoBurstSaves : nil)
+
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(AutoBurstPass.allCases) { pass in
+                        let left = shop.remaining(pass, now: context.date)
+                        if left > 0 {
+                            Text("\(pass == .unlimited ? "Unlimited" : "1 per run"): \(TimePass.remainingText(left)) left")
+                                .font(.gameLabel(13))
+                                .monospacedDigit()
+                                .foregroundStyle(theme.game.gold)
+                        }
+                    }
+                }
+            }
 
             Toggle(isOn: $shop.autoBurstEnabled) {
                 Text(shop.autoBurstEnabled ? "On" : "Off: Burst waits for you")

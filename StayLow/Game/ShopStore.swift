@@ -15,9 +15,16 @@ final class ShopStore: ObservableObject {
     }
 
     static let autoBurstPacks = [
+        AutoBurstPack(saves: 1, gems: 4),
         AutoBurstPack(saves: 3, gems: 10),
-        AutoBurstPack(saves: 10, gems: 25)
+        AutoBurstPack(saves: 5, gems: 15)
     ]
+
+    /// What paid for an Auto Burst.
+    enum AutoBurstSource: Equatable {
+        case save
+        case pass(AutoBurstPass)
+    }
 
     // MARK: Published state
 
@@ -30,7 +37,14 @@ final class ShopStore: ObservableObject {
     @Published private(set) var lookEnds: [String: Double] = [:]
     /// When each doubler ends (seconds since 1970); 0 if never bought.
     @Published private(set) var doublerEnds: [Doubler: Double] = [:]
+    /// When each Auto Burst pass ends (seconds since 1970), by `AutoBurstPass` raw value.
+    @Published private(set) var autoBurstPassEnds: [String: Double] = [:]
     @Published private(set) var prefs = ShopPrefs()
+
+    /// Passes running when this run started; they last until it ends.
+    @Published private(set) var runPasses: Set<AutoBurstPass> = []
+    /// The 1-per-run pass already saved the ball this run.
+    @Published private(set) var oncePerRunUsed = false
 
     // MARK: Reading
 
@@ -39,8 +53,29 @@ final class ShopStore: ObservableObject {
         set { changePrefs { $0.autoBurstEnabled = newValue } }
     }
 
-    /// Auto Burst will fire if Burst is full when the ball would die.
-    var autoBurstArmed: Bool { autoBurstEnabled && autoBurstSaves > 0 }
+    /// Auto Burst will fire this run if Burst is full when the ball would die.
+    var autoBurstArmed: Bool { autoBurstEnabled && (passReady || autoBurstSaves > 0) }
+
+    /// A pass can pay for the next Auto Burst this run.
+    private var passReady: Bool {
+        runPasses.contains(.unlimited) || (runPasses.contains(.oncePerRun) && !oncePerRunUsed)
+    }
+
+    /// The badge on the Burst button during a run: "∞", or how many saves are ready.
+    var autoBurstBadge: String {
+        if runPasses.contains(.unlimited) { return "∞" }
+        let pass = runPasses.contains(.oncePerRun) && !oncePerRunUsed ? 1 : 0
+        return "×\(autoBurstSaves + pass)"
+    }
+
+    /// Seconds left on an Auto Burst pass; 0 when it isn't running.
+    func remaining(_ pass: AutoBurstPass, now: Date = Date()) -> TimeInterval {
+        max(0, (autoBurstPassEnds[pass.rawValue] ?? 0) - now.timeIntervalSince1970)
+    }
+
+    func isActive(_ pass: AutoBurstPass, now: Date = Date()) -> Bool {
+        remaining(pass, now: now) > 0
+    }
 
     var burstStyle: BurstStyle { worn(BurstStyle.self) }
     var landingStyle: LandingStyle { worn(LandingStyle.self) }
@@ -138,6 +173,17 @@ final class ShopStore: ObservableObject {
         return true
     }
 
+    /// Starts the pass, or adds the hour to one already running.
+    @discardableResult
+    func buy(_ pass: AutoBurstPass) -> Bool {
+        guard LocalLeaderboard.shared.spendGems(pass.gems) else { return false }
+        let now = Date().timeIntervalSince1970
+        autoBurstPassEnds[pass.rawValue] = max(now, autoBurstPassEnds[pass.rawValue] ?? 0) + pass.duration
+        saveLocally()
+        syncWithCloud()
+        return true
+    }
+
     @discardableResult
     func buy(_ headStart: HeadStart) -> Bool {
         guard canUse(headStart), LocalLeaderboard.shared.spendGems(headStart.gems) else { return false }
@@ -147,11 +193,23 @@ final class ShopStore: ObservableObject {
 
     // MARK: Using
 
-    /// Uses one save if Auto Burst is on and one is left.
-    func useAutoBurstSave() -> Bool {
-        guard autoBurstArmed else { return false }
+    /// At the start of a run: notes the passes running now, so one ending mid-run lasts until the run ends.
+    func startRun() {
+        runPasses = Set(AutoBurstPass.allCases.filter { isActive($0) })
+        oncePerRunUsed = false
+    }
+
+    /// Pays for an Auto Burst if it's on: a pass first, so saves wait for later. Nil if nothing can pay.
+    func useAutoBurst() -> AutoBurstSource? {
+        guard autoBurstEnabled else { return nil }
+        if runPasses.contains(.unlimited) { return .pass(.unlimited) }
+        if runPasses.contains(.oncePerRun), !oncePerRunUsed {
+            oncePerRunUsed = true
+            return .pass(.oncePerRun)
+        }
+        guard autoBurstSaves > 0 else { return nil }
         changeCounts { $0[Counter.autoBurstUsed, default: 0] += 1 }
-        return true
+        return .save
     }
 
     /// At the start of a run: spends one use of the chosen head start and returns it.
@@ -174,7 +232,8 @@ final class ShopStore: ObservableObject {
         static let looks = "shop.lookEnds.v1"
         static let doublers = "shop.doublerEnds.v1"
         static let prefs = "shop.prefs.v1"
-        static let cloud = "shop.sync.v3"
+        static let passes = "shop.autoBurstPassEnds.v1"
+        static let cloud = "shop.sync.v4"
     }
 
     /// Names of the counters in each install's ledger. Each only grows.
@@ -205,6 +264,10 @@ final class ShopStore: ObservableObject {
             doublerEnds = Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in
                 Doubler(rawValue: key).map { ($0, value) }
             })
+        }
+        if let data = defaults.data(forKey: Keys.passes),
+           let saved = try? decoder.decode([String: Double].self, from: data) {
+            autoBurstPassEnds = saved
         }
         if let data = defaults.data(forKey: Keys.prefs),
            let saved = try? decoder.decode(ShopPrefs.self, from: data) {
@@ -259,6 +322,7 @@ final class ShopStore: ObservableObject {
         if let data = try? encoder.encode(lookEnds) { defaults.set(data, forKey: Keys.looks) }
         let ends = Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) })
         if let data = try? encoder.encode(ends) { defaults.set(data, forKey: Keys.doublers) }
+        if let data = try? encoder.encode(autoBurstPassEnds) { defaults.set(data, forKey: Keys.passes) }
         if let data = try? encoder.encode(prefs) { defaults.set(data, forKey: Keys.prefs) }
     }
 
@@ -267,6 +331,7 @@ final class ShopStore: ObservableObject {
             ledgers: ledgers,
             lookEnds: lookEnds,
             doublerEnds: Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) }),
+            autoBurstPassEnds: autoBurstPassEnds,
             prefs: prefs
         )
     }
@@ -283,6 +348,7 @@ final class ShopStore: ObservableObject {
         doublerEnds = Dictionary(uniqueKeysWithValues: merged.doublerEnds.compactMap { key, value in
             Doubler(rawValue: key).map { ($0, value) }
         })
+        autoBurstPassEnds = merged.autoBurstPassEnds
         prefs = merged.prefs
         applyTotals()
         saveLocally()
@@ -305,6 +371,7 @@ struct ShopSnapshot: CloudMergeable {
     var ledgers: [String: [String: Int]]
     var lookEnds: [String: Double]
     var doublerEnds: [String: Double]
+    var autoBurstPassEnds: [String: Double]
     var prefs: ShopPrefs
 
     func merged(with other: ShopSnapshot) -> ShopSnapshot {
@@ -317,6 +384,7 @@ struct ShopSnapshot: CloudMergeable {
             // The later end time.
             lookEnds: lookEnds.merging(other.lookEnds) { max($0, $1) },
             doublerEnds: doublerEnds.merging(other.doublerEnds) { max($0, $1) },
+            autoBurstPassEnds: autoBurstPassEnds.merging(other.autoBurstPassEnds) { max($0, $1) },
             prefs: newer
         )
     }
