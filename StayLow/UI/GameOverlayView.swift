@@ -7,6 +7,8 @@ private enum MenuScreen: Equatable {
     case leaderboard
     case challenges
     case forge
+    case shop
+    case inventory
 }
 
 struct GameOverlayView: View {
@@ -15,6 +17,7 @@ struct GameOverlayView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
+    @ObservedObject private var shop = ShopStore.shared
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,6 +28,8 @@ struct GameOverlayView: View {
 
     @State private var gameOverStage: GameOverStage = .hidden
     @State private var menuScreen: MenuScreen = .root
+    /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
+    @State private var forgeReturn: MenuScreen = .inventory
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
     @State private var showTutorial = false
@@ -32,19 +37,39 @@ struct GameOverlayView: View {
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
     /// doesn't vanish mid-fade after the rings are granted.
     @State private var tutorialBonus: Int?
+    /// The run paused because the player dragged on Two thumbs: Pause shows the Controls choice.
+    @State private var suggestingControls = false
 
     var body: some View {
         ZStack {
             dangerGradient
 
+            if showsThumbStrip {
+                thumbStrip
+            }
+
             if session.state == .play {
                 MovePadView(
                     enabled: true,
+                    style: settings.controlStyle,
                     onMove: { left, right in
                         session.setMove(left: left, right: right)
                     },
+                    onSlideBegin: {
+                        session.beginSlide()
+                    },
+                    onSlide: { dx in
+                        session.slide(by: dx)
+                    },
                     onRelease: {
-                        session.clearMove()
+                        // One thumb: a quick flick ends before the ball catches up, so it
+                        // finishes the move. Two thumbs: letting go stops the ball.
+                        if settings.controlStyle == .tapSides {
+                            session.clearMove()
+                        }
+                    },
+                    onDragNoticed: {
+                        suggestControls()
                     }
                 )
                 .ignoresSafeArea()
@@ -105,7 +130,13 @@ struct GameOverlayView: View {
                         mainMenu
                             .padding(.horizontal, 28)
                     case .paused:
-                        pauseMenu
+                        Group {
+                            if suggestingControls {
+                                controlsSuggestion
+                            } else {
+                                pauseMenu
+                            }
+                        }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
@@ -121,8 +152,16 @@ struct GameOverlayView: View {
                     }
                 }
                 .frame(maxWidth: 420)
+
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
+            }
+
+            if session.state == .dead, isNewBest, gameOverShows(.results), !reduceMotion {
+                ConfettiBurst(colors: [game.accent, game.gold, game.sky, game.gem, game.flame])
+                    .ignoresSafeArea()
+                    .transition(.identity)
+                    .zIndex(30)
             }
 
             if let welcomeBackOffer {
@@ -142,6 +181,15 @@ struct GameOverlayView: View {
                     .zIndex(50)
             }
         }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { session.safeAreaBottom = geo.safeAreaInsets.bottom }
+                    .onChange(of: geo.safeAreaInsets.bottom) { _, bottom in
+                        session.safeAreaBottom = bottom
+                    }
+            }
+        }
         .onAppear {
             if !settings.hasSeenTutorial && session.state == .title {
                 // First launch opens on the tutorial; finishing or skipping it starts the first run.
@@ -154,17 +202,23 @@ struct GameOverlayView: View {
             await revealGameOver()
         }
         .onChange(of: session.state) { _, newState in
+            ThumbDetector.shared.reset()
+            if newState != .paused {
+                suggestingControls = false
+            }
             if newState != .play {
                 session.clearMove()
             }
             if newState == .title {
                 challenges.refresh()
+                leaderboard.refreshForge()
                 presentWelcomeBackIfNeeded()
             }
             // Keep menuScreen as-is so Game Over → Leaderboard can land on that page.
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             leaderboard.refreshDailyBonusAvailability()
+            leaderboard.refreshForge()
             challenges.refresh()
             if session.state == .title {
                 presentWelcomeBackIfNeeded()
@@ -289,6 +343,9 @@ struct GameOverlayView: View {
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
                     }
+
+                    doublerBadges
+                        .padding(.leading, 2)
                 }
                 .padding(.top, 8)
                 .padding(.leading, 8)
@@ -297,27 +354,118 @@ struct GameOverlayView: View {
             }
     }
 
+    /// "2× rings 42 min" for each running doubler.
+    private var doublerBadges: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Doubler.allCases) { doubler in
+                    let left = shop.remaining(doubler, now: context.date)
+                    if left > 0 {
+                        Text("2× \(doubler == .rings ? "rings" : "gems") · \(TimePass.remainingText(left))")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(game.onAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(doubler == .rings ? game.gold : game.gem))
+                            .accessibilityLabel("\(doubler.title), \(TimePass.remainingText(left)) left")
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The run being played has a thumb strip under the playfield.
+    private var showsThumbStrip: Bool {
+        session.bottomInset > 0 && session.state != .title
+    }
+
+    /// Covers the space under the playfield, with a faint track for the thumb.
+    private var thumbStrip: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .top) {
+                Rectangle()
+                    .fill(game.canvas)
+                Rectangle()
+                    .fill(theme.divider)
+                    .frame(height: 2)
+                HStack(spacing: 18) {
+                    Image(systemName: "chevron.left")
+                    Circle().frame(width: 10, height: 10)
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(game.softText.opacity(0.35))
+                .frame(height: GameSession.thumbStripHeight)
+            }
+            .frame(height: session.bottomInset)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var burstButton: some View {
+        BurstButton(
+            charge: session.blastCharge,
+            capacity: session.blastCapacity
+        ) {
+            session.requestBlast()
+        }
+        .overlay(alignment: .topTrailing) {
+            // Auto Burst saves ready this run, or ∞ with the unlimited pass.
+            if shop.autoBurstArmed {
+                Text(shop.autoBurstBadge)
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(game.onAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(game.gold))
+                    .offset(x: 8, y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(shop.autoBurstBadge == "∞" ? "Auto Burst, unlimited" : "Auto Burst, \(shop.autoBurstBadge.dropFirst()) saves")
+            }
+        }
+    }
+
+    private var doubleSpeedButton: some View {
+        DoubleSpeedButton(mode: session.doubleSpeedMode) {
+            session.requestDoubleSpeedSingleTap()
+        } onAuto: {
+            session.requestDoubleSpeedAuto()
+        }
+    }
+
+    /// The player's side in the thumb strip; elsewhere right with Slide, left with Tap sides.
+    private var buttonsOnRight: Bool {
+        session.bottomInset > 0 ? settings.buttonsOnRight : settings.controlStyle == .slide
+    }
+
+    /// Burst and 2×: bottom left (or right) over the playfield, or side by side at one end of the thumb strip.
     private var doubleSpeedControl: some View {
         VStack {
             Spacer(minLength: 0)
             HStack {
-                VStack(spacing: 12) {
-                    BurstButton(
-                        charge: session.blastCharge,
-                        capacity: session.blastCapacity
-                    ) {
-                        session.requestBlast()
+                if buttonsOnRight { Spacer(minLength: 0) }
+                if session.bottomInset > 0 {
+                    HStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedButton
                     }
-
-                    DoubleSpeedButton(mode: session.doubleSpeedMode) {
-                        session.requestDoubleSpeedSingleTap()
-                    } onAuto: {
-                        session.requestDoubleSpeedAuto()
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, (GameSession.thumbStripHeight - BurstButton.size) / 2)
+                } else {
+                    VStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedButton
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 22)
                 }
-                .padding(.leading, 14)
-                .padding(.bottom, 22)
-                Spacer(minLength: 0)
+                if !buttonsOnRight { Spacer(minLength: 0) }
             }
         }
         .allowsHitTesting(true)
@@ -431,6 +579,22 @@ struct GameOverlayView: View {
             }
         case .forge:
             ForgeView {
+                menuScreen = forgeReturn
+            }
+        case .shop:
+            ShopView {
+                forgeReturn = .shop
+                menuScreen = .forge
+            } onBack: {
+                menuScreen = .root
+            }
+        case .inventory:
+            InventoryView {
+                forgeReturn = .inventory
+                menuScreen = .forge
+            } onShop: {
+                menuScreen = .shop
+            } onBack: {
                 menuScreen = .root
             }
         }
@@ -488,9 +652,27 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     menuScreen = .challenges
                 }
-                GameTile(palette: game, title: "Forge", icon: "flame.fill", tint: game.flame) {
+                // Owned items and the Forge (rings into gems); Shop spends gems.
+                GameTile(palette: game, title: "Inventory", icon: "backpack.fill", tint: game.flame) {
                     Haptics.ui()
-                    menuScreen = .forge
+                    menuScreen = .inventory
+                }
+                .overlay(alignment: .topTrailing) {
+                    // Today's hot forge is still unused.
+                    if leaderboard.isForgeHot {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(game.flame))
+                            .offset(x: 6, y: -6)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("Hot forge ready")
+                    }
+                }
+                GameTile(palette: game, title: "Shop", icon: "bag.fill", tint: game.gem) {
+                    Haptics.ui()
+                    menuScreen = .shop
                 }
             }
 
@@ -529,12 +711,36 @@ struct GameOverlayView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Title and bank at the top, the board scrolls, Back stays at the bottom like the other pages.
     private var leaderboardMenu: some View {
         VStack(spacing: 18) {
             menuTitle("Leaderboard")
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    leaderboardList
+                    MenuButton(title: "Game Center Boards") {
+                        Haptics.ui()
+                        session.openGameCenterLeaderboards()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            MenuButton(title: "Back") {
+                Haptics.ui()
+                menuScreen = .root
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    @ViewBuilder
+    private var leaderboardList: some View {
             if leaderboard.entries.isEmpty {
                 Text("No scores yet.\nPlay a run to set a record.")
                     .font(.system(size: 13, weight: .medium))
@@ -590,24 +796,33 @@ struct GameOverlayView: View {
                 .padding(.vertical, 12)
                 .background { GameCard() }
             }
-
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center Boards") {
-                    Haptics.ui()
-                    session.openGameCenterLeaderboards()
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
-            }
-        }
     }
 
+    /// Title at the top, the settings scroll, Back stays at the bottom like the other pages.
+    /// Always a scroll view, so rows appearing (Slide area, Buttons on the right, volume)
+    /// don't make the page jump.
     private var settingsMenu: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 18) {
             menuTitle("Settings")
 
+            ScrollView {
+                settingsMenuContent
+                    .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            MenuButton(title: "Back") {
+                Haptics.ui()
+                menuScreen = .root
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    private var settingsMenuContent: some View {
+        VStack(spacing: 22) {
             VStack(spacing: 14) {
                 SettingsAppearanceRow(selection: $settings.appearance)
                 SettingsToggleRow(
@@ -629,20 +844,80 @@ struct GameOverlayView: View {
             .padding(.vertical, 8)
             .background { GameCard() }
 
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center") {
-                    Haptics.ui()
-                    session.openGameCenter()
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
+            VStack(spacing: 6) {
+                controlsRows(chipHeight: 44, slideAreaNote: nil)
+                ControlsPreview(
+                    style: settings.controlStyle,
+                    slideArea: settings.slideArea,
+                    buttonsOnRight: settings.buttonsOnRight
+                )
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                // Only the thumb strip lets the player pick a side.
+                if settings.usesThumbStrip {
+                    SettingsToggleRow(
+                        title: "Buttons on the right",
+                        isOn: $settings.buttonsOnRight
+                    )
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background { GameCard() }
+
+            GameCenterCard {
+                session.openGameCenter()
+            }
         }
+        // Rows that come and go slide in instead of popping.
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+        .animation(.easeInOut(duration: 0.22), value: settings.musicEnabled)
     }
 
     // MARK: - Pause
+
+    /// Pauses the run and offers the Controls choice, after Two thumbs drags.
+    private func suggestControls() {
+        guard session.state == .play else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            suggestingControls = true
+        }
+        session.requestPause()
+    }
+
+    /// Shown in place of Pause when the player dragged on Two thumbs.
+    private var controlsSuggestion: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: "Sliding?", size: 30)
+            Text("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.")
+                .font(.system(size: 15, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 4) {
+                controlsRows(chipHeight: 40, slideAreaNote: "From the next run")
+            }
+            ControlsPreview(
+                style: settings.controlStyle,
+                slideArea: settings.slideArea,
+                buttonsOnRight: settings.buttonsOnRight
+            )
+            .padding(.horizontal, 4)
+
+            MenuButton(title: "Resume", style: .primary) {
+                Haptics.ui()
+                session.requestResume()
+            }
+            Text("You can change this any time in Settings.")
+                .font(.system(size: 12, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+        }
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+    }
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
@@ -655,6 +930,10 @@ struct GameOverlayView: View {
             }
             .padding(.bottom, 4)
 
+            VStack(spacing: 4) {
+                controlsRows(chipHeight: 36, slideAreaNote: "From the next run")
+            }
+
             VStack(spacing: 12) {
                 MenuButton(title: "Resume", style: .primary) {
                     Haptics.ui()
@@ -666,6 +945,28 @@ struct GameOverlayView: View {
                     session.requestMenu()
                 }
             }
+        }
+    }
+
+    /// Controls and, with Slide, Slide area. Shared by Settings and the pause screen.
+    @ViewBuilder
+    private func controlsRows(chipHeight: CGFloat, slideAreaNote: String?) -> some View {
+        SettingsChoiceRow(
+            title: "Controls",
+            choices: ControlStyle.allCases,
+            label: { $0.title },
+            selection: $settings.controlStyle,
+            chipHeight: chipHeight
+        )
+        if settings.controlStyle == .slide {
+            SettingsChoiceRow(
+                title: "Slide area",
+                choices: SlideArea.allCases,
+                label: { $0.title },
+                selection: $settings.slideArea,
+                chipHeight: chipHeight,
+                note: slideAreaNote
+            )
         }
     }
 
@@ -702,6 +1003,7 @@ struct GameOverlayView: View {
         }
         guard !reduceMotion else {
             withAnimation(.easeOut(duration: 0.25)) { gameOverStage = .buttons }
+            if isNewBest { Haptics.celebrate() }
             return
         }
         let steps: [(GameOverStage, Int, Animation)] = [
@@ -713,6 +1015,9 @@ struct GameOverlayView: View {
             try? await Task.sleep(for: .milliseconds(wait))
             guard !Task.isCancelled else { return }
             withAnimation(animation) { gameOverStage = stage }
+            if stage == .results, isNewBest {
+                Haptics.celebrate()
+            }
         }
     }
 
@@ -732,9 +1037,15 @@ struct GameOverlayView: View {
         let best = leaderboard.bestScore
         let score = session.finalScore
         guard best > 0, score * 5 >= best * 4 else { return nil }
-        if score > best { return "New best!" }
+        if score > best { return "Congrats! \((score - best).formatted()) over your old best" }
         if score == best { return "You matched your best" }
         return "\((best - score).formatted()) to beat your best"
+    }
+
+    /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
+    private var isNewBest: Bool {
+        let best = leaderboard.bestScore
+        return best > 0 && session.finalScore > best
     }
 
     private var gameOverPanel: some View {
@@ -752,13 +1063,17 @@ struct GameOverlayView: View {
     private var gameOverMenu: some View {
         VStack(spacing: 16) {
             GameTitle(
-                text: "Game Over",
+                text: isNewBest && gameOverShows(.results) ? "New Best!" : "Game Over",
                 size: 32,
-                color: theme.isLight
-                    ? Color(red: 0.78, green: 0.18, blue: 0.18)
-                    : Color(red: 1.0, green: 0.30, blue: 0.34)
+                color: isNewBest && gameOverShows(.results)
+                    ? game.gold
+                    : theme.isLight
+                        ? Color(red: 0.78, green: 0.18, blue: 0.18)
+                        : Color(red: 1.0, green: 0.30, blue: 0.34)
             )
+            .contentTransition(.opacity)
             .scaleEffect(gameOverShows(.panel) ? 1 : 1.6)
+            .modifier(BestPulse(active: isNewBest && gameOverShows(.results)))
 
             VStack(spacing: 0) {
                 Text("Score")
@@ -916,6 +1231,23 @@ private struct TouchGuard: ViewModifier {
 }
 
 /// Springs a view up into place, each `order` a beat after the last.
+/// A slow, gentle throb with a warm glow, for the New Best title.
+private struct BestPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .phaseAnimator([false, true]) { view, big in
+                view
+                    .scaleEffect(active && !reduceMotion && big ? 1.08 : 1)
+                    .shadow(color: active ? Color.orange.opacity(big ? 0.5 : 0.25) : .clear, radius: big ? 12 : 5)
+            } animation: { _ in
+                .easeInOut(duration: 0.8)
+            }
+    }
+}
+
 private struct PopIn: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1117,6 +1449,53 @@ private struct SettingsVolumeRow: View {
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 4)
+    }
+}
+
+/// A title over a row of chips, one per choice.
+private struct SettingsChoiceRow<Choice: Hashable>: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    let choices: [Choice]
+    let label: (Choice) -> String
+    @Binding var selection: Choice
+    var chipHeight: CGFloat = 44
+    /// Small text under the chips.
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.gameLabel(14))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.controlLabel)
+
+            HStack(spacing: 6) {
+                ForEach(choices, id: \.self) { choice in
+                    Button {
+                        guard selection != choice else { return }
+                        selection = choice
+                        Haptics.ui()
+                    } label: {
+                        GameChip(text: label(choice), selected: selection == choice, height: chipHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == choice ? .isSelected : [])
+                }
+            }
+
+            if let note {
+                Text(note)
+                    .font(.gameLabel(11))
+                    .foregroundStyle(theme.mutedText)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 

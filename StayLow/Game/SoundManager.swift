@@ -48,7 +48,7 @@ final class SoundManager {
         startCurrent()
     }
 
-    /// Death sound once, then the music at normal speed after a pause (sooner if a new run starts).
+    /// Death sound once at the Background music volume, then the music at normal speed after a pause (sooner if a new run starts).
     func playDeath(atBottom: Bool) {
         deathTask?.cancel()
         mode = .menu
@@ -56,6 +56,7 @@ final class SoundManager {
         prepare()
         guard let deathPlayer = atBottom ? bottomDeathPlayer : topDeathPlayer else { return startCurrent() }
         fadeOutMusic(duration: 0.15)
+        deathPlayer.volume = Float(AppSettings.shared.musicVolume)
         deathPlayer.currentTime = 0
         deathPlayer.play()
         deathTask = Task {

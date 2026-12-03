@@ -11,6 +11,19 @@ struct ChallengesView: View {
     @State private var period: ChallengePeriod = .daily
     @State private var overallCategory: OverallCategory = .levels
 
+    private static let space = "missions"
+    /// Rewards on their way to the bank pills; the pills hold back what hasn't landed yet.
+    @State private var flights: [RewardFlight] = []
+    @State private var ringPill: CGPoint = .zero
+    @State private var gemPill: CGPoint = .zero
+    @State private var ringsBump = 0
+    @State private var gemsBump = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func inFlight(_ kind: RewardFlight.Kind) -> Int {
+        flights.filter { $0.kind == kind }.reduce(0) { $0 + $1.amount }
+    }
+
     private var resetNote: String {
         switch period {
         case .daily: return "New missions at midnight."
@@ -32,7 +45,16 @@ struct ChallengesView: View {
         VStack(spacing: 16) {
             GameTitle(text: "Missions")
 
-            BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+            BankPills(
+                rings: leaderboard.totalRings - inFlight(.rings),
+                gems: leaderboard.totalGems - inFlight(.gems),
+                ringsBump: ringsBump,
+                gemsBump: gemsBump,
+                space: Self.space
+            ) { rings, gems in
+                ringPill = rings
+                gemPill = gems
+            }
 
             HStack(spacing: 8) {
                 ForEach(ChallengePeriod.allCases) { tab in
@@ -61,10 +83,13 @@ struct ChallengesView: View {
                             target: store.target(challenge),
                             maxLevel: store.progress.maxLevel,
                             isClaimed: store.isClaimed(challenge),
-                            canClaim: store.canClaim(challenge)
-                        ) {
+                            canClaim: store.canClaim(challenge),
+                            space: Self.space
+                        ) { buttonCenter in
+                            let reward = challenge.reward
                             if store.claim(challenge) {
                                 Haptics.blast()
+                                launch(reward, from: buttonCenter)
                             }
                         }
                     }
@@ -80,7 +105,43 @@ struct ChallengesView: View {
             }
         }
         .padding(.vertical, 16)
+        .coordinateSpace(name: Self.space)
+        .overlay {
+            ZStack {
+                ForEach(flights) { flight in
+                    RewardFlightView(
+                        flight: flight,
+                        to: flight.kind == .rings ? ringPill : gemPill
+                    ) {
+                        land(flight)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .onAppear { store.refresh() }
+    }
+
+    /// Sends the claimed reward flying from the button to its pill.
+    private func launch(_ reward: ChallengeReward, from point: CGPoint) {
+        guard !reduceMotion else { return }
+        switch reward {
+        case .rings(let count):
+            flights += RewardFlight.burst(.rings, total: count, from: point)
+        case .gems(let count):
+            flights += RewardFlight.burst(.gems, total: count, from: point)
+        }
+    }
+
+    private func land(_ flight: RewardFlight) {
+        flights.removeAll { $0.id == flight.id }
+        switch flight.kind {
+        case .rings: ringsBump += 1
+        case .gems: gemsBump += 1
+        }
+        Haptics.ring()
     }
 
     private func periodTab(_ tab: ChallengePeriod) -> some View {
@@ -143,7 +204,11 @@ private struct ChallengeRow: View {
     let maxLevel: Int
     let isClaimed: Bool
     let canClaim: Bool
-    let onClaim: () -> Void
+    let space: String
+    /// Gets the Claim button's center, for the reward to fly from.
+    let onClaim: (CGPoint) -> Void
+
+    @State private var buttonCenter: CGPoint = .zero
 
     private var fraction: CGFloat {
         CGFloat(value) / CGFloat(max(1, target))
@@ -231,7 +296,7 @@ private struct ChallengeRow: View {
     }
 
     private var claimButton: some View {
-        Button(action: onClaim) {
+        Button { onClaim(buttonCenter) } label: {
             Group {
                 if isClaimed {
                     Image(systemName: "checkmark")
@@ -253,6 +318,10 @@ private struct ChallengeRow: View {
             depth: 4
         ))
         .disabled(!canClaim)
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            let frame = proxy.frame(in: .named(space))
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { buttonCenter = $0 }
         .accessibilityLabel(isClaimed ? "\(title), claimed" : "Claim \(title)")
     }
 }

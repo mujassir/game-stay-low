@@ -56,6 +56,12 @@ final class GameScene: SKScene {
         static let gemSpawnChance: CGFloat = 0.05
         static let gemSize: CGFloat = 22
         static let gemRingClearance: CGFloat = 22
+        /// Top horizontal speed, the same in both control styles so scores stay fair.
+        static let moveSpeed: CGFloat = 260
+        /// Slide: ball movement per point of thumb movement.
+        static let slideGain: CGFloat = 2
+        /// Slide: thumb movement back against the ball's heading that turns it round.
+        static let slideReverseDistance: CGFloat = 3
     }
 
     private var playfield = PlayfieldTheme.dark
@@ -78,6 +84,16 @@ final class GameScene: SKScene {
     private var skipStreak: Int = 0
     /// Rings already pushed into the lifetime bank this run.
     private var ringsBanked: Int = 0
+    /// Extra rings from the Ring Doubler this run; banked with the rest.
+    private var bonusRings: Int = 0
+    /// Rings this run counts toward the bank: collected plus the doubler's.
+    private var ringsEarned: Int { ringsCollected + bonusRings }
+    /// Rise speed a head start adds for the whole run.
+    private var headStartSpeed: CGFloat = 0
+    /// Looks worn this run, read at its start so one running out mid-run waits for the next.
+    private var runBurstStyle = BurstStyle.classic
+    private var runLandingStyle = LandingStyle.classic
+    private var runBarStyle = BarStyle.classic
     /// Score / achievements still need writing when the player leaves game over.
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
@@ -122,8 +138,15 @@ final class GameScene: SKScene {
     }
     private var countdownRemaining: TimeInterval = 0
 
-    private var moveLeft = false
-    private var moveRight = false
+    private var moveInput: MoveInput = .none
+    /// Slide: where the ball is heading. Moved by the thumb, clamped between the walls.
+    private var slideTargetX: CGFloat = 0
+    /// Slide: how far the thumb has moved back against the ball's heading.
+    private var slideReverse: CGFloat = 0
+    /// Height of the strip below the playfield, fixed for the whole run.
+    private var bottomInset: CGFloat = 0
+    /// Prototype y (down from the top) of the playfield's bottom edge.
+    private var playHeight: CGFloat { size.height - bottomInset }
 
     private static let resumeDelay: TimeInterval = 3.0
 
@@ -237,6 +260,7 @@ final class GameScene: SKScene {
 
     private func layoutSaw() {
         sawNode.removeAllChildren()
+        sawNode.position = CGPoint(x: 0, y: bottomInset)
         guard size.width > 0 else { return }
         let spins = !UIAccessibility.isReduceMotionEnabled
         for (i, x) in SawStyle.bladeCenters(width: size.width).enumerated() {
@@ -258,11 +282,14 @@ final class GameScene: SKScene {
         sawNode.addChild(base)
     }
 
+    private var ballMinX: CGFloat { Constants.ballRadius + 4 }
+    private var ballMaxX: CGFloat { size.width - Constants.ballRadius - 4 }
+
     /// Reach of the saw teeth, measured from the top of the screen.
-    private var sawTop: CGFloat { size.height - Constants.sawHeight }
+    private var sawTop: CGFloat { playHeight - Constants.sawHeight }
 
     private func layoutVirtualFloor() {
-        virtualFloorY = size.height - Constants.virtualFloorInset
+        virtualFloorY = playHeight - Constants.virtualFloorInset
         let h: CGFloat = 5
         let skY = size.height - virtualFloorY - h / 2
         virtualFloorNode.path = CGPath(
@@ -366,14 +393,12 @@ final class GameScene: SKScene {
 
     private func makeBarNode(width: CGFloat) -> (SKShapeNode, SKShapeNode) {
         let node = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        node.fillColor = playfield.ink
-        node.strokeColor = .clear
         node.zPosition = 2
 
         let shadow = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        shadow.fillColor = playfield.ink.withAlphaComponent(0.15)
         shadow.strokeColor = .clear
         shadow.zPosition = 1
+        styleBar(node, shadow: shadow)
 
         worldNode.addChild(node)
         worldNode.addChild(shadow)
@@ -462,9 +487,16 @@ final class GameScene: SKScene {
     }
 
     private func applyBarAppearance(_ bar: inout BarData) {
-        let fill = playfield.ink
-        bar.node.fillColor = fill
-        bar.shadow.fillColor = fill.withAlphaComponent(0.15)
+        styleBar(bar.node, shadow: bar.shadow)
+    }
+
+    /// Colors from the bar style worn this run.
+    private func styleBar(_ node: SKShapeNode, shadow: SKShapeNode) {
+        let colors = runBarStyle.colors(isLight: isLightTheme, ink: playfield.ink)
+        node.fillColor = colors.fill
+        node.strokeColor = colors.edge
+        node.lineWidth = colors.edgeWidth
+        shadow.fillColor = colors.fill.withAlphaComponent(0.15)
     }
 
     /// Crowded bar: drop any ring a gem or magnet in the ring row would cover.
@@ -563,12 +595,12 @@ final class GameScene: SKScene {
 
     /// Bottom half of the screen (prototype y grows downward).
     private var isInBonusZone: Bool {
-        ballY > size.height * 0.5
+        ballY > playHeight * 0.5
     }
 
     /// Lower 75% of the screen — 2× stays on until the ball enters the top 25%.
     private var isInDoubleSpeedZone: Bool {
-        ballY > size.height * 0.25
+        ballY > playHeight * 0.25
     }
 
     /// Single tap: off → manual (needs lower 75%); manual/auto → off.
@@ -611,7 +643,7 @@ final class GameScene: SKScene {
     }
 
     private var ballZone: BallZone {
-        let h = max(1, size.height)
+        let h = max(1, playHeight)
         let t = ballY / h
         if t < 0.25 { return .topRed }
         if t < 0.50 { return .upperOrange }
@@ -665,6 +697,8 @@ final class GameScene: SKScene {
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
         blastCharge = 0
         blastUses = 0
         skipStreak = 0
@@ -678,6 +712,10 @@ final class GameScene: SKScene {
         animTime = 0
         hideVirtualFloor(animated: false)
         gameState = .title
+        if bottomInset != 0 {
+            bottomInset = 0
+            layoutChrome()
+        }
 
         // The menu shows an empty playfield; resetGame() brings the ball back.
         ballNode.isHidden = true
@@ -685,6 +723,7 @@ final class GameScene: SKScene {
         ballY = size.height - 120
         ballVX = 0
         ballVY = 0
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
         publishSession()
@@ -695,8 +734,7 @@ final class GameScene: SKScene {
         Haptics.start()
         resetGame()
         // Fresh runs start immediately — no countdown delay.
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = 0
         gameState = .play
         lastUpdateTime = 0
@@ -719,8 +757,7 @@ final class GameScene: SKScene {
 
     func pauseGame() {
         guard gameState == .play else { return }
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         gameState = .paused
         flushPlay()
         // The app may be closed while paused: keep the run's rings and result.
@@ -742,8 +779,7 @@ final class GameScene: SKScene {
             runNeedsFinalize = true
         }
         finalizeRunIfNeeded()
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = 0
         setupTitle()
         publishSession()
@@ -780,7 +816,7 @@ final class GameScene: SKScene {
         // Picking the "lowest" existing bar often placed the ball below the screen → instant kill.
         // It replaces the nearest bar and takes over its slot, so it never overlaps the
         // existing bars and the normal vertical spacing is kept.
-        let targetY = size.height * 0.72
+        let targetY = playHeight * 0.72
         var rescueY = targetY
         if let nearest = bars.indices.min(by: { abs(bars[$0].y - targetY) < abs(bars[$1].y - targetY) }),
            abs(bars[nearest].y - targetY) <= Constants.barGap {
@@ -809,14 +845,14 @@ final class GameScene: SKScene {
         ballVY = 0
         onBar = rescue
         onVirtualFloor = false
+        slideTargetX = ballX
         ensureBars()
         syncBallNode()
         worldNode.position = .zero
     }
 
     private func beginCountdown() {
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = Self.resumeDelay
         gameState = .countdown
         // Avoid a huge dt spike when leaving pause/menus.
@@ -825,12 +861,18 @@ final class GameScene: SKScene {
     }
 
     private func resetGame() {
+        let shop = ShopStore.shared
+        runBurstStyle = shop.burstStyle
+        runLandingStyle = shop.landingStyle
+        runBarStyle = shop.barStyle
         clearBars()
         elapsed = 0
         score = 0
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
         runNeedsFinalize = false
         blastCharge = 0
         blastUses = 0
@@ -847,8 +889,11 @@ final class GameScene: SKScene {
         deadTimer = 0
         animTime = 0
         hideVirtualFloor(animated: false)
+        // The playfield's size is fixed for the run; a new choice waits for the next one.
+        bottomInset = session?.bottomInset ?? 0
+        layoutChrome()
 
-        let startY = size.height - 110
+        let startY = playHeight - 110
         // Starter bar is already under the ball — no land bonus for it.
         let startBar = addBar(x: size.width / 2 - 100, y: startY, w: 200, scored: true, ringCount: 0)
 
@@ -866,8 +911,22 @@ final class GameScene: SKScene {
         ballVY = 0
         ballNode.isHidden = false
         onBar = startBar
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
+
+        // Head start (Shop): the level's bars and rise speed; score and time start at zero.
+        ShopStore.shared.startRun()
+        if let headStart = ShopStore.shared.takeHeadStart() {
+            barsCleared = (headStart.level - 1) * Constants.barsPerLevel
+            headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
+            spawnComboPopup(
+                "Head start: Level \(headStart.level)",
+                fontSize: 24,
+                fill: playfield.green,
+                at: CGPoint(x: size.width / 2, y: startY - 80)
+            )
+        }
     }
 
     // MARK: - Update
@@ -946,7 +1005,7 @@ final class GameScene: SKScene {
             doubleSpeedMode = .off
         }
 
-        let baseSpeed = min(400, 70 + CGFloat(elapsed) * 1.8)
+        let baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
         if slowdownRemaining > 0 {
             let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
             riseSpeed = max(70, baseSpeed - reduction)
@@ -963,18 +1022,23 @@ final class GameScene: SKScene {
         nextBarY -= riseSpeed * dt
 
         // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
-        let moveSpeed: CGFloat = 260
-        if moveLeft && !moveRight {
+        let moveSpeed = Constants.moveSpeed
+        switch moveInput {
+        case .left:
             ballVX = -moveSpeed
-        } else if moveRight && !moveLeft {
+        case .right:
             ballVX = moveSpeed
-        } else {
+        case .slide:
+            // Heads for the thumb's target at up to the same top speed; stops on it.
+            let wanted = dt > 0 ? (slideTargetX - ballX) / dt : 0
+            ballVX = min(max(wanted, -moveSpeed), moveSpeed)
+        case .none:
             ballVX = 0
         }
         ballX += ballVX * dt
 
-        let minX = Constants.ballRadius + 4
-        let maxX = size.width - Constants.ballRadius - 4
+        let minX = ballMinX
+        let maxX = ballMaxX
         if ballX < minX {
             ballX = minX
             ballVX = 0
@@ -1134,6 +1198,10 @@ final class GameScene: SKScene {
     /// Counts the ring itself; its points are for touching it, so the caller adds those.
     private func awardRingPickup(playHaptic: Bool) {
         ringsCollected += 1
+        if ShopStore.shared.isActive(.rings) {
+            bonusRings += 1
+        }
+        // Missions and Burst count the ring itself, not the doubler's extra.
         pendingPlay.rings += 1
         if blastCharge < blastCapacity {
             blastCharge += 1
@@ -1285,8 +1353,9 @@ final class GameScene: SKScene {
         pendingPlay.gems += 1
         SoundManager.shared.playPickup()
         Haptics.start()
+        let found = ShopStore.shared.isActive(.gems) ? 2 : 1
         Task { @MainActor in
-            LocalLeaderboard.shared.recordGems(1)
+            LocalLeaderboard.shared.recordGems(found)
         }
 
         guard let node else { return }
@@ -1297,14 +1366,14 @@ final class GameScene: SKScene {
         node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
     }
 
-    func activateBlast() {
+    /// `autoNote` is set when Auto Burst fired it instead of a death.
+    func activateBlast(autoNote: String? = nil) {
         guard gameState == .play, blastCharge >= blastCapacity else { return }
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
         discardPendingSkipScore()
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
 
         // Score 2× land points for every bar currently on screen, then blow them away.
         let snapshot = bars
@@ -1313,12 +1382,12 @@ final class GameScene: SKScene {
         score += burstPoints
 
         let origin = CGPoint(x: ballX, y: size.height - ballY)
-        playBurstEffect(from: origin, bars: snapshot, points: burstPoints)
+        playBurstEffect(from: origin, bars: snapshot, points: burstPoints, autoNote: autoNote)
         clearBars()
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
         flash = 1
-        flashColor = Constants.ringGold
+        flashColor = runBurstStyle.palette.flash
         Haptics.blast()
         SoundManager.shared.playBurst()
         seatBallOnNextBar()
@@ -1328,20 +1397,21 @@ final class GameScene: SKScene {
     // MARK: - Burst effect
 
     /// Gold shockwave from the ball; each on-screen bar shatters as the wave reaches it.
-    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int) {
+    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoNote: String?) {
+        let palette = runBurstStyle.palette
         if !UIAccessibility.isReduceMotionEnabled {
-            spawnShockwave(at: origin, color: SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1), width: 16, delay: 0)
-            spawnShockwave(at: origin, color: Constants.ringGold, width: 8, delay: 0.09)
-            spawnBurstRays(at: origin)
+            spawnShockwave(at: origin, color: palette.waves.0, width: 16, delay: 0)
+            spawnShockwave(at: origin, color: palette.waves.1, width: 8, delay: 0.09)
+            spawnBurstRays(at: origin, colors: palette.rays)
             let waveSpeed: CGFloat = 1500
             for bar in bars {
                 let center = CGPoint(x: bar.x + bar.w / 2, y: size.height - bar.y - bar.h / 2)
                 guard center.y > -20, center.y < size.height + 20 else { continue }
                 let distance = hypot(center.x - origin.x, center.y - origin.y)
-                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed))
+                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed), colors: palette.pieces)
             }
         }
-        spawnBurstPopup(points: points)
+        spawnBurstPopup(points: points, autoNote: autoNote)
     }
 
     private func spawnShockwave(at point: CGPoint, color: SKColor, width: CGFloat, delay: TimeInterval) {
@@ -1365,13 +1435,67 @@ final class GameScene: SKScene {
         ]))
     }
 
-    /// Short gold streaks flying out of the ball.
-    private func spawnBurstRays(at point: CGPoint) {
+    // MARK: - Landing effect
+
+    /// The landing effect worn this run, where the ball meets the bar (SpriteKit coordinates).
+    private func spawnLandingEffect(at point: CGPoint) {
+        let style = runLandingStyle
+        guard style != .classic, !UIAccessibility.isReduceMotionEnabled else { return }
+        func fade(_ node: SKNode, _ actions: [SKAction], duration: TimeInterval) {
+            worldNode.addChild(node)
+            node.run(.sequence([
+                .group(actions + [.fadeOut(withDuration: duration)]),
+                .removeFromParent()
+            ]))
+        }
+        switch style {
+        case .classic:
+            return
+        case .dust:
+            for side: CGFloat in [-1, 1] {
+                for _ in 0..<3 {
+                    let puff = SKShapeNode(circleOfRadius: CGFloat.random(in: 3...5))
+                    puff.fillColor = playfield.ink.withAlphaComponent(0.35)
+                    puff.strokeColor = .clear
+                    puff.position = CGPoint(x: point.x + side * 8, y: point.y + 4)
+                    puff.zPosition = 9
+                    let move = SKAction.moveBy(x: side * CGFloat.random(in: 14...26), y: CGFloat.random(in: 4...12), duration: 0.35)
+                    move.timingMode = .easeOut
+                    fade(puff, [move, .scale(to: 1.8, duration: 0.35)], duration: 0.35)
+                }
+            }
+        case .ripple:
+            let ring = SKShapeNode(ellipseOf: CGSize(width: 24, height: 8))
+            ring.fillColor = .clear
+            ring.strokeColor = playfield.ink.withAlphaComponent(0.6)
+            ring.lineWidth = 2
+            ring.position = point
+            ring.zPosition = 9
+            let grow = SKAction.scale(to: 4, duration: 0.4)
+            grow.timingMode = .easeOut
+            fade(ring, [grow], duration: 0.4)
+        case .stars:
+            for _ in 0..<6 {
+                let spark = SKShapeNode(rectOf: CGSize(width: 5, height: 5), cornerRadius: 1)
+                spark.fillColor = Constants.ringGold
+                spark.strokeColor = .clear
+                spark.zRotation = .pi / 4
+                spark.position = CGPoint(x: point.x + CGFloat.random(in: -10...10), y: point.y + 2)
+                spark.zPosition = 9
+                let move = SKAction.moveBy(x: CGFloat.random(in: -30...30), y: CGFloat.random(in: 14...34), duration: 0.45)
+                move.timingMode = .easeOut
+                fade(spark, [move, .rotate(byAngle: .pi, duration: 0.45), .scale(to: 0.4, duration: 0.45)], duration: 0.45)
+            }
+        }
+    }
+
+    /// Short streaks flying out of the ball, in the Burst effect's colors.
+    private func spawnBurstRays(at point: CGPoint, colors: [SKColor]) {
         let count = 18
         for index in 0..<count {
             let angle = CGFloat(index) / CGFloat(count) * 2 * .pi
             let ray = SKShapeNode(rectOf: CGSize(width: 30, height: 5), cornerRadius: 2.5)
-            ray.fillColor = index.isMultiple(of: 2) ? Constants.ringGold : SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1)
+            ray.fillColor = colors[index % colors.count]
             ray.strokeColor = .clear
             ray.position = point
             ray.zRotation = angle
@@ -1393,13 +1517,14 @@ final class GameScene: SKScene {
     }
 
     /// Pieces stand in for the bar until `delay`, then fly off and tumble.
-    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval) {
-        let color = playfield.ink
+    /// `colors`: piece colors in turn; nil keeps the bar's own color.
+    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval, colors: [SKColor]?) {
+        let barColor = bar.node.fillColor
         let count = max(3, Int(bar.w / 24))
         let pieceW = bar.w / CGFloat(count)
         for index in 0..<count {
             let piece = SKShapeNode(rectOf: CGSize(width: pieceW, height: bar.h))
-            piece.fillColor = color
+            piece.fillColor = colors.map { $0[index % $0.count] } ?? barColor
             piece.strokeColor = .clear
             piece.position = CGPoint(x: bar.x + pieceW * (CGFloat(index) + 0.5), y: center.y)
             piece.zPosition = 20
@@ -1446,7 +1571,24 @@ final class GameScene: SKScene {
         }
     }
 
-    private func spawnBurstPopup(points: Int) {
+    /// The line under "AUTO BURST!": what paid for it.
+    private func autoBurstNote(_ source: ShopStore.AutoBurstSource) -> String {
+        switch source {
+        case .pass(.unlimited):
+            return "Unlimited pass"
+        case .pass(.oncePerRun):
+            return "This run's pass save"
+        case .save:
+            let left = ShopStore.shared.autoBurstSaves
+            switch left {
+            case 0: return "No saves left"
+            case 1: return "1 save left"
+            default: return "\(left) saves left"
+            }
+        }
+    }
+
+    private func spawnBurstPopup(points: Int, autoNote: String?) {
         let popup = SKNode()
         popup.position = CGPoint(x: size.width / 2, y: size.height * 0.58)
         popup.zPosition = 90
@@ -1469,8 +1611,16 @@ final class GameScene: SKScene {
                 popup.addChild(label)
             }
         }
-        line("BURST!", size: 50, fill: Constants.ringGold, stroke: SKColor(red: 0.55, green: 0.24, blue: 0, alpha: 1), y: 0)
-        line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -46)
+        let burstStroke = SKColor(red: 0.55, green: 0.24, blue: 0, alpha: 1)
+        if let autoNote {
+            // Says why the run goes on.
+            line("AUTO BURST!", size: 40, fill: Constants.ringGold, stroke: burstStroke, y: 0)
+            line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -42)
+            line(autoNote, size: 18, fill: playfield.ink, stroke: playfield.popupStroke, y: -74)
+        } else {
+            line("BURST!", size: 50, fill: Constants.ringGold, stroke: burstStroke, y: 0)
+            line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -46)
+        }
 
         popup.run(SKAction.sequence([
             SKAction.group([
@@ -1490,7 +1640,7 @@ final class GameScene: SKScene {
     /// After a Burst: the next bar comes in at the bottom, under the ball, and the ball sits on it.
     private func seatBallOnNextBar() {
         hideVirtualFloor(animated: false)
-        let barY = size.height - Constants.virtualFloorInset
+        let barY = playHeight - Constants.virtualFloorInset
         let w: CGFloat = 160
         let margin: CGFloat = 20
         let x = min(max(ballX - w / 2, margin), size.width - margin - w)
@@ -1498,6 +1648,7 @@ final class GameScene: SKScene {
         ballX = min(max(ballX, x), x + w)
         ballY = barY - Constants.ballRadius
         ballVX = 0
+        slideTargetX = ballX
         ballVY = 0
         // Following bars keep the normal spacing below it.
         nextBarY = barY + Constants.barGap
@@ -1566,6 +1717,7 @@ final class GameScene: SKScene {
                 ballVY = 0
                 onBar = bars[i]
                 Haptics.land()
+                spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - top))
                 return bars[i].id
             }
         }
@@ -1789,14 +1941,18 @@ final class GameScene: SKScene {
 
     private func kill(atBottom: Bool) {
         guard gameState == .play else { return }
+        // Auto Burst (Shop): a full Burst fires instead, paid by a pass or one save. Both deaths are saved.
+        if blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
+            activateBlast(autoNote: autoBurstNote(source))
+            return
+        }
         diedAtBottom = atBottom
         gameState = .dead
         deadTimer = 0
         shake = 12
         flash = 0.45
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         // Skips that never landed safely do not count toward game over score.
         discardPendingSkipScore()
         flushPlay()
@@ -1814,10 +1970,10 @@ final class GameScene: SKScene {
         // Bank rings now so they can fund a continue; score waits until they leave game over.
         runNeedsFinalize = true
         saveRunResult()
-        let unbanked = ringsCollected - ringsBanked
+        let unbanked = ringsEarned - ringsBanked
         let ringsToBank = max(0, unbanked)
         if ringsToBank > 0 {
-            ringsBanked = ringsCollected
+            ringsBanked = ringsEarned
         }
         Task { @MainActor in
             if ringsToBank > 0 {
@@ -1854,9 +2010,9 @@ final class GameScene: SKScene {
     }
 
     private func bankUnbankedRings() {
-        let delta = ringsCollected - ringsBanked
+        let delta = ringsEarned - ringsBanked
         guard delta > 0 else { return }
-        ringsBanked = ringsCollected
+        ringsBanked = ringsEarned
         Task { @MainActor in
             LocalLeaderboard.shared.recordRings(delta)
         }
@@ -1906,14 +2062,14 @@ final class GameScene: SKScene {
     private func publishSession() {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
-        let danger = gameState == .play && (ballY - Constants.ballRadius) < size.height * 0.28
+        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28
         let hint = gameState == .play
         let publishedState = gameState
         let publishedElapsed = elapsed
         let publishedScore = score
         let publishedLevel = level
         let publishedBars = barsCleared
-        let publishedRings = ringsCollected
+        let publishedRings = ringsEarned
         let publishedBlast = blastCharge
         let publishedBlastCapacity = blastCapacity
         let publishedMagnet = magnetRemaining
@@ -1950,8 +2106,40 @@ final class GameScene: SKScene {
     // MARK: - Input (driven from SwiftUI hold zones — more reliable than SK edge touches)
 
     func setMove(left: Bool, right: Bool) {
-        moveLeft = left
-        moveRight = right
+        if left != right {
+            moveInput = left ? .left : .right
+        } else {
+            moveInput = .none
+        }
+    }
+
+    /// Slide: a thumb took over steering. The target starts at the ball, so it doesn't jump.
+    func beginSlide() {
+        slideTargetX = ballX
+        slideReverse = 0
+        moveInput = .slide
+    }
+
+    /// Slide: the steering thumb moved `dx` points sideways.
+    func slide(by dx: CGFloat) {
+        // Burst stops the ball; the thumb takes over again from where the ball is.
+        if moveInput != .slide {
+            beginSlide()
+        }
+        // Turning back: start again from the ball, so it changes direction at once instead of
+        // first chasing the target left ahead of it. A few points of turn ignore touch jitter.
+        let lead = slideTargetX - ballX
+        if lead * dx < 0 {
+            slideReverse += abs(dx)
+            if slideReverse >= Constants.slideReverseDistance {
+                slideTargetX = ballX
+                slideReverse = 0
+            }
+        } else {
+            slideReverse = 0
+        }
+        // Clamping the running total resets the start point at a wall, so sliding back responds at once.
+        slideTargetX = min(max(slideTargetX + dx * Constants.slideGain, ballMinX), ballMaxX)
     }
 
     // Menus are handled in SwiftUI — SpriteKit ignores taps outside play.
