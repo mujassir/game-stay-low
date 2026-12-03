@@ -12,6 +12,8 @@ struct MovePadView: UIViewRepresentable {
     /// Slide: the steering finger moved this many points sideways.
     var onSlide: (_ dx: CGFloat) -> Void = { _ in }
     var onRelease: () -> Void
+    /// Two thumbs: the player keeps dragging, as if expecting to slide.
+    var onDragNoticed: () -> Void = {}
 
     func makeUIView(context: Context) -> MovePadUIView {
         let view = MovePadUIView()
@@ -37,6 +39,7 @@ struct MovePadView: UIViewRepresentable {
         view.onSlideBegin = onSlideBegin
         view.onSlide = onSlide
         view.onRelease = onRelease
+        view.onDragNoticed = onDragNoticed
         view.style = style
     }
 }
@@ -46,6 +49,7 @@ final class MovePadUIView: UIView {
     var onSlideBegin: (() -> Void)?
     var onSlide: ((CGFloat) -> Void)?
     var onRelease: (() -> Void)?
+    var onDragNoticed: (() -> Void)?
 
     var style: ControlStyle = .tapSides {
         didSet {
@@ -70,10 +74,17 @@ final class MovePadUIView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         activeTouches += touches.sorted { $0.timestamp < $1.timestamp }
+        for touch in touches {
+            ThumbDetector.shared.began(touch, x: touch.location(in: self).x)
+        }
         steer()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if style == .tapSides,
+           touches.contains(where: { ThumbDetector.shared.moved($0, x: $0.location(in: self).x) }) {
+            onDragNoticed?()
+        }
         guard let newest = activeTouches.last, touches.contains(newest) else { return }
         steer()
     }
@@ -87,12 +98,14 @@ final class MovePadUIView: UIView {
     }
 
     func forceRelease() {
+        ThumbDetector.shared.reset()
         activeTouches.removeAll()
         steeringTouch = nil
         onRelease?()
     }
 
     private func lift(_ touches: Set<UITouch>) {
+        touches.forEach(ThumbDetector.shared.ended)
         guard activeTouches.contains(where: touches.contains) else { return }
         activeTouches.removeAll(where: touches.contains)
         steer()

@@ -147,25 +147,57 @@ struct BankPills: View {
 
     let rings: Int
     let gems: Int
+    /// Change to pop the ring or gem pill, as a reward lands in it.
+    var ringsBump = 0
+    var gemsBump = 0
+    /// Reports the pills' centers in this coordinate space, for rewards to fly to.
+    var space: String?
+    var onCenters: ((_ rings: CGPoint, _ gems: CGPoint) -> Void)?
+
+    @State private var ringCenter: CGPoint = .zero
+    @State private var gemCenter: CGPoint = .zero
 
     var body: some View {
         HStack(spacing: 10) {
-            pill(RingStyle.Icon(size: 18), rings, theme.game.gold, "Rings")
-            pill(GemStyle.Icon(size: 19), gems, theme.game.gem, "Gems")
+            pill(RingStyle.Icon(size: 18), rings, theme.game.gold, "Rings", bump: ringsBump) {
+                ringCenter = $0
+                onCenters?(ringCenter, gemCenter)
+            }
+            pill(GemStyle.Icon(size: 19), gems, theme.game.gem, "Gems", bump: gemsBump) {
+                gemCenter = $0
+                onCenters?(ringCenter, gemCenter)
+            }
         }
     }
 
-    private func pill(_ icon: some View, _ count: Int, _ tint: Color, _ name: String) -> some View {
+    private func pill(
+        _ icon: some View, _ count: Int, _ tint: Color, _ name: String,
+        bump: Int, onCenter: @escaping (CGPoint) -> Void
+    ) -> some View {
         HStack(spacing: 7) {
             icon
             Text(count.formatted())
                 .font(.gameLabel(16))
                 .monospacedDigit()
                 .foregroundStyle(tint)
+                .contentTransition(.numericText(value: Double(count)))
+                .animation(.snappy(duration: 0.25), value: count)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 38)
         .background { Capsule().fill(theme.game.key) }
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: bump) { view, scale in
+            view.scaleEffect(scale)
+        } keyframes: { _ in
+            CubicKeyframe(1.16, duration: 0.07)
+            CubicKeyframe(1, duration: 0.22)
+        }
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            let frame = proxy.frame(in: space.map { .named($0) } ?? .global)
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { center in
+            if space != nil { onCenter(center) }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(count)")
     }
@@ -216,6 +248,9 @@ struct GameChip: View {
     var size: CGFloat = 14
     var height: CGFloat = 44
 
+    /// Depth of the key's bottom edge.
+    private static let lip: CGFloat = 3
+
     var body: some View {
         Text(text)
             .font(.gameLabel(size))
@@ -223,13 +258,25 @@ struct GameChip: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 4)
-            .foregroundStyle(selected ? theme.appearanceSelectedText : theme.appearanceIdleText)
-            .frame(maxWidth: .infinity, minHeight: height)
+            .foregroundStyle(selected ? theme.appearanceSelectedText : theme.game.text)
+            .frame(maxWidth: .infinity, minHeight: height - Self.lip)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected ? theme.appearanceSelectedFill : theme.appearanceIdleFill)
+                // A raised key, like the menu buttons, so unselected chips still read as buttons.
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                ZStack {
+                    shape
+                        .fill(selected ? theme.game.accentEdge : theme.game.keyEdge)
+                        .offset(y: Self.lip)
+                    shape
+                        .fill(selected ? theme.appearanceSelectedFill : theme.game.key)
+                        .overlay {
+                            shape.strokeBorder(selected ? Color.clear : theme.game.keyEdge, lineWidth: 1.5)
+                        }
+                }
             }
+            .padding(.bottom, Self.lip)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: selected)
     }
 }
 

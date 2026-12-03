@@ -60,6 +60,8 @@ final class GameScene: SKScene {
         static let moveSpeed: CGFloat = 260
         /// Slide: ball movement per point of thumb movement.
         static let slideGain: CGFloat = 2
+        /// Slide: thumb movement back against the ball's heading that turns it round.
+        static let slideReverseDistance: CGFloat = 3
     }
 
     private var playfield = PlayfieldTheme.dark
@@ -139,6 +141,8 @@ final class GameScene: SKScene {
     private var moveInput: MoveInput = .none
     /// Slide: where the ball is heading. Moved by the thumb, clamped between the walls.
     private var slideTargetX: CGFloat = 0
+    /// Slide: how far the thumb has moved back against the ball's heading.
+    private var slideReverse: CGFloat = 0
     /// Height of the strip below the playfield, fixed for the whole run.
     private var bottomInset: CGFloat = 0
     /// Prototype y (down from the top) of the playfield's bottom edge.
@@ -2112,6 +2116,7 @@ final class GameScene: SKScene {
     /// Slide: a thumb took over steering. The target starts at the ball, so it doesn't jump.
     func beginSlide() {
         slideTargetX = ballX
+        slideReverse = 0
         moveInput = .slide
     }
 
@@ -2120,6 +2125,18 @@ final class GameScene: SKScene {
         // Burst stops the ball; the thumb takes over again from where the ball is.
         if moveInput != .slide {
             beginSlide()
+        }
+        // Turning back: start again from the ball, so it changes direction at once instead of
+        // first chasing the target left ahead of it. A few points of turn ignore touch jitter.
+        let lead = slideTargetX - ballX
+        if lead * dx < 0 {
+            slideReverse += abs(dx)
+            if slideReverse >= Constants.slideReverseDistance {
+                slideTargetX = ballX
+                slideReverse = 0
+            }
+        } else {
+            slideReverse = 0
         }
         // Clamping the running total resets the start point at a wall, so sliding back responds at once.
         slideTargetX = min(max(slideTargetX + dx * Constants.slideGain, ballMinX), ballMaxX)

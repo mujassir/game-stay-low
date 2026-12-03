@@ -37,6 +37,8 @@ struct GameOverlayView: View {
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
     /// doesn't vanish mid-fade after the rings are granted.
     @State private var tutorialBonus: Int?
+    /// The run paused because the player dragged on Two thumbs: Pause shows the Controls choice.
+    @State private var suggestingControls = false
 
     var body: some View {
         ZStack {
@@ -60,7 +62,14 @@ struct GameOverlayView: View {
                         session.slide(by: dx)
                     },
                     onRelease: {
-                        session.clearMove()
+                        // One thumb: a quick flick ends before the ball catches up, so it
+                        // finishes the move. Two thumbs: letting go stops the ball.
+                        if settings.controlStyle == .tapSides {
+                            session.clearMove()
+                        }
+                    },
+                    onDragNoticed: {
+                        suggestControls()
                     }
                 )
                 .ignoresSafeArea()
@@ -121,7 +130,13 @@ struct GameOverlayView: View {
                         mainMenu
                             .padding(.horizontal, 28)
                     case .paused:
-                        pauseMenu
+                        Group {
+                            if suggestingControls {
+                                controlsSuggestion
+                            } else {
+                                pauseMenu
+                            }
+                        }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
@@ -137,8 +152,16 @@ struct GameOverlayView: View {
                     }
                 }
                 .frame(maxWidth: 420)
+
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
+            }
+
+            if session.state == .dead, isNewBest, gameOverShows(.results), !reduceMotion {
+                ConfettiBurst(colors: [game.accent, game.gold, game.sky, game.gem, game.flame])
+                    .ignoresSafeArea()
+                    .transition(.identity)
+                    .zIndex(30)
             }
 
             if let welcomeBackOffer {
@@ -179,6 +202,10 @@ struct GameOverlayView: View {
             await revealGameOver()
         }
         .onChange(of: session.state) { _, newState in
+            ThumbDetector.shared.reset()
+            if newState != .paused {
+                suggestingControls = false
+            }
             if newState != .play {
                 session.clearMove()
             }
@@ -684,12 +711,36 @@ struct GameOverlayView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Title and bank at the top, the board scrolls, Back stays at the bottom like the other pages.
     private var leaderboardMenu: some View {
         VStack(spacing: 18) {
             menuTitle("Leaderboard")
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    leaderboardList
+                    MenuButton(title: "Game Center Boards") {
+                        Haptics.ui()
+                        session.openGameCenterLeaderboards()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            MenuButton(title: "Back") {
+                Haptics.ui()
+                menuScreen = .root
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    @ViewBuilder
+    private var leaderboardList: some View {
             if leaderboard.entries.isEmpty {
                 Text("No scores yet.\nPlay a run to set a record.")
                     .font(.system(size: 13, weight: .medium))
@@ -745,38 +796,33 @@ struct GameOverlayView: View {
                 .padding(.vertical, 12)
                 .background { GameCard() }
             }
-
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center Boards") {
-                    Haptics.ui()
-                    session.openGameCenterLeaderboards()
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
-            }
-        }
     }
 
-    /// Centered when it fits, scrolls when it doesn't. Always a scroll view, so rows
-    /// appearing (Slide area, Buttons on the right, volume) don't make the page jump.
+    /// Title at the top, the settings scroll, Back stays at the bottom like the other pages.
+    /// Always a scroll view, so rows appearing (Slide area, Buttons on the right, volume)
+    /// don't make the page jump.
     private var settingsMenu: some View {
-        GeometryReader { proxy in
+        VStack(spacing: 18) {
+            menuTitle("Settings")
+
             ScrollView {
                 settingsMenuContent
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                    .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            MenuButton(title: "Back") {
+                Haptics.ui()
+                menuScreen = .root
+            }
         }
+        .padding(.vertical, 16)
     }
 
     private var settingsMenuContent: some View {
         VStack(spacing: 22) {
-            menuTitle("Settings")
-
             VStack(spacing: 14) {
                 SettingsAppearanceRow(selection: $settings.appearance)
                 SettingsToggleRow(
@@ -819,15 +865,8 @@ struct GameOverlayView: View {
             .padding(.vertical, 8)
             .background { GameCard() }
 
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center") {
-                    Haptics.ui()
-                    session.openGameCenter()
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
+            GameCenterCard {
+                session.openGameCenter()
             }
         }
         // Rows that come and go slide in instead of popping.
@@ -837,6 +876,48 @@ struct GameOverlayView: View {
     }
 
     // MARK: - Pause
+
+    /// Pauses the run and offers the Controls choice, after Two thumbs drags.
+    private func suggestControls() {
+        guard session.state == .play else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            suggestingControls = true
+        }
+        session.requestPause()
+    }
+
+    /// Shown in place of Pause when the player dragged on Two thumbs.
+    private var controlsSuggestion: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: "Sliding?", size: 30)
+            Text("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.")
+                .font(.system(size: 15, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 4) {
+                controlsRows(chipHeight: 40, slideAreaNote: "From the next run")
+            }
+            ControlsPreview(
+                style: settings.controlStyle,
+                slideArea: settings.slideArea,
+                buttonsOnRight: settings.buttonsOnRight
+            )
+            .padding(.horizontal, 4)
+
+            MenuButton(title: "Resume", style: .primary) {
+                Haptics.ui()
+                session.requestResume()
+            }
+            Text("You can change this any time in Settings.")
+                .font(.system(size: 12, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+        }
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+    }
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
@@ -922,6 +1003,7 @@ struct GameOverlayView: View {
         }
         guard !reduceMotion else {
             withAnimation(.easeOut(duration: 0.25)) { gameOverStage = .buttons }
+            if isNewBest { Haptics.celebrate() }
             return
         }
         let steps: [(GameOverStage, Int, Animation)] = [
@@ -933,6 +1015,9 @@ struct GameOverlayView: View {
             try? await Task.sleep(for: .milliseconds(wait))
             guard !Task.isCancelled else { return }
             withAnimation(animation) { gameOverStage = stage }
+            if stage == .results, isNewBest {
+                Haptics.celebrate()
+            }
         }
     }
 
@@ -952,9 +1037,15 @@ struct GameOverlayView: View {
         let best = leaderboard.bestScore
         let score = session.finalScore
         guard best > 0, score * 5 >= best * 4 else { return nil }
-        if score > best { return "New best!" }
+        if score > best { return "Congrats! \((score - best).formatted()) over your old best" }
         if score == best { return "You matched your best" }
         return "\((best - score).formatted()) to beat your best"
+    }
+
+    /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
+    private var isNewBest: Bool {
+        let best = leaderboard.bestScore
+        return best > 0 && session.finalScore > best
     }
 
     private var gameOverPanel: some View {
@@ -972,13 +1063,17 @@ struct GameOverlayView: View {
     private var gameOverMenu: some View {
         VStack(spacing: 16) {
             GameTitle(
-                text: "Game Over",
+                text: isNewBest && gameOverShows(.results) ? "New Best!" : "Game Over",
                 size: 32,
-                color: theme.isLight
-                    ? Color(red: 0.78, green: 0.18, blue: 0.18)
-                    : Color(red: 1.0, green: 0.30, blue: 0.34)
+                color: isNewBest && gameOverShows(.results)
+                    ? game.gold
+                    : theme.isLight
+                        ? Color(red: 0.78, green: 0.18, blue: 0.18)
+                        : Color(red: 1.0, green: 0.30, blue: 0.34)
             )
+            .contentTransition(.opacity)
             .scaleEffect(gameOverShows(.panel) ? 1 : 1.6)
+            .modifier(BestPulse(active: isNewBest && gameOverShows(.results)))
 
             VStack(spacing: 0) {
                 Text("Score")
@@ -1136,6 +1231,23 @@ private struct TouchGuard: ViewModifier {
 }
 
 /// Springs a view up into place, each `order` a beat after the last.
+/// A slow, gentle throb with a warm glow, for the New Best title.
+private struct BestPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .phaseAnimator([false, true]) { view, big in
+                view
+                    .scaleEffect(active && !reduceMotion && big ? 1.08 : 1)
+                    .shadow(color: active ? Color.orange.opacity(big ? 0.5 : 0.25) : .clear, radius: big ? 12 : 5)
+            } animation: { _ in
+                .easeInOut(duration: 0.8)
+            }
+    }
+}
+
 private struct PopIn: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
