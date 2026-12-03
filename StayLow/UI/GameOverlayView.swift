@@ -7,6 +7,7 @@ private enum MenuScreen: Equatable {
     case leaderboard
     case challenges
     case forge
+    case shop
 }
 
 struct GameOverlayView: View {
@@ -502,6 +503,12 @@ struct GameOverlayView: View {
             ForgeView {
                 menuScreen = .root
             }
+        case .shop:
+            ShopView {
+                menuScreen = .forge
+            } onBack: {
+                menuScreen = .root
+            }
         }
     }
 
@@ -560,6 +567,11 @@ struct GameOverlayView: View {
                 GameTile(palette: game, title: "Forge", icon: "flame.fill", tint: game.flame) {
                     Haptics.ui()
                     menuScreen = .forge
+                }
+                // Forge turns rings into gems; Shop spends them.
+                GameTile(palette: game, title: "Shop", icon: "bag.fill", tint: game.gem) {
+                    Haptics.ui()
+                    menuScreen = .shop
                 }
             }
 
