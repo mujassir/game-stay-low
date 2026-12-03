@@ -29,6 +29,7 @@
 		6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */; };
 		72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */; };
 		7CE0A0B77F57379764E26257 /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */; };
+		62FDFB0B6942834768C23AE7 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5760545CB094D2810EC88E08 /* CloudSync.swift */; };
 		7D11CFE23216370AC3B714DE /* bgm_menu.m4a in Resources */ = {isa = PBXBuildFile; fileRef = A40142C3757F12A8278AAC8A /* bgm_menu.m4a */; };
 		7E5B208B930256EEF3F1264C /* GameCenterIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3D629BD2CC79998232825F /* GameCenterIDs.swift */; };
 		93D859389553D459A8D8D30B /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D17E7B4D0007D27591594F /* GameScene.swift */; };
@@ -52,6 +53,7 @@
 		002DD0CB12376DFBE9610EAC /* GameStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStyle.swift; sourceTree = "<group>"; };
 		08069B44CEF309E1D32E359F /* GemStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemStyle.swift; sourceTree = "<group>"; };
 		0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
+		5760545CB094D2810EC88E08 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		0FE9A7C6518177542E8B88EB /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameState.swift; sourceTree = "<group>"; };
 		18A4C0AD14E39B21BED4B357 /* TutorialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialView.swift; sourceTree = "<group>"; };
 		267E4A69E5A18D26F817F023 /* BallStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BallStyle.swift; sourceTree = "<group>"; };
@@ -133,6 +135,7 @@
 				267E4A69E5A18D26F817F023 /* BallStyle.swift */,
 				6CDD55017B2389BE1FF935BB /* Challenges.swift */,
 				0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */,
+				5760545CB094D2810EC88E08 /* CloudSync.swift */,
 				7F5705716AF50494FE8D6134 /* DailyStreak.swift */,
 				8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */,
 				A3D17E7B4D0007D27591594F /* GameScene.swift */,
@@ -285,6 +288,7 @@
 				30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */,
 				FE04A7CFE5EA89FEA0D54254 /* BallStyle.swift in Sources */,
 				7CE0A0B77F57379764E26257 /* ChallengeStore.swift in Sources */,
+				62FDFB0B6942834768C23AE7 /* CloudSync.swift in Sources */,
 				1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */,
 				ADDF793199F58569C5763521 /* ChallengesView.swift in Sources */,
 				CA4A0E1E49229969BC0412E1 /* ContentView.swift in Sources */,

@@ -60,6 +60,29 @@ enum SlideArea: String, CaseIterable, Identifiable {
     }
 }
 
+/// Settings kept in iCloud. The most recent change wins; tutorial seen stays seen.
+struct SettingsSnapshot: CloudMergeable {
+    /// When the player last changed a setting (seconds since 1970); 0 if never.
+    var updatedAt: Double
+    /// The install that made that change; breaks ties the same way on every device.
+    var writer: String
+    var musicEnabled: Bool
+    var musicVolume: Double
+    var pickupVolume: Double
+    var hapticsEnabled: Bool
+    var appearance: String
+    var controlStyle: String
+    var slideArea: String
+    var buttonsOnRight: Bool?
+    var tutorialSeen: Bool
+
+    func merged(with other: SettingsSnapshot) -> SettingsSnapshot {
+        var result = (updatedAt, writer) >= (other.updatedAt, other.writer) ? self : other
+        result.tutorialSeen = tutorialSeen || other.tutorialSeen
+        return result
+    }
+}
+
 @MainActor
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -67,6 +90,7 @@ final class AppSettings: ObservableObject {
     @Published var musicEnabled: Bool {
         didSet {
             UserDefaults.standard.set(musicEnabled, forKey: Keys.music)
+            settingsChanged()
             SoundManager.shared.setBGMEnabled(musicEnabled)
         }
     }
@@ -75,6 +99,7 @@ final class AppSettings: ObservableObject {
     @Published var musicVolume: Double {
         didSet {
             UserDefaults.standard.set(musicVolume, forKey: Keys.musicVolume)
+            settingsChanged()
             SoundManager.shared.applyMusicVolume()
         }
     }
@@ -83,24 +108,28 @@ final class AppSettings: ObservableObject {
     @Published var pickupVolume: Double {
         didSet {
             UserDefaults.standard.set(pickupVolume, forKey: Keys.pickupVolume)
+            settingsChanged()
         }
     }
 
     @Published var hapticsEnabled: Bool {
         didSet {
             UserDefaults.standard.set(hapticsEnabled, forKey: Keys.haptics)
+            settingsChanged()
         }
     }
 
     @Published var appearance: AppearanceMode {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance)
+            settingsChanged()
         }
     }
 
     @Published var controlStyle: ControlStyle {
         didSet {
             UserDefaults.standard.set(controlStyle.rawValue, forKey: Keys.controlStyle)
+            settingsChanged()
         }
     }
 
@@ -108,6 +137,7 @@ final class AppSettings: ObservableObject {
     @Published var slideArea: SlideArea {
         didSet {
             UserDefaults.standard.set(slideArea.rawValue, forKey: Keys.slideArea)
+            settingsChanged()
         }
     }
 
@@ -119,6 +149,7 @@ final class AppSettings: ObservableObject {
             } else {
                 UserDefaults.standard.removeObject(forKey: Keys.buttonsOnRight)
             }
+            settingsChanged()
         }
     }
 
@@ -137,6 +168,7 @@ final class AppSettings: ObservableObject {
     @Published var hasSeenTutorial: Bool {
         didSet {
             UserDefaults.standard.set(hasSeenTutorial, forKey: Keys.tutorialSeen)
+            syncWithCloud()
         }
     }
 
@@ -151,6 +183,9 @@ final class AppSettings: ObservableObject {
         static let controlStyle = "settings.controlStyle.v1"
         static let slideArea = "settings.slideArea.v1"
         static let buttonsOnRight = "settings.buttonsOnRight.v1"
+        static let updatedAt = "settings.updatedAt.v1"
+        static let updatedBy = "settings.updatedBy.v1"
+        static let cloud = "settings.sync.v1"
     }
 
     private init() {
@@ -178,5 +213,59 @@ final class AppSettings: ObservableObject {
         controlStyle = defaults.string(forKey: Keys.controlStyle).flatMap { ControlStyle(rawValue: $0) } ?? .tapSides
         slideArea = defaults.string(forKey: Keys.slideArea).flatMap { SlideArea(rawValue: $0) } ?? .thumbStrip
         buttonsOnRightChoice = defaults.object(forKey: Keys.buttonsOnRight) as? Bool
+        CloudSync.shared.observe(Keys.cloud) { [weak self] in
+            self?.syncWithCloud()
+        }
+        syncWithCloud()
+    }
+
+    // MARK: - iCloud
+
+    /// Set while settings from iCloud are applied, so they aren't saved as a new change.
+    private var isApplyingCloud = false
+
+    /// The player changed a setting on this device: it becomes the newest.
+    private func settingsChanged() {
+        guard !isApplyingCloud else { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.updatedAt)
+        UserDefaults.standard.set(CloudSync.shared.deviceID, forKey: Keys.updatedBy)
+        syncWithCloud()
+    }
+
+    private var snapshot: SettingsSnapshot {
+        SettingsSnapshot(
+            updatedAt: UserDefaults.standard.double(forKey: Keys.updatedAt),
+            writer: UserDefaults.standard.string(forKey: Keys.updatedBy) ?? CloudSync.shared.deviceID,
+            musicEnabled: musicEnabled,
+            musicVolume: musicVolume,
+            pickupVolume: pickupVolume,
+            hapticsEnabled: hapticsEnabled,
+            appearance: appearance.rawValue,
+            controlStyle: controlStyle.rawValue,
+            slideArea: slideArea.rawValue,
+            buttonsOnRight: buttonsOnRightChoice,
+            tutorialSeen: hasSeenTutorial
+        )
+    }
+
+    /// Combines with iCloud and takes on the newest settings from there.
+    private func syncWithCloud() {
+        guard !isApplyingCloud else { return }
+        let local = snapshot
+        let merged = CloudSync.shared.sync(local, forKey: Keys.cloud)
+        guard merged != local else { return }
+        isApplyingCloud = true
+        defer { isApplyingCloud = false }
+        if musicEnabled != merged.musicEnabled { musicEnabled = merged.musicEnabled }
+        if musicVolume != merged.musicVolume { musicVolume = merged.musicVolume }
+        if pickupVolume != merged.pickupVolume { pickupVolume = merged.pickupVolume }
+        if hapticsEnabled != merged.hapticsEnabled { hapticsEnabled = merged.hapticsEnabled }
+        if let mode = AppearanceMode(rawValue: merged.appearance), mode != appearance { appearance = mode }
+        if let style = ControlStyle(rawValue: merged.controlStyle), style != controlStyle { controlStyle = style }
+        if let area = SlideArea(rawValue: merged.slideArea), area != slideArea { slideArea = area }
+        if buttonsOnRightChoice != merged.buttonsOnRight { buttonsOnRightChoice = merged.buttonsOnRight }
+        if merged.tutorialSeen && !hasSeenTutorial { hasSeenTutorial = true }
+        UserDefaults.standard.set(merged.updatedAt, forKey: Keys.updatedAt)
+        UserDefaults.standard.set(merged.writer, forKey: Keys.updatedBy)
     }
 }

@@ -9,6 +9,7 @@ final class ChallengeStore: ObservableObject {
     @Published private(set) var progress: ChallengeProgress
 
     private let key = "challenges.progress.v1"
+    private let cloudKey = "challenges.sync.v1"
 
     private init() {
         let now = Date()
@@ -24,6 +25,19 @@ final class ChallengeStore: ObservableObject {
             progress.overall.bestLevel = board.entries.map(\.level).max() ?? 0
         }
         save()
+        CloudSync.shared.observe(cloudKey) { [weak self] in
+            self?.syncWithCloud()
+        }
+        syncWithCloud()
+    }
+
+    /// Combines with iCloud and takes on progress made on other installs.
+    private func syncWithCloud() {
+        var merged = CloudSync.shared.sync(progress, forKey: cloudKey)
+        merged.roll(now: Date())
+        guard merged != progress else { return }
+        progress = merged
+        saveLocally()
     }
 
     /// Challenges ready to claim.
@@ -81,7 +95,75 @@ final class ChallengeStore: ObservableObject {
     }
 
     private func save() {
+        saveLocally()
+        syncWithCloud()
+    }
+
+    private func saveLocally() {
         guard let data = try? JSONEncoder().encode(progress) else { return }
         UserDefaults.standard.set(data, forKey: key)
+    }
+}
+
+// MARK: - Combining two installs
+
+extension ChallengeStats {
+    /// Counters keep the larger value, so nothing is counted twice; claims are kept from both.
+    func merged(with other: ChallengeStats) -> ChallengeStats {
+        var result = ChallengeStats()
+        result.seconds = max(seconds, other.seconds)
+        result.rings = max(rings, other.rings)
+        result.gems = max(gems, other.gems)
+        result.rounds = max(rounds, other.rounds)
+        result.bestScore = max(bestScore, other.bestScore)
+        result.bestLevel = max(bestLevel, other.bestLevel)
+        result.days = Array(Set(days).union(other.days)).sorted()
+        result.claimed = claimed.union(other.claimed)
+        result.bestGameRings = Self.larger(bestGameRings, other.bestGameRings)
+        result.magnets = Self.larger(magnets, other.magnets)
+        // Fixed when the period began: the lower bar is the one set earlier.
+        result.startMaxLevel = Self.smaller(startMaxLevel, other.startMaxLevel)
+        result.maxLevelBeats = Self.larger(maxLevelBeats, other.maxLevelBeats)
+        result.runCountedMaxBeat = Self.larger(
+            runCountedMaxBeat.map { $0 ? 1 : 0 },
+            other.runCountedMaxBeat.map { $0 ? 1 : 0 }
+        ).map { $0 == 1 }
+        return result
+    }
+
+    private static func larger(_ a: Int?, _ b: Int?) -> Int? {
+        guard let a else { return b }
+        guard let b else { return a }
+        return max(a, b)
+    }
+
+    private static func smaller(_ a: Int?, _ b: Int?) -> Int? {
+        guard let a else { return b }
+        guard let b else { return a }
+        return min(a, b)
+    }
+}
+
+extension ChallengeProgress: CloudMergeable {
+    /// Daily and weekly progress from the newer period wins; the same period is combined.
+    func merged(with other: ChallengeProgress) -> ChallengeProgress {
+        var result = self
+        result.installDay = min(installDay, other.installDay)
+        if dayKey == other.dayKey {
+            result.daily = daily.merged(with: other.daily)
+        } else if other.dayKey > dayKey {
+            result.dayKey = other.dayKey
+            result.daily = other.daily
+        }
+        if weekKey == other.weekKey {
+            result.weekly = weekly.merged(with: other.weekly)
+        } else if other.weekKey > weekKey {
+            result.weekKey = other.weekKey
+            result.weekly = other.weekly
+        }
+        result.overall = overall.merged(with: other.overall)
+        result.playDays = max(playDays, other.playDays)
+        result.lastPlayDay = max(lastPlayDay, other.lastPlayDay)
+        return result
     }
 }

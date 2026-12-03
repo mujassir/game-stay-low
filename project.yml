@@ -66,3 +66,5 @@ targets:
       path: StayLow/StayLow.entitlements
       properties:
         com.apple.developer.game-center: true
+        # iCloud key-value storage: progress survives a reinstall (#16).
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
