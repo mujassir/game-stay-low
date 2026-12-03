@@ -25,7 +25,7 @@ HOW TO PLAY
 • Hold left or right to move. Let go to stop.
 • Each landing scores +100, or +200 in the green zone near the bottom.
 • Fall past several bars at once for a combo, worth double from the lower half. It only counts if you land safely.
-• Grab gold rings on the bars for +25 each, and +100 more for every ring on a bar of 3 or 4.
+• Grab gold rings on the bars for +25 each, and +100 more if you get all the rings on a bar of 3 or 4.
 • Every 20 bars is a new level, and the bars rise faster.
 
 POWER-UPS
