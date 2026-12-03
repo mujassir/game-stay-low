@@ -37,11 +37,22 @@ struct GameOverlayView: View {
         ZStack {
             dangerGradient
 
+            if showsThumbStrip {
+                thumbStrip
+            }
+
             if session.state == .play {
                 MovePadView(
                     enabled: true,
+                    style: settings.controlStyle,
                     onMove: { left, right in
                         session.setMove(left: left, right: right)
+                    },
+                    onSlideBegin: {
+                        session.beginSlide()
+                    },
+                    onSlide: { dx in
+                        session.slide(by: dx)
                     },
                     onRelease: {
                         session.clearMove()
@@ -140,6 +151,15 @@ struct GameOverlayView: View {
                 )
                     .transition(.opacity)
                     .zIndex(50)
+            }
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { session.safeAreaBottom = geo.safeAreaInsets.bottom }
+                    .onChange(of: geo.safeAreaInsets.bottom) { _, bottom in
+                        session.safeAreaBottom = bottom
+                    }
             }
         }
         .onAppear {
@@ -297,27 +317,76 @@ struct GameOverlayView: View {
             }
     }
 
+    /// The run being played has a thumb strip under the playfield.
+    private var showsThumbStrip: Bool {
+        session.bottomInset > 0 && session.state != .title
+    }
+
+    /// Covers the space under the playfield, with a faint track for the thumb.
+    private var thumbStrip: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .top) {
+                Rectangle()
+                    .fill(game.canvas)
+                Rectangle()
+                    .fill(theme.divider)
+                    .frame(height: 2)
+                HStack(spacing: 18) {
+                    Image(systemName: "chevron.left")
+                    Circle().frame(width: 10, height: 10)
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(game.softText.opacity(0.35))
+                .frame(height: GameSession.thumbStripHeight)
+            }
+            .frame(height: session.bottomInset)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var burstButton: some View {
+        BurstButton(
+            charge: session.blastCharge,
+            capacity: session.blastCapacity
+        ) {
+            session.requestBlast()
+        }
+    }
+
+    private var doubleSpeedButton: some View {
+        DoubleSpeedButton(mode: session.doubleSpeedMode) {
+            session.requestDoubleSpeedSingleTap()
+        } onAuto: {
+            session.requestDoubleSpeedAuto()
+        }
+    }
+
+    /// Burst and 2×: bottom left (or right) over the playfield, or side by side at one end of the thumb strip.
     private var doubleSpeedControl: some View {
         VStack {
             Spacer(minLength: 0)
             HStack {
-                VStack(spacing: 12) {
-                    BurstButton(
-                        charge: session.blastCharge,
-                        capacity: session.blastCapacity
-                    ) {
-                        session.requestBlast()
+                if settings.buttonsOnRight { Spacer(minLength: 0) }
+                if session.bottomInset > 0 {
+                    HStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedButton
                     }
-
-                    DoubleSpeedButton(mode: session.doubleSpeedMode) {
-                        session.requestDoubleSpeedSingleTap()
-                    } onAuto: {
-                        session.requestDoubleSpeedAuto()
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, (GameSession.thumbStripHeight - BurstButton.size) / 2)
+                } else {
+                    VStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedButton
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 22)
                 }
-                .padding(.leading, 14)
-                .padding(.bottom, 22)
-                Spacer(minLength: 0)
+                if !settings.buttonsOnRight { Spacer(minLength: 0) }
             }
         }
         .allowsHitTesting(true)
@@ -604,7 +673,19 @@ struct GameOverlayView: View {
         }
     }
 
+    /// Scrolls only on screens too short for it.
     private var settingsMenu: some View {
+        ViewThatFits(in: .vertical) {
+            settingsMenuContent
+            ScrollView {
+                settingsMenuContent
+                    .padding(.vertical, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var settingsMenuContent: some View {
         VStack(spacing: 22) {
             menuTitle("Settings")
 
@@ -623,6 +704,17 @@ struct GameOverlayView: View {
                 SettingsToggleRow(
                     title: "Haptics",
                     isOn: $settings.hapticsEnabled
+                )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background { GameCard() }
+
+            VStack(spacing: 6) {
+                controlsRows(chipHeight: 44, slideAreaNote: nil)
+                SettingsToggleRow(
+                    title: "Buttons on the right",
+                    isOn: $settings.buttonsOnRight
                 )
             }
             .padding(.horizontal, 12)
@@ -655,6 +747,10 @@ struct GameOverlayView: View {
             }
             .padding(.bottom, 4)
 
+            VStack(spacing: 4) {
+                controlsRows(chipHeight: 36, slideAreaNote: "From the next run")
+            }
+
             VStack(spacing: 12) {
                 MenuButton(title: "Resume", style: .primary) {
                     Haptics.ui()
@@ -666,6 +762,28 @@ struct GameOverlayView: View {
                     session.requestMenu()
                 }
             }
+        }
+    }
+
+    /// Controls and, with Slide, Slide area. Shared by Settings and the pause screen.
+    @ViewBuilder
+    private func controlsRows(chipHeight: CGFloat, slideAreaNote: String?) -> some View {
+        SettingsChoiceRow(
+            title: "Controls",
+            choices: ControlStyle.allCases,
+            label: { $0.title },
+            selection: $settings.controlStyle,
+            chipHeight: chipHeight
+        )
+        if settings.controlStyle == .slide {
+            SettingsChoiceRow(
+                title: "Slide area",
+                choices: SlideArea.allCases,
+                label: { $0.title },
+                selection: $settings.slideArea,
+                chipHeight: chipHeight,
+                note: slideAreaNote
+            )
         }
     }
 
@@ -1117,6 +1235,53 @@ private struct SettingsVolumeRow: View {
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 4)
+    }
+}
+
+/// A title over a row of chips, one per choice.
+private struct SettingsChoiceRow<Choice: Hashable>: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    let choices: [Choice]
+    let label: (Choice) -> String
+    @Binding var selection: Choice
+    var chipHeight: CGFloat = 44
+    /// Small text under the chips.
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.gameLabel(14))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.controlLabel)
+
+            HStack(spacing: 6) {
+                ForEach(choices, id: \.self) { choice in
+                    Button {
+                        guard selection != choice else { return }
+                        selection = choice
+                        Haptics.ui()
+                    } label: {
+                        GameChip(text: label(choice), selected: selection == choice, height: chipHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == choice ? .isSelected : [])
+                }
+            }
+
+            if let note {
+                Text(note)
+                    .font(.gameLabel(11))
+                    .foregroundStyle(theme.mutedText)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 

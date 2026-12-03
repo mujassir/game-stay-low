@@ -56,6 +56,10 @@ final class GameScene: SKScene {
         static let gemSpawnChance: CGFloat = 0.05
         static let gemSize: CGFloat = 22
         static let gemRingClearance: CGFloat = 22
+        /// Top horizontal speed, the same in both control styles so scores stay fair.
+        static let moveSpeed: CGFloat = 260
+        /// Slide: ball movement per point of thumb movement.
+        static let slideGain: CGFloat = 2
     }
 
     private var playfield = PlayfieldTheme.dark
@@ -122,8 +126,13 @@ final class GameScene: SKScene {
     }
     private var countdownRemaining: TimeInterval = 0
 
-    private var moveLeft = false
-    private var moveRight = false
+    private var moveInput: MoveInput = .none
+    /// Slide: where the ball is heading. Moved by the thumb, clamped between the walls.
+    private var slideTargetX: CGFloat = 0
+    /// Height of the strip below the playfield, fixed for the whole run.
+    private var bottomInset: CGFloat = 0
+    /// Prototype y (down from the top) of the playfield's bottom edge.
+    private var playHeight: CGFloat { size.height - bottomInset }
 
     private static let resumeDelay: TimeInterval = 3.0
 
@@ -237,6 +246,7 @@ final class GameScene: SKScene {
 
     private func layoutSaw() {
         sawNode.removeAllChildren()
+        sawNode.position = CGPoint(x: 0, y: bottomInset)
         guard size.width > 0 else { return }
         let spins = !UIAccessibility.isReduceMotionEnabled
         for (i, x) in SawStyle.bladeCenters(width: size.width).enumerated() {
@@ -258,11 +268,14 @@ final class GameScene: SKScene {
         sawNode.addChild(base)
     }
 
+    private var ballMinX: CGFloat { Constants.ballRadius + 4 }
+    private var ballMaxX: CGFloat { size.width - Constants.ballRadius - 4 }
+
     /// Reach of the saw teeth, measured from the top of the screen.
-    private var sawTop: CGFloat { size.height - Constants.sawHeight }
+    private var sawTop: CGFloat { playHeight - Constants.sawHeight }
 
     private func layoutVirtualFloor() {
-        virtualFloorY = size.height - Constants.virtualFloorInset
+        virtualFloorY = playHeight - Constants.virtualFloorInset
         let h: CGFloat = 5
         let skY = size.height - virtualFloorY - h / 2
         virtualFloorNode.path = CGPath(
@@ -563,12 +576,12 @@ final class GameScene: SKScene {
 
     /// Bottom half of the screen (prototype y grows downward).
     private var isInBonusZone: Bool {
-        ballY > size.height * 0.5
+        ballY > playHeight * 0.5
     }
 
     /// Lower 75% of the screen — 2× stays on until the ball enters the top 25%.
     private var isInDoubleSpeedZone: Bool {
-        ballY > size.height * 0.25
+        ballY > playHeight * 0.25
     }
 
     /// Single tap: off → manual (needs lower 75%); manual/auto → off.
@@ -611,7 +624,7 @@ final class GameScene: SKScene {
     }
 
     private var ballZone: BallZone {
-        let h = max(1, size.height)
+        let h = max(1, playHeight)
         let t = ballY / h
         if t < 0.25 { return .topRed }
         if t < 0.50 { return .upperOrange }
@@ -678,6 +691,10 @@ final class GameScene: SKScene {
         animTime = 0
         hideVirtualFloor(animated: false)
         gameState = .title
+        if bottomInset != 0 {
+            bottomInset = 0
+            layoutChrome()
+        }
 
         // The menu shows an empty playfield; resetGame() brings the ball back.
         ballNode.isHidden = true
@@ -685,6 +702,7 @@ final class GameScene: SKScene {
         ballY = size.height - 120
         ballVX = 0
         ballVY = 0
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
         publishSession()
@@ -695,8 +713,7 @@ final class GameScene: SKScene {
         Haptics.start()
         resetGame()
         // Fresh runs start immediately — no countdown delay.
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = 0
         gameState = .play
         lastUpdateTime = 0
@@ -719,8 +736,7 @@ final class GameScene: SKScene {
 
     func pauseGame() {
         guard gameState == .play else { return }
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         gameState = .paused
         flushPlay()
         // The app may be closed while paused: keep the run's rings and result.
@@ -742,8 +758,7 @@ final class GameScene: SKScene {
             runNeedsFinalize = true
         }
         finalizeRunIfNeeded()
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = 0
         setupTitle()
         publishSession()
@@ -780,7 +795,7 @@ final class GameScene: SKScene {
         // Picking the "lowest" existing bar often placed the ball below the screen → instant kill.
         // It replaces the nearest bar and takes over its slot, so it never overlaps the
         // existing bars and the normal vertical spacing is kept.
-        let targetY = size.height * 0.72
+        let targetY = playHeight * 0.72
         var rescueY = targetY
         if let nearest = bars.indices.min(by: { abs(bars[$0].y - targetY) < abs(bars[$1].y - targetY) }),
            abs(bars[nearest].y - targetY) <= Constants.barGap {
@@ -809,14 +824,14 @@ final class GameScene: SKScene {
         ballVY = 0
         onBar = rescue
         onVirtualFloor = false
+        slideTargetX = ballX
         ensureBars()
         syncBallNode()
         worldNode.position = .zero
     }
 
     private func beginCountdown() {
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         countdownRemaining = Self.resumeDelay
         gameState = .countdown
         // Avoid a huge dt spike when leaving pause/menus.
@@ -847,8 +862,11 @@ final class GameScene: SKScene {
         deadTimer = 0
         animTime = 0
         hideVirtualFloor(animated: false)
+        // The playfield's size is fixed for the run; a new choice waits for the next one.
+        bottomInset = session?.bottomInset ?? 0
+        layoutChrome()
 
-        let startY = size.height - 110
+        let startY = playHeight - 110
         // Starter bar is already under the ball — no land bonus for it.
         let startBar = addBar(x: size.width / 2 - 100, y: startY, w: 200, scored: true, ringCount: 0)
 
@@ -866,6 +884,7 @@ final class GameScene: SKScene {
         ballVY = 0
         ballNode.isHidden = false
         onBar = startBar
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
     }
@@ -963,18 +982,23 @@ final class GameScene: SKScene {
         nextBarY -= riseSpeed * dt
 
         // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
-        let moveSpeed: CGFloat = 260
-        if moveLeft && !moveRight {
+        let moveSpeed = Constants.moveSpeed
+        switch moveInput {
+        case .left:
             ballVX = -moveSpeed
-        } else if moveRight && !moveLeft {
+        case .right:
             ballVX = moveSpeed
-        } else {
+        case .slide:
+            // Heads for the thumb's target at up to the same top speed; stops on it.
+            let wanted = dt > 0 ? (slideTargetX - ballX) / dt : 0
+            ballVX = min(max(wanted, -moveSpeed), moveSpeed)
+        case .none:
             ballVX = 0
         }
         ballX += ballVX * dt
 
-        let minX = Constants.ballRadius + 4
-        let maxX = size.width - Constants.ballRadius - 4
+        let minX = ballMinX
+        let maxX = ballMaxX
         if ballX < minX {
             ballX = minX
             ballVX = 0
@@ -1303,8 +1327,7 @@ final class GameScene: SKScene {
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
         discardPendingSkipScore()
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
 
         // Score 2× land points for every bar currently on screen, then blow them away.
         let snapshot = bars
@@ -1490,7 +1513,7 @@ final class GameScene: SKScene {
     /// After a Burst: the next bar comes in at the bottom, under the ball, and the ball sits on it.
     private func seatBallOnNextBar() {
         hideVirtualFloor(animated: false)
-        let barY = size.height - Constants.virtualFloorInset
+        let barY = playHeight - Constants.virtualFloorInset
         let w: CGFloat = 160
         let margin: CGFloat = 20
         let x = min(max(ballX - w / 2, margin), size.width - margin - w)
@@ -1498,6 +1521,7 @@ final class GameScene: SKScene {
         ballX = min(max(ballX, x), x + w)
         ballY = barY - Constants.ballRadius
         ballVX = 0
+        slideTargetX = ballX
         ballVY = 0
         // Following bars keep the normal spacing below it.
         nextBarY = barY + Constants.barGap
@@ -1795,8 +1819,7 @@ final class GameScene: SKScene {
         shake = 12
         flash = 0.45
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         // Skips that never landed safely do not count toward game over score.
         discardPendingSkipScore()
         flushPlay()
@@ -1906,7 +1929,7 @@ final class GameScene: SKScene {
     private func publishSession() {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
-        let danger = gameState == .play && (ballY - Constants.ballRadius) < size.height * 0.28
+        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28
         let hint = gameState == .play
         let publishedState = gameState
         let publishedElapsed = elapsed
@@ -1950,8 +1973,27 @@ final class GameScene: SKScene {
     // MARK: - Input (driven from SwiftUI hold zones — more reliable than SK edge touches)
 
     func setMove(left: Bool, right: Bool) {
-        moveLeft = left
-        moveRight = right
+        if left != right {
+            moveInput = left ? .left : .right
+        } else {
+            moveInput = .none
+        }
+    }
+
+    /// Slide: a thumb took over steering. The target starts at the ball, so it doesn't jump.
+    func beginSlide() {
+        slideTargetX = ballX
+        moveInput = .slide
+    }
+
+    /// Slide: the steering thumb moved `dx` points sideways.
+    func slide(by dx: CGFloat) {
+        // Burst stops the ball; the thumb takes over again from where the ball is.
+        if moveInput != .slide {
+            beginSlide()
+        }
+        // Clamping the running total resets the start point at a wall, so sliding back responds at once.
+        slideTargetX = min(max(slideTargetX + dx * Constants.slideGain, ballMinX), ballMaxX)
     }
 
     // Menus are handled in SwiftUI — SpriteKit ignores taps outside play.

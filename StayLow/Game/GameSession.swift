@@ -10,6 +10,16 @@ enum DoubleSpeedMode: String, Equatable {
     case auto
 }
 
+/// What the player's thumb is asking the ball to do.
+enum MoveInput: Equatable {
+    case none
+    /// Tap sides: holding the left or right half.
+    case left
+    case right
+    /// Slide: heading for a target that follows the thumb's movement.
+    case slide
+}
+
 /// Bridge between SpriteKit and SwiftUI overlays.
 @MainActor
 final class GameSession: ObservableObject {
@@ -41,6 +51,19 @@ final class GameSession: ObservableObject {
 
     weak var scene: GameScene?
 
+    /// Height of the thumb strip below the playfield in the current run; 0 without it.
+    /// Set when a run starts and kept until the next one, so the field never changes size mid-run.
+    @Published private(set) var bottomInset: CGFloat = 0
+    /// Bottom safe area of the screen; the strip covers it too.
+    var safeAreaBottom: CGFloat = 0
+    /// Strip height above the safe area.
+    static let thumbStripHeight: CGFloat = 112
+
+    /// Read by the scene as each run starts.
+    var nextRunBottomInset: CGFloat {
+        AppSettings.shared.usesThumbStrip ? Self.thumbStripHeight + safeAreaBottom : 0
+    }
+
     var blastReady: Bool { blastCharge >= blastCapacity }
 
     var isInRun: Bool {
@@ -51,6 +74,7 @@ final class GameSession: ObservableObject {
     }
 
     func requestStart() {
+        bottomInset = nextRunBottomInset
         scene?.startPlay()
     }
 
@@ -89,6 +113,14 @@ final class GameSession: ObservableObject {
 
     func clearMove() {
         scene?.setMove(left: false, right: false)
+    }
+
+    func beginSlide() {
+        scene?.beginSlide()
+    }
+
+    func slide(by dx: CGFloat) {
+        scene?.slide(by: dx)
     }
 
     func openGameCenter() {

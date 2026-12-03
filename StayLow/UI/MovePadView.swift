@@ -5,22 +5,25 @@ import UIKit
 /// misses onEnded (input sticks) or re-fires oddly (feels like speed spikes).
 struct MovePadView: UIViewRepresentable {
     var enabled: Bool
+    var style: ControlStyle = .tapSides
     var onMove: (_ left: Bool, _ right: Bool) -> Void
+    /// Slide: a finger took over steering.
+    var onSlideBegin: () -> Void = {}
+    /// Slide: the steering finger moved this many points sideways.
+    var onSlide: (_ dx: CGFloat) -> Void = { _ in }
     var onRelease: () -> Void
 
     func makeUIView(context: Context) -> MovePadUIView {
         let view = MovePadUIView()
         view.isMultipleTouchEnabled = true
         view.backgroundColor = .clear
-        view.onMove = onMove
-        view.onRelease = onRelease
+        apply(to: view)
         view.isUserInteractionEnabled = enabled
         return view
     }
 
     func updateUIView(_ uiView: MovePadUIView, context: Context) {
-        uiView.onMove = onMove
-        uiView.onRelease = onRelease
+        apply(to: uiView)
         if uiView.isUserInteractionEnabled != enabled {
             uiView.isUserInteractionEnabled = enabled
             if !enabled {
@@ -28,15 +31,37 @@ struct MovePadView: UIViewRepresentable {
             }
         }
     }
+
+    private func apply(to view: MovePadUIView) {
+        view.onMove = onMove
+        view.onSlideBegin = onSlideBegin
+        view.onSlide = onSlide
+        view.onRelease = onRelease
+        view.style = style
+    }
 }
 
 final class MovePadUIView: UIView {
     var onMove: ((Bool, Bool) -> Void)?
+    var onSlideBegin: (() -> Void)?
+    var onSlide: ((CGFloat) -> Void)?
     var onRelease: (() -> Void)?
+
+    var style: ControlStyle = .tapSides {
+        didSet {
+            guard style != oldValue else { return }
+            // Start the new style cleanly from the fingers still down.
+            steeringTouch = nil
+            steer()
+        }
+    }
 
     /// Fingers on the pad, oldest first. The newest one steers; lifting it hands
     /// control back to the one still held.
     private var activeTouches: [UITouch] = []
+    /// Slide: the finger steering now and where it was last seen.
+    private var steeringTouch: UITouch?
+    private var lastSlideX: CGFloat = 0
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard isUserInteractionEnabled else { return false }
@@ -63,6 +88,7 @@ final class MovePadUIView: UIView {
 
     func forceRelease() {
         activeTouches.removeAll()
+        steeringTouch = nil
         onRelease?()
     }
 
@@ -74,10 +100,28 @@ final class MovePadUIView: UIView {
 
     private func steer() {
         guard let newest = activeTouches.last else {
+            steeringTouch = nil
             onRelease?()
             return
         }
-        let goLeft = newest.location(in: self).x < bounds.width * 0.5
-        onMove?(goLeft, !goLeft)
+        let x = newest.location(in: self).x
+        switch style {
+        case .tapSides:
+            let goLeft = x < bounds.width * 0.5
+            onMove?(goLeft, !goLeft)
+        case .slide:
+            if newest !== steeringTouch {
+                // A new finger steers: the ball's target starts again from the ball.
+                steeringTouch = newest
+                lastSlideX = x
+                onSlideBegin?()
+            } else {
+                let dx = x - lastSlideX
+                lastSlideX = x
+                if dx != 0 {
+                    onSlide?(dx)
+                }
+            }
+        }
     }
 }
