@@ -8,6 +8,7 @@ private enum MenuScreen: Equatable {
     case challenges
     case forge
     case shop
+    case inventory
 }
 
 struct GameOverlayView: View {
@@ -27,6 +28,8 @@ struct GameOverlayView: View {
 
     @State private var gameOverStage: GameOverStage = .hidden
     @State private var menuScreen: MenuScreen = .root
+    /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
+    @State private var forgeReturn: MenuScreen = .inventory
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
     @State private var showTutorial = false
@@ -181,12 +184,14 @@ struct GameOverlayView: View {
             }
             if newState == .title {
                 challenges.refresh()
+                leaderboard.refreshForge()
                 presentWelcomeBackIfNeeded()
             }
             // Keep menuScreen as-is so Game Over → Leaderboard can land on that page.
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             leaderboard.refreshDailyBonusAvailability()
+            leaderboard.refreshForge()
             challenges.refresh()
             if session.state == .title {
                 presentWelcomeBackIfNeeded()
@@ -517,11 +522,21 @@ struct GameOverlayView: View {
             }
         case .forge:
             ForgeView {
-                menuScreen = .root
+                menuScreen = forgeReturn
             }
         case .shop:
             ShopView {
+                forgeReturn = .shop
                 menuScreen = .forge
+            } onBack: {
+                menuScreen = .root
+            }
+        case .inventory:
+            InventoryView {
+                forgeReturn = .inventory
+                menuScreen = .forge
+            } onShop: {
+                menuScreen = .shop
             } onBack: {
                 menuScreen = .root
             }
@@ -580,11 +595,24 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     menuScreen = .challenges
                 }
-                GameTile(palette: game, title: "Forge", icon: "flame.fill", tint: game.flame) {
+                // Owned items and the Forge (rings into gems); Shop spends gems.
+                GameTile(palette: game, title: "Inventory", icon: "backpack.fill", tint: game.flame) {
                     Haptics.ui()
-                    menuScreen = .forge
+                    menuScreen = .inventory
                 }
-                // Forge turns rings into gems; Shop spends them.
+                .overlay(alignment: .topTrailing) {
+                    // Today's hot forge is still unused.
+                    if leaderboard.isForgeHot {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(game.flame))
+                            .offset(x: 6, y: -6)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("Hot forge ready")
+                    }
+                }
                 GameTile(palette: game, title: "Shop", icon: "bag.fill", tint: game.gem) {
                     Haptics.ui()
                     menuScreen = .shop

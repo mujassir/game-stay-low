@@ -1,22 +1,13 @@
 import SwiftUI
 
-/// Spends gems. Buy lists what's for sale; Mine shows what the player owns.
+/// Spends gems. Only sells: what the player owns is in Inventory.
 struct ShopView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var leaderboard: LocalLeaderboard
-    @ObservedObject private var shop = ShopStore.shared
 
     let onForge: () -> Void
     let onBack: () -> Void
 
-    private enum Tab: String, CaseIterable, Identifiable {
-        case buy = "Buy"
-        case mine = "Mine"
-
-        var id: String { rawValue }
-    }
-
-    @State private var tab: Tab = .buy
     /// Pack waiting for the player to confirm.
     @State private var confirming: ShopStore.AutoBurstPack?
 
@@ -28,18 +19,33 @@ struct ShopView: View {
 
             BankPills(rings: leaderboard.totalRings, gems: gems)
 
-            HStack(spacing: 8) {
-                ForEach(Tab.allCases) { option in
-                    tabButton(option)
-                }
-            }
-
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
-                    switch tab {
-                    case .buy: buyTab
-                    case .mine: mineTab
+                    sectionTitle("Power")
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        AutoBurstInfo()
+
+                        HStack(spacing: 8) {
+                            ForEach(ShopStore.autoBurstPacks) { pack in
+                                packButton(pack)
+                            }
+                        }
+
+                        if let cheapest = ShopStore.autoBurstPacks.map(\.gems).min(), gems < cheapest {
+                            Button {
+                                Haptics.ui()
+                                onForge()
+                            } label: {
+                                Label("Get gems in the Forge", systemImage: "flame.fill")
+                                    .font(.gameLabel(13))
+                                    .foregroundStyle(theme.game.flame)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(14)
+                    .background { GameCard() }
                 }
                 .padding(.vertical, 2)
             }
@@ -60,7 +66,7 @@ struct ShopView: View {
             presenting: confirming
         ) { pack in
             Button("Buy for \(pack.gems) gems") {
-                if shop.buy(pack) {
+                if ShopStore.shared.buy(pack) {
                     Haptics.blast()
                 }
                 confirming = nil
@@ -69,76 +75,7 @@ struct ShopView: View {
                 confirming = nil
             }
         } message: { pack in
-            Text("You have \(gems) gems. \(gems - pack.gems) left after buying.")
-        }
-    }
-
-    // MARK: - Tabs
-
-    private func tabButton(_ option: Tab) -> some View {
-        let selected = option == tab
-        return Button {
-            Haptics.ui()
-            tab = option
-        } label: {
-            GameChip(text: option.rawValue, selected: selected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private var buyTab: some View {
-        sectionTitle("Power")
-
-        VStack(alignment: .leading, spacing: 12) {
-            autoBurstHeader(owned: shop.autoBurstSaves)
-
-            HStack(spacing: 8) {
-                ForEach(ShopStore.autoBurstPacks) { pack in
-                    packButton(pack)
-                }
-            }
-
-            if let cheapest = ShopStore.autoBurstPacks.map(\.gems).min(), gems < cheapest {
-                Button {
-                    Haptics.ui()
-                    onForge()
-                } label: {
-                    Label("Get gems in the Forge", systemImage: "flame.fill")
-                        .font(.gameLabel(13))
-                        .foregroundStyle(theme.game.flame)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(14)
-        .background { GameCard() }
-    }
-
-    @ViewBuilder
-    private var mineTab: some View {
-        if shop.autoBurstSaves > 0 {
-            VStack(alignment: .leading, spacing: 12) {
-                autoBurstHeader(owned: nil)
-
-                Toggle(isOn: $shop.autoBurstEnabled) {
-                    Text(shop.autoBurstEnabled ? "On" : "Off: Burst waits for you")
-                        .font(.gameLabel(13))
-                        .textCase(.uppercase)
-                        .foregroundStyle(theme.controlLabel)
-                }
-                .tint(theme.controlTint)
-                .onChange(of: shop.autoBurstEnabled) { _, _ in Haptics.ui() }
-            }
-            .padding(14)
-            .background { GameCard() }
-        } else {
-            Text("Nothing here yet. Items you buy show up here.")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(theme.mutedText)
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 30)
+            Text("You have \(gems) gems. \(gems - pack.gems) left after buying. Find your saves in Inventory.")
         }
     }
 
@@ -151,33 +88,6 @@ struct ShopView: View {
             .foregroundStyle(theme.mutedText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
-    }
-
-    /// Icon, name and what it does. `owned` adds the count on the right (Buy tab).
-    private func autoBurstHeader(owned: Int?) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            BurstShape()
-                .fill(Color(red: 1.0, green: 0.62, blue: 0.08))
-                .frame(width: 30, height: 30)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Auto Burst")
-                        .font(.gameDisplay(18))
-                        .foregroundStyle(theme.primaryText)
-                    Spacer(minLength: 0)
-                    Text(owned.map { $0 > 0 ? "Owned ×\($0)" : "" } ?? "×\(shop.autoBurstSaves)")
-                        .font(.gameLabel(13))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.game.gold)
-                }
-                Text("When the ball would die and Burst is full, Burst fires by itself. Uses one save each time it fires.")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func packButton(_ pack: ShopStore.AutoBurstPack) -> some View {
@@ -212,5 +122,40 @@ struct ShopView: View {
         .disabled(!affordable)
         .accessibilityLabel("\(pack.saves) saves for \(pack.gems) gems")
         .accessibilityHint(affordable ? "" : "Needs \(pack.gems - gems) more gems")
+    }
+}
+
+/// Icon, name and what Auto Burst does. `count` adds the saves on the right.
+struct AutoBurstInfo: View {
+    @Environment(\.appTheme) private var theme
+
+    var count: Int?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            BurstShape()
+                .fill(Color(red: 1.0, green: 0.62, blue: 0.08))
+                .frame(width: 30, height: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Auto Burst")
+                        .font(.gameDisplay(18))
+                        .foregroundStyle(theme.primaryText)
+                    Spacer(minLength: 0)
+                    if let count {
+                        Text("×\(count)")
+                            .font(.gameLabel(13))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.game.gold)
+                    }
+                }
+                Text("When the ball would die and Burst is full, Burst fires by itself. Uses one save each time it fires.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

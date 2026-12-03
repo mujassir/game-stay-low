@@ -37,6 +37,7 @@
 		93D859389553D459A8D8D30B /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D17E7B4D0007D27591594F /* GameScene.swift */; };
 		98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08069B44CEF309E1D32E359F /* GemStyle.swift */; };
 		A8993311272900A6A489FD40 /* GameStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 002DD0CB12376DFBE9610EAC /* GameStyle.swift */; };
+		65D3BBAB77703A80496A1EC2 /* InventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 495D5422C81EC7B9BC057076 /* InventoryView.swift */; };
 		ADDF793199F58569C5763521 /* ChallengesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4D3B473815FF42F2E0D3B0 /* ChallengesView.swift */; };
 		B0FD7389873FCAA80011A193 /* sfx_burst.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 624A182CCAE301A56363802C /* sfx_burst.m4a */; };
 		BBA01141113703DFB58CF798 /* SlowdownStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */; };
@@ -53,6 +54,7 @@
 
 /* Begin PBXFileReference section */
 		002DD0CB12376DFBE9610EAC /* GameStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStyle.swift; sourceTree = "<group>"; };
+		495D5422C81EC7B9BC057076 /* InventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryView.swift; sourceTree = "<group>"; };
 		08069B44CEF309E1D32E359F /* GemStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemStyle.swift; sourceTree = "<group>"; };
 		0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
 		5760545CB094D2810EC88E08 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
@@ -115,6 +117,7 @@
 				4922B385B9DD09F7DAB9E349 /* ForgeView.swift */,
 				A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */,
 				002DD0CB12376DFBE9610EAC /* GameStyle.swift */,
+				495D5422C81EC7B9BC057076 /* InventoryView.swift */,
 				D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */,
 				7F8482675D7C31C02CD357A2 /* PlayControls.swift */,
 				1EAB8A7DA5B045E36D72C465 /* ShopView.swift */,
@@ -309,6 +312,7 @@
 				FD15B0AC19DCF20043049984 /* GameSession.swift in Sources */,
 				4E33A330CBAEE6A65411CB74 /* GameState.swift in Sources */,
 				A8993311272900A6A489FD40 /* GameStyle.swift in Sources */,
+				65D3BBAB77703A80496A1EC2 /* InventoryView.swift in Sources */,
 				98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */,
 				4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */,
 				29A3343268220348D3174DF5 /* LocalLeaderboard.swift in Sources */,
