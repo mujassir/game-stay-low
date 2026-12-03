@@ -37,8 +37,8 @@ enum ControlStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .tapSides: return "Tap sides"
-        case .slide: return "Slide"
+        case .tapSides: return "Two thumbs"
+        case .slide: return "One thumb"
         }
     }
 }
@@ -190,8 +190,9 @@ final class AppSettings: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
+        // A new install starts with music on; existing installs keep their choice.
         if defaults.object(forKey: Keys.music) == nil {
-            musicEnabled = false
+            musicEnabled = true
         } else {
             musicEnabled = defaults.bool(forKey: Keys.music)
         }
@@ -206,7 +207,8 @@ final class AppSettings: ObservableObject {
            let mode = AppearanceMode(rawValue: raw) {
             appearance = mode
         } else {
-            appearance = .system
+            // A new install starts in the light theme.
+            appearance = .light
         }
         hasSeenTutorial = defaults.bool(forKey: Keys.tutorialSeen)
         // Players updating from 1.1.0 stay on Tap sides.

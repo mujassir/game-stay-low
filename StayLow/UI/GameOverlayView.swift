@@ -412,12 +412,17 @@ struct GameOverlayView: View {
         }
     }
 
+    /// The player's side in the thumb strip; elsewhere right with Slide, left with Tap sides.
+    private var buttonsOnRight: Bool {
+        session.bottomInset > 0 ? settings.buttonsOnRight : settings.controlStyle == .slide
+    }
+
     /// Burst and 2×: bottom left (or right) over the playfield, or side by side at one end of the thumb strip.
     private var doubleSpeedControl: some View {
         VStack {
             Spacer(minLength: 0)
             HStack {
-                if settings.buttonsOnRight { Spacer(minLength: 0) }
+                if buttonsOnRight { Spacer(minLength: 0) }
                 if session.bottomInset > 0 {
                     HStack(spacing: 12) {
                         burstButton
@@ -433,7 +438,7 @@ struct GameOverlayView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 22)
                 }
-                if !settings.buttonsOnRight { Spacer(minLength: 0) }
+                if !buttonsOnRight { Spacer(minLength: 0) }
             }
         }
         .allowsHitTesting(true)
@@ -754,15 +759,17 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Scrolls only on screens too short for it.
+    /// Centered when it fits, scrolls when it doesn't. Always a scroll view, so rows
+    /// appearing (Slide area, Buttons on the right, volume) don't make the page jump.
     private var settingsMenu: some View {
-        ViewThatFits(in: .vertical) {
-            settingsMenuContent
+        GeometryReader { proxy in
             ScrollView {
                 settingsMenuContent
                     .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -793,10 +800,20 @@ struct GameOverlayView: View {
 
             VStack(spacing: 6) {
                 controlsRows(chipHeight: 44, slideAreaNote: nil)
-                SettingsToggleRow(
-                    title: "Buttons on the right",
-                    isOn: $settings.buttonsOnRight
+                ControlsPreview(
+                    style: settings.controlStyle,
+                    slideArea: settings.slideArea,
+                    buttonsOnRight: settings.buttonsOnRight
                 )
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                // Only the thumb strip lets the player pick a side.
+                if settings.usesThumbStrip {
+                    SettingsToggleRow(
+                        title: "Buttons on the right",
+                        isOn: $settings.buttonsOnRight
+                    )
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -813,6 +830,10 @@ struct GameOverlayView: View {
                 }
             }
         }
+        // Rows that come and go slide in instead of popping.
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+        .animation(.easeInOut(duration: 0.22), value: settings.musicEnabled)
     }
 
     // MARK: - Pause
