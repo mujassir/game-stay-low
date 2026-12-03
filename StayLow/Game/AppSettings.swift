@@ -37,7 +37,7 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    /// 0…1, scales the background music.
+    /// 0…1, scales the background music and the death sounds.
     @Published var musicVolume: Double {
         didSet {
             UserDefaults.standard.set(musicVolume, forKey: Keys.musicVolume)
@@ -89,7 +89,7 @@ final class AppSettings: ObservableObject {
             musicEnabled = defaults.bool(forKey: Keys.music)
         }
         musicVolume = defaults.object(forKey: Keys.musicVolume) as? Double ?? 0.5
-        pickupVolume = defaults.object(forKey: Keys.pickupVolume) as? Double ?? 0.5
+        pickupVolume = defaults.object(forKey: Keys.pickupVolume) as? Double ?? 0.25
         if defaults.object(forKey: Keys.haptics) == nil {
             hapticsEnabled = true
         } else {
