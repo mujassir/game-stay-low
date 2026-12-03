@@ -1,17 +1,33 @@
 import SwiftUI
 
-/// Spends gems. Only sells: what the player owns is in Inventory.
+/// Spends gems. Only sells: what the player owns, wears and has running is in Inventory.
 struct ShopView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var leaderboard: LocalLeaderboard
+    @ObservedObject private var shop = ShopStore.shared
 
     let onForge: () -> Void
     let onBack: () -> Void
 
-    /// Pack waiting for the player to confirm.
-    @State private var confirming: ShopStore.AutoBurstPack?
+    /// A purchase waiting for the player to confirm.
+    private struct Purchase: Identifiable {
+        let id = UUID()
+        let title: String
+        let gems: Int
+        let buy: () -> Bool
+    }
+
+    @State private var confirming: Purchase?
 
     private var gems: Int { leaderboard.totalGems }
+
+    /// Cheapest thing for sale, for the Forge link.
+    private var cheapest: Int {
+        let prices = ShopStore.autoBurstPacks.map(\.gems)
+            + HeadStart.allCases.map(\.gems)
+            + Doubler.allCases.flatMap { $0.packs.map(\.gems) }
+        return prices.min() ?? 0
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -19,37 +35,36 @@ struct ShopView: View {
 
             BankPills(rings: leaderboard.totalRings, gems: gems)
 
+            if gems < cheapest {
+                Button {
+                    Haptics.ui()
+                    onForge()
+                } label: {
+                    Label("Get gems in the Forge", systemImage: "flame.fill")
+                        .font(.gameLabel(13))
+                        .foregroundStyle(theme.game.flame)
+                }
+                .buttonStyle(.plain)
+            }
+
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
                     sectionTitle("Power")
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        AutoBurstInfo()
-
-                        HStack(spacing: 8) {
-                            ForEach(ShopStore.autoBurstPacks) { pack in
-                                packButton(pack)
-                            }
-                        }
-
-                        if let cheapest = ShopStore.autoBurstPacks.map(\.gems).min(), gems < cheapest {
-                            Button {
-                                Haptics.ui()
-                                onForge()
-                            } label: {
-                                Label("Get gems in the Forge", systemImage: "flame.fill")
-                                    .font(.gameLabel(13))
-                                    .foregroundStyle(theme.game.flame)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                    autoBurstCard
+                    headStartCard
+                    ForEach(Doubler.allCases) { doubler in
+                        doublerCard(doubler)
                     }
-                    .padding(14)
-                    .background { GameCard() }
+
+                    sectionTitle("Looks")
+                        .padding(.top, 8)
+                    lookCard(BurstStyle.self)
+                    lookCard(LandingStyle.self)
+                    lookCard(BarStyle.self)
                 }
                 .padding(.vertical, 2)
             }
-            .frame(maxHeight: 520)
+            .frame(maxHeight: 560)
 
             MenuButton(title: "Back") {
                 Haptics.ui()
@@ -58,15 +73,15 @@ struct ShopView: View {
         }
         .padding(.vertical, 16)
         .alert(
-            confirming.map { "Buy \($0.saves) Auto Burst saves?" } ?? "",
+            confirming.map { "Buy \($0.title)?" } ?? "",
             isPresented: Binding(
                 get: { confirming != nil },
                 set: { if !$0 { confirming = nil } }
             ),
             presenting: confirming
-        ) { pack in
-            Button("Buy for \(pack.gems) gems") {
-                if ShopStore.shared.buy(pack) {
+        ) { purchase in
+            Button("Buy for \(purchase.gems) gems") {
+                if purchase.buy() {
                     Haptics.blast()
                 }
                 confirming = nil
@@ -74,9 +89,123 @@ struct ShopView: View {
             Button("Cancel", role: .cancel) {
                 confirming = nil
             }
-        } message: { pack in
-            Text("You have \(gems) gems. \(gems - pack.gems) left after buying. Find your saves in Inventory.")
+        } message: { purchase in
+            Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. Find it in Inventory.")
         }
+    }
+
+    // MARK: - Power
+
+    private var autoBurstCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AutoBurstInfo()
+            HStack(spacing: 8) {
+                ForEach(ShopStore.autoBurstPacks) { pack in
+                    priceButton(label: "\(pack.saves) saves", gems: pack.gems) {
+                        Purchase(title: "\(pack.saves) Auto Burst saves", gems: pack.gems) {
+                            shop.buy(pack)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background { GameCard() }
+    }
+
+    private var headStartCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            itemHeader(
+                icon: "forward.fill",
+                tint: theme.game.accentInk,
+                title: "Head start",
+                blurb: "Start the next run at a higher level, with its speed. Score and time start at zero. One use per run."
+            )
+            HStack(spacing: 8) {
+                ForEach(HeadStart.allCases) { option in
+                    priceButton(
+                        label: option.title,
+                        gems: option.gems,
+                        lockedNote: shop.canUse(option) ? nil : "Reach level \(option.requiredBestLevel)"
+                    ) {
+                        Purchase(title: "Head start, \(option.title)", gems: option.gems) {
+                            shop.buy(option)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background { GameCard() }
+    }
+
+    private func doublerCard(_ doubler: Doubler) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            itemHeader(
+                icon: doubler == .rings ? "circle.circle.fill" : "diamond.fill",
+                tint: doubler == .rings ? theme.game.gold : theme.game.gem,
+                title: doubler.title,
+                blurb: doubler.blurb
+            )
+            HStack(spacing: 8) {
+                ForEach(doubler.packs) { pack in
+                    let length = Doubler.durationText(pack.duration)
+                    priceButton(label: length, gems: pack.gems) {
+                        Purchase(title: "\(doubler.title), \(length)", gems: pack.gems) {
+                            shop.buy(doubler, pack: pack)
+                        }
+                    }
+                }
+            }
+            if shop.isActive(doubler) {
+                Text("Running now: buying adds the time on.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+            }
+        }
+        .padding(14)
+        .background { GameCard() }
+    }
+
+    // MARK: - Looks
+
+    private func lookCard<Style: LookStyle>(_ type: Style.Type) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(Style.kind.title)
+                .font(.gameDisplay(16))
+                .foregroundStyle(theme.primaryText)
+            ForEach(Array(Style.allCases).filter { !$0.isClassic }) { style in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(style.title)
+                            .font(.gameLabel(14))
+                            .foregroundStyle(theme.primaryText)
+                        Text(style.blurb)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if shop.owns(style) {
+                        Text("Owned")
+                            .font(.gameLabel(12))
+                            .textCase(.uppercase)
+                            .foregroundStyle(theme.mutedText)
+                            .frame(width: 84)
+                    } else {
+                        priceButton(label: nil, gems: style.gems, compact: true) {
+                            Purchase(title: "\(style.title) (\(Style.kind.title.lowercased()))", gems: style.gems) {
+                                shop.buy(style)
+                            }
+                        }
+                        .frame(width: 84)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { GameCard() }
     }
 
     // MARK: - Pieces
@@ -90,38 +219,74 @@ struct ShopView: View {
             .padding(.horizontal, 4)
     }
 
-    private func packButton(_ pack: ShopStore.AutoBurstPack) -> some View {
-        let affordable = gems >= pack.gems
+    private func itemHeader(icon: String, tint: Color, title: String, blurb: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 24, weight: .heavy))
+                .foregroundStyle(tint)
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.gameDisplay(18))
+                    .foregroundStyle(theme.primaryText)
+                Text(blurb)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A price key. Greyed out with the gems missing, or with `lockedNote` when it can't be bought yet.
+    private func priceButton(
+        label: String?,
+        gems price: Int,
+        lockedNote: String? = nil,
+        compact: Bool = false,
+        purchase: @escaping () -> Purchase
+    ) -> some View {
+        let affordable = gems >= price
+        let enabled = affordable && lockedNote == nil
+        let note = lockedNote ?? (affordable ? nil : "Need \(price - gems) more")
         return Button {
             Haptics.ui()
-            confirming = pack
+            confirming = purchase()
         } label: {
             VStack(spacing: 4) {
-                Text("\(pack.saves) saves")
-                    .font(.gameLabel(13))
-                    .textCase(.uppercase)
+                if let label {
+                    Text(label)
+                        .font(.gameLabel(13))
+                        .textCase(.uppercase)
+                }
                 HStack(spacing: 4) {
                     GemStyle.Icon(size: 16)
-                    Text("\(pack.gems)")
-                        .font(.gameDisplay(18))
+                    Text("\(price)")
+                        .font(.gameDisplay(compact ? 16 : 18))
                         .monospacedDigit()
                 }
-                Text(affordable ? " " : "Need \(pack.gems - gems) more")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.mutedText)
+                if !compact || note != nil {
+                    Text(note ?? " ")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.mutedText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .foregroundStyle(theme.primaryText)
-            .frame(maxWidth: .infinity, minHeight: 76)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: compact ? 48 : 76)
             .background {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(theme.appearanceIdleFill)
             }
-            .opacity(affordable ? 1 : 0.45)
+            .opacity(enabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
-        .disabled(!affordable)
-        .accessibilityLabel("\(pack.saves) saves for \(pack.gems) gems")
-        .accessibilityHint(affordable ? "" : "Needs \(pack.gems - gems) more gems")
+        .disabled(!enabled)
+        .accessibilityLabel("\(label ?? "Buy") for \(price) gems")
+        .accessibilityHint(note ?? "")
     }
 }
 

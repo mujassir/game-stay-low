@@ -82,6 +82,12 @@ final class GameScene: SKScene {
     private var skipStreak: Int = 0
     /// Rings already pushed into the lifetime bank this run.
     private var ringsBanked: Int = 0
+    /// Extra rings from the Ring Doubler this run; banked with the rest.
+    private var bonusRings: Int = 0
+    /// Rings this run counts toward the bank: collected plus the doubler's.
+    private var ringsEarned: Int { ringsCollected + bonusRings }
+    /// Rise speed a head start adds for the whole run.
+    private var headStartSpeed: CGFloat = 0
     /// Score / achievements still need writing when the player leaves game over.
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
@@ -379,14 +385,12 @@ final class GameScene: SKScene {
 
     private func makeBarNode(width: CGFloat) -> (SKShapeNode, SKShapeNode) {
         let node = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        node.fillColor = playfield.ink
-        node.strokeColor = .clear
         node.zPosition = 2
 
         let shadow = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        shadow.fillColor = playfield.ink.withAlphaComponent(0.15)
         shadow.strokeColor = .clear
         shadow.zPosition = 1
+        styleBar(node, shadow: shadow)
 
         worldNode.addChild(node)
         worldNode.addChild(shadow)
@@ -475,9 +479,16 @@ final class GameScene: SKScene {
     }
 
     private func applyBarAppearance(_ bar: inout BarData) {
-        let fill = playfield.ink
-        bar.node.fillColor = fill
-        bar.shadow.fillColor = fill.withAlphaComponent(0.15)
+        styleBar(bar.node, shadow: bar.shadow)
+    }
+
+    /// Colors from the bar style worn in Inventory.
+    private func styleBar(_ node: SKShapeNode, shadow: SKShapeNode) {
+        let colors = ShopStore.shared.barStyle.colors(isLight: isLightTheme, ink: playfield.ink)
+        node.fillColor = colors.fill
+        node.strokeColor = colors.edge
+        node.lineWidth = colors.edgeWidth
+        shadow.fillColor = colors.fill.withAlphaComponent(0.15)
     }
 
     /// Crowded bar: drop any ring a gem or magnet in the ring row would cover.
@@ -678,6 +689,8 @@ final class GameScene: SKScene {
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
         blastCharge = 0
         blastUses = 0
         skipStreak = 0
@@ -846,6 +859,8 @@ final class GameScene: SKScene {
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
         runNeedsFinalize = false
         blastCharge = 0
         blastUses = 0
@@ -887,6 +902,18 @@ final class GameScene: SKScene {
         slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
+
+        // Head start (Shop): the level's bars and rise speed; score and time start at zero.
+        if let headStart = ShopStore.shared.takeHeadStart() {
+            barsCleared = (headStart.level - 1) * Constants.barsPerLevel
+            headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
+            spawnComboPopup(
+                "Head start: Level \(headStart.level)",
+                fontSize: 24,
+                fill: playfield.green,
+                at: CGPoint(x: size.width / 2, y: startY - 80)
+            )
+        }
     }
 
     // MARK: - Update
@@ -965,7 +992,7 @@ final class GameScene: SKScene {
             doubleSpeedMode = .off
         }
 
-        let baseSpeed = min(400, 70 + CGFloat(elapsed) * 1.8)
+        let baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
         if slowdownRemaining > 0 {
             let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
             riseSpeed = max(70, baseSpeed - reduction)
@@ -1158,6 +1185,10 @@ final class GameScene: SKScene {
     /// Counts the ring itself; its points are for touching it, so the caller adds those.
     private func awardRingPickup(playHaptic: Bool) {
         ringsCollected += 1
+        if ShopStore.shared.isActive(.rings) {
+            bonusRings += 1
+        }
+        // Missions and Burst count the ring itself, not the doubler's extra.
         pendingPlay.rings += 1
         if blastCharge < blastCapacity {
             blastCharge += 1
@@ -1309,8 +1340,9 @@ final class GameScene: SKScene {
         pendingPlay.gems += 1
         SoundManager.shared.playPickup()
         Haptics.start()
+        let found = ShopStore.shared.isActive(.gems) ? 2 : 1
         Task { @MainActor in
-            LocalLeaderboard.shared.recordGems(1)
+            LocalLeaderboard.shared.recordGems(found)
         }
 
         guard let node else { return }
@@ -1342,7 +1374,7 @@ final class GameScene: SKScene {
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
         flash = 1
-        flashColor = Constants.ringGold
+        flashColor = ShopStore.shared.burstStyle.palette.flash
         Haptics.blast()
         SoundManager.shared.playBurst()
         seatBallOnNextBar()
@@ -1353,16 +1385,17 @@ final class GameScene: SKScene {
 
     /// Gold shockwave from the ball; each on-screen bar shatters as the wave reaches it.
     private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoSavesLeft: Int?) {
+        let palette = ShopStore.shared.burstStyle.palette
         if !UIAccessibility.isReduceMotionEnabled {
-            spawnShockwave(at: origin, color: SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1), width: 16, delay: 0)
-            spawnShockwave(at: origin, color: Constants.ringGold, width: 8, delay: 0.09)
-            spawnBurstRays(at: origin)
+            spawnShockwave(at: origin, color: palette.waves.0, width: 16, delay: 0)
+            spawnShockwave(at: origin, color: palette.waves.1, width: 8, delay: 0.09)
+            spawnBurstRays(at: origin, colors: palette.rays)
             let waveSpeed: CGFloat = 1500
             for bar in bars {
                 let center = CGPoint(x: bar.x + bar.w / 2, y: size.height - bar.y - bar.h / 2)
                 guard center.y > -20, center.y < size.height + 20 else { continue }
                 let distance = hypot(center.x - origin.x, center.y - origin.y)
-                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed))
+                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed), colors: palette.pieces)
             }
         }
         spawnBurstPopup(points: points, autoSavesLeft: autoSavesLeft)
@@ -1389,13 +1422,67 @@ final class GameScene: SKScene {
         ]))
     }
 
-    /// Short gold streaks flying out of the ball.
-    private func spawnBurstRays(at point: CGPoint) {
+    // MARK: - Landing effect
+
+    /// The landing effect worn in Inventory, where the ball meets the bar (SpriteKit coordinates).
+    private func spawnLandingEffect(at point: CGPoint) {
+        let style = ShopStore.shared.landingStyle
+        guard style != .classic, !UIAccessibility.isReduceMotionEnabled else { return }
+        func fade(_ node: SKNode, _ actions: [SKAction], duration: TimeInterval) {
+            worldNode.addChild(node)
+            node.run(.sequence([
+                .group(actions + [.fadeOut(withDuration: duration)]),
+                .removeFromParent()
+            ]))
+        }
+        switch style {
+        case .classic:
+            return
+        case .dust:
+            for side: CGFloat in [-1, 1] {
+                for _ in 0..<3 {
+                    let puff = SKShapeNode(circleOfRadius: CGFloat.random(in: 3...5))
+                    puff.fillColor = playfield.ink.withAlphaComponent(0.35)
+                    puff.strokeColor = .clear
+                    puff.position = CGPoint(x: point.x + side * 8, y: point.y + 4)
+                    puff.zPosition = 9
+                    let move = SKAction.moveBy(x: side * CGFloat.random(in: 14...26), y: CGFloat.random(in: 4...12), duration: 0.35)
+                    move.timingMode = .easeOut
+                    fade(puff, [move, .scale(to: 1.8, duration: 0.35)], duration: 0.35)
+                }
+            }
+        case .ripple:
+            let ring = SKShapeNode(ellipseOf: CGSize(width: 24, height: 8))
+            ring.fillColor = .clear
+            ring.strokeColor = playfield.ink.withAlphaComponent(0.6)
+            ring.lineWidth = 2
+            ring.position = point
+            ring.zPosition = 9
+            let grow = SKAction.scale(to: 4, duration: 0.4)
+            grow.timingMode = .easeOut
+            fade(ring, [grow], duration: 0.4)
+        case .stars:
+            for _ in 0..<6 {
+                let spark = SKShapeNode(rectOf: CGSize(width: 5, height: 5), cornerRadius: 1)
+                spark.fillColor = Constants.ringGold
+                spark.strokeColor = .clear
+                spark.zRotation = .pi / 4
+                spark.position = CGPoint(x: point.x + CGFloat.random(in: -10...10), y: point.y + 2)
+                spark.zPosition = 9
+                let move = SKAction.moveBy(x: CGFloat.random(in: -30...30), y: CGFloat.random(in: 14...34), duration: 0.45)
+                move.timingMode = .easeOut
+                fade(spark, [move, .rotate(byAngle: .pi, duration: 0.45), .scale(to: 0.4, duration: 0.45)], duration: 0.45)
+            }
+        }
+    }
+
+    /// Short streaks flying out of the ball, in the Burst effect's colors.
+    private func spawnBurstRays(at point: CGPoint, colors: [SKColor]) {
         let count = 18
         for index in 0..<count {
             let angle = CGFloat(index) / CGFloat(count) * 2 * .pi
             let ray = SKShapeNode(rectOf: CGSize(width: 30, height: 5), cornerRadius: 2.5)
-            ray.fillColor = index.isMultiple(of: 2) ? Constants.ringGold : SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1)
+            ray.fillColor = colors[index % colors.count]
             ray.strokeColor = .clear
             ray.position = point
             ray.zRotation = angle
@@ -1417,13 +1504,14 @@ final class GameScene: SKScene {
     }
 
     /// Pieces stand in for the bar until `delay`, then fly off and tumble.
-    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval) {
-        let color = playfield.ink
+    /// `colors`: piece colors in turn; nil keeps the bar's own color.
+    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval, colors: [SKColor]?) {
+        let barColor = bar.node.fillColor
         let count = max(3, Int(bar.w / 24))
         let pieceW = bar.w / CGFloat(count)
         for index in 0..<count {
             let piece = SKShapeNode(rectOf: CGSize(width: pieceW, height: bar.h))
-            piece.fillColor = color
+            piece.fillColor = colors.map { $0[index % $0.count] } ?? barColor
             piece.strokeColor = .clear
             piece.position = CGPoint(x: bar.x + pieceW * (CGFloat(index) + 0.5), y: center.y)
             piece.zPosition = 20
@@ -1600,6 +1688,7 @@ final class GameScene: SKScene {
                 ballVY = 0
                 onBar = bars[i]
                 Haptics.land()
+                spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - top))
                 return bars[i].id
             }
         }
@@ -1852,10 +1941,10 @@ final class GameScene: SKScene {
         // Bank rings now so they can fund a continue; score waits until they leave game over.
         runNeedsFinalize = true
         saveRunResult()
-        let unbanked = ringsCollected - ringsBanked
+        let unbanked = ringsEarned - ringsBanked
         let ringsToBank = max(0, unbanked)
         if ringsToBank > 0 {
-            ringsBanked = ringsCollected
+            ringsBanked = ringsEarned
         }
         Task { @MainActor in
             if ringsToBank > 0 {
@@ -1892,9 +1981,9 @@ final class GameScene: SKScene {
     }
 
     private func bankUnbankedRings() {
-        let delta = ringsCollected - ringsBanked
+        let delta = ringsEarned - ringsBanked
         guard delta > 0 else { return }
-        ringsBanked = ringsCollected
+        ringsBanked = ringsEarned
         Task { @MainActor in
             LocalLeaderboard.shared.recordRings(delta)
         }
@@ -1951,7 +2040,7 @@ final class GameScene: SKScene {
         let publishedScore = score
         let publishedLevel = level
         let publishedBars = barsCleared
-        let publishedRings = ringsCollected
+        let publishedRings = ringsEarned
         let publishedBlast = blastCharge
         let publishedBlastCapacity = blastCapacity
         let publishedMagnet = magnetRemaining

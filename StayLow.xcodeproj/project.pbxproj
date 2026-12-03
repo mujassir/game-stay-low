@@ -11,6 +11,7 @@
 		038AF0808E5AEE627B64643B /* ShopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAB8A7DA5B045E36D72C465 /* ShopView.swift */; };
 		08856E4CF0A12C6A0D3DF612 /* SawStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22C6289C0636583AAD52E57 /* SawStyle.swift */; };
 		EB0892CCE761D4E07BB8D284 /* ShopStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0B0D733D19CD58BF11ECB8 /* ShopStore.swift */; };
+		5D8D1EECD7ED165481F67F3C /* ShopCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423AE05665B143BCAE25EEA8 /* ShopCatalog.swift */; };
 		09245A35817A9EE72CC1B3E0 /* ForgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4922B385B9DD09F7DAB9E349 /* ForgeView.swift */; };
 		1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDD55017B2389BE1FF935BB /* Challenges.swift */; };
 		1386EBE2C49EE5002E4F0395 /* sfx_death.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 583709D4E2E18E56E6450D95 /* sfx_death.m4a */; };
@@ -19,6 +20,7 @@
 		2520BBA66FE41DB811F0314D /* TutorialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A4C0AD14E39B21BED4B357 /* TutorialView.swift */; };
 		266BB18CC058124304025917 /* sfx_pickup.m4a in Resources */ = {isa = PBXBuildFile; fileRef = F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */; };
 		29A3343268220348D3174DF5 /* LocalLeaderboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */; };
+		62A0CF991131F546F0B60741 /* LookEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDFFA6033A7AD5CF1501F6B /* LookEffects.swift */; };
 		30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C33D81FB5599CCF210BB0BC /* AppTheme.swift */; };
 		477E08E70B3DF355659BD80F /* sfx_death_bottom.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 9FDB6137977101CAE0C92587 /* sfx_death_bottom.m4a */; };
 		4B092797832C88F8E547152A /* DailyStreak.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F5705716AF50494FE8D6134 /* DailyStreak.swift */; };
@@ -68,6 +70,7 @@
 		624A182CCAE301A56363802C /* sfx_burst.m4a */ = {isa = PBXFileReference; path = sfx_burst.m4a; sourceTree = "<group>"; };
 		6CDD55017B2389BE1FF935BB /* Challenges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Challenges.swift; sourceTree = "<group>"; };
 		6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLeaderboard.swift; sourceTree = "<group>"; };
+		DFDFFA6033A7AD5CF1501F6B /* LookEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookEffects.swift; sourceTree = "<group>"; };
 		72758748872AC1F11282C199 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		7AD4D03952C06E84537D0FED /* DailyGiftView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGiftView.swift; sourceTree = "<group>"; };
 		7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayLowApp.swift; sourceTree = "<group>"; };
@@ -94,6 +97,7 @@
 		B0737A485DAE84B6B8F3F9C9 /* StayLow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StayLow.entitlements; sourceTree = "<group>"; };
 		B22C6289C0636583AAD52E57 /* SawStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SawStyle.swift; sourceTree = "<group>"; };
 		9A0B0D733D19CD58BF11ECB8 /* ShopStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopStore.swift; sourceTree = "<group>"; };
+		423AE05665B143BCAE25EEA8 /* ShopCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCatalog.swift; sourceTree = "<group>"; };
 		D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovePadView.swift; sourceTree = "<group>"; };
 		F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */ = {isa = PBXFileReference; path = sfx_pickup.m4a; sourceTree = "<group>"; };
@@ -152,11 +156,13 @@
 				08069B44CEF309E1D32E359F /* GemStyle.swift */,
 				92CC415C2B73988B9D918F8F /* Haptics.swift */,
 				6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */,
+				DFDFFA6033A7AD5CF1501F6B /* LookEffects.swift */,
 				9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */,
 				8A17FD90F6338B660F344707 /* RingEconomy.swift */,
 				B06DDCF4B8D37502BA1C841E /* RingStyle.swift */,
 				B22C6289C0636583AAD52E57 /* SawStyle.swift */,
 				9A0B0D733D19CD58BF11ECB8 /* ShopStore.swift */,
+				423AE05665B143BCAE25EEA8 /* ShopCatalog.swift */,
 				4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */,
 				AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */,
 				A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */,
@@ -316,6 +322,7 @@
 				98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */,
 				4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */,
 				29A3343268220348D3174DF5 /* LocalLeaderboard.swift in Sources */,
+				62A0CF991131F546F0B60741 /* LookEffects.swift in Sources */,
 				F6F4A073BCBD875D5876270E /* MagnetStyle.swift in Sources */,
 				C3109DB4880A49F0C54C5469 /* MovePadView.swift in Sources */,
 				0054E7B0E1F34BC4479707B6 /* PlayControls.swift in Sources */,
@@ -324,6 +331,7 @@
 				D0FBC20396CD6D7D074579B2 /* RingStyle.swift in Sources */,
 				08856E4CF0A12C6A0D3DF612 /* SawStyle.swift in Sources */,
 				EB0892CCE761D4E07BB8D284 /* ShopStore.swift in Sources */,
+				5D8D1EECD7ED165481F67F3C /* ShopCatalog.swift in Sources */,
 				BBA01141113703DFB58CF798 /* SlowdownStyle.swift in Sources */,
 				6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */,
 				72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */,

@@ -21,15 +21,27 @@ struct InventoryView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
                     sectionTitle("Items")
-                    if shop.autoBurstSaves > 0 {
-                        autoBurstCard
+                    if ownsAnyItem {
+                        if shop.autoBurstSaves > 0 {
+                            autoBurstCard
+                        }
+                        if hasHeadStarts {
+                            headStartCard
+                        }
+                        doublerCards
                     } else {
                         emptyItems
                     }
+
+                    sectionTitle("Looks")
+                        .padding(.top, 8)
+                    lookPicker(BurstStyle.self)
+                    lookPicker(LandingStyle.self)
+                    lookPicker(BarStyle.self)
                 }
                 .padding(.vertical, 2)
             }
-            .frame(maxHeight: 420)
+            .frame(maxHeight: 460)
 
             MenuButton(title: "Back") {
                 Haptics.ui()
@@ -92,6 +104,83 @@ struct InventoryView: View {
 
     // MARK: - Items
 
+    private var hasHeadStarts: Bool {
+        shop.headStartUses.values.contains { $0 > 0 }
+    }
+
+    private var ownsAnyItem: Bool {
+        shop.autoBurstSaves > 0 || hasHeadStarts || Doubler.allCases.contains { shop.isActive($0) }
+    }
+
+    /// Uses left, and which one the next run takes.
+    private var headStartCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Head start")
+                    .font(.gameDisplay(18))
+                    .foregroundStyle(theme.primaryText)
+                Spacer(minLength: 0)
+                Text(HeadStart.allCases.map { "L\($0.level) ×\(shop.headStartUses[$0] ?? 0)" }.joined(separator: "  "))
+                    .font(.gameLabel(13))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.game.gold)
+            }
+            Text("Next run")
+                .font(.gameLabel(12))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+            HStack(spacing: 6) {
+                headStartChip(nil)
+                ForEach(HeadStart.allCases) { option in
+                    headStartChip(option)
+                }
+            }
+        }
+        .padding(14)
+        .background { GameCard() }
+    }
+
+    private func headStartChip(_ option: HeadStart?) -> some View {
+        let selected = shop.nextHeadStart == option
+        let available = option.map { (shop.headStartUses[$0] ?? 0) > 0 && shop.canUse($0) } ?? true
+        return Button {
+            guard !selected else { return }
+            Haptics.ui()
+            shop.nextHeadStart = option
+        } label: {
+            GameChip(text: option?.title ?? "Off", selected: selected, size: 13, height: 38)
+        }
+        .buttonStyle(.plain)
+        .disabled(!available)
+        .opacity(available ? 1 : 0.4)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Running doublers with their time left.
+    private var doublerCards: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(spacing: 10) {
+                ForEach(Doubler.allCases) { doubler in
+                    let left = shop.remaining(doubler, now: context.date)
+                    if left > 0 {
+                        HStack {
+                            Text(doubler.title)
+                                .font(.gameDisplay(18))
+                                .foregroundStyle(theme.primaryText)
+                            Spacer(minLength: 0)
+                            Text("\(Doubler.remainingText(left)) left")
+                                .font(.gameLabel(13))
+                                .monospacedDigit()
+                                .foregroundStyle(doubler == .rings ? theme.game.gold : theme.game.gem)
+                        }
+                        .padding(14)
+                        .background { GameCard() }
+                    }
+                }
+            }
+        }
+    }
+
     private var autoBurstCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             AutoBurstInfo(count: shop.autoBurstSaves)
@@ -122,6 +211,41 @@ struct InventoryView: View {
             }
         }
         .padding(.vertical, 20)
+    }
+
+    // MARK: - Looks
+
+    /// Classic and every owned style of one kind; tap to wear.
+    private func lookPicker<Style: LookStyle>(_ type: Style.Type) -> some View {
+        let owned = Array(Style.allCases).filter { shop.owns($0) }
+        let worn = shop.worn(Style.self)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(Style.kind.title)
+                .font(.gameLabel(13))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.controlLabel)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 6) {
+                ForEach(owned) { style in
+                    Button {
+                        guard style != worn else { return }
+                        Haptics.ui()
+                        shop.wear(style)
+                    } label: {
+                        GameChip(text: style.title, selected: style == worn, size: 12, height: 38)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(style == worn ? .isSelected : [])
+                }
+            }
+            if owned.count == 1 {
+                Text("More in the Shop.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { GameCard() }
     }
 
     private func sectionTitle(_ text: String) -> some View {

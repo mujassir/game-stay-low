@@ -316,12 +316,37 @@ struct GameOverlayView: View {
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
                     }
+
+                    doublerBadges
+                        .padding(.leading, 2)
                 }
                 .padding(.top, 8)
                 .padding(.leading, 8)
                 .animation(.easeOut(duration: 0.2), value: session.magnetActive)
                 .animation(.easeOut(duration: 0.2), value: session.slowdownActive)
             }
+    }
+
+    /// "2× rings 42 min" for each running doubler.
+    private var doublerBadges: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Doubler.allCases) { doubler in
+                    let left = shop.remaining(doubler, now: context.date)
+                    if left > 0 {
+                        Text("2× \(doubler == .rings ? "rings" : "gems") · \(Doubler.remainingText(left))")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(game.onAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(doubler == .rings ? game.gold : game.gem))
+                            .accessibilityLabel("\(doubler.title), \(Doubler.remainingText(left)) left")
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// The run being played has a thumb strip under the playfield.

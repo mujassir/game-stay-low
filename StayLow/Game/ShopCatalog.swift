@@ -1,0 +1,198 @@
+import Foundation
+
+/// A look sold in the Shop. Each kind has a free Classic style.
+protocol LookStyle: CaseIterable, Identifiable, Hashable, RawRepresentable where RawValue == String {
+    static var kind: LookKind { get }
+    static var classic: Self { get }
+    var title: String { get }
+    /// One line saying what it looks like.
+    var blurb: String { get }
+    /// Gems; 0 for Classic.
+    var gems: Int { get }
+}
+
+extension LookStyle {
+    var id: String { rawValue }
+    /// Key for ownership, unique across kinds.
+    var ownershipID: String { "\(Self.kind.rawValue).\(rawValue)" }
+    var isClassic: Bool { self == Self.classic }
+}
+
+enum LookKind: String, CaseIterable {
+    case burst
+    case landing
+    case bar
+
+    var title: String {
+        switch self {
+        case .burst: return "Burst effect"
+        case .landing: return "Landing effect"
+        case .bar: return "Bar style"
+        }
+    }
+}
+
+enum BurstStyle: String, LookStyle {
+    case classic
+    case fireworks
+    case gemShatter
+    case lightning
+
+    static let kind = LookKind.burst
+
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .fireworks: return "Fireworks"
+        case .gemShatter: return "Gem Shatter"
+        case .lightning: return "Lightning"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .classic: return "Gold and orange."
+        case .fireworks: return "Bursts of every color."
+        case .gemShatter: return "Bars break into purple gem pieces."
+        case .lightning: return "Blue and white flashes."
+        }
+    }
+
+    var gems: Int { self == .classic ? 0 : 30 }
+}
+
+enum LandingStyle: String, LookStyle {
+    case classic
+    case dust
+    case ripple
+    case stars
+
+    static let kind = LookKind.landing
+
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .dust: return "Dust"
+        case .ripple: return "Ripple"
+        case .stars: return "Stars"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .classic: return "No effect."
+        case .dust: return "Puffs at the ball's sides."
+        case .ripple: return "A ring spreads over the bar."
+        case .stars: return "Gold sparks."
+        }
+    }
+
+    var gems: Int { self == .classic ? 0 : 15 }
+}
+
+enum BarStyle: String, LookStyle {
+    case classic
+    case neon
+    case wood
+    case ice
+    case candy
+
+    static let kind = LookKind.bar
+
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .neon: return "Neon"
+        case .wood: return "Wood"
+        case .ice: return "Ice"
+        case .candy: return "Candy"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .classic: return "Plain bars."
+        case .neon: return "Bright teal with a glowing edge."
+        case .wood: return "Warm brown planks."
+        case .ice: return "Pale blue with a frosty edge."
+        case .candy: return "Pink with a white edge."
+        }
+    }
+
+    var gems: Int { self == .classic ? 0 : 40 }
+}
+
+/// Doubles what is collected in runs, for a set real time from purchase.
+enum Doubler: String, CaseIterable, Identifiable {
+    /// Rings collected in runs.
+    case rings
+    /// Gems found on bars.
+    case gems
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rings: return "Ring Doubler"
+        case .gems: return "Gem Doubler"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .rings: return "Rings you collect in runs count twice. The clock runs whether you play or not."
+        case .gems: return "Gems you find on bars count twice. The clock runs whether you play or not."
+        }
+    }
+
+    struct Pack: Identifiable, Equatable {
+        let duration: TimeInterval
+        let gems: Int
+
+        var id: TimeInterval { duration }
+    }
+
+    var packs: [Pack] {
+        switch self {
+        case .rings: return [Pack(duration: 3_600, gems: 5), Pack(duration: 86_400, gems: 20)]
+        // No long Gem Doubler: gems that earn more gems could become a loop.
+        case .gems: return [Pack(duration: 1_800, gems: 15)]
+        }
+    }
+
+    /// "30 min", "1 hour", "24 hours".
+    static func durationText(_ duration: TimeInterval) -> String {
+        let minutes = Int(duration / 60)
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60
+        return hours == 1 ? "1 hour" : "\(hours) hours"
+    }
+
+    /// Time left, e.g. "42 min" or "23 h 10 min".
+    static func remainingText(_ remaining: TimeInterval) -> String {
+        let minutes = max(1, Int((remaining / 60).rounded(.up)))
+        guard minutes >= 60 else { return "\(minutes) min" }
+        let rest = minutes % 60
+        return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
+    }
+}
+
+/// Start the next run at a higher level. Bought as single uses.
+enum HeadStart: Int, CaseIterable, Identifiable {
+    case level5 = 5
+    case level10 = 10
+
+    var id: Int { rawValue }
+    var level: Int { rawValue }
+    var title: String { "Level \(level)" }
+
+    var gems: Int {
+        switch self {
+        case .level5: return 5
+        case .level10: return 12
+        }
+    }
+
+    /// Only up to half the player's best level.
+    var requiredBestLevel: Int { level * 2 }
+}

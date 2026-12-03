@@ -19,44 +19,179 @@ final class ShopStore: ObservableObject {
         AutoBurstPack(saves: 10, gems: 25)
     ]
 
-    /// Saves left. They never expire.
-    @Published private(set) var autoBurstSaves = 0
+    // MARK: Published state
 
-    /// When off, Burst is kept for the player to fire and no saves are used.
-    @Published var autoBurstEnabled = true {
-        didSet {
-            guard autoBurstEnabled != oldValue, !isApplyingCloud else { return }
-            let defaults = UserDefaults.standard
-            defaults.set(autoBurstEnabled, forKey: Keys.enabled)
-            defaults.set(Date().timeIntervalSince1970, forKey: Keys.enabledUpdatedAt)
-            defaults.set(CloudSync.shared.deviceID, forKey: Keys.enabledUpdatedBy)
-            syncWithCloud()
-        }
+    /// Auto Burst saves left. They never expire.
+    @Published private(set) var autoBurstSaves = 0
+    /// Head start uses left, by level.
+    @Published private(set) var headStartUses: [HeadStart: Int] = [:]
+    /// Looks owned, by `LookStyle.ownershipID`.
+    @Published private(set) var ownedLooks: Set<String> = []
+    /// When each doubler ends (seconds since 1970); 0 if never bought.
+    @Published private(set) var doublerEnds: [Doubler: Double] = [:]
+    @Published private(set) var prefs = ShopPrefs()
+
+    // MARK: Reading
+
+    var autoBurstEnabled: Bool {
+        get { prefs.autoBurstEnabled }
+        set { changePrefs { $0.autoBurstEnabled = newValue } }
     }
 
     /// Auto Burst will fire if Burst is full when the ball would die.
     var autoBurstArmed: Bool { autoBurstEnabled && autoBurstSaves > 0 }
 
-    private enum Keys {
-        static let ledgers = "shop.autoBurstLedgers.v1"
-        static let enabled = "shop.autoBurstEnabled.v1"
-        static let enabledUpdatedAt = "shop.autoBurstEnabledUpdatedAt.v1"
-        static let enabledUpdatedBy = "shop.autoBurstEnabledUpdatedBy.v1"
-        static let cloud = "shop.sync.v1"
+    var burstStyle: BurstStyle { worn(BurstStyle.self) }
+    var landingStyle: LandingStyle { worn(LandingStyle.self) }
+    var barStyle: BarStyle { worn(BarStyle.self) }
+
+    /// Classic, or the style picked in Inventory if it's owned.
+    func worn<Style: LookStyle>(_ type: Style.Type) -> Style {
+        guard let raw = prefs.worn[Style.kind.rawValue],
+              let style = Style(rawValue: raw),
+              owns(style) else { return Style.classic }
+        return style
     }
 
-    /// Saves bought and used, by install, so two devices can combine them.
-    private var ledgers: [String: SavesLedger] = [:]
+    func owns<Style: LookStyle>(_ style: Style) -> Bool {
+        style.isClassic || ownedLooks.contains(style.ownershipID)
+    }
+
+    func wear<Style: LookStyle>(_ style: Style) {
+        guard owns(style) else { return }
+        changePrefs { $0.worn[Style.kind.rawValue] = style.rawValue }
+    }
+
+    /// Seconds left on a doubler; 0 when it isn't running.
+    func remaining(_ doubler: Doubler, now: Date = Date()) -> TimeInterval {
+        max(0, (doublerEnds[doubler] ?? 0) - now.timeIntervalSince1970)
+    }
+
+    func isActive(_ doubler: Doubler, now: Date = Date()) -> Bool {
+        remaining(doubler, now: now) > 0
+    }
+
+    /// The head start picked for the next run, if any.
+    var nextHeadStart: HeadStart? {
+        get { prefs.nextHeadStart.flatMap(HeadStart.init(rawValue:)) }
+        set { changePrefs { $0.nextHeadStart = newValue?.rawValue } }
+    }
+
+    /// Best level the player has reached, for head start limits.
+    var bestLevel: Int {
+        max(
+            ChallengeStore.shared.progress.overall.bestLevel,
+            LocalLeaderboard.shared.entries.map(\.level).max() ?? 0
+        )
+    }
+
+    func canUse(_ headStart: HeadStart) -> Bool {
+        bestLevel >= headStart.requiredBestLevel
+    }
+
+    // MARK: Buying
+
+    /// Pays the gems and adds the saves. False if the player can't afford it.
+    @discardableResult
+    func buy(_ pack: AutoBurstPack) -> Bool {
+        guard LocalLeaderboard.shared.spendGems(pack.gems) else { return false }
+        changeCounts { $0[Counter.autoBurstBought, default: 0] += pack.saves }
+        return true
+    }
+
+    @discardableResult
+    func buy<Style: LookStyle>(_ style: Style) -> Bool {
+        guard !owns(style), LocalLeaderboard.shared.spendGems(style.gems) else { return false }
+        ownedLooks.insert(style.ownershipID)
+        saveLocally()
+        // Wear what was just bought.
+        wear(style)
+        syncWithCloud()
+        return true
+    }
+
+    /// Starts the doubler, or adds the time to one already running.
+    @discardableResult
+    func buy(_ doubler: Doubler, pack: Doubler.Pack) -> Bool {
+        guard LocalLeaderboard.shared.spendGems(pack.gems) else { return false }
+        let now = Date().timeIntervalSince1970
+        doublerEnds[doubler] = max(now, doublerEnds[doubler] ?? 0) + pack.duration
+        saveLocally()
+        syncWithCloud()
+        return true
+    }
+
+    @discardableResult
+    func buy(_ headStart: HeadStart) -> Bool {
+        guard canUse(headStart), LocalLeaderboard.shared.spendGems(headStart.gems) else { return false }
+        changeCounts { $0[Counter.headStartBought(headStart), default: 0] += 1 }
+        return true
+    }
+
+    // MARK: Using
+
+    /// Uses one save if Auto Burst is on and one is left.
+    func useAutoBurstSave() -> Bool {
+        guard autoBurstArmed else { return false }
+        changeCounts { $0[Counter.autoBurstUsed, default: 0] += 1 }
+        return true
+    }
+
+    /// At the start of a run: spends one use of the chosen head start and returns it.
+    func takeHeadStart() -> HeadStart? {
+        guard let choice = nextHeadStart,
+              (headStartUses[choice] ?? 0) > 0,
+              canUse(choice) else { return nil }
+        changeCounts { $0[Counter.headStartUsed(choice), default: 0] += 1 }
+        // Out of uses: back to Off, so the next run isn't silently a normal one.
+        if (headStartUses[choice] ?? 0) == 0 {
+            nextHeadStart = nil
+        }
+        return choice
+    }
+
+    // MARK: - Saving
+
+    private enum Keys {
+        static let ledgers = "shop.ledgers.v2"
+        static let looks = "shop.ownedLooks.v1"
+        static let doublers = "shop.doublerEnds.v1"
+        static let prefs = "shop.prefs.v1"
+        static let cloud = "shop.sync.v2"
+    }
+
+    /// Names of the counters in each install's ledger. Each only grows.
+    private enum Counter {
+        static let autoBurstBought = "autoBurst.bought"
+        static let autoBurstUsed = "autoBurst.used"
+        static func headStartBought(_ h: HeadStart) -> String { "headStart\(h.level).bought" }
+        static func headStartUsed(_ h: HeadStart) -> String { "headStart\(h.level).used" }
+    }
+
+    /// Counters by install, so two devices can combine them.
+    private var ledgers: [String: [String: Int]] = [:]
     private var isApplyingCloud = false
 
     private init() {
         let defaults = UserDefaults.standard
+        let decoder = JSONDecoder()
         if let data = defaults.data(forKey: Keys.ledgers),
-           let saved = try? JSONDecoder().decode([String: SavesLedger].self, from: data) {
+           let saved = try? decoder.decode([String: [String: Int]].self, from: data) {
             ledgers = saved
         }
-        if defaults.object(forKey: Keys.enabled) != nil {
-            autoBurstEnabled = defaults.bool(forKey: Keys.enabled)
+        if let data = defaults.data(forKey: Keys.looks),
+           let saved = try? decoder.decode(Set<String>.self, from: data) {
+            ownedLooks = saved
+        }
+        if let data = defaults.data(forKey: Keys.doublers),
+           let saved = try? decoder.decode([String: Double].self, from: data) {
+            doublerEnds = Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in
+                Doubler(rawValue: key).map { ($0, value) }
+            })
+        }
+        if let data = defaults.data(forKey: Keys.prefs),
+           let saved = try? decoder.decode(ShopPrefs.self, from: data) {
+            prefs = saved
         }
         applyTotals()
         CloudSync.shared.observe(Keys.cloud) { [weak self] in
@@ -65,91 +200,107 @@ final class ShopStore: ObservableObject {
         syncWithCloud()
     }
 
-    /// Pays the gems and adds the saves. False if the player can't afford it.
-    @discardableResult
-    func buy(_ pack: AutoBurstPack) -> Bool {
-        guard LocalLeaderboard.shared.spendGems(pack.gems) else { return false }
-        updateLedger { $0.bought += pack.saves }
-        return true
-    }
-
-    /// Uses one save if Auto Burst is on and one is left.
-    func useAutoBurstSave() -> Bool {
-        guard autoBurstArmed else { return false }
-        updateLedger { $0.used += 1 }
-        return true
-    }
-
-    // MARK: - Saving
-
-    private func updateLedger(_ change: (inout SavesLedger) -> Void) {
+    private func changeCounts(_ change: (inout [String: Int]) -> Void) {
         let id = CloudSync.shared.deviceID
-        var mine = ledgers[id] ?? SavesLedger()
+        var mine = ledgers[id] ?? [:]
         change(&mine)
         ledgers[id] = mine
-        saveLedgers()
+        applyTotals()
+        saveLocally()
         syncWithCloud()
     }
 
-    private func applyTotals() {
-        autoBurstSaves = max(0, ledgers.values.reduce(0) { $0 + $1.bought - $1.used })
+    /// A choice made on this device becomes the newest.
+    private func changePrefs(_ change: (inout ShopPrefs) -> Void) {
+        var updated = prefs
+        change(&updated)
+        guard updated != prefs else { return }
+        updated.updatedAt = Date().timeIntervalSince1970
+        updated.updatedBy = CloudSync.shared.deviceID
+        prefs = updated
+        saveLocally()
+        syncWithCloud()
     }
 
-    private func saveLedgers() {
-        applyTotals()
-        if let data = try? JSONEncoder().encode(ledgers) {
-            UserDefaults.standard.set(data, forKey: Keys.ledgers)
+    private func total(_ key: String) -> Int {
+        ledgers.values.reduce(0) { $0 + ($1[key] ?? 0) }
+    }
+
+    private func applyTotals() {
+        autoBurstSaves = max(0, total(Counter.autoBurstBought) - total(Counter.autoBurstUsed))
+        var uses: [HeadStart: Int] = [:]
+        for option in HeadStart.allCases {
+            uses[option] = max(0, total(Counter.headStartBought(option)) - total(Counter.headStartUsed(option)))
         }
+        headStartUses = uses
+    }
+
+    private func saveLocally() {
+        let defaults = UserDefaults.standard
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(ledgers) { defaults.set(data, forKey: Keys.ledgers) }
+        if let data = try? encoder.encode(ownedLooks) { defaults.set(data, forKey: Keys.looks) }
+        let ends = Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) })
+        if let data = try? encoder.encode(ends) { defaults.set(data, forKey: Keys.doublers) }
+        if let data = try? encoder.encode(prefs) { defaults.set(data, forKey: Keys.prefs) }
     }
 
     private var snapshot: ShopSnapshot {
-        let defaults = UserDefaults.standard
-        return ShopSnapshot(
+        ShopSnapshot(
             ledgers: ledgers,
-            autoBurstEnabled: autoBurstEnabled,
-            enabledUpdatedAt: defaults.double(forKey: Keys.enabledUpdatedAt),
-            enabledUpdatedBy: defaults.string(forKey: Keys.enabledUpdatedBy) ?? ""
+            ownedLooks: ownedLooks,
+            doublerEnds: Dictionary(uniqueKeysWithValues: doublerEnds.map { ($0.key.rawValue, $0.value) }),
+            prefs: prefs
         )
     }
 
     private func syncWithCloud() {
+        guard !isApplyingCloud else { return }
         let local = snapshot
         let merged = CloudSync.shared.sync(local, forKey: Keys.cloud)
         guard merged != local else { return }
-        if merged.ledgers != ledgers {
-            ledgers = merged.ledgers
-            saveLedgers()
-        }
-        let defaults = UserDefaults.standard
-        defaults.set(merged.autoBurstEnabled, forKey: Keys.enabled)
-        defaults.set(merged.enabledUpdatedAt, forKey: Keys.enabledUpdatedAt)
-        defaults.set(merged.enabledUpdatedBy, forKey: Keys.enabledUpdatedBy)
         isApplyingCloud = true
-        autoBurstEnabled = merged.autoBurstEnabled
-        isApplyingCloud = false
+        defer { isApplyingCloud = false }
+        ledgers = merged.ledgers
+        ownedLooks = merged.ownedLooks
+        doublerEnds = Dictionary(uniqueKeysWithValues: merged.doublerEnds.compactMap { key, value in
+            Doubler(rawValue: key).map { ($0, value) }
+        })
+        prefs = merged.prefs
+        applyTotals()
+        saveLocally()
     }
 }
 
-/// Auto Burst saves one install has bought and used. Both only grow.
-struct SavesLedger: Codable, Equatable {
-    var bought = 0
-    var used = 0
-
-    func merged(with other: SavesLedger) -> SavesLedger {
-        SavesLedger(bought: max(bought, other.bought), used: max(used, other.used))
-    }
+/// Choices in Inventory. The most recent change wins across devices.
+struct ShopPrefs: Codable, Equatable {
+    var autoBurstEnabled = true
+    /// Worn style by `LookKind` raw value.
+    var worn: [String: String] = [:]
+    /// Head start level for the next run; nil is Off.
+    var nextHeadStart: Int?
+    var updatedAt: Double = 0
+    var updatedBy = ""
 }
 
-/// What the Shop keeps in iCloud. The on/off switch: the most recent change wins.
+/// What the Shop keeps in iCloud.
 struct ShopSnapshot: CloudMergeable {
-    var ledgers: [String: SavesLedger]
-    var autoBurstEnabled: Bool
-    var enabledUpdatedAt: Double
-    var enabledUpdatedBy: String
+    var ledgers: [String: [String: Int]]
+    var ownedLooks: Set<String>
+    var doublerEnds: [String: Double]
+    var prefs: ShopPrefs
 
     func merged(with other: ShopSnapshot) -> ShopSnapshot {
-        var result = (enabledUpdatedAt, enabledUpdatedBy) >= (other.enabledUpdatedAt, other.enabledUpdatedBy) ? self : other
-        result.ledgers = ledgers.merging(other.ledgers) { $0.merged(with: $1) }
-        return result
+        let newer = (prefs.updatedAt, prefs.updatedBy) >= (other.prefs.updatedAt, other.prefs.updatedBy) ? prefs : other.prefs
+        return ShopSnapshot(
+            // Counters only grow: keep the larger of each.
+            ledgers: ledgers.merging(other.ledgers) { mine, theirs in
+                mine.merging(theirs) { max($0, $1) }
+            },
+            ownedLooks: ownedLooks.union(other.ownedLooks),
+            // The later end time.
+            doublerEnds: doublerEnds.merging(other.doublerEnds) { max($0, $1) },
+            prefs: newer
+        )
     }
 }
