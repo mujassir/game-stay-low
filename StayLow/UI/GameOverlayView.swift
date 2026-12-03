@@ -16,6 +16,7 @@ struct GameOverlayView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
+    @ObservedObject private var shop = ShopStore.shared
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -355,6 +356,21 @@ struct GameOverlayView: View {
             capacity: session.blastCapacity
         ) {
             session.requestBlast()
+        }
+        .overlay(alignment: .topTrailing) {
+            // Auto Burst saves left while it's on.
+            if shop.autoBurstArmed {
+                Text("×\(shop.autoBurstSaves)")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(game.onAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(game.gold))
+                    .offset(x: 8, y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("Auto Burst, \(shop.autoBurstSaves) saves")
+            }
         }
     }
 
