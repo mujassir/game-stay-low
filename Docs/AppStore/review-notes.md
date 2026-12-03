@@ -1,45 +1,50 @@
-# App Review notes: Stay Low 1.1.0
+# App Review notes: Stay Low 1.2.0
 
-For 1.1.0 (4), uploaded to TestFlight on December 3, 2026. The text for 1.0.0 (3) is in [review-notes-build3.md](review-notes-build3.md).
+For 1.2.0 (1), uploaded to TestFlight on December 4, 2026. The text for 1.1.0 (4) is in [review-notes-1.1.0.md](review-notes-1.1.0.md).
 
 **Before using this text:**
-- This text needs build 4: the saw, combos, Sweep, volume sliders, pickup sound and single music track are not in build 3.
-- Section 4 says the leaderboard is the longest survival time. The code now sends seconds; confirm the board shows a correct time on a real device.
 - Section 1 describes a recording that still has to be made (shot list in [review-readiness.md](review-readiness.md)). Make it match what you record.
+- Section 4 says the leaderboard is the longest survival time. The board still holds points sent by the first build; see the readiness report.
 
 Paste the text below into App Store Connect → version page → App Review Information → Notes (plain text, under 4,000 characters).
 
 ```
 1. SCREEN RECORDING
-Attached in the App Review attachments: recorded on a physical iPhone, starting from launch. It shows the first-launch tutorial, a round of play (movement, landings, rings, combos, Burst and 2x), Game Over, Resume, and then Missions, Forge, Leaderboard, How to Play and Settings. Stay Low has no accounts, no user-generated content and no paid content.
+Attached: recorded on a physical iPhone from launch. It shows the tutorial, a round with both control types, Burst, 2x and Auto Burst, Game Over and Resume, then Missions, Inventory, Shop, Leaderboard, How to Play and Settings.
 
 2. PURPOSE AND TARGET AUDIENCE
-Stay Low is a one-thumb arcade game for casual players of all ages. Bars rise up the screen and carry the ball with them; the player moves left and right to drop to lower bars and must never touch the red line at the top or the saw at the bottom. It is designed for short sessions: no account, no ads, no purchases and no internet connection needed to play.
+An arcade game for casual players of all ages. Bars rise and carry the ball up; the player moves left and right to drop to lower bars and must not touch the red line at the top or the saw at the bottom. No account, ads, purchases or internet needed.
 
 3. SETUP AND MAIN FEATURES
-No login, setup or sample files are needed.
-a) On first launch a 5-page tutorial explains the rules. "Let's Begin" (or Skip) starts the first round and grants a one-time welcome bonus of 500 rings and 10 gems.
-b) Hold the left or right half of the screen to roll the ball. Walk off a bar to fall to a lower one: +100 per landing, +200 in the green lower zone.
-c) Collect gold rings on bars (+25 each, and +100 for touching all the rings on a bar of 3 or 4). Falling past several bars builds a combo, worth double from the lower half, that counts only if the ball lands safely.
-d) Power-ups: Burst (filled by rings, clears all bars), 2x speed (bottom-left button), Magnet (on every second level-up from level 3, and at random from level 5) and Slowdown (from level 10).
-e) Touching the top or the saw at the bottom ends the round. Game Over offers Resume, Play Again, Leaderboard and Main Menu.
-f) Resume: the first 5 resumes ever cost 250 rings each, the next 2 cost 5 gems each, later ones 10 gems. The 250 and 10 double with each resume in the same round.
-g) Rings and gems are earned in the game only. They cannot be bought, sold or exchanged for anything outside the game, and there is no random paid item.
-h) Missions (main menu): Daily, Weekly and Overall goals with fixed ring or gem rewards. They are tracked on the device.
-i) Forge (main menu): turns 1,000 rings into 10 gems for the first use each day, 5 gems after that. Fixed rates.
-j) A daily Welcome Back gift (7-day streak, 250 to 1,250 rings) appears from the second day.
-k) Main menu: Play, Missions, Forge, Leaderboard (local top 10 plus Game Center), How to Play (replays the tutorial), Settings (appearance, music and volume sliders, haptics, Game Center).
+No login or setup needed.
+a) A 5-page tutorial on first launch; Let's Begin or Skip starts the first round with a one-time bonus of 500 rings and 10 gems.
+b) Controls (Settings or Pause): Two thumbs (default) holds the left or right half to roll; One thumb slides anywhere, or in a strip below the playfield. If a Two thumbs player drags, the round pauses once to offer the choice.
+c) Landings score +100 (+200 in the green zone), rings +25, and falling past several bars builds a combo.
+d) Power-ups: Burst (filled by rings, clears all bars), 2x speed, Magnet (from level 3) and Slowdown (from level 10).
+e) Touching the top or the saw ends the round. Game Over offers Resume (rings, later gems), Play Again, Leaderboard and Main Menu.
+f) Rings and gems are only earned in play, missions, the daily gift and the Forge. They cannot be bought with money, sold or exchanged outside the game.
+g) Shop: gems only, no In-App Purchase, no random items; each item shows what it gives and its gem price, with a confirm step.
+   - Auto Burst: 1, 3 or 5 saves or a 1-hour pass. When Burst is full and the ball would die, Burst fires instead.
+   - Looks for 1 or 7 days: Burst effects, landing effects, bar colours (Classic is free).
+   - Ring Doubler (1 hour or 24 hours), Gem Doubler (30 minutes), and a head start at level 5 or 10.
+h) Inventory: items owned, time left, and the Forge (1,000 rings into gems at a fixed rate).
+i) Missions: Daily, Weekly and Overall goals with fixed rewards.
+j) Daily gift from day 2 (7-day streak, 250 to 1,250 rings).
+k) Settings: appearance, music, volumes, haptics, controls with an animation of each, and Game Center (name, photo, rank, achievements).
 
 4. EXTERNAL SERVICES
-The only external service is Apple Game Center (GameKit), used for an optional leaderboard (longest survival time) and three survival achievements (30, 60 and 120 seconds). Stay Low makes no other network requests and includes no third-party SDKs, analytics, advertising, authentication, payment or AI services. Gameplay uses SpriteKit and SwiftUI on the device. Scores, rings, gems, mission progress and settings are stored only on the device.
+Apple services only:
+- Game Center: optional leaderboard (longest survival time) and three survival achievements.
+- iCloud key-value storage: progress and settings are kept in the player's own iCloud so they survive a reinstall and match across devices. The developer has no access to it. Without iCloud the game works the same.
+No other network requests, and no third-party SDKs, analytics, ads, payments or AI.
 
 5. REGIONAL DIFFERENCES
-None. The app works the same in every region where it is available. The interface is in English.
+None. English only.
 
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
-Not a regulated industry. Music is off by default and can be turned on in Settings. All music and sounds are third-party, released under CC0 1.0 (public domain), which allows commercial use: "Sketchbook 2024-09-18" (menus and play) by Abstraction (Tallbeard Studios), https://tallbeard.itch.io/music-loop-bundle; and from opengameart.org, "Secret Coin" by Aeva (pickups), "Power-Up Sound Effects" by Spring Spring (Burst), "Game Over Trumpet SFX" by 0new4y and "Game Over sound, old school" by den_yes (end of a round). There is no other third-party content. All graphics are drawn in code or made for the app.
+Not a regulated industry. Music and sounds are third-party, CC0 1.0 (public domain, commercial use allowed): "Sketchbook 2024-09-18" by Abstraction (Tallbeard Studios), https://tallbeard.itch.io/music-loop-bundle; from opengameart.org: "Secret Coin" by Aeva, "Power-Up Sound Effects" by Spring Spring, "Game Over Trumpet SFX" by 0new4y, "Game Over sound, old school" by den_yes. All graphics are made for the app.
 
-Permissions: none. Stay Low does not request camera, microphone, photos, location, contacts, tracking or notifications.
+Permissions: none requested.
 Privacy policy: https://mujassir.com/staylow/privacy/
 Support: https://mujassir.com/staylow/support/
 ```

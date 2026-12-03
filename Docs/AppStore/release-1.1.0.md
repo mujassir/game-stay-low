@@ -15,10 +15,10 @@ This branch, `release/1.1.0`, holds Stay Low 1.1.0 (4) as uploaded to TestFlight
 
 | What | File |
 |---|---|
-| App Review notes (paste into App Review Information → Notes) | [review-notes.md](review-notes.md) |
-| Readiness report, open items and recording shot list | [review-readiness.md](review-readiness.md) |
-| Description, keywords, promotional text | [metadata.md](metadata.md) |
-| What's New and TestFlight What to Test | [whats-new.md](whats-new.md) |
+| App Review notes (paste into App Review Information → Notes) | [review-notes-1.1.0.md](review-notes-1.1.0.md) |
+| Readiness report, open items and recording shot list | [review-readiness-1.1.0.md](review-readiness-1.1.0.md) |
+| Description, keywords, promotional text | [metadata-1.1.0.md](metadata-1.1.0.md) |
+| What's New and TestFlight What to Test | [whats-new-1.1.0.md](whats-new-1.1.0.md) |
 | Music and sound credits (Content Rights) | [../music-and-sound.md](../music-and-sound.md) |
 | Game Center IDs and setup | [../APP_STORE_CHECKLIST.md](../APP_STORE_CHECKLIST.md) |
 | Game Center achievement images | [game-center/](game-center/) |
@@ -26,7 +26,7 @@ This branch, `release/1.1.0`, holds Stay Low 1.1.0 (4) as uploaded to TestFlight
 
 ## Before submitting: still to do
 
-From [review-readiness.md](review-readiness.md); all of these need you.
+From [review-readiness-1.1.0.md](review-readiness-1.1.0.md); all of these need you.
 
 1. Decide on iPad: set the target to iPhone only, or test on iPad and supply iPad 13" screenshots. If the approved 1.0.0 supports iPad, Apple may not allow dropping it.
 2. Test build 4 on a device: the saw, combos, Sweep, Magnet, music and volume sliders, dark appearance, small iPhones.
