@@ -31,7 +31,10 @@ final class GameCenterManager: NSObject, ObservableObject {
     /// User-facing prompt — only set from explicit Game Center button taps.
     @Published var statusMessage: String?
 
-    private let pendingScoreKey = "pendingSurvivalSeconds.v2"
+    /// Best unsent value per board, by leaderboard ID: kept while signed out or when sending fails.
+    private let pendingScoresKey = "pendingScores.v1"
+    /// 1.2.0's queue, survival seconds only; moved into `pendingScoresKey` once.
+    private let legacyPendingSurvivalKey = "pendingSurvivalSeconds.v2"
     private var isPresentingGameCenter = false
     private var didConfigureAuthHandler = false
 
@@ -39,6 +42,15 @@ final class GameCenterManager: NSObject, ObservableObject {
         super.init()
         // Older builds queued points here instead of seconds.
         UserDefaults.standard.removeObject(forKey: "pendingSurvivalScore")
+        migrateLegacyPendingScore()
+    }
+
+    private func migrateLegacyPendingScore() {
+        let defaults = UserDefaults.standard
+        let seconds = defaults.integer(forKey: legacyPendingSurvivalKey)
+        defaults.removeObject(forKey: legacyPendingSurvivalKey)
+        guard seconds > 0 else { return }
+        queue([GameCenterIDs.leaderboardSurvival: seconds])
     }
 
     /// Call on launch. Failures stay silent — no alert spam.
@@ -50,7 +62,7 @@ final class GameCenterManager: NSObject, ObservableObject {
             localPlayerName = player.displayName
             localPlayerAlias = player.alias
             authErrorMessage = nil
-            flushPendingScore()
+            didSignIn()
             return
         }
 
@@ -78,7 +90,7 @@ final class GameCenterManager: NSObject, ObservableObject {
                 self.localPlayerAlias = player.isAuthenticated ? player.alias : ""
                 self.authErrorMessage = nil
                 if player.isAuthenticated {
-                    self.flushPendingScore()
+                    self.didSignIn()
                 }
             }
         }
@@ -176,32 +188,45 @@ final class GameCenterManager: NSObject, ObservableObject {
         host.present(gcVC, animated: true)
     }
 
-    func submitSurvival(seconds: Int) {
-        guard seconds > 0 else { return }
+    /// Sends one finished run to every board it has a value for. Call once per run, when it is
+    /// finalized or recovered. Every run is sent, not only personal bests, so challenges see each attempt.
+    func submitRun(_ run: RunResult) {
+        submit(run.leaderboardScores)
+    }
 
-        if !GKLocalPlayer.local.isAuthenticated {
-            let previous = UserDefaults.standard.integer(forKey: pendingScoreKey)
-            if seconds > previous {
-                UserDefaults.standard.set(seconds, forKey: pendingScoreKey)
-            }
+    private func submit(_ scores: [String: Int]) {
+        guard !scores.isEmpty else { return }
+        guard GKLocalPlayer.local.isAuthenticated else {
+            queue(scores)
             return
         }
-
-        Task {
-            do {
-                try await GKLeaderboard.submitScore(
-                    seconds,
-                    context: 0,
-                    player: GKLocalPlayer.local,
-                    leaderboardIDs: [GameCenterIDs.leaderboardSurvival]
-                )
-            } catch {
-                let previous = UserDefaults.standard.integer(forKey: pendingScoreKey)
-                if seconds > previous {
-                    UserDefaults.standard.set(seconds, forKey: pendingScoreKey)
+        for (id, value) in scores {
+            Task {
+                do {
+                    try await GKLeaderboard.submitScore(
+                        value,
+                        context: 0,
+                        player: GKLocalPlayer.local,
+                        leaderboardIDs: [id]
+                    )
+                } catch {
+                    self.queue([id: value])
                 }
             }
         }
+    }
+
+    /// Keeps the higher of the queued and new value for each board.
+    private func queue(_ scores: [String: Int]) {
+        var pending = pendingScores
+        for (id, value) in scores where value > (pending[id] ?? 0) {
+            pending[id] = value
+        }
+        UserDefaults.standard.set(pending, forKey: pendingScoresKey)
+    }
+
+    private var pendingScores: [String: Int] {
+        UserDefaults.standard.dictionary(forKey: pendingScoresKey) as? [String: Int] ?? [:]
     }
 
     func reportSurvivalAchievements(seconds: Int) {
@@ -223,11 +248,31 @@ final class GameCenterManager: NSObject, ObservableObject {
         GKAchievement.report(achievements) { _ in }
     }
 
-    private func flushPendingScore() {
-        let pending = UserDefaults.standard.integer(forKey: pendingScoreKey)
-        guard pending > 0 else { return }
-        UserDefaults.standard.removeObject(forKey: pendingScoreKey)
-        submitSurvival(seconds: pending)
+    private func didSignIn() {
+        flushPendingScores()
+        Task { await loadGamesPlayed() }
+    }
+
+    private func flushPendingScores() {
+        let pending = pendingScores
+        guard !pending.isEmpty else { return }
+        UserDefaults.standard.removeObject(forKey: pendingScoresKey)
+        submit(pending)
+    }
+
+    /// Keeps the higher of Game Center's Games Played and the local count, so a reinstall or a
+    /// new phone carries on.
+    private func loadGamesPlayed() async {
+        do {
+            let boards = try await GKLeaderboard.loadLeaderboards(IDs: [GameCenterIDs.leaderboardGamesPlayed])
+            guard let board = boards.first else { return }
+            let (entry, _) = try await board.loadEntries(for: [GKLocalPlayer.local], timeScope: .allTime)
+            if let count = entry?.score {
+                LocalLeaderboard.shared.raiseGamesPlayed(to: count)
+            }
+        } catch {
+            // Offline or the board isn't live yet: the local count stands.
+        }
     }
 
     private func presentAuth(_ viewController: UIViewController) {

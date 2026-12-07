@@ -38,6 +38,7 @@
 		93D859389553D459A8D8D30B /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D17E7B4D0007D27591594F /* GameScene.swift */; };
 		9552C232627EEA617808E87A /* ThumbDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE4643F5E2FC34DAF5F6AF6 /* ThumbDetector.swift */; };
 		98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08069B44CEF309E1D32E359F /* GemStyle.swift */; };
+		9AB9F8DC4E5BB9BC54B81921 /* RunStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64952342BD827875CCEDD692 /* RunStats.swift */; };
 		9FFA36AE01D466C55925454D /* ControlsPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227C3EC8628FA751D1902EA8 /* ControlsPreview.swift */; };
 		A64445CA2C79E7AC037D331C /* RewardFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02BBE5D5F363BE731DAC54D /* RewardFlight.swift */; };
 		A8993311272900A6A489FD40 /* GameStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 002DD0CB12376DFBE9610EAC /* GameStyle.swift */; };
@@ -48,6 +49,7 @@
 		C95A1665E70F20A1728B929B /* ShopCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6928599BDD1C2D50CDD0E8F7 /* ShopCatalog.swift */; };
 		CA4A0E1E49229969BC0412E1 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */; };
 		CADC66ADCCC49F99FB9A20AC /* InventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FAB41B210AA9FD118392CC9 /* InventoryView.swift */; };
+		CF39E9ED4446185EFE9A3037 /* RunStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F47919F1FB349594A49989F7 /* RunStatsTests.swift */; };
 		D0FBC20396CD6D7D074579B2 /* RingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06DDCF4B8D37502BA1C841E /* RingStyle.swift */; };
 		D3BEEADC1F0292CA8342A1F2 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8894D2948A0D8651AC59CA9 /* CloudSync.swift */; };
 		D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */; };
@@ -58,6 +60,16 @@
 		FD15B0AC19DCF20043049984 /* GameSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC4359A8D79B99A7C66E7B /* GameSession.swift */; };
 		FE04A7CFE5EA89FEA0D54254 /* BallStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 267E4A69E5A18D26F817F023 /* BallStyle.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8DAD925A1935B2404F109B0D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E7446F20E5E07B8949EC728 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3D70D0D4D7EBEAD47987805E;
+			remoteInfo = StayLow;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		002DD0CB12376DFBE9610EAC /* GameStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStyle.swift; sourceTree = "<group>"; };
@@ -77,6 +89,7 @@
 		583709D4E2E18E56E6450D95 /* sfx_death.m4a */ = {isa = PBXFileReference; path = sfx_death.m4a; sourceTree = "<group>"; };
 		5D6FBEA9966E5B2082FAF3F4 /* LookEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookEffects.swift; sourceTree = "<group>"; };
 		624A182CCAE301A56363802C /* sfx_burst.m4a */ = {isa = PBXFileReference; path = sfx_burst.m4a; sourceTree = "<group>"; };
+		64952342BD827875CCEDD692 /* RunStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStats.swift; sourceTree = "<group>"; };
 		6928599BDD1C2D50CDD0E8F7 /* ShopCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCatalog.swift; sourceTree = "<group>"; };
 		6CDD55017B2389BE1FF935BB /* Challenges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Challenges.swift; sourceTree = "<group>"; };
 		6E8B4062EFE172F8D70FD62C /* LocalLeaderboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLeaderboard.swift; sourceTree = "<group>"; };
@@ -90,6 +103,7 @@
 		86F1F92AACBE0A00974FF9F7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8A17FD90F6338B660F344707 /* RingEconomy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingEconomy.swift; sourceTree = "<group>"; };
 		8C33D81FB5599CCF210BB0BC /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		8CA40A8E741E13346E5E9F42 /* StayLowTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = StayLowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		92CC415C2B73988B9D918F8F /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagnetStyle.swift; sourceTree = "<group>"; };
 		9C4D3B473815FF42F2E0D3B0 /* ChallengesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengesView.swift; sourceTree = "<group>"; };
@@ -111,6 +125,7 @@
 		E02BBE5D5F363BE731DAC54D /* RewardFlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardFlight.swift; sourceTree = "<group>"; };
 		F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */ = {isa = PBXFileReference; path = sfx_pickup.m4a; sourceTree = "<group>"; };
 		F403D4FB5A532E171F1C6D7C /* ShopStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopStore.swift; sourceTree = "<group>"; };
+		F47919F1FB349594A49989F7 /* RunStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStatsTests.swift; sourceTree = "<group>"; };
 		FFC9BB33953F0DDC9425F529 /* StayLow.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = StayLow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -119,6 +134,7 @@
 			isa = PBXGroup;
 			children = (
 				FFC9BB33953F0DDC9425F529 /* StayLow.app */,
+				8CA40A8E741E13346E5E9F42 /* StayLowTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -174,6 +190,7 @@
 				9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */,
 				8A17FD90F6338B660F344707 /* RingEconomy.swift */,
 				B06DDCF4B8D37502BA1C841E /* RingStyle.swift */,
+				64952342BD827875CCEDD692 /* RunStats.swift */,
 				B22C6289C0636583AAD52E57 /* SawStyle.swift */,
 				6928599BDD1C2D50CDD0E8F7 /* ShopCatalog.swift */,
 				F403D4FB5A532E171F1C6D7C /* ShopStore.swift */,
@@ -183,6 +200,14 @@
 				2CE4643F5E2FC34DAF5F6AF6 /* ThumbDetector.swift */,
 			);
 			path = Game;
+			sourceTree = "<group>";
+		};
+		68A1BECD209D429E1088015B /* StayLowTests */ = {
+			isa = PBXGroup;
+			children = (
+				F47919F1FB349594A49989F7 /* RunStatsTests.swift */,
+			);
+			path = StayLowTests;
 			sourceTree = "<group>";
 		};
 		9EC011D477D634BA021E9285 /* GameCenter */ = {
@@ -198,6 +223,7 @@
 			isa = PBXGroup;
 			children = (
 				C0F082928128EB812CF501F4 /* StayLow */,
+				68A1BECD209D429E1088015B /* StayLowTests */,
 				10ED8F7A22813EA5EFB50997 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -258,6 +284,24 @@
 			productReference = FFC9BB33953F0DDC9425F529 /* StayLow.app */;
 			productType = "com.apple.product-type.application";
 		};
+		E7778E4667DFAAE0AA5CA028 /* StayLowTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 25D1F9F1EF39976F7EA2CAF2 /* Build configuration list for PBXNativeTarget "StayLowTests" */;
+			buildPhases = (
+				410D2CBDEA6095D447A267D6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				911D4A8D205A42A56C37D6AF /* PBXTargetDependency */,
+			);
+			name = StayLowTests;
+			packageProductDependencies = (
+			);
+			productName = StayLowTests;
+			productReference = 8CA40A8E741E13346E5E9F42 /* StayLowTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -268,6 +312,10 @@
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
 					3D70D0D4D7EBEAD47987805E = {
+						DevelopmentTeam = KMW97A6XG2;
+						ProvisioningStyle = Automatic;
+					};
+					E7778E4667DFAAE0AA5CA028 = {
 						DevelopmentTeam = KMW97A6XG2;
 						ProvisioningStyle = Automatic;
 					};
@@ -288,6 +336,7 @@
 			projectRoot = "";
 			targets = (
 				3D70D0D4D7EBEAD47987805E /* StayLow */,
+				E7778E4667DFAAE0AA5CA028 /* StayLowTests */,
 			);
 		};
 /* End PBXProject section */
@@ -310,6 +359,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		410D2CBDEA6095D447A267D6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CF39E9ED4446185EFE9A3037 /* RunStatsTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		D8744B4FBFB780CC2B466143 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -347,6 +404,7 @@
 				A64445CA2C79E7AC037D331C /* RewardFlight.swift in Sources */,
 				65E1C087038022B4C86A2164 /* RingEconomy.swift in Sources */,
 				D0FBC20396CD6D7D074579B2 /* RingStyle.swift in Sources */,
+				9AB9F8DC4E5BB9BC54B81921 /* RunStats.swift in Sources */,
 				08856E4CF0A12C6A0D3DF612 /* SawStyle.swift in Sources */,
 				C95A1665E70F20A1728B929B /* ShopCatalog.swift in Sources */,
 				71F4CF4AA9E935DB2A8111EC /* ShopStore.swift in Sources */,
@@ -361,6 +419,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		911D4A8D205A42A56C37D6AF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3D70D0D4D7EBEAD47987805E /* StayLow */;
+			targetProxy = 8DAD925A1935B2404F109B0D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1545131D54373DAAEC2521DE /* Debug */ = {
@@ -483,6 +549,25 @@
 			};
 			name = Release;
 		};
+		AA6D688E98B6A63630E0B270 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = KMW97A6XG2;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mujassir.staylow.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Stay Low.app/Stay Low";
+			};
+			name = Release;
+		};
 		B7BF1CC289523B03643D01FE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -554,6 +639,25 @@
 			};
 			name = Debug;
 		};
+		E2BDA5C0B4B4D29B52DDB2B9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = KMW97A6XG2;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mujassir.staylow.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Stay Low.app/Stay Low";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -562,6 +666,15 @@
 			buildConfigurations = (
 				B7BF1CC289523B03643D01FE /* Debug */,
 				9C27F99FCA8E470E7461FF6A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		25D1F9F1EF39976F7EA2CAF2 /* Build configuration list for PBXNativeTarget "StayLowTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E2BDA5C0B4B4D29B52DDB2B9 /* Debug */,
+				AA6D688E98B6A63630E0B270 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

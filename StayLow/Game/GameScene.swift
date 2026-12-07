@@ -98,6 +98,8 @@ final class GameScene: SKScene {
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
     private var pendingSkipScore: Int = 0
+    /// Sprint, Chain Leap, One Life and Biggest Drop for Game Center.
+    private var runStats = RunStats()
     /// Whether the drop started in the lower half, set when the ball leaves a bar.
     private var dropStartedLow = false
     private var animTime: TimeInterval = 0
@@ -703,6 +705,7 @@ final class GameScene: SKScene {
         blastUses = 0
         skipStreak = 0
         pendingSkipScore = 0
+        runStats = RunStats()
         magnetRemaining = 0
         slowdownRemaining = 0
         doubleSpeedMode = .off
@@ -879,6 +882,7 @@ final class GameScene: SKScene {
         resumesUsed = 0
         skipStreak = 0
         pendingSkipScore = 0
+        runStats = RunStats()
         magnetRemaining = 0
         slowdownRemaining = 0
         slowdownSpawnWait = 0
@@ -994,6 +998,7 @@ final class GameScene: SKScene {
 
     private func updatePlay(dt: CGFloat) {
         elapsed += TimeInterval(dt)
+        runStats.noteTime(elapsed: elapsed, bankedScore: score)
         pendingPlay.seconds += Double(dt)
         if pendingPlay.seconds >= 2 {
             flushPlay()
@@ -1747,6 +1752,7 @@ final class GameScene: SKScene {
     private func bankPendingSkipScore() {
         guard pendingSkipScore > 0 else { return }
         // Pending already includes any 2× applied when the skip was earned.
+        runStats.noteBankedDrop(points: pendingSkipScore, barsSkipped: skipStreak)
         score += pendingSkipScore
         pendingSkipScore = 0
     }
@@ -1955,6 +1961,7 @@ final class GameScene: SKScene {
         moveInput = .none
         // Skips that never landed safely do not count toward game over score.
         discardPendingSkipScore()
+        runStats.noteDeath(bankedScore: score)
         flushPlay()
         magnetRemaining = 0
         slowdownRemaining = 0
@@ -1988,25 +1995,36 @@ final class GameScene: SKScene {
     /// Keeps the current result on disk until it is recorded, in case the app is closed first.
     private func saveRunResult() {
         guard score > 0 else { return }
-        UserDefaults.standard.set(
-            ["score": score, "level": level, "seconds": Int(floor(elapsed))],
-            forKey: Self.savedRunKey
-        )
+        var saved = runResult.savedFields
+        saved["level"] = level
+        UserDefaults.standard.set(saved, forKey: Self.savedRunKey)
+    }
+
+    /// The run so far, for Game Center; Games Played is added when it is recorded.
+    private var runResult: RunResult {
+        RunResult(seconds: Int(floor(elapsed)), score: score, rings: ringsCollected, stats: runStats)
+    }
+
+    /// Records a finished run once: the local board, Games Played, then Game Center.
+    private static func recordRun(_ result: RunResult, level: Int) {
+        Task { @MainActor in
+            LocalLeaderboard.shared.submit(score: result.score, level: level)
+            var run = result
+            if run.countsAsGame {
+                run.gamesPlayed = LocalLeaderboard.shared.recordGamePlayed()
+            }
+            GameCenterManager.shared.submitRun(run)
+            GameCenterManager.shared.reportSurvivalAchievements(seconds: run.seconds)
+        }
     }
 
     /// Records a run left behind when the app was closed on Pause or Game Over.
     private func recoverSavedRun() {
         let defaults = UserDefaults.standard
         guard let saved = defaults.dictionary(forKey: Self.savedRunKey) as? [String: Int],
-              let savedScore = saved["score"] else { return }
+              saved["score"] != nil else { return }
         defaults.removeObject(forKey: Self.savedRunKey)
-        let savedLevel = saved["level"] ?? 1
-        let savedSeconds = saved["seconds"] ?? 0
-        Task { @MainActor in
-            LocalLeaderboard.shared.submit(score: savedScore, level: savedLevel)
-            GameCenterManager.shared.submitSurvival(seconds: savedSeconds)
-            GameCenterManager.shared.reportSurvivalAchievements(seconds: savedSeconds)
-        }
+        Self.recordRun(RunResult(saved: saved), level: saved["level"] ?? 1)
     }
 
     private func bankUnbankedRings() {
@@ -2024,14 +2042,7 @@ final class GameScene: SKScene {
         bankUnbankedRings()
         UserDefaults.standard.removeObject(forKey: Self.savedRunKey)
 
-        let finalScore = score
-        let finalLevel = level
-        let survived = Int(floor(elapsed))
-        Task { @MainActor in
-            LocalLeaderboard.shared.submit(score: finalScore, level: finalLevel)
-            GameCenterManager.shared.submitSurvival(seconds: survived)
-            GameCenterManager.shared.reportSurvivalAchievements(seconds: survived)
-        }
+        Self.recordRun(runResult, level: level)
     }
 
     private func spawnBurst(at point: CGPoint, count: Int) {

@@ -48,6 +48,8 @@ struct LeaderboardSnapshot: CloudMergeable {
     var streakGraceUsed = false
     var hotForgeDay = ""
     var welcomeBonusClaimed = false
+    /// Lifetime finished games (Games Played board). Missing in snapshots written by 1.2.0.
+    var gamesPlayed = 0
 
     func merged(with other: LeaderboardSnapshot) -> LeaderboardSnapshot {
         var result = LeaderboardSnapshot()
@@ -66,7 +68,24 @@ struct LeaderboardSnapshot: CloudMergeable {
         result.streakGraceUsed = newer.streakGraceUsed
         result.hotForgeDay = max(hotForgeDay, other.hotForgeDay)
         result.welcomeBonusClaimed = welcomeBonusClaimed || other.welcomeBonusClaimed
+        result.gamesPlayed = max(gamesPlayed, other.gamesPlayed)
         return result
+    }
+}
+
+extension LeaderboardSnapshot {
+    // Written by hand so a snapshot saved by 1.2.0, without `gamesPlayed`, still decodes.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ledgers = try c.decode([String: WalletLedger].self, forKey: .ledgers)
+        entries = try c.decode([LeaderboardEntry].self, forKey: .entries)
+        resumesEver = try c.decode(Int.self, forKey: .resumesEver)
+        dailyClaimDay = try c.decodeIfPresent(String.self, forKey: .dailyClaimDay)
+        streakDay = try c.decode(Int.self, forKey: .streakDay)
+        streakGraceUsed = try c.decode(Bool.self, forKey: .streakGraceUsed)
+        hotForgeDay = try c.decode(String.self, forKey: .hotForgeDay)
+        welcomeBonusClaimed = try c.decode(Bool.self, forKey: .welcomeBonusClaimed)
+        gamesPlayed = try c.decodeIfPresent(Int.self, forKey: .gamesPlayed) ?? 0
     }
 }
 
@@ -81,6 +100,8 @@ final class LocalLeaderboard: ObservableObject {
     @Published private(set) var totalGems: Int = 0
     /// Resumes paid for across all runs.
     @Published private(set) var resumesEver: Int = 0
+    /// Finished games of at least `RunResult.minimumCountedSeconds`, across all devices.
+    @Published private(set) var gamesPlayed: Int = 0
     /// Today's first forge is still available.
     @Published private(set) var isForgeHot: Bool = false
     /// Daily Welcome Back gift is waiting to be claimed.
@@ -95,6 +116,7 @@ final class LocalLeaderboard: ObservableObject {
     private let ringsKey = "leaderboard.totalRings.v1"
     private let hotForgeDayKey = "forge.lastHotDay.v1"
     private let resumesEverKey = "resume.totalUsed.v1"
+    private let gamesPlayedKey = "games.played.v1"
     private let gemsKey = "leaderboard.totalGems.v1"
     private let dailyClaimKey = "leaderboard.dailyBonusClaimDay.v1"
     private let streakDayKey = "leaderboard.dailyStreakDay.v1"
@@ -320,6 +342,25 @@ final class LocalLeaderboard: ObservableObject {
         return true
     }
 
+    /// Adds one finished game and returns the new total.
+    @discardableResult
+    func recordGamePlayed() -> Int {
+        setGamesPlayed(gamesPlayed + 1)
+        return gamesPlayed
+    }
+
+    /// Carries on from Game Center's count after a reinstall or on a new phone.
+    func raiseGamesPlayed(to count: Int) {
+        guard count > gamesPlayed else { return }
+        setGamesPlayed(count)
+    }
+
+    private func setGamesPlayed(_ count: Int) {
+        gamesPlayed = count
+        UserDefaults.standard.set(count, forKey: gamesPlayedKey)
+        syncWithCloud()
+    }
+
     var bestScore: Int {
         entries.first?.score ?? 0
     }
@@ -341,6 +382,7 @@ final class LocalLeaderboard: ObservableObject {
         }
         applyLedgerTotals()
         resumesEver = defaults.integer(forKey: resumesEverKey)
+        gamesPlayed = defaults.integer(forKey: gamesPlayedKey)
 
         guard let data = UserDefaults.standard.data(forKey: storageKey) else {
             entries = []
@@ -375,7 +417,8 @@ final class LocalLeaderboard: ObservableObject {
             streakDay: placeholder ? 0 : defaults.integer(forKey: streakDayKey),
             streakGraceUsed: placeholder ? false : defaults.bool(forKey: streakGraceKey),
             hotForgeDay: defaults.string(forKey: hotForgeDayKey) ?? "",
-            welcomeBonusClaimed: defaults.bool(forKey: welcomeBonusKey)
+            welcomeBonusClaimed: defaults.bool(forKey: welcomeBonusKey),
+            gamesPlayed: gamesPlayed
         )
     }
 
@@ -397,6 +440,10 @@ final class LocalLeaderboard: ObservableObject {
         if merged.resumesEver != resumesEver {
             resumesEver = merged.resumesEver
             defaults.set(resumesEver, forKey: resumesEverKey)
+        }
+        if merged.gamesPlayed != gamesPlayed {
+            gamesPlayed = merged.gamesPlayed
+            defaults.set(gamesPlayed, forKey: gamesPlayedKey)
         }
         // Without a real claim anywhere, this install's placeholder stays.
         if let claimDay = merged.dailyClaimDay {

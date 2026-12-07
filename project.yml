@@ -68,3 +68,22 @@ targets:
         com.apple.developer.game-center: true
         # iCloud key-value storage: progress survives a reinstall (#16).
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+    scheme:
+      testTargets:
+        - StayLowTests
+  StayLowTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: StayLowTests
+    dependencies:
+      - target: StayLow
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mujassir.staylow.tests
+        DEVELOPMENT_TEAM: KMW97A6XG2
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        # The app's product name has a space, so the default test host path is wrong.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Stay Low.app/Stay Low"
+        BUNDLE_LOADER: "$(TEST_HOST)"
