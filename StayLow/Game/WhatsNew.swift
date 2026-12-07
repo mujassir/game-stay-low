@@ -1,0 +1,111 @@
+import Foundation
+
+/// What's New after an update: the items per release, and which version the player last saw.
+/// Shown once per update on Home; new installs never see it.
+enum WhatsNew {
+    struct Item: Identifiable {
+        let symbol: String
+        let title: String
+        let detail: String
+
+        var id: String { title }
+    }
+
+    struct Release {
+        let version: String
+        let headline: String
+        /// 3 to 5 items. Keep in step with the App Store What's New for this version.
+        let items: [Item]
+    }
+
+    /// Newest first. Each entry lists what changed since the version before it.
+    /// Add an item here as each feature for that version is finished.
+    static let releases: [Release] = [
+        Release(
+            version: "1.3.0",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "sparkles",
+                    title: "What's New",
+                    detail: "See what changed after each update, any time in Settings."
+                )
+            ]
+        )
+    ]
+
+    /// This build's version, e.g. "1.2.0".
+    static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    /// The newest release at or below `version`: what this build has to show.
+    static func release(for version: String) -> Release? {
+        releases
+            .filter { !$0.items.isEmpty && compare($0.version, version) != .orderedDescending }
+            .max { compare($0.version, $1.version) == .orderedAscending }
+    }
+
+    /// The release to show on launch, or nil.
+    /// - Parameters:
+    ///   - lastSeen: the version whose What's New the player last saw; nil if none recorded.
+    ///   - isExistingPlayer: the install already has progress, so a missing `lastSeen`
+    ///     means an update from a version without this sheet, not a new install.
+    static func releaseToShow(appVersion: String, lastSeen: String?, isExistingPlayer: Bool) -> Release? {
+        guard let release = release(for: appVersion) else { return nil }
+        guard let lastSeen else { return isExistingPlayer ? release : nil }
+        return compare(release.version, lastSeen) == .orderedDescending ? release : nil
+    }
+
+    /// Compares dotted versions part by part, so 1.10.0 is above 1.9.0 and 1.2 equals 1.2.0.
+    static func compare(_ a: String, _ b: String) -> ComparisonResult {
+        let left = a.split(separator: ".").map { Int($0) ?? 0 }
+        let right = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(left.count, right.count) {
+            let l = i < left.count ? left[i] : 0
+            let r = i < right.count ? right[i] : 0
+            if l != r { return l < r ? .orderedAscending : .orderedDescending }
+        }
+        return .orderedSame
+    }
+}
+
+/// The last What's New version seen, kept in iCloud so a reinstall doesn't show it again.
+struct WhatsNewSeen: CloudMergeable {
+    var version: String
+
+    func merged(with other: WhatsNewSeen) -> WhatsNewSeen {
+        WhatsNew.compare(version, other.version) == .orderedDescending ? self : other
+    }
+}
+
+@MainActor
+final class WhatsNewStore {
+    static let shared = WhatsNewStore()
+
+    private let key = "whatsNew.lastSeenVersion.v1"
+
+    private init() {}
+
+    /// The last version seen, from this device or iCloud; nil if neither has one.
+    var lastSeen: String? {
+        let local = UserDefaults.standard.string(forKey: key)
+        guard let local else {
+            // Nothing on the device yet (e.g. a reinstall): take iCloud's without writing it back.
+            return CloudSync.shared.stored(WhatsNewSeen.self, forKey: key)?.version
+        }
+        let merged = CloudSync.shared.sync(WhatsNewSeen(version: local), forKey: key).version
+        if merged != local {
+            UserDefaults.standard.set(merged, forKey: key)
+        }
+        return merged
+    }
+
+    /// Records `version` as seen here and in iCloud. Never moves the record backwards.
+    func markSeen(_ version: String) {
+        let current = lastSeen.map { WhatsNewSeen(version: $0) }
+        let seen = current.map { WhatsNewSeen(version: version).merged(with: $0) } ?? WhatsNewSeen(version: version)
+        let merged = CloudSync.shared.sync(seen, forKey: key)
+        UserDefaults.standard.set(merged.version, forKey: key)
+    }
+}

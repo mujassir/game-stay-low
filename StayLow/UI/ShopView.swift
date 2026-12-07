@@ -14,6 +14,7 @@ struct ShopView: View {
         let id = UUID()
         let title: String
         let gems: Int
+        var whereFound = "Find it in Inventory."
         let buy: () -> Bool
     }
 
@@ -54,6 +55,7 @@ struct ShopView: View {
                     sectionTitle("Power")
                     autoBurstCard
                     headStartCard
+                    doubleSpeedCard
                     ForEach(Doubler.allCases) { doubler in
                         doublerCard(doubler)
                     }
@@ -92,7 +94,7 @@ struct ShopView: View {
                 confirming = nil
             }
         } message: { purchase in
-            Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. Find it in Inventory.")
+            Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. \(purchase.whereFound)")
         }
     }
 
@@ -148,6 +150,49 @@ struct ShopView: View {
                         Purchase(title: "Head start, \(option.title)", gems: option.gems) {
                             shop.buy(option)
                         }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background { GameCard() }
+    }
+
+    private var doubleSpeedCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            itemHeader(
+                icon: "hare.fill",
+                tint: theme.game.accentInk,
+                title: "2× Speed",
+                blurb: "Adds a 2× button next to Burst during play. Tap it to double the game speed and your score while you are in the lower part of the screen; it switches off when you climb above it. Double tap or hold to set it to Auto, so it turns back on by itself each time you drop low again. One-time unlock, yours to keep."
+            )
+            if shop.ownsDoubleSpeed {
+                Label("Unlocked", systemImage: "checkmark.circle.fill")
+                    .font(.gameLabel(14))
+                    .foregroundStyle(theme.game.gold)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel("2× Speed unlocked")
+            } else {
+                let price = ShopStore.doubleSpeedGems
+                let level = ShopStore.doubleSpeedRequiredLevel
+                let reached = shop.bestLevel >= level
+                Label {
+                    Text(reached
+                         ? "Opens at level \(level). You've reached level \(shop.bestLevel), so it's yours to unlock."
+                         : "Opens at level \(level). Your best so far is level \(shop.bestLevel): reach level \(level) in a run to unlock it.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: reached ? "lock.open.fill" : "lock.fill")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(reached ? theme.game.accentInk : theme.mutedText)
+                priceButton(
+                    label: "Unlock",
+                    gems: price,
+                    lockedNote: shop.bestLevel >= level ? nil : "Reach level \(level)"
+                ) {
+                    Purchase(title: "2× Speed", gems: price, whereFound: "The 2× button shows next to Burst in your next run.") {
+                        shop.buyDoubleSpeed()
                     }
                 }
             }

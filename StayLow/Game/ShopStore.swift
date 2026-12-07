@@ -32,6 +32,8 @@ final class ShopStore: ObservableObject {
     @Published private(set) var autoBurstSaves = 0
     /// Head start uses left, by level.
     @Published private(set) var headStartUses: [HeadStart: Int] = [:]
+    /// The 2× Speed button, a one-time unlock.
+    @Published private(set) var ownsDoubleSpeed = false
     /// When each bought look runs out (seconds since 1970), by `LookStyle.ownershipID`.
     /// Looks are only sold for a time; an entry stays after it runs out.
     @Published private(set) var lookEnds: [String: Double] = [:]
@@ -139,6 +141,14 @@ final class ShopStore: ObservableObject {
         bestLevel >= headStart.requiredBestLevel
     }
 
+    /// Best level needed before 2× Speed can be bought.
+    static let doubleSpeedRequiredLevel = 10
+    static let doubleSpeedGems = 5
+
+    var canBuyDoubleSpeed: Bool {
+        !ownsDoubleSpeed && bestLevel >= Self.doubleSpeedRequiredLevel
+    }
+
     // MARK: Buying
 
     /// Pays the gems and adds the saves. False if the player can't afford it.
@@ -191,6 +201,23 @@ final class ShopStore: ObservableObject {
         return true
     }
 
+    /// Unlocks the 2× button for good. False if locked, owned or the player can't afford it.
+    @discardableResult
+    func buyDoubleSpeed() -> Bool {
+        guard canBuyDoubleSpeed, LocalLeaderboard.shared.spendGems(Self.doubleSpeedGems) else { return false }
+        changeCounts { $0[Counter.doubleSpeedBought, default: 0] += 1 }
+        return true
+    }
+
+    /// Once, after the update that made 2× Speed an unlock: players already past level 10 keep it free.
+    func grantDoubleSpeedToExistingPlayers() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Keys.doubleSpeedMigrated) else { return }
+        defaults.set(true, forKey: Keys.doubleSpeedMigrated)
+        guard !ownsDoubleSpeed, bestLevel >= Self.doubleSpeedRequiredLevel else { return }
+        changeCounts { $0[Counter.doubleSpeedGranted, default: 0] += 1 }
+    }
+
     // MARK: Using
 
     /// At the start of a run: notes the passes running now, so one ending mid-run lasts until the run ends.
@@ -234,6 +261,7 @@ final class ShopStore: ObservableObject {
         static let prefs = "shop.prefs.v1"
         static let passes = "shop.autoBurstPassEnds.v1"
         static let cloud = "shop.sync.v4"
+        static let doubleSpeedMigrated = "shop.doubleSpeedMigrated.v1"
     }
 
     /// Names of the counters in each install's ledger. Each only grows.
@@ -242,6 +270,8 @@ final class ShopStore: ObservableObject {
         static let autoBurstUsed = "autoBurst.used"
         static func headStartBought(_ h: HeadStart) -> String { "headStart\(h.level).bought" }
         static func headStartUsed(_ h: HeadStart) -> String { "headStart\(h.level).used" }
+        static let doubleSpeedBought = "doubleSpeed.bought"
+        static let doubleSpeedGranted = "doubleSpeed.granted"
     }
 
     /// Counters by install, so two devices can combine them.
@@ -313,6 +343,7 @@ final class ShopStore: ObservableObject {
             uses[option] = max(0, total(Counter.headStartBought(option)) - total(Counter.headStartUsed(option)))
         }
         headStartUses = uses
+        ownsDoubleSpeed = total(Counter.doubleSpeedBought) + total(Counter.doubleSpeedGranted) > 0
     }
 
     private func saveLocally() {

@@ -138,10 +138,7 @@ final class LocalLeaderboard: ObservableObject {
 
     private var streak: DailyStreak {
         let defaults = UserDefaults.standard
-        return DailyStreak(
-            day: defaults.integer(forKey: streakDayKey),
-            graceUsed: defaults.bool(forKey: streakGraceKey)
-        )
+        return DailyStreak(day: defaults.integer(forKey: streakDayKey))
     }
 
     /// Calendar days since the last claim, or nil if there has never been one.
@@ -175,16 +172,27 @@ final class LocalLeaderboard: ObservableObject {
     }
 
     /// Claims today’s Welcome Back rings. Returns the claim, or nil if already taken.
+    /// After missed days, `keepStreak` pays the gems to continue the streak (nil if the
+    /// player can't afford it); otherwise the streak starts over at day 1.
     @discardableResult
-    func claimDailyBonus() -> DailyStreak.Claim? {
+    func claimDailyBonus(keepStreak: Bool = false) -> DailyStreak.Claim? {
         refreshDailyBonusAvailability()
-        guard let claim = nextDailyClaim else { return nil }
+        guard let offer = nextDailyClaim else { return nil }
+        var claim = offer
+        if offer.isRecovery {
+            if keepStreak {
+                guard spendGems(offer.recoveryGems) else { return nil }
+            } else {
+                claim = offer.restart
+            }
+        }
         var updated = streak
         updated.apply(claim)
         let defaults = UserDefaults.standard
         defaults.set(todayKey, forKey: dailyClaimKey)
         defaults.set(updated.day, forKey: streakDayKey)
-        defaults.set(updated.graceUsed, forKey: streakGraceKey)
+        // The free missed day is gone; kept only so older saves still read.
+        defaults.set(false, forKey: streakGraceKey)
         defaults.set(false, forKey: placeholderClaimKey)
         recordRings(claim.rings)
         refreshDailyBonusAvailability()

@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -20,6 +21,8 @@ struct GameOverlayView: View {
     @ObservedObject private var shop = ShopStore.shared
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.openURL) private var openURL
 
     /// How far the Game Over reveal has got.
     private enum GameOverStage: Int {
@@ -32,6 +35,10 @@ struct GameOverlayView: View {
     @State private var forgeReturn: MenuScreen = .inventory
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
+    /// The Welcome Back popup was closed without choosing: wait until this time to offer it again.
+    @State private var dailyGiftDeferredUntil: Date?
+    /// Release shown in the What's New panel; nil hides it.
+    @State private var whatsNewRelease: WhatsNew.Release?
     @State private var showTutorial = false
     @State private var tutorialStartsGame = false
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
@@ -170,6 +177,12 @@ struct GameOverlayView: View {
                     .zIndex(40)
             }
 
+            if let whatsNewRelease {
+                whatsNewOverlay(release: whatsNewRelease)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(45)
+            }
+
             if showTutorial {
                 TutorialView(
                     welcomeBonus: tutorialBonus,
@@ -191,17 +204,34 @@ struct GameOverlayView: View {
             }
         }
         .onAppear {
+            ShopStore.shared.grantDoubleSpeedToExistingPlayers()
             if !settings.hasSeenTutorial && session.state == .title {
                 // First launch opens on the tutorial; finishing or skipping it starts the first run.
+                // A new install has nothing new to show.
+                if !isExistingPlayer {
+                    WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+                }
                 presentTutorial(startsGame: true)
             } else {
+                presentWhatsNewIfNeeded()
                 presentWelcomeBackIfNeeded()
             }
         }
         .task(id: session.state) {
             await revealGameOver()
         }
-        .onChange(of: session.state) { _, newState in
+        .task(id: homeIsQuiet) {
+            await askForReviewIfNeeded()
+        }
+        .onChange(of: menuScreen) { oldScreen, newScreen in
+            if oldScreen == .forge, newScreen == .root {
+                presentWelcomeBackIfNeeded()
+            }
+        }
+        .onChange(of: session.state) { oldState, newState in
+            if oldState == .dead {
+                ReviewPrompt.shared.noteRunEnded()
+            }
             ThumbDetector.shared.reset()
             if newState != .paused {
                 suggestingControls = false
@@ -230,10 +260,91 @@ struct GameOverlayView: View {
         leaderboard.refreshDailyBonusAvailability()
         guard session.state == .title,
               let claim = leaderboard.nextDailyClaim,
+              dailyGiftDeferredUntil.map({ Date() >= $0 }) ?? true,
               welcomeBackOffer == nil,
+              whatsNewRelease == nil,
               !showTutorial else { return }
         withAnimation(.easeOut(duration: 0.22)) {
             welcomeBackOffer = claim
+        }
+    }
+
+    /// Keeps a skipped streak choice for the rest of the day: offered again after
+    /// a while or on the next launch, and on a new day it becomes a new offer.
+    private func deferDailyGiftForToday() {
+        dailyGiftDeferredUntil = Date().addingTimeInterval(30 * 60)
+        withAnimation(.easeOut(duration: 0.18)) {
+            welcomeBackOffer = nil
+        }
+    }
+
+    /// Home with nothing over it: no What's New, daily gift or tutorial.
+    private var homeIsQuiet: Bool {
+        isHome && whatsNewRelease == nil && welcomeBackOffer == nil && !showTutorial
+    }
+
+    /// Asks for an App Store rating after a happy moment, once Home has been quiet for a
+    /// moment. Never during a run, on Game Over or over another panel.
+    private func askForReviewIfNeeded() async {
+        guard homeIsQuiet, ReviewPrompt.shared.shouldAsk else { return }
+        try? await Task.sleep(for: .seconds(1.2))
+        guard !Task.isCancelled, homeIsQuiet, ReviewPrompt.shared.shouldAsk else { return }
+        ReviewPrompt.shared.markAsked()
+        requestReview()
+    }
+
+    /// The install already has progress, so it was updated rather than newly installed.
+    private var isExistingPlayer: Bool {
+        settings.hasSeenTutorial || leaderboard.totalRings > 0 || !leaderboard.entries.isEmpty
+    }
+
+    /// Once per update, on Home only: the newest release's What's New.
+    private func presentWhatsNewIfNeeded() {
+        guard session.state == .title, whatsNewRelease == nil, !showTutorial else { return }
+        let lastSeen = WhatsNewStore.shared.lastSeen
+        let release = WhatsNew.releaseToShow(
+            appVersion: WhatsNew.appVersion,
+            lastSeen: lastSeen,
+            isExistingPlayer: isExistingPlayer
+        )
+        guard let release else {
+            // Nothing to show: record this version so the next update compares against it.
+            WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+            return
+        }
+        withAnimation(.easeOut(duration: 0.22)) {
+            whatsNewRelease = release
+        }
+    }
+
+    /// From Settings: this build's What's New, any time.
+    private func showWhatsNew() {
+        guard let release = WhatsNew.release(for: WhatsNew.appVersion) else { return }
+        withAnimation(.easeOut(duration: 0.22)) {
+            whatsNewRelease = release
+        }
+    }
+
+    private func whatsNewOverlay(release: WhatsNew.Release) -> some View {
+        ZStack {
+            // Taps on the dimmed area do nothing: Continue is the only way out.
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .allowsHitTesting(true)
+
+            WhatsNewView(release: release) {
+                WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    whatsNewRelease = nil
+                }
+                presentWelcomeBackIfNeeded()
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 26)
+            .frame(maxWidth: 380)
+            .background { pausePanelBackground }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 40)
         }
     }
 
@@ -273,8 +384,27 @@ struct GameOverlayView: View {
 
             DailyGiftView(
                 offer: offer,
-                onClaim: { leaderboard.claimDailyBonus() },
+                gems: leaderboard.totalGems,
+                onClaim: { keepStreak in
+                    let claim = leaderboard.claimDailyBonus(keepStreak: keepStreak)
+                    if claim?.day == DailyStreak.length {
+                        ReviewPrompt.shared.noteHappyMoment()
+                    }
+                    return claim
+                },
+                onOpenForge: {
+                    // Back from the Forge, Home offers the choice again.
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        welcomeBackOffer = nil
+                    }
+                    forgeReturn = .root
+                    menuScreen = .forge
+                },
                 onClose: {
+                    if leaderboard.nextDailyClaim != nil {
+                        // Closed without choosing: offer it again later today, not right away.
+                        deferDailyGiftForToday()
+                    }
                     withAnimation(.easeOut(duration: 0.18)) {
                         welcomeBackOffer = nil
                     }
@@ -444,6 +574,19 @@ struct GameOverlayView: View {
         session.bottomInset > 0 ? settings.buttonsOnRight : settings.controlStyle == .slide
     }
 
+    /// 2× until it's unlocked in the Shop: an empty space of the same size, so Burst stays put.
+    @ViewBuilder
+    private var doubleSpeedSlot: some View {
+        if shop.ownsDoubleSpeed {
+            doubleSpeedButton
+        } else {
+            DoubleSpeedButton(mode: .off, onSingleTap: {}, onAuto: {})
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// Burst and 2×: bottom left (or right) over the playfield, or side by side at one end of the thumb strip.
     private var doubleSpeedControl: some View {
         VStack {
@@ -453,14 +596,14 @@ struct GameOverlayView: View {
                 if session.bottomInset > 0 {
                     HStack(spacing: 12) {
                         burstButton
-                        doubleSpeedButton
+                        doubleSpeedSlot
                     }
                     .padding(.horizontal, 18)
                     .padding(.bottom, (GameSession.thumbStripHeight - BurstButton.size) / 2)
                 } else {
                     VStack(spacing: 12) {
                         burstButton
-                        doubleSpeedButton
+                        doubleSpeedSlot
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 22)
@@ -868,11 +1011,81 @@ struct GameOverlayView: View {
             GameCenterCard {
                 session.openGameCenter()
             }
+
+            aboutCard
         }
         // Rows that come and go slide in instead of popping.
         .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
         .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
         .animation(.easeInOut(duration: 0.22), value: settings.musicEnabled)
+    }
+
+    /// Version, and What's New when this build has one.
+    private var aboutCard: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Version")
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.controlLabel)
+                Spacer()
+                Text(WhatsNew.appVersion)
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+
+            if WhatsNew.release(for: WhatsNew.appVersion) != nil {
+                aboutDivider
+                aboutLink("What's New", icon: "chevron.right") {
+                    showWhatsNew()
+                }
+            }
+
+            aboutDivider
+            aboutLink("Send Feedback", icon: "arrow.up.right") {
+                openURL(Self.supportURL)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background { GameCard() }
+    }
+
+    /// The support page from the App Store listing.
+    private static let supportURL = URL(string: "https://mujassir.com/staylow/support/")!
+
+    private var aboutDivider: some View {
+        Rectangle()
+            .fill(theme.divider)
+            .frame(height: 1)
+    }
+
+    private func aboutLink(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.controlLabel)
+                Spacer()
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Pause
@@ -1003,7 +1216,10 @@ struct GameOverlayView: View {
         }
         guard !reduceMotion else {
             withAnimation(.easeOut(duration: 0.25)) { gameOverStage = .buttons }
-            if isNewBest { Haptics.celebrate() }
+            if isNewBest {
+                Haptics.celebrate()
+                ReviewPrompt.shared.noteHappyMoment()
+            }
             return
         }
         let steps: [(GameOverStage, Int, Animation)] = [
@@ -1017,6 +1233,7 @@ struct GameOverlayView: View {
             withAnimation(animation) { gameOverStage = stage }
             if stage == .results, isNewBest {
                 Haptics.celebrate()
+                ReviewPrompt.shared.noteHappyMoment()
             }
         }
     }
