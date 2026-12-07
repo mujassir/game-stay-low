@@ -6,8 +6,13 @@ struct DailyGiftView: View {
 
     /// Claim on offer when the popup opened.
     let offer: DailyStreak.Claim
+    /// Gems the player has, for keeping a streak after missed days.
+    let gems: Int
     /// Grants the rings; returns what was actually claimed (nil if none was available).
-    let onClaim: () -> DailyStreak.Claim?
+    /// `keepStreak` pays gems to continue after missed days instead of starting over.
+    let onClaim: (_ keepStreak: Bool) -> DailyStreak.Claim?
+    /// Not enough gems to keep the streak: opens the Forge.
+    let onOpenForge: () -> Void
     let onClose: () -> Void
 
     @State private var claimed: DailyStreak.Claim?
@@ -15,11 +20,15 @@ struct DailyGiftView: View {
 
     private var shown: DailyStreak.Claim { claimed ?? offer }
 
+    /// Missed days and the choice still open.
+    private var choosing: Bool { claimed == nil && offer.isRecovery }
+    private var canKeepStreak: Bool { gems >= offer.recoveryGems }
+
     private var message: String {
         guard claimed != nil else {
-            return offer.usesGrace
-                ? "One missed day forgiven."
-                : "Your daily gift is ready."
+            guard offer.isRecovery else { return "Your daily gift is ready." }
+            let missed = offer.missedDays == 1 ? "a day" : "\(offer.missedDays) days"
+            return "You missed \(missed). Keep your streak for \(offer.recoveryGems) gems?"
         }
         let tomorrow = shown.isFinalDay ? 1 : shown.day + 1
         return "Come back tomorrow for \(DailyStreak.rings(forDay: tomorrow).formatted()) rings."
@@ -61,19 +70,63 @@ struct DailyGiftView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            MenuButton(title: claimed == nil ? "Claim" : "Continue", style: .primary) {
-                if claimed == nil {
-                    claim()
-                } else {
-                    Haptics.ui()
-                    onClose()
+            if choosing {
+                recoveryChoice
+            } else {
+                MenuButton(title: claimed == nil ? "Claim" : "Continue", style: .primary) {
+                    if claimed == nil {
+                        claim(keepStreak: false)
+                    } else {
+                        Haptics.ui()
+                        onClose()
+                    }
                 }
             }
         }
     }
 
-    private func claim() {
-        guard let result = onClaim() else {
+    /// Keep streak (gems) or Start over; closing keeps the offer for later today.
+    private var recoveryChoice: some View {
+        VStack(spacing: 12) {
+            MenuButton(title: "Keep streak · \(offer.recoveryGems) gems", style: .primary, isEnabled: canKeepStreak) {
+                claim(keepStreak: true)
+            }
+            if !canKeepStreak {
+                Button {
+                    Haptics.ui()
+                    onOpenForge()
+                } label: {
+                    HStack(spacing: 6) {
+                        GemStyle.Icon(size: 14)
+                        Text("You have \(gems). Get gems in the Forge")
+                            .underline()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.game.gem)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            MenuButton(title: "Start over") {
+                claim(keepStreak: false)
+            }
+            Button {
+                Haptics.ui()
+                onClose()
+            } label: {
+                Text("Decide later")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.dimText)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func claim(keepStreak: Bool) {
+        guard let result = onClaim(keepStreak) else {
             onClose()
             return
         }

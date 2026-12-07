@@ -56,6 +56,11 @@ final class CloudSync {
         return merged
     }
 
+    /// What iCloud holds for `key`, without changing it.
+    func stored<T: CloudMergeable>(_ type: T.Type, forKey key: String) -> T? {
+        store.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
     private func deliver(_ keys: [String]?) {
         let changed = keys ?? Array(handlers.keys)
         for key in changed {
