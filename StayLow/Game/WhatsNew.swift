@@ -44,11 +44,6 @@ enum WhatsNew {
                     symbol: "play.circle.fill",
                     title: "Power-Up Demos",
                     detail: "Tap a power-up in How to Play to watch it in action."
-                ),
-                Item(
-                    symbol: "sparkles",
-                    title: "What's New",
-                    detail: "See what changed after each update, any time in Settings."
                 )
             ]
         )
