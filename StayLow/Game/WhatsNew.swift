@@ -26,6 +26,26 @@ enum WhatsNew {
             headline: "New in Stay Low",
             items: [
                 Item(
+                    symbol: "trophy.fill",
+                    title: "New Leaderboards and Challenges",
+                    detail: "Seven new Game Center boards, from Highest Score to 60-Second Sprint, and challenges to play with friends."
+                ),
+                Item(
+                    symbol: "flame.fill",
+                    title: "Keep Your Streak",
+                    detail: "Missed a day? Spend 5 gems per missed day to keep your Welcome Back streak going."
+                ),
+                Item(
+                    symbol: "forward.fill",
+                    title: "2× Speed in the Shop",
+                    detail: "Unlock the 2× button for 5 gems from level 10. Already past level 10? It's yours free."
+                ),
+                Item(
+                    symbol: "play.circle.fill",
+                    title: "Power-Up Demos",
+                    detail: "Tap a power-up in How to Play to watch it in action."
+                ),
+                Item(
                     symbol: "sparkles",
                     title: "What's New",
                     detail: "See what changed after each update, any time in Settings."
