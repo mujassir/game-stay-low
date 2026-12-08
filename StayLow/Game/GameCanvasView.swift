@@ -25,8 +25,17 @@ struct GameCanvasView: View {
     }
 
     private func configuredScene(size: CGSize) -> GameScene {
-        if scene.size != size {
-            scene.size = size
+        // iPhone: the scene matches the view. iPad: a smaller scene drawn scaled up, sized so
+        // the playfield is `GameLayout.fieldHeight` game points tall (scale set by the overlay).
+        let worldScale = GameLayout.isPad ? session.worldScale : 1
+        let sceneSize = CGSize(width: size.width / worldScale, height: size.height / worldScale)
+        let scaleMode: SKSceneScaleMode = worldScale > 1 ? .fill : .resizeFill
+        if scene.scaleMode != scaleMode {
+            scene.scaleMode = scaleMode
+        }
+        scene.worldScale = worldScale
+        if scene.size != sceneSize {
+            scene.size = sceneSize
         }
         scene.session = session
         session.scene = scene

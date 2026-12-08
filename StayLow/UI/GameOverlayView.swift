@@ -98,17 +98,22 @@ struct GameOverlayView: View {
                 Spacer()
             }
             .padding(.horizontal, 16)
+            .modifier(HUDScale(scale: session.hudScale))
             .allowsHitTesting(false)
 
             if session.state == .play {
-                pauseAndBlastControls
-                doubleSpeedControl
+                Group {
+                    pauseAndBlastControls
+                    doubleSpeedControl
+                }
+                .modifier(HUDScale(scale: session.hudScale))
             } else if session.isInRun {
                 // Keep ring count visible while paused / countdown.
                 bankHeader
                     .padding(.top, 18)
                     .padding(.leading, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .modifier(HUDScale(scale: session.hudScale))
                     .allowsHitTesting(false)
             }
 
@@ -126,6 +131,7 @@ struct GameOverlayView: View {
 
                 if isHome {
                     homeBankHeader
+                        .scaleEffect(session.menuScale, anchor: .top)
                         .padding(.top, 12)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
@@ -134,8 +140,10 @@ struct GameOverlayView: View {
                 Group {
                     switch session.state {
                     case .title:
+                        // iPad: every menu page, buttons included, drawn larger.
                         mainMenu
                             .padding(.horizontal, 28)
+                            .modifier(MenuScale(scale: session.menuScale))
                     case .paused:
                         Group {
                             if suggestingControls {
@@ -148,17 +156,21 @@ struct GameOverlayView: View {
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
                     case .dead:
                         // A little above the middle, or centered on short screens.
                         ViewThatFits(in: .vertical) {
                             gameOverPanel.padding(.bottom, 80)
                             gameOverPanel
                         }
+                        // iPad: the panel and its buttons drawn larger.
+                        .modifier(MenuScale(scale: session.menuScale))
                     default:
                         EmptyView()
                     }
                 }
-                .frame(maxWidth: 420)
+                // Menus are drawn larger on iPad, so they get more room.
+                .frame(maxWidth: menuMaxWidth)
 
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
@@ -190,6 +202,7 @@ struct GameOverlayView: View {
                     onSkip: { finishTutorial(startGame: tutorialStartsGame) },
                     onBegin: { finishTutorial(startGame: tutorialStartsGame) }
                 )
+                    .modifier(MenuScale(scale: session.menuScale))
                     .transition(.opacity)
                     .zIndex(50)
             }
@@ -197,10 +210,9 @@ struct GameOverlayView: View {
         .background {
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { session.safeAreaBottom = geo.safeAreaInsets.bottom }
-                    .onChange(of: geo.safeAreaInsets.bottom) { _, bottom in
-                        session.safeAreaBottom = bottom
-                    }
+                    .onAppear { applyLayout(geo) }
+                    .onChange(of: Self.screenSize(geo)) { _, _ in applyLayout(geo) }
+                    .onChange(of: geo.safeAreaInsets.bottom) { _, _ in applyLayout(geo) }
             }
         }
         .onAppear {
@@ -343,6 +355,7 @@ struct GameOverlayView: View {
             .padding(.vertical, 26)
             .frame(maxWidth: 380)
             .background { pausePanelBackground }
+            .modifier(MenuScale(scale: session.menuScale))
             .padding(.horizontal, 24)
             .padding(.vertical, 40)
         }
@@ -414,8 +427,17 @@ struct GameOverlayView: View {
             .padding(.vertical, 30)
             .frame(maxWidth: 340)
             .background { pausePanelBackground }
+            .modifier(MenuScale(scale: session.menuScale))
             .padding(.horizontal, 28)
         }
+    }
+
+    /// Width of the menu column. iPad: the scaled column, and list pages (Settings,
+    /// Shop, Inventory and the like) use the full width. iPhone: 420 as before.
+    private var menuMaxWidth: CGFloat {
+        guard session.menuScale > 1 else { return 420 }
+        if session.state == .title, menuScreen != .root { return .infinity }
+        return 420 * session.menuScale
     }
 
     /// Main menu's first page.
@@ -506,6 +528,25 @@ struct GameOverlayView: View {
         .allowsHitTesting(false)
     }
 
+    /// The whole screen, safe areas included, as the game canvas sees it.
+    private static func screenSize(_ geo: GeometryProxy) -> CGSize {
+        let insets = geo.safeAreaInsets
+        return CGSize(
+            width: geo.size.width + insets.leading + insets.trailing,
+            height: geo.size.height + insets.top + insets.bottom
+        )
+    }
+
+    /// Safe area and iPad scales for the game canvas and the in-run HUD.
+    private func applyLayout(_ geo: GeometryProxy) {
+        let screen = Self.screenSize(geo)
+        let bottom = geo.safeAreaInsets.bottom
+        session.safeAreaBottom = bottom
+        session.hudScale = GameLayout.hudScale(for: screen)
+        session.menuScale = GameLayout.menuScale(for: screen)
+        session.worldScale = GameLayout.worldScale(for: screen, safeAreaBottom: bottom)
+    }
+
     /// The run being played has a thumb strip under the playfield.
     private var showsThumbStrip: Bool {
         session.bottomInset > 0 && session.state != .title
@@ -528,7 +569,8 @@ struct GameOverlayView: View {
                 }
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(game.softText.opacity(0.35))
-                .frame(height: GameSession.thumbStripHeight)
+                .scaleEffect(session.hudScale)
+                .frame(height: session.thumbStripHeightOnScreen)
             }
             .frame(height: session.bottomInset)
         }
@@ -599,7 +641,7 @@ struct GameOverlayView: View {
                         doubleSpeedSlot
                     }
                     .padding(.horizontal, 18)
-                    .padding(.bottom, (GameSession.thumbStripHeight - BurstButton.size) / 2)
+                    .padding(.bottom, max(0, (GameSession.thumbStripHeight - BurstButton.size) / 2))
                 } else {
                     VStack(spacing: 12) {
                         burstButton
@@ -701,6 +743,7 @@ struct GameOverlayView: View {
                     .font(.gameDisplay(18))
                     .foregroundStyle(game.text)
             }
+            .scaleEffect(session.hudScale)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: secondsLeft)
         }
     }
@@ -1410,12 +1453,73 @@ struct GameOverlayView: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 48)
+            .frame(height: 48 * session.hudScale)
             .animation(.easeInOut(duration: 0.2), value: session.dangerHot)
             Spacer()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+/// iPad: lays the in-run HUD out at iPhone size, then draws it scaled up to fill the screen,
+/// so it grows in proportion with the playfield. Does nothing at scale 1 (iPhone).
+private struct HUDScale: ViewModifier {
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        if scale == 1 {
+            content
+        } else {
+            GeometryReader { geo in
+                content
+                    .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+                    .scaleEffect(scale, anchor: .topLeading)
+            }
+        }
+    }
+}
+
+/// iPad: draws a block (home screen, Game Over panel) larger, buttons included. It is laid out
+/// at its normal size, then scaled, and takes up the scaled size, so taps reach all of it.
+/// Does nothing at scale 1 (iPhone).
+private struct MenuScale: ViewModifier {
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        if scale == 1 {
+            content
+        } else {
+            ScaledLayout(scale: scale) {
+                content.scaleEffect(scale)
+            }
+        }
+    }
+}
+
+/// Gives its one child the proposal divided by `scale` and reports the child's size times
+/// `scale`; the child, centered, draws itself scaled up to fill that space.
+private struct ScaledLayout: Layout {
+    let scale: CGFloat
+
+    private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { $0 / scale }, height: proposal.height.map { $0 / scale })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(inner(proposal))
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let size = child.sizeThatFits(inner(ProposedViewSize(bounds.size)))
+        child.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(size)
+        )
     }
 }
 

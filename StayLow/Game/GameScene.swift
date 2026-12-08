@@ -3,6 +3,8 @@ import UIKit
 
 final class GameScene: SKScene {
     weak var session: GameSession?
+    /// Screen points per game point: 1 on iPhone, larger on iPad (see `GameLayout`).
+    var worldScale: CGFloat = 1
 
     private enum Constants {
         static let barGap: CGFloat = 78
@@ -894,7 +896,8 @@ final class GameScene: SKScene {
         animTime = 0
         hideVirtualFloor(animated: false)
         // The playfield's size is fixed for the run; a new choice waits for the next one.
-        bottomInset = session?.bottomInset ?? 0
+        // The session's strip height is in screen points.
+        bottomInset = (session?.bottomInset ?? 0) / worldScale
         layoutChrome()
 
         let startY = playHeight - 110

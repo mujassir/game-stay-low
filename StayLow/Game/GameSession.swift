@@ -56,12 +56,20 @@ final class GameSession: ObservableObject {
     @Published private(set) var bottomInset: CGFloat = 0
     /// Bottom safe area of the screen; the strip covers it too.
     var safeAreaBottom: CGFloat = 0
-    /// Strip height above the safe area.
-    static let thumbStripHeight: CGFloat = 112
+    /// Strip height above the safe area, in game points (iPhone screen points).
+    static let thumbStripHeight: CGFloat = GameLayout.thumbStripHeight
+    /// Screen points per game point (ball, bars, saw): 1 on iPhone, larger on iPad (see `GameLayout`).
+    @Published var worldScale: CGFloat = 1
+    /// Screen points per HUD point (in-run HUD, buttons, thumb strip): 1 on iPhone.
+    @Published var hudScale: CGFloat = 1
+    /// Size of the home screen and the Game Over panel: 1 on iPhone, larger on iPad.
+    @Published var menuScale: CGFloat = 1
+    /// Strip height above the safe area, in screen points.
+    var thumbStripHeightOnScreen: CGFloat { Self.thumbStripHeight * hudScale }
 
-    /// Read by the scene as each run starts.
+    /// Read by the scene as each run starts. In screen points.
     var nextRunBottomInset: CGFloat {
-        AppSettings.shared.usesThumbStrip ? Self.thumbStripHeight + safeAreaBottom : 0
+        AppSettings.shared.usesThumbStrip ? thumbStripHeightOnScreen + safeAreaBottom : 0
     }
 
     var blastReady: Bool { blastCharge >= blastCapacity }
@@ -119,8 +127,9 @@ final class GameSession: ObservableObject {
         scene?.beginSlide()
     }
 
+    /// `dx` is in screen points.
     func slide(by dx: CGFloat) {
-        scene?.slide(by: dx)
+        scene?.slide(by: dx / worldScale)
     }
 
     func openGameCenter() {

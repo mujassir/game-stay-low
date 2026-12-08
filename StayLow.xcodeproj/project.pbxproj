@@ -14,6 +14,7 @@
 		1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDD55017B2389BE1FF935BB /* Challenges.swift */; };
 		1386EBE2C49EE5002E4F0395 /* sfx_death.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 583709D4E2E18E56E6450D95 /* sfx_death.m4a */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
+		22DC5710095B1D672D8D1FE2 /* GameLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA032D38C6D6E1ADC17390B /* GameLayout.swift */; };
 		2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72758748872AC1F11282C199 /* AppSettings.swift */; };
 		2520BBA66FE41DB811F0314D /* TutorialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A4C0AD14E39B21BED4B357 /* TutorialView.swift */; };
 		266BB18CC058124304025917 /* sfx_pickup.m4a in Resources */ = {isa = PBXBuildFile; fileRef = F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */; };
@@ -94,6 +95,7 @@
 		4B1EF0F664FFE7C43D841084 /* ShopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopView.swift; sourceTree = "<group>"; };
 		4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowdownStyle.swift; sourceTree = "<group>"; };
 		583709D4E2E18E56E6450D95 /* sfx_death.m4a */ = {isa = PBXFileReference; path = sfx_death.m4a; sourceTree = "<group>"; };
+		5BA032D38C6D6E1ADC17390B /* GameLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLayout.swift; sourceTree = "<group>"; };
 		5D6FBEA9966E5B2082FAF3F4 /* LookEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookEffects.swift; sourceTree = "<group>"; };
 		624A182CCAE301A56363802C /* sfx_burst.m4a */ = {isa = PBXFileReference; path = sfx_burst.m4a; sourceTree = "<group>"; };
 		64952342BD827875CCEDD692 /* RunStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStats.swift; sourceTree = "<group>"; };
@@ -190,6 +192,7 @@
 				D8894D2948A0D8651AC59CA9 /* CloudSync.swift */,
 				7F5705716AF50494FE8D6134 /* DailyStreak.swift */,
 				8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */,
+				5BA032D38C6D6E1ADC17390B /* GameLayout.swift */,
 				A3D17E7B4D0007D27591594F /* GameScene.swift */,
 				33CC4359A8D79B99A7C66E7B /* GameSession.swift */,
 				0FE9A7C6518177542E8B88EB /* GameState.swift */,
@@ -400,6 +403,7 @@
 				0045C2F5F1E9EA87FFBA4938 /* GameCenterCard.swift in Sources */,
 				7E5B208B930256EEF3F1264C /* GameCenterIDs.swift in Sources */,
 				63BE38EFCAABBACE727496C6 /* GameCenterManager.swift in Sources */,
+				22DC5710095B1D672D8D1FE2 /* GameLayout.swift in Sources */,
 				FB8B259D51C1CC17242FEDE4 /* GameOverlayView.swift in Sources */,
 				93D859389553D459A8D8D30B /* GameScene.swift in Sources */,
 				FD15B0AC19DCF20043049984 /* GameSession.swift in Sources */,
@@ -462,6 +466,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -490,6 +495,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -535,7 +541,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -553,7 +559,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -561,7 +567,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -618,7 +624,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -642,7 +648,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -651,7 +657,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
