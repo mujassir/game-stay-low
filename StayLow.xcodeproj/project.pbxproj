@@ -31,6 +31,7 @@
 		63BE38EFCAABBACE727496C6 /* GameCenterManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCD7D9136ECDB0FC2538ECF /* GameCenterManager.swift */; };
 		65E1C087038022B4C86A2164 /* RingEconomy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A17FD90F6338B660F344707 /* RingEconomy.swift */; };
 		66629785DE97E59D9E542B93 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 86F1F92AACBE0A00974FF9F7 /* PrivacyInfo.xcprivacy */; };
+		66C014DB6F96EC1B22EA2FDA /* PlaygroundBankTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */; };
 		6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */; };
 		71F4CF4AA9E935DB2A8111EC /* ShopStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F403D4FB5A532E171F1C6D7C /* ShopStore.swift */; };
 		72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */; };
@@ -136,6 +137,7 @@
 		B0737A485DAE84B6B8F3F9C9 /* StayLow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StayLow.entitlements; sourceTree = "<group>"; };
 		B22C6289C0636583AAD52E57 /* SawStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SawStyle.swift; sourceTree = "<group>"; };
 		C110A36E5B72CF4FEA0800E6 /* NewPlayerHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewPlayerHelp.swift; sourceTree = "<group>"; };
+		CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaygroundBankTests.swift; sourceTree = "<group>"; };
 		CE1261ADBC623618236A7CEB /* NewPlayerHelpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewPlayerHelpTests.swift; sourceTree = "<group>"; };
 		CFBCA8BFD527DE2D82517DD5 /* ReviewPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPrompt.swift; sourceTree = "<group>"; };
 		D0B518805E19DB529C36B996 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
@@ -234,6 +236,7 @@
 			isa = PBXGroup;
 			children = (
 				CE1261ADBC623618236A7CEB /* NewPlayerHelpTests.swift */,
+				CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */,
 				F47919F1FB349594A49989F7 /* RunStatsTests.swift */,
 				A6B0CB65D701F3CD66F50C25 /* UpdateCheckerTests.swift */,
 			);
@@ -394,6 +397,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				41EC2F2B0AF51CDF1F6E6F9B /* NewPlayerHelpTests.swift in Sources */,
+				66C014DB6F96EC1B22EA2FDA /* PlaygroundBankTests.swift in Sources */,
 				CF39E9ED4446185EFE9A3037 /* RunStatsTests.swift in Sources */,
 				0FD69AD993E3CBFCD8ABAF11 /* UpdateCheckerTests.swift in Sources */,
 			);
@@ -579,7 +583,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -668,7 +672,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

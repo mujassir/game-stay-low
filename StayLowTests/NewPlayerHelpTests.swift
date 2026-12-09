@@ -47,3 +47,14 @@ final class NewPlayerHelpTests: XCTestCase {
         XCTAssertEqual(PlaygroundOptions.load(defaults), options)
     }
 }
+
+final class PracticeOptionsTests: XCTestCase {
+    func testOptionsSavedBeforeAutoBurstStillLoad() throws {
+        let old = #"{"startLevel":10,"manyRings":true,"gemsOften":false,"magnetOften":true,"slowdownOften":false,"burstAlwaysFull":true}"#
+        let options = try JSONDecoder().decode(PlaygroundOptions.self, from: Data(old.utf8))
+        XCTAssertEqual(options.startLevel, 10)
+        XCTAssertTrue(options.manyRings)
+        XCTAssertTrue(options.burstAlwaysFull)
+        XCTAssertFalse(options.autoBurst)
+    }
+}

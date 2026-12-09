@@ -14,6 +14,38 @@ struct PlaygroundOptions: Codable, Equatable {
     var magnetOften = false
     var slowdownOften = false
     var burstAlwaysFull = false
+    /// A full Burst fires by itself instead of a death. Free; Shop saves are never used.
+    var autoBurst = false
+
+    init(
+        startLevel: Int = 1,
+        manyRings: Bool = false,
+        gemsOften: Bool = false,
+        magnetOften: Bool = false,
+        slowdownOften: Bool = false,
+        burstAlwaysFull: Bool = false,
+        autoBurst: Bool = false
+    ) {
+        self.startLevel = startLevel
+        self.manyRings = manyRings
+        self.gemsOften = gemsOften
+        self.magnetOften = magnetOften
+        self.slowdownOften = slowdownOften
+        self.burstAlwaysFull = burstAlwaysFull
+        self.autoBurst = autoBurst
+    }
+
+    /// Choices saved before an option existed keep their values; the new one starts off.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        startLevel = try c.decodeIfPresent(Int.self, forKey: .startLevel) ?? 1
+        manyRings = try c.decodeIfPresent(Bool.self, forKey: .manyRings) ?? false
+        gemsOften = try c.decodeIfPresent(Bool.self, forKey: .gemsOften) ?? false
+        magnetOften = try c.decodeIfPresent(Bool.self, forKey: .magnetOften) ?? false
+        slowdownOften = try c.decodeIfPresent(Bool.self, forKey: .slowdownOften) ?? false
+        burstAlwaysFull = try c.decodeIfPresent(Bool.self, forKey: .burstAlwaysFull) ?? false
+        autoBurst = try c.decodeIfPresent(Bool.self, forKey: .autoBurst) ?? false
+    }
 
     private static let key = "playground.options.v1"
 

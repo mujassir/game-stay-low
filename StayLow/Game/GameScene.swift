@@ -127,6 +127,8 @@ final class GameScene: SKScene {
     private var isPlayground: Bool { playground != nil }
     /// Playground: deaths so far this practice.
     private var playgroundDeaths = 0
+    /// Playground: gems picked up this practice, shown in the HUD but never banked.
+    private var playgroundGems = 0
     /// After a few quick deaths in a row: this Game Over offers a free resume and a tip.
     private var freeResumeOffered = false
     private var helpTip: NewPlayerHelp.Tip?
@@ -761,6 +763,7 @@ final class GameScene: SKScene {
         Haptics.start()
         playground = options
         playgroundDeaths = 0
+        playgroundGems = 0
         resetGame()
         // Fresh runs start immediately — no countdown delay.
         moveInput = .none
@@ -1416,16 +1419,9 @@ final class GameScene: SKScene {
         let node = bars[index].gemNode
         bars[index].hasGem = false
         bars[index].gemNode = nil
-        pendingPlay.gems += 1
         SoundManager.shared.playPickup()
         Haptics.start()
-        // Playground shows the pickup but banks nothing.
-        if !isPlayground {
-            let found = ShopStore.shared.isActive(.gems) ? 2 : 1
-            Task { @MainActor in
-                LocalLeaderboard.shared.recordGems(found)
-            }
-        }
+        noteGemPickup()
 
         guard let node else { return }
         let pop = SKAction.group([
@@ -1433,6 +1429,19 @@ final class GameScene: SKScene {
             SKAction.fadeOut(withDuration: 0.20)
         ])
         node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+    }
+
+    /// Counts a gem: banked at once in a run, only shown in Playground.
+    private func noteGemPickup() {
+        pendingPlay.gems += 1
+        if isPlayground {
+            playgroundGems += 1
+        } else {
+            let found = ShopStore.shared.isActive(.gems) ? 2 : 1
+            Task { @MainActor in
+                LocalLeaderboard.shared.recordGems(found)
+            }
+        }
     }
 
     /// `autoNote` is set when Auto Burst fired it instead of a death.
@@ -2019,6 +2028,11 @@ final class GameScene: SKScene {
             activateBlast(autoNote: autoBurstNote(source))
             return
         }
+        // Practice: its own Auto Burst, free and unlimited.
+        if playground?.autoBurst == true, blastCharge >= blastCapacity {
+            activateBlast(autoNote: "Practice")
+            return
+        }
         diedAtBottom = atBottom
         gameState = .dead
         deadTimer = 0
@@ -2115,6 +2129,8 @@ final class GameScene: SKScene {
     }
 
     private func bankUnbankedRings() {
+        // Playground never banks.
+        guard !isPlayground else { return }
         let delta = ringsEarned - ringsBanked
         guard delta > 0 else { return }
         ringsBanked = ringsEarned
@@ -2176,6 +2192,8 @@ final class GameScene: SKScene {
         let publishedCountdown = countdownRemaining
         let publishedPlayground = isPlayground
         let publishedDeaths = playgroundDeaths
+        let publishedGems = playgroundGems
+        let publishedAutoBurst = playground?.autoBurst == true
         let publishedFreeResume = gameState == .dead && freeResumeOffered
         let publishedTip = gameState == .dead ? helpTip?.text : nil
         let publishedCanContinue = gameState == .dead
@@ -2202,6 +2220,8 @@ final class GameScene: SKScene {
             session.freeResume = publishedFreeResume
             session.isPlayground = publishedPlayground
             session.playgroundDeaths = publishedDeaths
+            session.playgroundGems = publishedGems
+            session.practiceAutoBurst = publishedAutoBurst
             session.helpTip = publishedTip
             session.dangerHot = danger
             session.showControlsHint = hint
@@ -2251,3 +2271,15 @@ final class GameScene: SKScene {
     // Menus are handled in SwiftUI — SpriteKit ignores taps outside play.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
 }
+
+#if DEBUG
+/// Test hooks: the same pickup and death paths play uses, without steering the ball.
+extension GameScene {
+    func debugPickUpRing() { awardRingPickup(playHaptic: false) }
+    func debugPickUpGem() { noteGemPickup() }
+    func debugDie(atBottom: Bool = false) { kill(atBottom: atBottom) }
+    var debugRunRings: Int { ringsEarned }
+    var debugPlaygroundGems: Int { playgroundGems }
+    var debugState: GameState { gameState }
+}
+#endif

@@ -22,6 +22,32 @@ enum WhatsNew {
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
         Release(
+            version: "1.3.2",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "figure.play",
+                    title: "Practice",
+                    detail: "Play with no score. Pick a start level, add more rings, gems, magnets or slowdowns, and continue as often as you like."
+                ),
+                Item(
+                    symbol: "hand.thumbsup.fill",
+                    title: "A Gentler Start",
+                    detail: "Your first runs start slower. After a few quick falls, you get a tip and a free resume."
+                ),
+                Item(
+                    symbol: "ipad",
+                    title: "Made for iPad",
+                    detail: "Stay Low now fills the iPad screen, with larger menus and buttons."
+                ),
+                Item(
+                    symbol: "arrow.clockwise",
+                    title: "Check for Update",
+                    detail: "See your version in Settings and check the App Store for a newer one."
+                )
+            ]
+        ),
+        Release(
             version: "1.3.0",
             headline: "New in Stay Low",
             items: [

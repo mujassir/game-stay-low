@@ -603,7 +603,19 @@ struct GameOverlayView: View {
         .overlay(alignment: .topTrailing) {
             // Auto Burst saves ready this run, or ∞ with the unlimited pass.
             // Playground never spends them, so it doesn't show them.
-            if shop.autoBurstArmed, !session.isPlayground {
+            if session.isPlayground {
+                if session.practiceAutoBurst {
+                    Text("∞")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .foregroundStyle(game.onAccent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(game.gold))
+                        .offset(x: 8, y: -4)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Auto Burst on")
+                }
+            } else if shop.autoBurstArmed {
                 Text(shop.autoBurstBadge)
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .monospacedDigit()
@@ -696,16 +708,18 @@ struct GameOverlayView: View {
         .accessibilityLabel("Rings \(session.rings)")
     }
 
+    /// The gem bank; in Playground, gems picked up this practice, from 0.
     private var gemHeader: some View {
-        HStack(spacing: 5) {
+        let gems = session.isPlayground ? session.playgroundGems : leaderboard.totalGems
+        return HStack(spacing: 5) {
             GemStyle.Icon(size: 14)
-            Text("\(leaderboard.totalGems)")
+            Text("\(gems)")
                 .font(.gameLabel(15))
                 .monospacedDigit()
                 .foregroundStyle(game.gem)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Gems \(leaderboard.totalGems)")
+        .accessibilityLabel("Gems \(gems)")
     }
 
     /// Top-left counts: the gem bank, then this run's rings.
@@ -722,7 +736,7 @@ struct GameOverlayView: View {
     }
 
     private var scoreHeader: some View {
-        Text(session.isInRun ? (session.isPlayground ? "Playground" : session.score.formatted()) : "")
+        Text(session.isInRun ? (session.isPlayground ? "Practice" : session.score.formatted()) : "")
             .font(.gameLabel(session.isPlayground ? 14 : 20))
             .monospacedDigit()
             .lineLimit(1)
@@ -732,7 +746,7 @@ struct GameOverlayView: View {
             .padding(.trailing, 4)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .opacity(session.isInRun ? 1 : 0)
-            .accessibilityLabel("Score \(session.score)")
+            .accessibilityLabel(session.isPlayground ? "Practice" : "Score \(session.score)")
     }
 
     private var countdownOverlay: some View {
@@ -860,7 +874,7 @@ struct GameOverlayView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(game.sky)
                         .accessibilityHidden(true)
-                    Text("Playground")
+                    Text("Practice")
                         .font(.gameDisplay(15))
                         .textCase(.uppercase)
                         .foregroundStyle(game.text)
@@ -1562,7 +1576,7 @@ struct GameOverlayView: View {
                 session.requestMenu()
             } label: {
                 HStack(spacing: 6) {
-                    Text("Practice in Playground")
+                    Text("Go to Practice")
                         .font(.gameLabel(14))
                         .textCase(.uppercase)
                     Image(systemName: "arrow.right")
@@ -1581,7 +1595,7 @@ struct GameOverlayView: View {
     /// Death in Playground: no Game Over, just a free Continue or End Practice.
     private var playgroundDeathPanel: some View {
         VStack(spacing: 20) {
-            GameTitle(text: "Playground", size: 32)
+            GameTitle(text: "Practice", size: 32)
 
             HStack(spacing: 8) {
                 timeTile
@@ -1603,11 +1617,11 @@ struct GameOverlayView: View {
     /// Setup: pick what shows up more often, then play. Nothing counts or banks.
     private var playgroundMenu: some View {
         VStack(spacing: 18) {
-            menuTitle("Playground")
+            menuTitle("Practice")
 
             ScrollView {
                 VStack(spacing: 16) {
-                    Text("Practice with no score. Rings and gems aren’t banked, and you can always continue.")
+                    Text("No score. Rings and gems aren’t banked, and you can always continue.")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(game.softText)
                         .multilineTextAlignment(.center)
@@ -1626,6 +1640,7 @@ struct GameOverlayView: View {
                         SettingsToggleRow(title: "Magnet often", isOn: $playgroundOptions.magnetOften)
                         SettingsToggleRow(title: "Slowdown often", isOn: $playgroundOptions.slowdownOften)
                         SettingsToggleRow(title: "Burst always full", isOn: $playgroundOptions.burstAlwaysFull)
+                        SettingsToggleRow(title: "Auto Burst", isOn: $playgroundOptions.autoBurst)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -1638,7 +1653,7 @@ struct GameOverlayView: View {
             .frame(maxHeight: .infinity, alignment: .top)
 
             VStack(spacing: 12) {
-                MenuButton(title: "Play", style: .primary) {
+                MenuButton(title: "Start", style: .primary) {
                     Haptics.ui()
                     session.requestPlayground(playgroundOptions)
                 }

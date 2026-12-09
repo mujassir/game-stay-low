@@ -52,6 +52,10 @@ final class GameSession: ObservableObject {
     @Published var isPlayground = false
     /// Playground: deaths so far this practice.
     @Published var playgroundDeaths = 0
+    /// Playground: gems picked up this practice; never banked.
+    @Published var playgroundGems = 0
+    /// Practice with Auto Burst on: shows the ∞ badge on Burst.
+    @Published var practiceAutoBurst = false
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
