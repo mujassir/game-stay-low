@@ -10,6 +10,7 @@ private enum MenuScreen: Equatable {
     case forge
     case shop
     case inventory
+    case playground
 }
 
 struct GameOverlayView: View {
@@ -40,6 +41,8 @@ struct GameOverlayView: View {
     @State private var dailyGiftDeferredUntil: Date?
     /// Release shown in the What's New panel; nil hides it.
     @State private var whatsNewRelease: WhatsNew.Release?
+    /// Playground setup choices; saved when practice starts.
+    @State private var playgroundOptions = PlaygroundOptions.load()
     @State private var showTutorial = false
     @State private var tutorialStartsGame = false
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
@@ -158,6 +161,16 @@ struct GameOverlayView: View {
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
                             .modifier(MenuScale(scale: session.menuScale))
+                    case .dead where session.isPlayground:
+                        playgroundDeathPanel
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 28)
+                            .frame(maxWidth: .infinity)
+                            .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            // After the ball falls, like Game Over.
+                            .opacity(gameOverShows(.panel) ? 1 : 0)
+                            .allowsHitTesting(gameOverShows(.panel))
                     case .dead:
                         // A little above the middle, or centered on short screens.
                         ViewThatFits(in: .vertical) {
@@ -242,7 +255,7 @@ struct GameOverlayView: View {
             }
         }
         .onChange(of: session.state) { oldState, newState in
-            if oldState == .dead {
+            if oldState == .dead, !session.isPlayground {
                 ReviewPrompt.shared.noteRunEnded()
             }
             ThumbDetector.shared.reset()
@@ -589,7 +602,8 @@ struct GameOverlayView: View {
         }
         .overlay(alignment: .topTrailing) {
             // Auto Burst saves ready this run, or ∞ with the unlimited pass.
-            if shop.autoBurstArmed {
+            // Playground never spends them, so it doesn't show them.
+            if shop.autoBurstArmed, !session.isPlayground {
                 Text(shop.autoBurstBadge)
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .monospacedDigit()
@@ -708,8 +722,8 @@ struct GameOverlayView: View {
     }
 
     private var scoreHeader: some View {
-        Text(session.isInRun ? session.score.formatted() : "")
-            .font(.gameLabel(20))
+        Text(session.isInRun ? (session.isPlayground ? "Playground" : session.score.formatted()) : "")
+            .font(.gameLabel(session.isPlayground ? 14 : 20))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -784,6 +798,8 @@ struct GameOverlayView: View {
             } onBack: {
                 menuScreen = .root
             }
+        case .playground:
+            playgroundMenu
         }
     }
 
@@ -833,6 +849,26 @@ struct GameOverlayView: View {
                 .frame(maxWidth: .infinity, minHeight: 72)
             }
             .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
+
+            Button {
+                Haptics.ui()
+                playgroundOptions = PlaygroundOptions.load()
+                menuScreen = .playground
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "figure.play")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(game.sky)
+                        .accessibilityHidden(true)
+                    Text("Playground")
+                        .font(.gameDisplay(15))
+                        .textCase(.uppercase)
+                        .foregroundStyle(game.text)
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+            }
+            .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 5))
+            .accessibilityHint("Practice with no score")
 
             HStack(spacing: 12) {
                 GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
@@ -1241,7 +1277,11 @@ struct GameOverlayView: View {
             HStack(spacing: 8) {
                 statTile("Level", session.level, game.sky)
                 statTile("Rings", session.rings, game.gold)
-                statTile("Score", session.score, game.text)
+                if session.isPlayground {
+                    timeTile
+                } else {
+                    statTile("Score", session.score, game.text)
+                }
             }
             .padding(.bottom, 4)
 
@@ -1254,13 +1294,48 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     session.requestResume()
                 }
-                MenuButton(title: "Main Menu") {
-                    Haptics.ui()
-                    menuScreen = .root
-                    session.requestMenu()
+                if session.isPlayground {
+                    MenuButton(title: "End Practice") {
+                        endPractice()
+                    }
+                } else {
+                    MenuButton(title: "Main Menu") {
+                        Haptics.ui()
+                        menuScreen = .root
+                        session.requestMenu()
+                    }
                 }
             }
         }
+    }
+
+    /// Playground: back to its setup screen, to change options or start again.
+    private func endPractice() {
+        Haptics.ui()
+        playgroundOptions = PlaygroundOptions.load()
+        menuScreen = .playground
+        session.requestMenu()
+    }
+
+    /// Time played this run, as m:ss.
+    private var timeTile: some View {
+        let seconds = Int(session.elapsed)
+        return VStack(spacing: 4) {
+            Text("Time")
+                .font(.gameLabel(12))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+            Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                .font(.system(size: 24, weight: .black))
+                .monospacedDigit()
+                .foregroundStyle(game.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 68)
+        .background { GameCard(radius: 14) }
+        .accessibilityElement(children: .combine)
     }
 
     /// Controls and, with Slide, Slide area. Shared by Settings and the pause screen.
@@ -1363,6 +1438,7 @@ struct GameOverlayView: View {
 
     /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
     private var isNewBest: Bool {
+        guard !session.isPlayground else { return false }
         let best = leaderboard.bestScore
         return best > 0 && session.finalScore > best
     }
@@ -1446,18 +1522,133 @@ struct GameOverlayView: View {
                 }
                 .modifier(PopIn(shown: gameOverShows(.buttons), order: 1))
 
-                ResumeButton(
-                    price: session.resumePrice,
-                    balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
-                    isEnabled: session.canContinueFromDeath
-                ) {
-                    Haptics.ui()
-                    session.requestContinueFromDeath()
+                if session.freeResume {
+                    quickDeathHelp
+                        .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
+                } else {
+                    ResumeButton(
+                        price: session.resumePrice,
+                        balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
+                        isEnabled: session.canContinueFromDeath
+                    ) {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                    .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
                 }
-                .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
+    }
+
+    /// After a few quick deaths in a row (#32): a tip, one free resume, and Playground to practise.
+    private var quickDeathHelp: some View {
+        VStack(spacing: 10) {
+            if let tip = session.helpTip {
+                Text(tip)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(game.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            MenuButton(title: "Resume · Free", style: .primary) {
+                Haptics.ui()
+                session.requestContinueFromDeath()
+            }
+            Button {
+                Haptics.ui()
+                playgroundOptions = PlaygroundOptions.load()
+                menuScreen = .playground
+                session.requestMenu()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Practice in Playground")
+                        .font(.gameLabel(14))
+                        .textCase(.uppercase)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundStyle(game.sky)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Playground
+
+    /// Death in Playground: no Game Over, just a free Continue or End Practice.
+    private var playgroundDeathPanel: some View {
+        VStack(spacing: 20) {
+            GameTitle(text: "Playground", size: 32)
+
+            HStack(spacing: 8) {
+                timeTile
+                statTile("Deaths", session.playgroundDeaths, game.flame)
+            }
+
+            VStack(spacing: 12) {
+                MenuButton(title: "Continue", style: .primary) {
+                    Haptics.ui()
+                    session.requestContinueFromDeath()
+                }
+                MenuButton(title: "End Practice") {
+                    endPractice()
+                }
+            }
+        }
+    }
+
+    /// Setup: pick what shows up more often, then play. Nothing counts or banks.
+    private var playgroundMenu: some View {
+        VStack(spacing: 18) {
+            menuTitle("Playground")
+
+            ScrollView {
+                VStack(spacing: 16) {
+                    Text("Practice with no score. Rings and gems aren’t banked, and you can always continue.")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(game.softText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(spacing: 6) {
+                        SettingsChoiceRow(
+                            title: "Start level",
+                            choices: PlaygroundOptions.startLevels,
+                            label: { "\($0)" },
+                            selection: $playgroundOptions.startLevel,
+                            chipHeight: 40
+                        )
+                        SettingsToggleRow(title: "Many rings", isOn: $playgroundOptions.manyRings)
+                        SettingsToggleRow(title: "Gems often", isOn: $playgroundOptions.gemsOften)
+                        SettingsToggleRow(title: "Magnet often", isOn: $playgroundOptions.magnetOften)
+                        SettingsToggleRow(title: "Slowdown often", isOn: $playgroundOptions.slowdownOften)
+                        SettingsToggleRow(title: "Burst always full", isOn: $playgroundOptions.burstAlwaysFull)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background { GameCard() }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            VStack(spacing: 12) {
+                MenuButton(title: "Play", style: .primary) {
+                    Haptics.ui()
+                    session.requestPlayground(playgroundOptions)
+                }
+                MenuButton(title: "Back") {
+                    Haptics.ui()
+                    menuScreen = .root
+                }
+            }
+        }
+        .padding(.vertical, 16)
     }
 
     // MARK: - Shared chrome

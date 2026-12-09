@@ -117,8 +117,19 @@ final class GameScene: SKScene {
     private var doubleSpeedMode: DoubleSpeedMode = .off
 
     private var level: Int {
-        barsCleared / Constants.barsPerLevel + 1
+        (barsCleared + levelBonusBars) / Constants.barsPerLevel + 1
     }
+    /// Gentle first runs (#32): bars rise slower and level 2 comes sooner.
+    private var gentleRun = false
+    private var levelBonusBars: Int { gentleRun ? NewPlayerHelp.gentleLevelBonusBars : 0 }
+    /// Set for a Playground run (#19): no score kept, nothing banked or recorded, free continues.
+    private var playground: PlaygroundOptions?
+    private var isPlayground: Bool { playground != nil }
+    /// Playground: deaths so far this practice.
+    private var playgroundDeaths = 0
+    /// After a few quick deaths in a row: this Game Over offers a free resume and a tip.
+    private var freeResumeOffered = false
+    private var helpTip: NewPlayerHelp.Tip?
     private var riseSpeed: CGFloat = 70
     /// 2× effect applies only while armed and the ball is in the lower 75%.
     private var doubleSpeedActive: Bool {
@@ -369,7 +380,8 @@ final class GameScene: SKScene {
 
     private func shouldSpawnGem() -> Bool {
         guard !bars.contains(where: { $0.hasGem }) else { return false }
-        return CGFloat.random(in: 0...1) < Constants.gemSpawnChance
+        let chance = playground?.gemsOften == true ? PlaygroundOptions.oftenChance : Constants.gemSpawnChance
+        return CGFloat.random(in: 0...1) < chance
     }
 
     private var magnetPickupOnScreen: Bool {
@@ -381,18 +393,20 @@ final class GameScene: SKScene {
     }
 
     private func shouldSpawnMagnet() -> Bool {
-        guard level >= Constants.magnetMinLevel else { return false }
+        let often = playground?.magnetOften == true
+        guard often || level >= Constants.magnetMinLevel else { return false }
         guard magnetRemaining <= 0 else { return false }
         guard !magnetPickupOnScreen else { return false }
-        return CGFloat.random(in: 0...1) < Constants.magnetSpawnChance
+        return CGFloat.random(in: 0...1) < (often ? PlaygroundOptions.oftenChance : Constants.magnetSpawnChance)
     }
 
     private func shouldSpawnSlowdown() -> Bool {
-        guard level >= Constants.slowdownMinLevel else { return false }
+        let often = playground?.slowdownOften == true
+        guard often || level >= Constants.slowdownMinLevel else { return false }
         guard slowdownRemaining <= 0 else { return false }
         guard !slowdownPickupOnScreen else { return false }
-        guard slowdownSpawnWait <= 0 else { return false }
-        return CGFloat.random(in: 0...1) < Constants.slowdownSpawnChance
+        guard often || slowdownSpawnWait <= 0 else { return false }
+        return CGFloat.random(in: 0...1) < (often ? PlaygroundOptions.oftenChance : Constants.slowdownSpawnChance)
     }
 
     private func makeBarNode(width: CGFloat) -> (SKShapeNode, SKShapeNode) {
@@ -421,6 +435,9 @@ final class GameScene: SKScene {
 
     /// 0–4 rings; most bars carry several.
     private func rollRingCount(forWidth w: CGFloat) -> Int {
+        if playground?.manyRings == true {
+            return w >= 120 ? Constants.maxRingsPerBar : 3
+        }
         let roll = CGFloat.random(in: 0...1)
         if roll < 0.10 { return 0 }
         if roll < 0.32 { return 1 }
@@ -703,6 +720,11 @@ final class GameScene: SKScene {
         ringsBanked = 0
         bonusRings = 0
         headStartSpeed = 0
+        gentleRun = false
+        freeResumeOffered = false
+        helpTip = nil
+        playground = nil
+        playgroundDeaths = 0
         blastCharge = 0
         blastUses = 0
         skipStreak = 0
@@ -734,21 +756,30 @@ final class GameScene: SKScene {
         publishSession()
     }
 
-    func startPlay() {
+    func startPlay(playground options: PlaygroundOptions? = nil) {
         finalizeRunIfNeeded()
         Haptics.start()
+        playground = options
+        playgroundDeaths = 0
         resetGame()
         // Fresh runs start immediately — no countdown delay.
         moveInput = .none
         countdownRemaining = 0
         gameState = .play
         lastUpdateTime = 0
-        pendingPlay.rounds += 1
+        if !isPlayground {
+            pendingPlay.rounds += 1
+        }
         publishSession()
     }
 
     /// Sends play since the last call to the challenges.
     private func flushPlay() {
+        // Playground counts toward nothing: no missions, rounds or play time.
+        guard !isPlayground else {
+            pendingPlay = PlayDelta()
+            return
+        }
         guard pendingPlay.seconds > 0 || pendingPlay.rounds > 0 else { return }
         pendingPlay.score = score
         pendingPlay.level = level
@@ -766,8 +797,10 @@ final class GameScene: SKScene {
         gameState = .paused
         flushPlay()
         // The app may be closed while paused: keep the run's rings and result.
-        bankUnbankedRings()
-        saveRunResult()
+        if !isPlayground {
+            bankUnbankedRings()
+            saveRunResult()
+        }
         Haptics.ui()
         publishSession()
     }
@@ -780,7 +813,7 @@ final class GameScene: SKScene {
 
     func returnToTitle() {
         // Quitting mid-run (Pause → Main Menu) records the run like a game over does.
-        if gameState == .paused || gameState == .play || gameState == .countdown {
+        if !isPlayground, gameState == .paused || gameState == .play || gameState == .countdown {
             runNeedsFinalize = true
         }
         finalizeRunIfNeeded()
@@ -794,10 +827,16 @@ final class GameScene: SKScene {
     @discardableResult
     func resumeAfterDeath() -> Bool {
         guard gameState == .dead else { return false }
-        let price = resumePrice
-        guard LocalLeaderboard.shared.payResume(price) else { return false }
-        // A new tier starts at its own base price.
-        resumesUsed = resumePrice.tier == price.tier ? resumesUsed + 1 : 0
+        if isPlayground || freeResumeOffered {
+            // The quick-deaths help: free, and it doesn't raise the next price.
+            freeResumeOffered = false
+            helpTip = nil
+        } else {
+            let price = resumePrice
+            guard LocalLeaderboard.shared.payResume(price) else { return false }
+            // A new tier starts at its own base price.
+            resumesUsed = resumePrice.tier == price.tier ? resumesUsed + 1 : 0
+        }
 
         Haptics.start()
         placeBallAfterContinue()
@@ -878,6 +917,9 @@ final class GameScene: SKScene {
         ringsBanked = 0
         bonusRings = 0
         headStartSpeed = 0
+        gentleRun = false
+        freeResumeOffered = false
+        helpTip = nil
         runNeedsFinalize = false
         blastCharge = 0
         blastUses = 0
@@ -923,8 +965,21 @@ final class GameScene: SKScene {
         worldNode.position = .zero
 
         // Head start (Shop): the level's bars and rise speed; score and time start at zero.
+        if let playground {
+            // Playground: its own start level; Shop boosts and the gentle start stay unused.
+            let startLevel = max(1, playground.startLevel)
+            barsCleared = (startLevel - 1) * Constants.barsPerLevel
+            headStartSpeed = CGFloat(startLevel - 1) * Constants.speedPerLevel
+            if playground.burstAlwaysFull {
+                blastCharge = blastCapacity
+            }
+            return
+        }
         ShopStore.shared.startRun()
+        gentleRun = NewPlayerHelp.isGentle(roundsPlayed: ChallengeStore.shared.progress.overall.rounds)
         if let headStart = ShopStore.shared.takeHeadStart() {
+            // A head start replaces the gentle start.
+            gentleRun = false
             barsCleared = (headStart.level - 1) * Constants.barsPerLevel
             headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
             spawnComboPopup(
@@ -1013,10 +1068,13 @@ final class GameScene: SKScene {
             doubleSpeedMode = .off
         }
 
-        let baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
+        var baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
+        if gentleRun {
+            baseSpeed *= NewPlayerHelp.gentleRiseFactor
+        }
         if slowdownRemaining > 0 {
             let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
-            riseSpeed = max(70, baseSpeed - reduction)
+            riseSpeed = max(min(70, baseSpeed), baseSpeed - reduction)
         } else {
             riseSpeed = baseSpeed
         }
@@ -1206,7 +1264,7 @@ final class GameScene: SKScene {
     /// Counts the ring itself; its points are for touching it, so the caller adds those.
     private func awardRingPickup(playHaptic: Bool) {
         ringsCollected += 1
-        if ShopStore.shared.isActive(.rings) {
+        if !isPlayground, ShopStore.shared.isActive(.rings) {
             bonusRings += 1
         }
         // Missions and Burst count the ring itself, not the doubler's extra.
@@ -1361,9 +1419,12 @@ final class GameScene: SKScene {
         pendingPlay.gems += 1
         SoundManager.shared.playPickup()
         Haptics.start()
-        let found = ShopStore.shared.isActive(.gems) ? 2 : 1
-        Task { @MainActor in
-            LocalLeaderboard.shared.recordGems(found)
+        // Playground shows the pickup but banks nothing.
+        if !isPlayground {
+            let found = ShopStore.shared.isActive(.gems) ? 2 : 1
+            Task { @MainActor in
+                LocalLeaderboard.shared.recordGems(found)
+            }
         }
 
         guard let node else { return }
@@ -1379,6 +1440,9 @@ final class GameScene: SKScene {
         guard gameState == .play, blastCharge >= blastCapacity else { return }
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
+        if playground?.burstAlwaysFull == true {
+            blastCharge = blastCapacity
+        }
         discardPendingSkipScore()
         onBar = nil
         moveInput = .none
@@ -1951,7 +2015,7 @@ final class GameScene: SKScene {
     private func kill(atBottom: Bool) {
         guard gameState == .play else { return }
         // Auto Burst (Shop): a full Burst fires instead, paid by a pass or one save. Both deaths are saved.
-        if blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
+        if !isPlayground, blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
             activateBlast(autoNote: autoBurstNote(source))
             return
         }
@@ -1966,6 +2030,11 @@ final class GameScene: SKScene {
         discardPendingSkipScore()
         runStats.noteDeath(bankedScore: score)
         flushPlay()
+        if isPlayground {
+            playgroundDeaths += 1
+        } else {
+            noteDeathForHelp(atBottom: atBottom)
+        }
         magnetRemaining = 0
         slowdownRemaining = 0
         doubleSpeedMode = .off
@@ -1976,6 +2045,12 @@ final class GameScene: SKScene {
             spawnShockwave(at: hit, color: SKColor(red: 0.86, green: 0.18, blue: 0.2, alpha: 1), width: 10, delay: 0)
         }
         Haptics.death()
+
+        guard !isPlayground else {
+            // Playground: nothing to bank or record; the panel offers a free Continue.
+            publishSession()
+            return
+        }
 
         // Bank rings now so they can fund a continue; score waits until they leave game over.
         runNeedsFinalize = true
@@ -1991,6 +2066,15 @@ final class GameScene: SKScene {
             }
             self.publishSession()
         }
+    }
+
+    /// Quick deaths in a row bring a free resume and a tip, at most once a day.
+    private func noteDeathForHelp(atBottom: Bool) {
+        var tracker = QuickDeathTracker.load()
+        let offer = tracker.noteDeath(elapsed: elapsed, today: QuickDeathTracker.dayString())
+        tracker.save()
+        freeResumeOffered = offer
+        helpTip = offer ? NewPlayerHelp.tip(diedAtBottom: atBottom) : nil
     }
 
     private static let savedRunKey = "run.unfinished.v1"
@@ -2090,8 +2174,12 @@ final class GameScene: SKScene {
         let publishedSlowdown = slowdownRemaining
         let publishedDoubleMode = doubleSpeedMode
         let publishedCountdown = countdownRemaining
+        let publishedPlayground = isPlayground
+        let publishedDeaths = playgroundDeaths
+        let publishedFreeResume = gameState == .dead && freeResumeOffered
+        let publishedTip = gameState == .dead ? helpTip?.text : nil
         let publishedCanContinue = gameState == .dead
-            && LocalLeaderboard.shared.canAfford(resumePrice)
+            && (freeResumeOffered || LocalLeaderboard.shared.canAfford(resumePrice))
         let publishedResumePrice = resumePrice
         Task { @MainActor in
             session.diedAtBottom = publishedDiedAtBottom
@@ -2111,6 +2199,10 @@ final class GameScene: SKScene {
             session.doubleSpeedMode = publishedDoubleMode
             session.canContinueFromDeath = publishedCanContinue
             session.resumePrice = publishedResumePrice
+            session.freeResume = publishedFreeResume
+            session.isPlayground = publishedPlayground
+            session.playgroundDeaths = publishedDeaths
+            session.helpTip = publishedTip
             session.dangerHot = danger
             session.showControlsHint = hint
             session.countdownRemaining = publishedCountdown

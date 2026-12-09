@@ -44,6 +44,14 @@ final class GameSession: ObservableObject {
     @Published var doubleSpeedMode: DoubleSpeedMode = .off
     @Published var canContinueFromDeath: Bool = false
     @Published var resumePrice = RingEconomy.resumePrice(resumesEver: 0, fullPriceInRun: 0)
+    /// This Game Over's resume is free: the help after quick deaths in a row.
+    @Published var freeResume = false
+    /// A tip shown on Game Over with the free resume.
+    @Published var helpTip: String?
+    /// The run is Playground practice (#19): no score, nothing banked, free continues.
+    @Published var isPlayground = false
+    /// Playground: deaths so far this practice.
+    @Published var playgroundDeaths = 0
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
@@ -84,6 +92,13 @@ final class GameSession: ObservableObject {
     func requestStart() {
         bottomInset = nextRunBottomInset
         scene?.startPlay()
+    }
+
+    /// Starts Playground practice with these options, and remembers them.
+    func requestPlayground(_ options: PlaygroundOptions) {
+        options.save()
+        bottomInset = nextRunBottomInset
+        scene?.startPlay(playground: options)
     }
 
     func requestPause() {
