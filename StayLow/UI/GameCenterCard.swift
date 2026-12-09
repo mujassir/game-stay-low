@@ -93,7 +93,7 @@ struct GameCenterCard: View {
                 gameCenter.presentAchievements()
             } label: {
                 HStack(alignment: .top, spacing: 8) {
-                    ForEach(gameCenter.achievements) { badge in
+                    ForEach(badgePreview) { badge in
                         AchievementBadgeView(badge: badge)
                             .frame(maxWidth: .infinity)
                     }
@@ -108,6 +108,18 @@ struct GameCenterCard: View {
                 .fill(theme.secondaryStrongFill.opacity(0.6))
         }
     }
+
+    /// Badges in the row: earned first, then the next locked ones, at most `maxBadges`.
+    /// Each badge is 50 points wide, so showing all of them would push the card, and the
+    /// whole Settings page, wider than the screen. The rest are a tap away in Game Center.
+    private var badgePreview: [AchievementBadge] {
+        let earned = gameCenter.achievements.filter(\.earned)
+        let locked = gameCenter.achievements.filter { !$0.earned }
+        return Array((earned + locked).prefix(Self.maxBadges))
+    }
+
+    /// Fits the narrowest iPhone (375 points) with room to spare.
+    private static let maxBadges = 4
 
     private var subtitle: String {
         guard gameCenter.isAuthenticated else {
