@@ -19,6 +19,7 @@ struct GameOverlayView: View {
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
     @ObservedObject private var shop = ShopStore.shared
+    @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
@@ -1082,6 +1083,9 @@ struct GameOverlayView: View {
             .padding(.vertical, 12)
             .accessibilityElement(children: .combine)
 
+            aboutDivider
+            updateRow
+
             if WhatsNew.release(for: WhatsNew.appVersion) != nil {
                 aboutDivider
                 aboutLink("What's New", icon: "chevron.right") {
@@ -1097,6 +1101,61 @@ struct GameOverlayView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .background { GameCard() }
+    }
+
+    /// Check for update, then the result in its place: Update, up to date, or couldn't check.
+    @ViewBuilder
+    private var updateRow: some View {
+        switch updateChecker.status {
+        case .idle:
+            aboutLink("Check for Update", icon: "arrow.clockwise") {
+                Task { await updateChecker.check() }
+            }
+        case .checking:
+            HStack {
+                aboutLabel("Checking…")
+                Spacer()
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case .upToDate:
+            HStack {
+                aboutLabel("You're up to date")
+                Spacer()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case let .available(version, url):
+            aboutLink("Update to \(version)", icon: "arrow.up.right") {
+                openURL(url)
+            }
+        case .failed:
+            VStack(alignment: .leading, spacing: 0) {
+                aboutLink("Couldn't check. Try again", icon: "arrow.clockwise") {
+                    Task { await updateChecker.check() }
+                }
+                aboutDivider
+                aboutLink("Open App Store", icon: "arrow.up.right") {
+                    openURL(UpdateChecker.appStoreURL)
+                }
+            }
+        }
+    }
+
+    private func aboutLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.gameLabel(14))
+            .tracking(0.3)
+            .textCase(.uppercase)
+            .foregroundStyle(theme.controlLabel)
     }
 
     /// The support page from the App Store listing.

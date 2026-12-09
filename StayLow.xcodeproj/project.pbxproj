@@ -11,6 +11,7 @@
 		0054E7B0E1F34BC4479707B6 /* PlayControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F8482675D7C31C02CD357A2 /* PlayControls.swift */; };
 		08856E4CF0A12C6A0D3DF612 /* SawStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22C6289C0636583AAD52E57 /* SawStyle.swift */; };
 		09245A35817A9EE72CC1B3E0 /* ForgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4922B385B9DD09F7DAB9E349 /* ForgeView.swift */; };
+		0FD69AD993E3CBFCD8ABAF11 /* UpdateCheckerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B0CB65D701F3CD66F50C25 /* UpdateCheckerTests.swift */; };
 		1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDD55017B2389BE1FF935BB /* Challenges.swift */; };
 		1386EBE2C49EE5002E4F0395 /* sfx_death.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 583709D4E2E18E56E6450D95 /* sfx_death.m4a */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
@@ -42,6 +43,7 @@
 		98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08069B44CEF309E1D32E359F /* GemStyle.swift */; };
 		9AB9F8DC4E5BB9BC54B81921 /* RunStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64952342BD827875CCEDD692 /* RunStats.swift */; };
 		9FFA36AE01D466C55925454D /* ControlsPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227C3EC8628FA751D1902EA8 /* ControlsPreview.swift */; };
+		A34D91613CDC48DFCA850E4B /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B518805E19DB529C36B996 /* UpdateChecker.swift */; };
 		A64445CA2C79E7AC037D331C /* RewardFlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02BBE5D5F363BE731DAC54D /* RewardFlight.swift */; };
 		A8993311272900A6A489FD40 /* GameStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 002DD0CB12376DFBE9610EAC /* GameStyle.swift */; };
 		ADDF793199F58569C5763521 /* ChallengesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4D3B473815FF42F2E0D3B0 /* ChallengesView.swift */; };
@@ -122,6 +124,7 @@
 		A40142C3757F12A8278AAC8A /* bgm_menu.m4a */ = {isa = PBXFileReference; path = bgm_menu.m4a; sourceTree = "<group>"; };
 		A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameOverlayView.swift; sourceTree = "<group>"; };
 		A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpecialWeapon.swift; sourceTree = "<group>"; };
+		A6B0CB65D701F3CD66F50C25 /* UpdateCheckerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheckerTests.swift; sourceTree = "<group>"; };
 		AB3D629BD2CC79998232825F /* GameCenterIDs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterIDs.swift; sourceTree = "<group>"; };
 		AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundManager.swift; sourceTree = "<group>"; };
 		ADCD7D9136ECDB0FC2538ECF /* GameCenterManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterManager.swift; sourceTree = "<group>"; };
@@ -129,6 +132,7 @@
 		B0737A485DAE84B6B8F3F9C9 /* StayLow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StayLow.entitlements; sourceTree = "<group>"; };
 		B22C6289C0636583AAD52E57 /* SawStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SawStyle.swift; sourceTree = "<group>"; };
 		CFBCA8BFD527DE2D82517DD5 /* ReviewPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPrompt.swift; sourceTree = "<group>"; };
+		D0B518805E19DB529C36B996 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		D29D4FF3C692BFD1A0ED28B9 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovePadView.swift; sourceTree = "<group>"; };
 		D8894D2948A0D8651AC59CA9 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
@@ -212,6 +216,7 @@
 				AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */,
 				A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */,
 				2CE4643F5E2FC34DAF5F6AF6 /* ThumbDetector.swift */,
+				D0B518805E19DB529C36B996 /* UpdateChecker.swift */,
 				2A9BD7C10E28EF29BA4BF3C2 /* WhatsNew.swift */,
 			);
 			path = Game;
@@ -221,6 +226,7 @@
 			isa = PBXGroup;
 			children = (
 				F47919F1FB349594A49989F7 /* RunStatsTests.swift */,
+				A6B0CB65D701F3CD66F50C25 /* UpdateCheckerTests.swift */,
 			);
 			path = StayLowTests;
 			sourceTree = "<group>";
@@ -379,6 +385,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CF39E9ED4446185EFE9A3037 /* RunStatsTests.swift in Sources */,
+				0FD69AD993E3CBFCD8ABAF11 /* UpdateCheckerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -433,6 +440,7 @@
 				D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */,
 				9552C232627EEA617808E87A /* ThumbDetector.swift in Sources */,
 				2520BBA66FE41DB811F0314D /* TutorialView.swift in Sources */,
+				A34D91613CDC48DFCA850E4B /* UpdateChecker.swift in Sources */,
 				CCECB639DD439F97CABC85A3 /* WhatsNew.swift in Sources */,
 				893BC8F73603F8259F78B73A /* WhatsNewView.swift in Sources */,
 			);
