@@ -45,6 +45,19 @@ All are Hidden: No, Repeatable: No. Points: 85 existing + 445 new = 530 of 1,000
 | One Life | challenges/staylow.challenge.onelife.png |
 | Biggest Drop | challenges/staylow.challenge.biggestdrop.png |
 
-## Code still needed
+## Code
 
-The game only reports `staylow_survive_*` today (`GameCenterManager.reportSurvivalAchievements`). The 13 new achievements need reporting code before they can be earned. The thresholds above are estimates from the scoring curve (about 48k points at 60 s, about 1.28M at level 24).
+Every achievement is read from a leaderboard value (`StayLow/GameCenter/AchievementRules.swift`), using the same per-run values the boards get:
+
+| Board | Achievements |
+|---|---|
+| Longest Survival (seconds) | survive_30, survive_60, survive_120 |
+| Games Played (lifetime; runs of 5 s or more) | games_10, games_100, games_1000 (partial progress shown) |
+| Highest Score | score_100k, score_1m |
+| Rings in One Game | rings_500, rings_1000 |
+| 60-Second Sprint (score at 60 s) | sprint_25k |
+| Chain Leap (bars skipped in one safe drop) | chain_5, chain_10 |
+| One Life (score at the first death) | onelife_250k |
+| Biggest Drop (points banked in one landing) | drop_3000, drop_10000 |
+
+They are reported after every run, when scores queued while signed out are sent, and at sign-in from the player's bests on each board, so earlier runs count. Playground runs are never recorded. The thresholds are estimates from the scoring curve (about 48k points at 60 s, about 1.28M at level 24).

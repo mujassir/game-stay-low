@@ -130,7 +130,7 @@ final class GameCenterManager: NSObject, ObservableObject {
             let descriptions = try await GKAchievementDescription.loadAchievementDescriptions()
             let progress = (try? await GKAchievement.loadAchievements()) ?? []
             let earned = Set(progress.filter(\.isCompleted).map(\.identifier))
-            let order = [GameCenterIDs.achieveSurvive30, GameCenterIDs.achieveSurvive60, GameCenterIDs.achieveSurvive120]
+            let order = AchievementRules.order
             let sorted = descriptions
                 .filter { !$0.isHidden || earned.contains($0.identifier) }
                 .sorted { (order.firstIndex(of: $0.identifier) ?? .max) < (order.firstIndex(of: $1.identifier) ?? .max) }
@@ -191,7 +191,9 @@ final class GameCenterManager: NSObject, ObservableObject {
     /// Sends one finished run to every board it has a value for. Call once per run, when it is
     /// finalized or recovered. Every run is sent, not only personal bests, so challenges see each attempt.
     func submitRun(_ run: RunResult) {
-        submit(run.leaderboardScores)
+        let scores = run.leaderboardScores
+        submit(scores)
+        reportAchievements(for: scores)
     }
 
     private func submit(_ scores: [String: Int]) {
@@ -229,13 +231,11 @@ final class GameCenterManager: NSObject, ObservableObject {
         UserDefaults.standard.dictionary(forKey: pendingScoresKey) as? [String: Int] ?? [:]
     }
 
-    func reportSurvivalAchievements(seconds: Int) {
+    /// Reports every achievement these leaderboard values earn (see `AchievementRules`).
+    /// Signed out, nothing is lost: the values wait in the score queue and are reported on sign-in.
+    private func reportAchievements(for scores: [String: Int]) {
         guard GKLocalPlayer.local.isAuthenticated else { return }
-
-        var progress: [String: Double] = [:]
-        if seconds >= 30 { progress[GameCenterIDs.achieveSurvive30] = 100 }
-        if seconds >= 60 { progress[GameCenterIDs.achieveSurvive60] = 100 }
-        if seconds >= 120 { progress[GameCenterIDs.achieveSurvive120] = 100 }
+        let progress = AchievementRules.progress(for: scores)
         guard !progress.isEmpty else { return }
 
         let achievements = progress.map { id, percent in
@@ -250,7 +250,7 @@ final class GameCenterManager: NSObject, ObservableObject {
 
     private func didSignIn() {
         flushPendingScores()
-        Task { await loadGamesPlayed() }
+        Task { await syncFromLeaderboards() }
     }
 
     private func flushPendingScores() {
@@ -258,21 +258,30 @@ final class GameCenterManager: NSObject, ObservableObject {
         guard !pending.isEmpty else { return }
         UserDefaults.standard.removeObject(forKey: pendingScoresKey)
         submit(pending)
+        reportAchievements(for: pending)
     }
 
-    /// Keeps the higher of Game Center's Games Played and the local count, so a reinstall or a
-    /// new phone carries on.
-    private func loadGamesPlayed() async {
+    /// Reads the player's best on every board. Keeps the higher of Game Center's Games Played and
+    /// the local count, so a reinstall or a new phone carries on, and awards any achievement those
+    /// bests already earn (runs played before an achievement existed count too).
+    private func syncFromLeaderboards() async {
+        var bests: [String: Int] = [:]
         do {
-            let boards = try await GKLeaderboard.loadLeaderboards(IDs: [GameCenterIDs.leaderboardGamesPlayed])
-            guard let board = boards.first else { return }
-            let (entry, _) = try await board.loadEntries(for: [GKLocalPlayer.local], timeScope: .allTime)
-            if let count = entry?.score {
-                LocalLeaderboard.shared.raiseGamesPlayed(to: count)
+            let boards = try await GKLeaderboard.loadLeaderboards(IDs: GameCenterIDs.allLeaderboards)
+            for board in boards {
+                // One board failing shouldn't stop the others.
+                guard let loaded = try? await board.loadEntries(for: [GKLocalPlayer.local], timeScope: .allTime),
+                      let score = loaded.0?.score else { continue }
+                bests[board.baseLeaderboardID] = score
             }
         } catch {
-            // Offline or the board isn't live yet: the local count stands.
+            // Offline or the boards aren't live yet: the local count stands.
         }
+        if let count = bests[GameCenterIDs.leaderboardGamesPlayed] {
+            LocalLeaderboard.shared.raiseGamesPlayed(to: count)
+        }
+        bests[GameCenterIDs.leaderboardGamesPlayed] = LocalLeaderboard.shared.gamesPlayed
+        reportAchievements(for: bests)
     }
 
     private func presentAuth(_ viewController: UIViewController) {

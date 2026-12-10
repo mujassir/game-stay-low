@@ -2106,7 +2106,7 @@ final class GameScene: SKScene {
         RunResult(seconds: Int(floor(elapsed)), score: score, rings: ringsCollected, stats: runStats)
     }
 
-    /// Records a finished run once: the local board, Games Played, then Game Center.
+    /// Records a finished run once: the local board, Games Played, then Game Center boards and achievements.
     private static func recordRun(_ result: RunResult, level: Int) {
         Task { @MainActor in
             LocalLeaderboard.shared.submit(score: result.score, level: level)
@@ -2115,7 +2115,6 @@ final class GameScene: SKScene {
                 run.gamesPlayed = LocalLeaderboard.shared.recordGamePlayed()
             }
             GameCenterManager.shared.submitRun(run)
-            GameCenterManager.shared.reportSurvivalAchievements(seconds: run.seconds)
         }
     }
 
