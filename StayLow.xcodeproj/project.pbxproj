@@ -17,6 +17,7 @@
 		1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDD55017B2389BE1FF935BB /* Challenges.swift */; };
 		12ABAF2AD01D16DA5896297B /* NearbyMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0AEE14B7614236E296668F3 /* NearbyMatch.swift */; };
 		1386EBE2C49EE5002E4F0395 /* sfx_death.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 583709D4E2E18E56E6450D95 /* sfx_death.m4a */; };
+		1DCD1A89A766D6DBF9F43942 /* InviteCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
 		22DC5710095B1D672D8D1FE2 /* GameLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA032D38C6D6E1ADC17390B /* GameLayout.swift */; };
 		2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72758748872AC1F11282C199 /* AppSettings.swift */; };
@@ -40,6 +41,7 @@
 		66629785DE97E59D9E542B93 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 86F1F92AACBE0A00974FF9F7 /* PrivacyInfo.xcprivacy */; };
 		66C014DB6F96EC1B22EA2FDA /* PlaygroundBankTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */; };
 		6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */; };
+		7061BB0FEA74F817DC0B4E15 /* OnlineMatchmaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */; };
 		718ECBE4C29D7AB840004F5D /* MatchRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA264BEDCC26BBBF5126657E /* MatchRules.swift */; };
 		71F4CF4AA9E935DB2A8111EC /* ShopStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F403D4FB5A532E171F1C6D7C /* ShopStore.swift */; };
 		72E7E5AA861FED863C22FDB3 /* SpecialWeapon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C9EA436936EAAD4FEE2284 /* SpecialWeapon.swift */; };
@@ -105,6 +107,7 @@
 		1B8F8C71678A6DAE7F454C11 /* CourseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseTests.swift; sourceTree = "<group>"; };
 		1EF712E64C6C6D119A46CAED /* NetworkName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkName.swift; sourceTree = "<group>"; };
 		227C3EC8628FA751D1902EA8 /* ControlsPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsPreview.swift; sourceTree = "<group>"; };
+		22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMatchmaker.swift; sourceTree = "<group>"; };
 		266BC8E605669CD49EE356FC /* PowerUpDemoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerUpDemoView.swift; sourceTree = "<group>"; };
 		267E4A69E5A18D26F817F023 /* BallStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BallStyle.swift; sourceTree = "<group>"; };
 		2A9BD7C10E28EF29BA4BF3C2 /* WhatsNew.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNew.swift; sourceTree = "<group>"; };
@@ -114,6 +117,7 @@
 		36F09988E0AEC4ACE0E275B5 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
 		4922B385B9DD09F7DAB9E349 /* ForgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgeView.swift; sourceTree = "<group>"; };
 		4B1EF0F664FFE7C43D841084 /* ShopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopView.swift; sourceTree = "<group>"; };
+		4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteCodeTests.swift; sourceTree = "<group>"; };
 		4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowdownStyle.swift; sourceTree = "<group>"; };
 		583709D4E2E18E56E6450D95 /* sfx_death.m4a */ = {isa = PBXFileReference; path = sfx_death.m4a; sourceTree = "<group>"; };
 		5BA032D38C6D6E1ADC17390B /* GameLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLayout.swift; sourceTree = "<group>"; };
@@ -216,6 +220,7 @@
 				AA264BEDCC26BBBF5126657E /* MatchRules.swift */,
 				E0AEE14B7614236E296668F3 /* NearbyMatch.swift */,
 				1EF712E64C6C6D119A46CAED /* NetworkName.swift */,
+				22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */,
 			);
 			path = Multiplayer;
 			sourceTree = "<group>";
@@ -274,6 +279,7 @@
 			children = (
 				0307585830973758BC6E5507 /* AchievementRulesTests.swift */,
 				1B8F8C71678A6DAE7F454C11 /* CourseTests.swift */,
+				4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */,
 				ED3C55102787F84D4B3ABDAB /* MatchRulesTests.swift */,
 				CE1261ADBC623618236A7CEB /* NewPlayerHelpTests.swift */,
 				CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */,
@@ -441,6 +447,7 @@
 			files = (
 				3C3CF27A0F5E590F756F8404 /* AchievementRulesTests.swift in Sources */,
 				0A6E52F0178B5F25782EE003 /* CourseTests.swift in Sources */,
+				1DCD1A89A766D6DBF9F43942 /* InviteCodeTests.swift in Sources */,
 				3B968A88144A2C7DAB309A2E /* MatchRulesTests.swift in Sources */,
 				41EC2F2B0AF51CDF1F6E6F9B /* NewPlayerHelpTests.swift in Sources */,
 				66C014DB6F96EC1B22EA2FDA /* PlaygroundBankTests.swift in Sources */,
@@ -491,6 +498,7 @@
 				046842E12E876748773E6BCC /* NearbyView.swift in Sources */,
 				34ACB2DAE40D95D4CF49D7D3 /* NetworkName.swift in Sources */,
 				A94F70FA778C2E1F2FFABAC0 /* NewPlayerHelp.swift in Sources */,
+				7061BB0FEA74F817DC0B4E15 /* OnlineMatchmaker.swift in Sources */,
 				0054E7B0E1F34BC4479707B6 /* PlayControls.swift in Sources */,
 				E14FAA5AA79C888F072480C4 /* Playground.swift in Sources */,
 				EF367DD34428F8C7AE6556CC /* PowerUpDemoView.swift in Sources */,
@@ -625,7 +633,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -643,7 +651,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.4.4;
+				MARKETING_VERSION = 1.4.5;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -708,7 +716,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -732,7 +740,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.4.4;
+				MARKETING_VERSION = 1.4.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

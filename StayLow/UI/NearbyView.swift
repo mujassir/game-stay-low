@@ -6,12 +6,15 @@ import UIKit
 /// the team members are Ready.
 struct NearbyView: View {
     @ObservedObject var match: NearbyMatch
+    @ObservedObject private var gameCenter = GameCenterManager.shared
     let onBack: () -> Void
 
     @Environment(\.appTheme) private var theme
     @FocusState private var nameFocused: Bool
     /// The captain's game list, opened from the Game card.
     @State private var pickingGame = false
+    @State private var enteringCode = false
+    @State private var typedCode = ""
 
     private var game: GamePalette { theme.game }
 
@@ -207,7 +210,11 @@ struct NearbyView: View {
         case .guestLobby:
             guestLobby
         case let .joining(name):
-            waiting("Joining \(name)'s game…", note: nil)
+            if match.joinCode != nil, match.hostID.isEmpty {
+                waiting("Looking for \(name)…", note: "Your friend's game shows up as soon as Game Center finds it.")
+            } else {
+                waiting("Joining \(name)'s game…", note: nil)
+            }
         default:
             discovering
         }
@@ -217,6 +224,10 @@ struct NearbyView: View {
 
     private var discovering: some View {
         VStack(spacing: 16) {
+            if let invite = match.linkInvite {
+                linkInviteCard(invite)
+            }
+
             if let problem = match.problem {
                 problemCard(problem)
             }
@@ -245,7 +256,153 @@ struct NearbyView: View {
             if match.players.isEmpty, match.problem != .permissionDenied {
                 hint("Other phones show up here when Stay Low is open. Works on the same Wi‑Fi, on one phone's Personal Hotspot, or near each other with no network.")
             }
+
+            if match.canInviteOnline {
+                onlineCard
+            }
         }
+    }
+
+    /// Opened from an invite link: join that captain's game, or not.
+    private func linkInviteCard(_ invite: NearbyMatch.LinkInvite) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "envelope.open.fill")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(theme.game.accent)
+            VStack(spacing: 4) {
+                Text(invite.from.map { "\($0) invited you to race" } ?? "You're invited to race")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(theme.controlLabel)
+                    .multilineTextAlignment(.center)
+                Text("Game \(OnlineMatchmaker.formatted(invite.code)) · over the internet")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+            }
+            if gameCenter.isAuthenticated {
+                onlineButton("Join", icon: "person.2.fill", primary: true) {
+                    match.joinLinkedGame()
+                }
+            } else {
+                Text("Sign in to Game Center to join. You'll join as soon as you're signed in.")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                onlineButton("Sign In and Join", icon: "gamecontroller.fill", primary: true) {
+                    match.joinLinkedGame()
+                }
+            }
+            Button("Not now") {
+                Haptics.ui()
+                match.dismissLinkInvite()
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(theme.mutedText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(20)
+        .background { GameCard() }
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(theme.game.accent, lineWidth: 2)
+        }
+    }
+
+    /// Friends anywhere: Game Center invites, an invite link for WhatsApp and the like,
+    /// or a code from a friend.
+    private var onlineCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            label("Friends anywhere")
+            if gameCenter.isAuthenticated {
+                Text("Play over the internet. Share a link on WhatsApp or Messages, or invite Game Center friends.")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let code = match.hostCode {
+                    HStack {
+                        Text("Your code")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.mutedText)
+                        Spacer()
+                        Text(OnlineMatchmaker.formatted(code))
+                            .font(.gameLabel(20))
+                            .tracking(1.5)
+                            .foregroundStyle(theme.controlLabel)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 4)
+                }
+                onlineButton(
+                    match.hostCode == nil ? "Share Invite Link" : "Share Again",
+                    icon: "square.and.arrow.up",
+                    primary: true
+                ) {
+                    OnlineMatchmaker.shared.shareCode()
+                }
+                if match.hostCode == nil {
+                    HStack(spacing: 10) {
+                        onlineButton("Game Center", icon: "person.crop.circle.badge.plus", primary: false) {
+                            OnlineMatchmaker.shared.inviteFriends()
+                        }
+                        if !match.isHost {
+                            onlineButton("Enter Code", icon: "keyboard", primary: false) {
+                                typedCode = ""
+                                enteringCode = true
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text("Sign in to Game Center to play friends over the internet, by link or invite.")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                onlineButton("Sign In", icon: "gamecontroller.fill", primary: true) {
+                    // Same as Settings: Game Center's own sign-in.
+                    gameCenter.presentDashboard()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .background { GameCard() }
+        .alert("Join with Code", isPresented: $enteringCode) {
+            TextField("Code", text: $typedCode)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("Join") {
+                OnlineMatchmaker.shared.join(code: typedCode)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter the code your friend shared, like UYU-234.")
+        }
+    }
+
+    private func onlineButton(_ title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .bold))
+                Text(title)
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(primary ? theme.primaryButtonText : theme.controlLabel)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(GameKeyStyle(
+            fill: primary ? theme.game.accent : theme.game.key,
+            edge: primary ? theme.game.accentEdge : theme.game.keyEdge,
+            radius: 12,
+            depth: 4
+        ))
     }
 
     /// Your name, as others see it.
@@ -638,6 +795,10 @@ struct NearbyView: View {
                 empty: "No one else nearby right now.",
                 askable: true
             )
+
+            if match.canInviteOnline {
+                onlineCard
+            }
         }
     }
 

@@ -249,6 +249,9 @@ final class GameCenterManager: NSObject, ObservableObject {
     }
 
     private func didSignIn() {
+        // Invites from Game Center friends to play Multiplayer.
+        GKLocalPlayer.local.register(OnlineMatchmaker.shared)
+        OnlineMatchmaker.shared.signedIn()
         flushPendingScores()
         Task { await syncFromLeaderboards() }
     }
@@ -295,7 +298,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         }
     }
 
-    private func topViewController(base: UIViewController? = nil) -> UIViewController? {
+    func topViewController(base: UIViewController? = nil) -> UIViewController? {
         let base = base ?? UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)

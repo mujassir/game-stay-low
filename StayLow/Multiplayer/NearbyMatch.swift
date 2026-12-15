@@ -1,4 +1,5 @@
 import Foundation
+import GameKit
 import Network
 import UIKit
 
@@ -172,10 +173,14 @@ final class NearbyMatch: ObservableObject {
     /// DNS-SD "policy denied": the Local Network permission is off.
     private static let policyDenied: Int32 = -65570
 
-    /// One connection: to the host (guest), or to one guest (host).
+    /// One connection: to the host (guest), or to one guest (host). Nearby phones use a
+    /// network connection; Game Center friends a player in the Game Center match.
     @MainActor
     private final class Link {
-        let connection: NWConnection
+        let connection: NWConnection?
+        let onlinePlayer: GKPlayer?
+        /// Online: joined from the captain's invite, so Ready straight away.
+        var autoReady = false
         var buffer = Data()
         var lastHeard: TimeInterval
         var lastPingSent: TimeInterval = 0
@@ -189,14 +194,34 @@ final class NearbyMatch: ObservableObject {
 
         init(_ connection: NWConnection, outgoing: Bool) {
             self.connection = connection
+            onlinePlayer = nil
             self.outgoing = outgoing
             lastHeard = ProcessInfo.processInfo.systemUptime
+        }
+
+        init(online player: GKPlayer) {
+            connection = nil
+            onlinePlayer = player
+            outgoing = false
+            lastHeard = ProcessInfo.processInfo.systemUptime
+        }
+
+        func isOnline(_ player: GKPlayer) -> Bool {
+            onlinePlayer?.gamePlayerID == player.gamePlayerID
         }
     }
 
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var links: [Link] = []
+    /// Online with Game Center friends: the match connecting us.
+    private var onlineMatch: GKMatch?
+    /// Online guest: the host's id until its lobby names it.
+    private static let onlineHostPrefix = "gc:"
+    /// Captain: the code friends enter to join (shared on WhatsApp and the like).
+    @Published private(set) var hostCode: String?
+    /// Join with Code: the code this phone is looking for.
+    @Published private(set) var joinCode: String?
     private(set) var hostID = ""
     /// The connection an Ask to Join came in on; Join answers on it.
     private var inviteLink: Link?
@@ -557,7 +582,7 @@ final class NearbyMatch: ObservableObject {
             send(.decline, on: link)
             links.removeAll { $0 === link }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                link.connection.cancel()
+                link.connection?.cancel()
             }
         }
     }
@@ -649,6 +674,10 @@ final class NearbyMatch: ObservableObject {
 
     private func beginMatch(with players: [MatchPlayer]) {
         let seed = Course.newSeed()
+        if hostCode != nil {
+            // The team is set: stop looking for more players with the code.
+            OnlineMatchmaker.shared.stopSearching()
+        }
         members = players
         broadcast(.start(seed: seed, mode: mode, startInMs: Int(Self.startDelay * 1000), players: players))
         startMatch(seed: seed, countdown: Self.startDelay)
@@ -836,7 +865,7 @@ final class NearbyMatch: ObservableObject {
                 refuse(link, "That game is full.")
             } else {
                 // Joined from the captain's Ask to Join: Ready straight away.
-                let invited = link.invitedID == id
+                let invited = link.invitedID == id || link.autoReady
                 link.peerID = id
                 link.invitedID = nil
                 invites[id] = nil
@@ -850,6 +879,14 @@ final class NearbyMatch: ObservableObject {
             guard isHost, phase == .hostLobby, members.contains(where: { $0.id == from }) else { return }
             if isReady { readyIDs.insert(from) } else { readyIDs.remove(from) }
             broadcast(lobbyMessage)
+        case let .invite(hostID, hostName, _) where link.onlinePlayer != nil:
+            // Online: the captain of a code match introducing itself; ignored otherwise.
+            guard isStillFindingCaptain else { return }
+            self.hostID = hostID
+            link.peerID = hostID
+            links.removeAll { $0 !== link }
+            phase = .joining(name: String(hostName.prefix(24)))
+            sayHello(on: link)
         case let .invite(hostID, hostName, mode):
             // Only while looking at games or on the menus, one at a time.
             guard !isHost, phase == .discovering || phase == .idle, pendingInvite == nil else {
@@ -870,6 +907,11 @@ final class NearbyMatch: ObservableObject {
             phase = listener != nil ? .discovering : .idle
         case let .lobby(mode, players, ready):
             guard !isHost else { return }
+            if hostID.hasPrefix(Self.onlineHostPrefix), let host = players.first {
+                // Online: now we know the captain's id.
+                hostID = host.id
+                link.peerID = host.id
+            }
             self.mode = mode
             members = players
             readyIDs = Set(ready)
@@ -957,7 +999,7 @@ final class NearbyMatch: ObservableObject {
         send(.refused(reason), on: link)
         links.removeAll { $0 === link }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            link.connection.cancel()
+            link.connection?.cancel()
         }
     }
 
@@ -1049,6 +1091,215 @@ final class NearbyMatch: ObservableObject {
         if Date().timeIntervalSince(backgroundedAt) > MatchRules.forfeitAfter {
             session?.scene?.forfeitMatch()
         }
+    }
+
+    // MARK: - Online (Game Center)
+
+    /// Invite Game Center friends: from the list, or as captain before anyone joined online.
+    var canInviteOnline: Bool {
+        if isInMatch { return canStartNewGame }
+        return phase == .discovering || phase == .idle
+            || (isHost && phase == .hostLobby && (onlineMatch == nil || hostCode != nil))
+    }
+
+    /// Invite Game Center friends: this phone becomes captain, as with the + on a player.
+    /// With a code, friends who enter it join too.
+    func beginOnlineHosting(code: String? = nil) -> Bool {
+        if isInMatch {
+            guard canStartNewGame else { return false }
+            leave()
+        }
+        if isHost, phase == .hostLobby {
+            guard onlineMatch == nil, hostCode == nil else { return false }
+            hostCode = code
+            return true
+        }
+        guard phase == .discovering || phase == .idle else { return false }
+        declineInvite()
+        problem = nil
+        mode = .survive
+        isHost = true
+        hostID = myID
+        readyIDs = []
+        members = [MatchPlayer(id: myID, name: displayName)]
+        hostCode = code
+        phase = .hostLobby
+        startHeartbeat()
+        return true
+    }
+
+    /// An invite link (WhatsApp and the like): Multiplayer shows a Join card for it.
+    struct LinkInvite: Equatable {
+        let code: String
+        /// The captain's name, when the link has it.
+        let from: String?
+    }
+
+    @Published private(set) var linkInvite: LinkInvite?
+    /// A link was just opened: the menus should switch to Multiplayer.
+    @Published private(set) var linkOpened = 0
+
+    func openInviteLink(_ url: URL) {
+        guard let invite = OnlineMatchmaker.invite(in: url) else { return }
+        linkInvite = LinkInvite(code: invite.code, from: invite.from)
+        linkOpened += 1
+    }
+
+    /// Join on the link's card: Game Center finds that captain; Ready once in.
+    func joinLinkedGame() {
+        guard let invite = linkInvite else { return }
+        linkInvite = nil
+        startDiscovery()
+        OnlineMatchmaker.shared.join(code: invite.code, hostName: invite.from)
+    }
+
+    func dismissLinkInvite() {
+        linkInvite = nil
+    }
+
+    /// Captain with a code: still room on the team.
+    var isWaitingForCodePlayers: Bool {
+        isHost && phase == .hostLobby && hostCode != nil && members.count < MatchRules.maxPlayers
+    }
+
+    /// Join with Code: waiting for Game Center to find the captain.
+    func beginCodeJoin(_ code: String, hostName: String? = nil) -> Bool {
+        if isInMatch {
+            guard canStartNewGame else { return false }
+            leave()
+        } else if isHost || phase == .guestLobby || phase.isJoining {
+            leave()
+        }
+        guard phase == .discovering || phase == .idle else { return false }
+        declineInvite()
+        problem = nil
+        isHost = false
+        hostID = ""
+        members = []
+        readyIDs = []
+        joinCode = code
+        phase = .joining(name: hostName ?? "game \(OnlineMatchmaker.formatted(code))")
+        return true
+    }
+
+    /// Matched with a code: whoever sends the captain's invite is the captain.
+    func onlineCodeMatchFound(_ match: GKMatch) {
+        guard joinCode != nil, phase.isJoining, onlineMatch == nil else {
+            match.disconnect()
+            return
+        }
+        onlineMatch = match
+        links = match.players.map { Link(online: $0) }
+        startHeartbeat()
+    }
+
+    /// Matched, but no captain spoke: let go and search again.
+    var isStillFindingCaptain: Bool {
+        joinCode != nil && phase.isJoining && hostID.isEmpty
+    }
+
+    func restartCodeJoin() {
+        guard isStillFindingCaptain else { return }
+        for link in links { link.connection?.cancel() }
+        links = []
+        onlineMatch?.delegate = nil
+        onlineMatch?.disconnect()
+        onlineMatch = nil
+    }
+
+    func codeJoinFailed() {
+        guard joinCode != nil, phase.isJoining else { return }
+        closeLinks()
+        resetGame()
+        problem = .refused("Couldn't find that game. Check the code and that your friend is still waiting.")
+        phase = listener != nil ? .discovering : .idle
+    }
+
+    /// Closed the invite screen without a match: back to the list if no one joined.
+    func onlineCancelled() {
+        guard isHost, phase == .hostLobby, members.count == 1, links.isEmpty else { return }
+        closeLinks()
+        resetGame()
+        phase = listener != nil ? .discovering : .idle
+    }
+
+    /// Game Center connected the match. `host` is the captain for a guest; nil when it's us.
+    func onlineMatchFound(_ match: GKMatch, host: GKPlayer?) {
+        if let host {
+            if isInMatch {
+                guard canStartNewGame else {
+                    match.disconnect()
+                    return
+                }
+                leave()
+            } else if isHost || phase.isJoining || phase == .guestLobby {
+                leave()
+            }
+            declineInvite()
+            problem = nil
+            isHost = false
+            hostID = Self.onlineHostPrefix + host.gamePlayerID
+            members = []
+            readyIDs = []
+            onlineMatch = match
+            let link = Link(online: host)
+            link.peerID = hostID
+            links = [link]
+            phase = .joining(name: host.displayName)
+            startHeartbeat()
+            if match.players.contains(where: { link.isOnline($0) }) {
+                sayHello(on: link)
+            }
+        } else {
+            guard isHost, phase == .hostLobby, onlineMatch == nil else {
+                match.disconnect()
+                return
+            }
+            onlineMatch = match
+            for player in match.players {
+                addOnline(player)
+            }
+        }
+    }
+
+    func onlinePlayer(_ player: GKPlayer, connected: Bool, in match: GKMatch) {
+        guard match === onlineMatch else { return }
+        if connected {
+            if isHost {
+                addOnline(player)
+            } else if isStillFindingCaptain, !links.contains(where: { $0.isOnline(player) }) {
+                links.append(Link(online: player))
+            } else if let link = links.first(where: { $0.isOnline(player) }), phase.isJoining {
+                sayHello(on: link)
+            }
+        } else if let link = links.first(where: { $0.isOnline(player) }) {
+            linkLost(link)
+        }
+    }
+
+    func onlineReceived(_ data: Data, from player: GKPlayer, in match: GKMatch) {
+        // Guests hear only the captain, as on the local network.
+        guard match === onlineMatch, let link = links.first(where: { $0.isOnline(player) }) else { return }
+        link.lastHeard = ProcessInfo.processInfo.systemUptime
+        link.buffer.append(data)
+        drainBuffer(of: link)
+    }
+
+    /// Host: a friend who accepted; their hello adds them to the team.
+    private func addOnline(_ player: GKPlayer) {
+        guard phase == .hostLobby, !links.contains(where: { $0.isOnline(player) }) else { return }
+        let link = Link(online: player)
+        link.autoReady = true
+        links.append(link)
+        // Code joiners wait to hear which player is the captain.
+        send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
+    }
+
+    private func sayHello(on link: Link) {
+        link.lastHeard = ProcessInfo.processInfo.systemUptime
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+        // A first round trip before the start, for the countdown.
+        send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
     }
 
     // MARK: - Network
@@ -1150,13 +1401,14 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func open(_ link: Link) {
-        link.connection.stateUpdateHandler = { [weak self, weak link] state in
+        guard let connection = link.connection else { return }
+        connection.stateUpdateHandler = { [weak self, weak link] state in
             MainActor.assumeIsolated {
                 guard let self, let link else { return }
                 self.connectionChanged(link, state)
             }
         }
-        link.connection.start(queue: .main)
+        connection.start(queue: .main)
         read(link)
     }
 
@@ -1217,7 +1469,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func read(_ link: Link) {
-        link.connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self, weak link] data, _, isComplete, error in
+        link.connection?.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self, weak link] data, _, isComplete, error in
             MainActor.assumeIsolated {
                 guard let self, let link, self.links.contains(where: { $0 === link }) else { return }
                 if let data, !data.isEmpty {
@@ -1249,7 +1501,14 @@ final class NearbyMatch: ObservableObject {
 
     private func send(_ message: NetMsg, on link: Link) {
         guard let data = try? message.encodedLine() else { return }
-        link.connection.send(content: data, completion: .contentProcessed { _ in })
+        if let connection = link.connection {
+            connection.send(content: data, completion: .contentProcessed { _ in })
+        } else if let player = link.onlinePlayer, let onlineMatch {
+            // Ball updates come 15 a second: a lost one is replaced by the next.
+            var mode = GKMatch.SendDataMode.reliable
+            if case .ball = message { mode = .unreliable }
+            try? onlineMatch.send(data, to: [player], dataMode: mode)
+        }
     }
 
     /// To every player we're connected to (just the host, for a guest).
@@ -1261,7 +1520,7 @@ final class NearbyMatch: ObservableObject {
 
     private func drop(_ link: Link) {
         links.removeAll { $0 === link }
-        link.connection.cancel()
+        link.connection?.cancel()
     }
 
     private func startHeartbeat() {
@@ -1294,9 +1553,15 @@ final class NearbyMatch: ObservableObject {
         heartbeat?.invalidate()
         heartbeat = nil
         for link in links {
-            link.connection.cancel()
+            link.connection?.cancel()
         }
         links = []
+        onlineMatch?.delegate = nil
+        onlineMatch?.disconnect()
+        onlineMatch = nil
+        if hostCode != nil || joinCode != nil {
+            OnlineMatchmaker.shared.stopSearching()
+        }
         inviteLink = nil
         pendingInvite = nil
         reconnecting = false
@@ -1319,6 +1584,8 @@ final class NearbyMatch: ObservableObject {
         readyIDs = []
         invites = [:]
         meWantsRematch = false
+        hostCode = nil
+        joinCode = nil
     }
 }
 

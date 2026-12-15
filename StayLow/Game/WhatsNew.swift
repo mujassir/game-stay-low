@@ -22,23 +22,28 @@ enum WhatsNew {
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
         Release(
-            version: "1.4.4",
+            version: "1.4.5",
             headline: "New in Stay Low",
             items: [
                 Item(
                     symbol: "person.2.fill",
                     title: "Multiplayer",
-                    detail: "Play friends nearby on the same Wi‑Fi or hotspot. Add players, pick a game and race the same course."
+                    detail: "Race friends nearby, or anywhere over the internet, on the same course."
+                ),
+                Item(
+                    symbol: "square.and.arrow.up",
+                    title: "Share an Invite Link",
+                    detail: "Send a link on WhatsApp or Messages. Friends tap it to join, or enter your code."
+                ),
+                Item(
+                    symbol: "person.crop.circle.badge.plus",
+                    title: "Invite Game Center Friends",
+                    detail: "Pick friends from Game Center and they get an invite to your game."
                 ),
                 Item(
                     symbol: "flag.checkered",
-                    title: "Survive and Sprint",
-                    detail: "Be the last one standing, or race for the best score, 100 rings or 100 bars."
-                ),
-                Item(
-                    symbol: "person.3.fill",
-                    title: "Tag Team 2 v 2",
-                    detail: "Team up with a partner. When you're down, they rescue you by collecting rings."
+                    title: "Survive, Sprint and Tag Team",
+                    detail: "Last one standing, best score, or team up 2\u{00A0}v\u{00A0}2 and rescue your partner."
                 ),
                 Item(
                     symbol: "trophy.fill",

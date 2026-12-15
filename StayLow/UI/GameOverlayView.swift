@@ -334,6 +334,9 @@ struct GameOverlayView: View {
         .task(id: nearby.outcome) {
             await celebrateWinIfNeeded()
         }
+        // An invite link: straight to Multiplayer, with a Join card (after a run ends).
+        .onChange(of: nearby.linkOpened, initial: true) { _, _ in openLinkedGameIfReady() }
+        .onChange(of: session.state) { _, _ in openLinkedGameIfReady() }
         .task(id: homeIsQuiet) {
             await askForReviewIfNeeded()
         }
@@ -1514,6 +1517,13 @@ struct GameOverlayView: View {
     }
 
     // MARK: - Game over
+
+    private func openLinkedGameIfReady() {
+        guard nearby.linkInvite != nil, session.state == .title else { return }
+        showTutorial = false
+        menuScreen = .nearby
+        nearby.startDiscovery()
+    }
 
     /// The winner gets confetti and a big "You Win!" for a moment, then the results.
     private func celebrateWinIfNeeded() async {

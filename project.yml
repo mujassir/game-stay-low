@@ -15,8 +15,8 @@ settings:
     INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     INFOPLIST_KEY_CFBundleDisplayName: Stay Low
     INFOPLIST_KEY_CFBundleName: Stay Low
-    CURRENT_PROJECT_VERSION: 2
-    MARKETING_VERSION: "1.4.4"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.4.5"
 targets:
   StayLow:
     type: application
@@ -79,6 +79,9 @@ targets:
         com.apple.developer.networking.wifi-info: true
         # iCloud key-value storage: progress survives a reinstall (#16).
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+        # Invite links (https://mujassir.com/staylow/join/?code=…) open the game.
+        com.apple.developer.associated-domains:
+          - applinks:mujassir.com
     scheme:
       testTargets:
         - StayLowTests

@@ -16,6 +16,10 @@ struct StayLowApp: App {
                 .environmentObject(leaderboard)
                 .preferredColorScheme(settings.appearance.preferredColorScheme)
                 .statusBarHidden(true)
+                // Invite links: https://mujassir.com/staylow/join/?code=… or staylow://join?code=…
+                .onOpenURL { url in
+                    NearbyMatch.shared.openInviteLink(url)
+                }
                 .onAppear {
                     NearbyMatch.shared.session = session
                     gameCenter.authenticate()
