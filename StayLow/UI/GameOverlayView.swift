@@ -11,6 +11,7 @@ private enum MenuScreen: Equatable {
     case shop
     case inventory
     case playground
+    case nearby
 }
 
 struct GameOverlayView: View {
@@ -20,6 +21,7 @@ struct GameOverlayView: View {
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
     @ObservedObject private var shop = ShopStore.shared
+    @ObservedObject private var nearby = NearbyMatch.shared
     @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +34,8 @@ struct GameOverlayView: View {
     }
 
     @State private var gameOverStage: GameOverStage = .hidden
+    /// Matches: the winner's celebration, shown before the results panel.
+    @State private var celebratingWin = false
     @State private var menuScreen: MenuScreen = .root
     /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
     @State private var forgeReturn: MenuScreen = .inventory
@@ -121,6 +125,28 @@ struct GameOverlayView: View {
                     .allowsHitTesting(false)
             }
 
+            if let mode = session.matchMode,
+               session.state == .play || session.state == .countdown || (session.state == .dead && watchingMatch) {
+                VStack(spacing: 10) {
+                    MatchHUDChip(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress)
+                    if let attack = session.incomingAttack {
+                        AttackWarning(attack: attack)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                    if mode == .tagTeam {
+                        RescueBanner(match: nearby)
+                    }
+                    if let time = session.lowGroundTime {
+                        LowGroundWarning(secondsLeft: MatchRules.lowGroundLimit - time)
+                    }
+                }
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: session.incomingAttack)
+                .padding(.top, 64)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .modifier(HUDScale(scale: session.hudScale))
+                .allowsHitTesting(false)
+            }
+
             if session.state == .countdown {
                 countdownOverlay
                     .allowsHitTesting(false)
@@ -129,7 +155,7 @@ struct GameOverlayView: View {
 
             if showsMenuChrome {
                 menuScrim
-                    .opacity(session.state == .dead && !gameOverShows(.panel) ? 0 : 1)
+                    .opacity(session.state == .dead && (!gameOverShows(.panel) || watchingMatch) ? 0 : 1)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
@@ -161,6 +187,40 @@ struct GameOverlayView: View {
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
                             .modifier(MenuScale(scale: session.menuScale))
+                    case .dead where session.matchMode != nil && nearby.lobbyOpen:
+                        // Play Nearby over the match, which goes on underneath.
+                        NearbyView(match: nearby) {
+                            menuScreen = .root
+                        }
+                        .modifier(MenuScale(scale: session.menuScale))
+                        // Leaving the team from here lands on Multiplayer, not Home.
+                        .onAppear { menuScreen = .nearby }
+                    case .dead where session.matchMode != nil:
+                        if nearby.myRescue != nil {
+                            // Tag Team: down, waiting for the partner (the banner up top says how it goes).
+                            EmptyView()
+                        } else if nearby.watching {
+                            WatchingBar(match: nearby)
+                                .modifier(MenuScale(scale: session.menuScale))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, 24)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else {
+                            MatchPanel(
+                                match: nearby,
+                                mode: session.matchMode ?? .survive,
+                                myScore: session.finalScore,
+                                myElapsed: session.elapsed
+                            ) {
+                                nearby.exitToHome()
+                                menuScreen = .root
+                            }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            // After the ball falls, like Game Over; a winner celebrates first.
+                            .opacity(gameOverShows(.panel) && !celebratingWin ? 1 : 0)
+                            .scaleEffect(celebratingWin ? 0.9 : 1)
+                            .allowsHitTesting(gameOverShows(.panel) && !celebratingWin)
+                        }
                     case .dead where session.isPlayground:
                         playgroundDeathPanel
                             .padding(.horizontal, 22)
@@ -197,6 +257,12 @@ struct GameOverlayView: View {
                     .zIndex(30)
             }
 
+            if celebratingWin {
+                WinCelebration()
+                    .transition(.opacity)
+                    .zIndex(30)
+            }
+
             if let welcomeBackOffer {
                 welcomeBackOverlay(offer: welcomeBackOffer)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -220,6 +286,25 @@ struct GameOverlayView: View {
                     .transition(.opacity)
                     .zIndex(50)
             }
+
+            // Ask to Join from a host nearby: on Home and every menu page.
+            if session.state == .title, !showTutorial, let invite = nearby.pendingInvite {
+                InviteBanner(match: nearby, invite: invite) {
+                    menuScreen = .nearby
+                    nearby.acceptInvite()
+                }
+                .frame(maxWidth: menuMaxWidth)
+                .padding(.horizontal, 20)
+                .modifier(MenuScale(scale: session.menuScale))
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(60)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.pendingInvite)
+        .onChange(of: session.state, initial: true) { _, state in
+            // On the menus, hosts nearby can see this phone and Ask to Join.
+            nearby.setPresence(state == .title)
         }
         .background {
             GeometryReader { geo in
@@ -245,6 +330,9 @@ struct GameOverlayView: View {
         }
         .task(id: session.state) {
             await revealGameOver()
+        }
+        .task(id: nearby.outcome) {
+            await celebrateWinIfNeeded()
         }
         .task(id: homeIsQuiet) {
             await askForReviewIfNeeded()
@@ -461,6 +549,11 @@ struct GameOverlayView: View {
 
     private var game: GamePalette { theme.game }
 
+    /// Out of a match, watching the others with the panel tucked away.
+    private var watchingMatch: Bool {
+        session.matchMode != nil && (nearby.watching || nearby.myRescue != nil)
+    }
+
     private var showsMenuChrome: Bool {
         switch session.state {
         case .title, .paused, .dead: return true
@@ -484,9 +577,12 @@ struct GameOverlayView: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center, spacing: 8) {
-                        PauseButton {
-                            Haptics.ui()
-                            session.requestPause()
+                        // No pause in a match: the other phone keeps playing.
+                        if session.matchMode == nil {
+                            PauseButton {
+                                Haptics.ui()
+                                session.requestPause()
+                            }
                         }
 
                         bankHeader
@@ -602,7 +698,7 @@ struct GameOverlayView: View {
         }
         .overlay(alignment: .topTrailing) {
             // Auto Burst saves ready this run, or ∞ with the unlimited pass.
-            // Playground never spends them, so it doesn't show them.
+            // Playground and matches never spend them, so they don't show them.
             if session.isPlayground {
                 if session.practiceAutoBurst {
                     Text("∞")
@@ -615,7 +711,8 @@ struct GameOverlayView: View {
                         .allowsHitTesting(false)
                         .accessibilityLabel("Auto Burst on")
                 }
-            } else if shop.autoBurstArmed {
+            } else if shop.autoBurstArmed, session.matchMode == nil {
+                // Matches don't use Auto Burst.
                 Text(shop.autoBurstBadge)
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .monospacedDigit()
@@ -814,6 +911,10 @@ struct GameOverlayView: View {
             }
         case .playground:
             playgroundMenu
+        case .nearby:
+            NearbyView(match: nearby) {
+                menuScreen = .root
+            }
         }
     }
 
@@ -883,6 +984,25 @@ struct GameOverlayView: View {
             }
             .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 5))
             .accessibilityHint("Practice with no score")
+
+            Button {
+                Haptics.ui()
+                menuScreen = .nearby
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(game.gem)
+                        .accessibilityHidden(true)
+                    Text("Multiplayer")
+                        .font(.gameDisplay(15))
+                        .textCase(.uppercase)
+                        .foregroundStyle(game.text)
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+            }
+            .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 5))
+            .accessibilityHint("Race a friend's phone nearby")
 
             HStack(spacing: 12) {
                 GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
@@ -1395,6 +1515,17 @@ struct GameOverlayView: View {
 
     // MARK: - Game over
 
+    /// The winner gets confetti and a big "You Win!" for a moment, then the results.
+    private func celebrateWinIfNeeded() async {
+        guard nearby.outcome == .win, session.matchMode != nil else {
+            if celebratingWin { withAnimation(.easeOut(duration: 0.2)) { celebratingWin = false } }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.15)) { celebratingWin = true }
+        try? await Task.sleep(for: .milliseconds(2400))
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { celebratingWin = false }
+    }
+
     private func gameOverShows(_ stage: GameOverStage) -> Bool {
         gameOverStage.rawValue >= stage.rawValue
     }
@@ -1452,7 +1583,8 @@ struct GameOverlayView: View {
 
     /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
     private var isNewBest: Bool {
-        guard !session.isPlayground else { return false }
+        // Practice and matches don't go on the leaderboard.
+        guard !session.isPlayground, session.matchMode == nil else { return false }
         let best = leaderboard.bestScore
         return best > 0 && session.finalScore > best
     }
@@ -1668,14 +1800,21 @@ struct GameOverlayView: View {
 
     // MARK: - Shared chrome
 
+    private var showsTeamOverMatch: Bool {
+        session.state == .dead && session.matchMode != nil && nearby.lobbyOpen
+    }
+
     private var menuScrim: some View {
         ZStack {
-            if session.state == .title {
+            if showsTeamOverMatch {
+                // The team page, as before the game: the match runs on unseen.
+                GameBackdrop()
+            } else if session.state == .title {
                 GameBackdrop()
             } else {
                 game.canvas.opacity(0.82)
             }
-            if session.state == .paused || session.state == .dead {
+            if session.state == .paused || (session.state == .dead && !showsTeamOverMatch) {
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .environment(\.colorScheme, theme.materialScheme)

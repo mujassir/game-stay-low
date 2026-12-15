@@ -1,0 +1,1330 @@
+import Foundation
+import Network
+import UIKit
+
+/// Play Nearby (#39): every phone on the page shows itself and lists the others over
+/// Wi‑Fi, a Personal Hotspot or peer-to-peer. One player starts a game and picks the mode;
+/// the others join it. It starts once everyone nearby has joined, or when the host taps
+/// Start (#50).
+///
+/// Guests connect only to the host, which passes their news on. Each phone runs its own
+/// ball on the same seeded course; only small messages go between them, so lag can make
+/// a ghost jitter but never decides a result.
+@MainActor
+final class NearbyMatch: ObservableObject {
+    static let shared = NearbyMatch()
+    static let serviceType = "_staylow._tcp"
+
+    enum Phase: Equatable {
+        case idle
+        /// The games and players nearby.
+        case discovering
+        /// Started a game: picking the mode before opening it.
+        case setup
+        /// Hosting an open game, waiting for players.
+        case hostLobby
+        case joining(name: String)
+        /// Joined someone's game, waiting for it to start.
+        case guestLobby
+        /// In a run, or out and waiting for the others to finish.
+        case playing
+        case results
+    }
+
+    enum Problem: Equatable {
+        case permissionDenied
+        case versionMismatch
+        case connectionLost
+        case hostLeft
+        case refused(String)
+        case failed(String)
+    }
+
+    /// Another phone with Play Nearby open, and what it's doing.
+    struct NearbyPlayer: Identifiable, Equatable {
+        enum Status: Equatable {
+            case free
+            /// Stay Low open on another screen: can be asked, isn't waited for.
+            case away
+            case settingUp
+            case hosting(mode: MatchMode, count: Int)
+            case inGame(hostID: String)
+            case playing
+        }
+
+        let id: String
+        let name: String
+        let status: Status
+        let endpoint: NWEndpoint
+    }
+
+    /// An open game nearby.
+    struct NearbyGame: Identifiable, Equatable {
+        let id: String
+        let hostName: String
+        let mode: MatchMode
+        let playerNames: [String]
+        let isFull: Bool
+        let endpoint: NWEndpoint
+    }
+
+    /// Another player in the match.
+    struct Opponent: Identifiable, Equatable {
+        let id: String
+        let name: String
+        /// Place in the game, host first: picks the ball colour.
+        let colorIndex: Int
+        var score = 0
+        var level = 1
+        /// Race Sprints: rings or bars so far.
+        var progress = 0
+        var alive = true
+        var result: MatchRunResult?
+        /// Left or lost the connection.
+        var gone = false
+        var wantsRematch = false
+        /// Tag Team: 0 or 1.
+        var team: Int { MatchRules.team(ofIndex: colorIndex) }
+        /// Tag Team: down, waiting for their partner.
+        var rescue: Rescue?
+    }
+
+    /// Tag Team: a player who is down and the rings that bring them back.
+    struct Rescue: Equatable {
+        let need: Int
+        /// The rescuer's ring count when it started.
+        let startRings: Int
+        /// systemUptime when the rescue window closes.
+        let endsAt: TimeInterval
+    }
+
+    /// Someone asked this phone to join their game.
+    struct Invite: Equatable {
+        let hostID: String
+        let hostName: String
+        let mode: MatchMode
+    }
+
+    /// Host: where an Ask to Join stands.
+    enum InviteState: Equatable {
+        case asked
+        case declined
+        case noAnswer
+    }
+
+    @Published private(set) var phase: Phase = .idle {
+        didSet { if phase != oldValue { refreshAdvertisement() } }
+    }
+    @Published var problem: Problem?
+    @Published private(set) var players: [NearbyPlayer] = []
+    /// The Wi‑Fi or hotspot this phone is on; names the game. Nil when iOS won't say.
+    @Published private(set) var networkName: String?
+    @Published private(set) var isHost = false
+    @Published private(set) var mode: MatchMode = .survive
+    /// Who's in the game, host first, this phone included.
+    @Published private(set) var members: [MatchPlayer] = [] {
+        didSet { if members != oldValue { refreshAdvertisement() } }
+    }
+    /// No word from a phone for a moment.
+    @Published private(set) var reconnecting = false
+
+    @Published private(set) var opponents: [Opponent] = []
+    @Published private(set) var myResult: MatchRunResult?
+    /// Team members who tapped Ready (the captain doesn't need to).
+    @Published private(set) var readyIDs: Set<String> = []
+    /// Tag Team: this phone's player is down, waiting for the partner.
+    @Published private(set) var myRescue: Rescue?
+    /// Tag Team: the run so far when this player went down.
+    private var downResult: MatchRunResult?
+    private var rescueTimer: Timer?
+    /// Tag Team: rescues this player has had; each costs more.
+    private var rescuesUsed = 0
+    /// This player's rings (Tag Team) or race progress, from the last ball report.
+    @Published private(set) var myProgress = 0
+    @Published private(set) var outcome: MatchOutcome?
+    @Published private(set) var place = 1
+    @Published private(set) var gemsWon = 0
+    @Published private(set) var meWantsRematch = false
+    /// The host left a game of three or more: it can't be finished.
+    @Published private(set) var cancelled = false
+    /// An Ask to Join waiting for Join or Cancel.
+    @Published private(set) var pendingInvite: Invite?
+    /// Host: players asked to join, by id.
+    @Published private(set) var invites: [String: InviteState] = [:]
+    /// Out of the run, watching the others with the panel tucked away.
+    @Published private(set) var watching = false
+    /// Out of the run, on Play Nearby while the match goes on underneath.
+    @Published private(set) var lobbyOpen = false
+
+    @Published var playerName: String {
+        didSet { UserDefaults.standard.set(playerName, forKey: Self.nameKey) }
+    }
+
+    var isInMatch: Bool { phase == .playing || phase == .results }
+
+    weak var session: GameSession?
+
+    private static let nameKey = "nearby.playerName"
+    /// Opened Play Nearby before, so Local Network was already asked about.
+    private static let usedKey = "nearby.used"
+    private static let startDelay: TimeInterval = 3
+    private static let ballInterval: TimeInterval = 1.0 / 15
+    /// DNS-SD "policy denied": the Local Network permission is off.
+    private static let policyDenied: Int32 = -65570
+
+    /// One connection: to the host (guest), or to one guest (host).
+    @MainActor
+    private final class Link {
+        let connection: NWConnection
+        var buffer = Data()
+        var lastHeard: TimeInterval
+        var lastPingSent: TimeInterval = 0
+        var bestRTT: TimeInterval?
+        /// The player on the other end, once they said hello.
+        var peerID: String?
+        /// Host: opened to ask this player to join.
+        var invitedID: String?
+        /// We opened it (to join or ask), rather than took it in.
+        let outgoing: Bool
+
+        init(_ connection: NWConnection, outgoing: Bool) {
+            self.connection = connection
+            self.outgoing = outgoing
+            lastHeard = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    private var listener: NWListener?
+    private var browser: NWBrowser?
+    private var links: [Link] = []
+    private(set) var hostID = ""
+    /// The connection an Ask to Join came in on; Join answers on it.
+    private var inviteLink: Link?
+    private static let inviteTimeout: TimeInterval = 30
+    private var lastBallSent: TimeInterval = 0
+    /// The app is on its menus: show this phone to hosts nearby so they can Ask to Join.
+    private var presenceWanted = false
+    private var heartbeat: Timer?
+    private var backgroundedAt: Date?
+    private let networkLookup = NetworkName()
+    /// Tells this phone apart in the nearby list, so it never lists itself.
+    let myID = String(UUID().uuidString.prefix(8))
+
+    private init() {
+        playerName = UserDefaults.standard.string(forKey: Self.nameKey) ?? ""
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backgroundedAt = Date() }
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.returnedToForeground() }
+        }
+    }
+
+    /// The name other players see.
+    var displayName: String {
+        let trimmed = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return String(trimmed.prefix(24)) }
+        let alias = GameCenterManager.shared.localPlayerAlias
+        return alias.isEmpty ? "Player" : String(alias.prefix(24))
+    }
+
+    /// Open games nearby, with who has joined each.
+    var games: [NearbyGame] {
+        players.compactMap { host in
+            guard case let .hosting(mode, count) = host.status else { return nil }
+            let joined = players.filter { $0.status == .inGame(hostID: host.id) }.map(\.name)
+            return NearbyGame(
+                id: host.id,
+                hostName: host.name,
+                mode: mode,
+                playerNames: [host.name] + joined,
+                isFull: max(count, 1 + joined.count) >= MatchRules.maxPlayers,
+                endpoint: host.endpoint
+            )
+        }
+    }
+
+    /// Host: Start Game, once someone has joined. Games never start by themselves.
+    var canStart: Bool {
+        guard isHost, phase == .hostLobby, everyoneReady else { return false }
+        if let needed = mode.requiredPlayers { return members.count == needed }
+        return members.count >= 2
+    }
+
+    /// Every team member tapped Ready.
+    var everyoneReady: Bool {
+        members.dropFirst().allSatisfy { readyIDs.contains($0.id) }
+    }
+
+    /// Team members still to tap Ready.
+    var notReady: [MatchPlayer] {
+        members.dropFirst().filter { !readyIDs.contains($0.id) }
+    }
+
+    /// Tag Team: this player's place in the game decides the team.
+    var myIndex: Int {
+        members.firstIndex { $0.id == myID } ?? 0
+    }
+
+    var myTeam: Int { MatchRules.team(ofIndex: myIndex) }
+
+    /// Tag Team: the other player on this team.
+    var partner: Opponent? {
+        guard mode == .tagTeam else { return nil }
+        return opponents.first { $0.team == myTeam }
+    }
+
+    /// The host's name, for guests.
+    var hostName: String {
+        members.first?.name ?? ""
+    }
+
+    // MARK: - Finding players
+
+    /// Play Nearby opened: show this phone to others and list everyone nearby.
+    /// Asks for Location first (for the Wi‑Fi name), then Local Network, so the two
+    /// prompts don't stack.
+    func startDiscovery() {
+        guard phase == .idle else { return }
+        UserDefaults.standard.set(true, forKey: Self.usedKey)
+        closeAll()
+        resetGame()
+        phase = .discovering
+        networkLookup.fetch { [weak self] name in
+            guard let self, self.phase == .discovering else { return }
+            self.networkName = name
+            self.startListener()
+            self.startBrowser()
+        }
+    }
+
+    /// Back out of Play Nearby.
+    func stopDiscovery() {
+        declineInvite()
+        if !links.isEmpty {
+            broadcast(.left(myID))
+        }
+        closeAll()
+        resetGame()
+        phase = .idle
+        updatePresence()
+    }
+
+    /// Exit from a match: out of it and off Play Nearby, back to Home.
+    func exitToHome() {
+        leave()
+        stopDiscovery()
+    }
+
+    /// On the menus (not in a run): stay visible so a host can Ask to Join.
+    func setPresence(_ wanted: Bool) {
+        guard wanted != presenceWanted else { return }
+        presenceWanted = wanted
+        updatePresence()
+    }
+
+    private func updatePresence() {
+        guard phase == .idle else { return }
+        // Earlier builds didn't keep usedKey; a saved Play Nearby name means it was opened.
+        let used = UserDefaults.standard.bool(forKey: Self.usedKey)
+            || UserDefaults.standard.object(forKey: Self.nameKey) != nil
+        let should = presenceWanted && used && problem != .permissionDenied
+        if should, listener == nil {
+            startListener()
+        } else if !should, listener != nil {
+            declineInvite()
+            closeAll()
+        }
+    }
+
+    private func startListener() {
+        do {
+            let listener = try NWListener(using: Self.parameters())
+            listener.service = advertisedService()
+            listener.stateUpdateHandler = { [weak self] state in
+                MainActor.assumeIsolated { self?.listenerChanged(state) }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                MainActor.assumeIsolated { self?.accept(connection) }
+            }
+            listener.start(queue: .main)
+            self.listener = listener
+        } catch {
+            problem = .failed("Couldn't start Multiplayer.")
+            closeAll()
+            phase = .idle
+        }
+    }
+
+    private func startBrowser() {
+        let browser = NWBrowser(
+            for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil),
+            using: Self.parameters()
+        )
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            MainActor.assumeIsolated { self?.updatePlayers(results) }
+        }
+        browser.stateUpdateHandler = { [weak self] state in
+            MainActor.assumeIsolated { self?.browserChanged(state) }
+        }
+        browser.start(queue: .main)
+        self.browser = browser
+    }
+
+    /// Our name, id and what we're doing, so others see games and who's in them.
+    private func advertisedService() -> NWListener.Service {
+        var txt = ["id": myID]
+        switch phase {
+        case .setup:
+            txt["s"] = "setup"
+        case .hostLobby:
+            txt["s"] = "open"
+            txt["m"] = mode.rawValue
+            txt["n"] = "\(members.count)"
+        case .joining, .guestLobby:
+            txt["s"] = "in"
+            txt["h"] = hostID
+        case .playing, .results:
+            txt["s"] = "play"
+        case .idle:
+            txt["s"] = "home"
+        case .discovering:
+            break
+        }
+        return NWListener.Service(name: displayName, type: Self.serviceType, domain: nil, txtRecord: NWTXTRecord(txt))
+    }
+
+    /// The name or game changed: update what nearby phones see.
+    func refreshAdvertisement() {
+        listener?.service = advertisedService()
+    }
+
+    // MARK: - Games
+
+    /// Host a Game: pick the mode, then open it.
+    func startGame() {
+        if isInMatch {
+            guard canStartNewGame else { return }
+            leave()
+        }
+        guard phase == .discovering else { return }
+        declineInvite()
+        problem = nil
+        mode = .survive
+        phase = .setup
+    }
+
+    /// Back from picking the mode, before opening the game.
+    func cancelSetup() {
+        guard phase == .setup else { return }
+        phase = .discovering
+    }
+
+    /// The captain picks the game; team members see it change.
+    func setMode(_ mode: MatchMode) {
+        guard phase == .setup || canPickGame else { return }
+        self.mode = mode
+        if phase == .hostLobby || phase == .results {
+            broadcast(lobbyMessage)
+        }
+    }
+
+    /// The captain, before the game or once a match is over (never mid-match).
+    var canPickGame: Bool {
+        isHost && (phase == .hostLobby || phase == .results)
+    }
+
+    private var lobbyMessage: NetMsg {
+        .lobby(mode: mode, players: members, ready: members.map(\.id).filter { readyIDs.contains($0) })
+    }
+
+    var isReady: Bool { readyIDs.contains(myID) }
+
+    /// Team member: Ready, or not.
+    func toggleReady() {
+        guard !isHost, phase == .guestLobby else { return }
+        let ready = !isReady
+        if ready { readyIDs.insert(myID) } else { readyIDs.remove(myID) }
+        broadcast(.ready(from: myID, isReady: ready))
+        Haptics.ui()
+    }
+
+    /// The + on a player: the first to add someone becomes captain of a new team
+    /// (Classic picked), then asks them to join.
+    func add(_ player: NearbyPlayer) {
+        if isInMatch {
+            guard canStartNewGame else { return }
+            leave()
+        }
+        if phase == .discovering {
+            declineInvite()
+            problem = nil
+            mode = .survive
+            isHost = true
+            hostID = myID
+            readyIDs = []
+            members = [MatchPlayer(id: myID, name: displayName)]
+            phase = .hostLobby
+            startHeartbeat()
+        }
+        invite(player)
+    }
+
+    /// Ready: the game shows up nearby for others to join.
+    func openGame() {
+        guard phase == .setup else { return }
+        isHost = true
+        hostID = myID
+        members = [MatchPlayer(id: myID, name: displayName)]
+        phase = .hostLobby
+        startHeartbeat()
+    }
+
+    /// Join an open game nearby.
+    func join(_ game: NearbyGame) {
+        if isInMatch {
+            guard canStartNewGame else { return }
+            leave()
+        }
+        guard phase == .discovering, !game.isFull else { return }
+        declineInvite()
+        problem = nil
+        isHost = false
+        hostID = game.id
+        members = []
+        phase = .joining(name: game.hostName)
+        let link = Link(NWConnection(to: game.endpoint, using: Self.parameters()), outgoing: true)
+        links = [link]
+        open(link)
+        startHeartbeat()
+    }
+
+    /// Host: start with whoever has joined.
+    func startNow() {
+        guard canStart else { return }
+        beginMatch(with: members)
+    }
+
+    /// Host: Ask to Join, sent straight to that phone.
+    func invite(_ player: NearbyPlayer) {
+        guard isHost, phase == .hostLobby, members.count < MatchRules.maxPlayers,
+              invites[player.id] != .asked,
+              !members.contains(where: { $0.id == player.id })
+        else { return }
+        let link = Link(NWConnection(to: player.endpoint, using: Self.parameters()), outgoing: true)
+        link.invitedID = player.id
+        links.append(link)
+        invites[player.id] = .asked
+        open(link)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.inviteTimeout) { [weak self, weak link] in
+            guard let self, let link, link.peerID == nil, self.links.contains(where: { $0 === link }) else { return }
+            self.drop(link)
+            self.invites[player.id] = .noAnswer
+        }
+    }
+
+    /// Join, on an Ask to Join (from Play Nearby or any menu).
+    func acceptInvite() {
+        guard let invite = pendingInvite, let link = inviteLink,
+              phase == .discovering || phase == .idle
+        else { return }
+        UserDefaults.standard.set(true, forKey: Self.usedKey)
+        if browser == nil {
+            // Asked from Home: Play Nearby's list, for after the match.
+            startBrowser()
+        }
+        pendingInvite = nil
+        inviteLink = nil
+        problem = nil
+        isHost = false
+        hostID = invite.hostID
+        members = []
+        phase = .joining(name: invite.hostName)
+        link.peerID = hostID
+        link.lastHeard = ProcessInfo.processInfo.systemUptime
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+        send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
+        startHeartbeat()
+    }
+
+    /// Cancel, on an Ask to Join (or doing something else instead).
+    func declineInvite() {
+        guard pendingInvite != nil || inviteLink != nil else { return }
+        pendingInvite = nil
+        if let link = inviteLink {
+            inviteLink = nil
+            send(.decline, on: link)
+            links.removeAll { $0 === link }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                link.connection.cancel()
+            }
+        }
+    }
+
+    /// Out of the run: hide the panel and watch the others.
+    func watch() {
+        guard isInMatch else { return }
+        watching = phase == .playing
+        lobbyOpen = false
+    }
+
+    /// Out of the run: Play Nearby, with the match still going.
+    func openLobby() {
+        guard isInMatch else { return }
+        lobbyOpen = true
+        watching = false
+    }
+
+    /// From the lobby back to the match: watching, or its results.
+    func showMatch() {
+        lobbyOpen = false
+        watching = phase == .playing
+    }
+
+    /// The panel again, from watching.
+    func stopWatching() {
+        watching = false
+    }
+
+    /// Still playing, apart from this phone.
+    var playersStillIn: [Opponent] {
+        opponents.filter { $0.result == nil && !$0.gone }
+    }
+
+    /// Leaving for another game is fine, except for a host whose guests can't finish
+    /// without them (three or more players).
+    var canStartNewGame: Bool {
+        guard isInMatch, isHost, phase == .playing else { return true }
+        return opponents.count < 2 || playersStillIn.isEmpty
+    }
+
+    /// Leave the game or match, back to the games nearby.
+    func leave() {
+        watching = false
+        lobbyOpen = false
+        let wasInMatch = isInMatch
+        declineInvite()
+        broadcast(.left(myID))
+        closeLinks()
+        resetGame()
+        phase = listener != nil ? .discovering : .idle
+        if wasInMatch {
+            session?.requestMenu()
+        }
+    }
+
+    /// Rematch from the results, or Ready in the lobby: out of the run while the
+    /// others finish counts too.
+    func requestRematch() {
+        guard phase == .results || (phase == .playing && myResult != nil && myRescue == nil),
+              canRematch, !meWantsRematch
+        else { return }
+        meWantsRematch = true
+        broadcast(.rematch(from: myID))
+        startRematchIfReady()
+    }
+
+    /// Back in the lobby after a match: everyone staying has tapped Ready.
+    var everyoneWantsRematch: Bool {
+        opponents.filter { !$0.gone }.allSatisfy(\.wantsRematch)
+    }
+
+    /// Someone is left to play, and the host is still here.
+    var canRematch: Bool {
+        guard !cancelled, opponents.contains(where: { !$0.gone }) else { return false }
+        if let needed = mode.requiredPlayers, opponents.filter({ !$0.gone }).count + 1 < needed {
+            return false
+        }
+        return isHost || opponents.first { $0.id == hostID }?.gone == false
+    }
+
+    private func startRematchIfReady() {
+        guard isHost, phase == .results, meWantsRematch else { return }
+        let staying = opponents.filter { !$0.gone }
+        guard !staying.isEmpty, staying.allSatisfy(\.wantsRematch) else { return }
+        let ids = Set(staying.map(\.id)).union([myID])
+        beginMatch(with: members.filter { ids.contains($0.id) })
+    }
+
+    private func beginMatch(with players: [MatchPlayer]) {
+        let seed = Course.newSeed()
+        members = players
+        broadcast(.start(seed: seed, mode: mode, startInMs: Int(Self.startDelay * 1000), players: players))
+        startMatch(seed: seed, countdown: Self.startDelay)
+    }
+
+    private func startMatch(seed: UInt64, countdown: TimeInterval) {
+        opponents = members.enumerated().compactMap { index, player in
+            player.id == myID ? nil : Opponent(id: player.id, name: player.name, colorIndex: index)
+        }
+        myResult = nil
+        readyIDs = []
+        myRescue = nil
+        downResult = nil
+        rescueTimer?.invalidate()
+        rescueTimer = nil
+        rescuesUsed = 0
+        myProgress = 0
+        outcome = nil
+        place = 1
+        gemsWon = 0
+        meWantsRematch = false
+        cancelled = false
+        watching = false
+        lobbyOpen = false
+        phase = .playing
+        session?.scene?.prepareGhosts(opponents.map { ($0.id, $0.colorIndex) })
+        session?.requestMatch(seed: seed, mode: mode, countdown: countdown)
+    }
+
+    // MARK: - From the game
+
+    /// The ball, about 15 times a second while the run is on.
+    func localBall(x: CGFloat, y: CGFloat, bar: Int?, score: Int, level: Int, progress: Int, elapsed: TimeInterval) {
+        guard phase == .playing, myResult == nil else { return }
+        if progress != myProgress { myProgress = progress }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastBallSent >= Self.ballInterval else { return }
+        lastBallSent = now
+        broadcast(.ball(from: myID, t: elapsed, x: Float(x), y: Float(y), bar: bar, score: score, level: level, progress: progress))
+    }
+
+    /// A full Burst: an attack on the leading player still in.
+    func localBurst() {
+        guard phase == .playing, myResult == nil else { return }
+        let rivals = opponents.filter { $0.alive && !$0.gone && (mode != .tagTeam || $0.team != myTeam) }
+        guard let target = rivals.max(by: { $0.score < $1.score }) else { return }
+        let attack = MatchAttack.allCases.randomElement() ?? .speedSpike
+        let message = NetMsg.attack(from: myID, to: target.id, attack: attack)
+        if isHost {
+            if let link = links.first(where: { $0.peerID == target.id }) {
+                send(message, on: link)
+            }
+        } else {
+            // The host passes it on.
+            broadcast(message)
+        }
+        session?.scene?.noteAttackSent(attack, to: opponents.count > 1 ? target.name : nil)
+    }
+
+    /// Tag Team: this player died. With a partner still playing they're down and can be
+    /// rescued; otherwise the run is over. Returns true when down.
+    func localDown(_ result: MatchRunResult) -> Bool {
+        guard phase == .playing, myResult == nil, myRescue == nil, mode == .tagTeam,
+              let partner, partner.alive, partner.rescue == nil, !partner.gone
+        else { return false }
+        let need = MatchRules.rescueCost(after: rescuesUsed)
+        downResult = result
+        myRescue = Rescue(
+            need: need,
+            startRings: partner.progress,
+            endsAt: ProcessInfo.processInfo.systemUptime + MatchRules.rescueWindow
+        )
+        broadcast(.down(from: myID, need: need, deadline: result.elapsed + MatchRules.rescueWindow))
+        rescueTimer?.invalidate()
+        rescueTimer = Timer.scheduledTimer(withTimeInterval: MatchRules.rescueWindow, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rescueFailed() }
+        }
+        return true
+    }
+
+    /// The downed phone decides: enough rings from the partner since going down.
+    private func checkRescue() {
+        guard let rescue = myRescue, let partner else { return }
+        if partner.progress - rescue.startRings >= rescue.need {
+            rescueTimer?.invalidate()
+            rescueTimer = nil
+            myRescue = nil
+            downResult = nil
+            rescuesUsed += 1
+            broadcast(.revived(from: myID))
+            session?.scene?.reviveInMatch()
+        } else if !partner.alive || partner.gone {
+            rescueFailed()
+        }
+    }
+
+    /// Time ran out, or the partner went down too: this player is out.
+    private func rescueFailed() {
+        guard myRescue != nil else { return }
+        rescueTimer?.invalidate()
+        rescueTimer = nil
+        myRescue = nil
+        session?.scene?.endDownedRun()
+    }
+
+    /// This phone's run is over: died, Sprint time up, or forfeit.
+    func localRunEnded(_ result: MatchRunResult) {
+        guard phase == .playing, myResult == nil else { return }
+        myRescue = nil
+        rescueTimer?.invalidate()
+        rescueTimer = nil
+        myResult = result
+        broadcast(.died(from: myID, result: result))
+        decideIfDone()
+    }
+
+    private func decideIfDone() {
+        endIfLastStanding()
+        guard outcome == nil, !cancelled, let me = myResult else { return }
+        let others = opponents.compactMap(\.result)
+        guard others.count == opponents.count else { return }
+        let result: MatchOutcome
+        if mode == .tagTeam {
+            let mine = [me] + opponents.filter { $0.team == myTeam }.compactMap(\.result)
+            let theirs = opponents.filter { $0.team != myTeam }.compactMap(\.result)
+            result = MatchRules.teamOutcome(us: mine, them: theirs)
+            place = result == .lose ? 2 : 1
+        } else {
+            result = MatchRules.outcome(mode: mode, me: me, others: others)
+            place = MatchRules.place(mode: mode, of: me, among: others)
+        }
+        outcome = result
+        if result == .win {
+            gemsWon = MatchRules.winnerGems
+            LocalLeaderboard.shared.recordGems(gemsWon)
+        }
+        phase = .results
+        // The results come up, unless they're looking at the lobby.
+        watching = false
+        session?.scene?.stopSpectating()
+        Haptics.ui()
+    }
+
+    /// Survive: everyone else is out, so the one still playing wins now
+    /// instead of playing on alone.
+    private func endIfLastStanding() {
+        guard phase == .playing, myResult == nil, myRescue == nil, !cancelled,
+              mode.group == .survive, !opponents.isEmpty,
+              opponents.allSatisfy({ $0.result != nil })
+        else { return }
+        session?.scene?.endMatchLastStanding()
+    }
+
+    // MARK: - Messages
+
+    /// A message from another phone. The host first passes a guest's news on.
+    private func receive(_ message: NetMsg, from link: Link) {
+        if isHost {
+            switch message {
+            case .ball, .died, .rematch, .down, .revived:
+                for other in links where other !== link && other.peerID != nil {
+                    send(message, on: other)
+                }
+            case let .attack(_, to, _) where to != myID:
+                if let target = links.first(where: { $0.peerID == to }) {
+                    send(message, on: target)
+                }
+                return
+            default:
+                break
+            }
+        }
+        handle(message, from: link)
+    }
+
+    private func handle(_ message: NetMsg, from link: Link) {
+        switch message {
+        case let .hello(id, name, _, version):
+            guard isHost else { return }
+            if version != NetMsg.protocolVersion {
+                refuse(link, "That phone has a different version of Stay Low.")
+            } else if phase != .hostLobby {
+                refuse(link, "That game has already started.")
+            } else if members.count >= MatchRules.maxPlayers {
+                refuse(link, "That game is full.")
+            } else {
+                // Joined from the captain's Ask to Join: Ready straight away.
+                let invited = link.invitedID == id
+                link.peerID = id
+                link.invitedID = nil
+                invites[id] = nil
+                members.append(MatchPlayer(id: id, name: String(name.prefix(24))))
+                if invited {
+                    readyIDs.insert(id)
+                }
+                broadcast(lobbyMessage)
+            }
+        case let .ready(from, isReady):
+            guard isHost, phase == .hostLobby, members.contains(where: { $0.id == from }) else { return }
+            if isReady { readyIDs.insert(from) } else { readyIDs.remove(from) }
+            broadcast(lobbyMessage)
+        case let .invite(hostID, hostName, mode):
+            // Only while looking at games or on the menus, one at a time.
+            guard !isHost, phase == .discovering || phase == .idle, pendingInvite == nil else {
+                drop(link)
+                return
+            }
+            inviteLink = link
+            pendingInvite = Invite(hostID: hostID, hostName: String(hostName.prefix(24)), mode: mode)
+            Haptics.ui()
+        case .decline:
+            guard isHost, let id = link.invitedID else { return }
+            invites[id] = .declined
+            drop(link)
+        case let .refused(reason):
+            problem = reason.contains("version") ? .versionMismatch : .refused(reason)
+            closeLinks()
+            resetGame()
+            phase = listener != nil ? .discovering : .idle
+        case let .lobby(mode, players, ready):
+            guard !isHost else { return }
+            self.mode = mode
+            members = players
+            readyIDs = Set(ready)
+            if phase.isJoining {
+                phase = .guestLobby
+            }
+        case let .start(seed, mode, startInMs, players):
+            guard !isHost else { return }
+            self.mode = mode
+            members = players
+            // The host counts from when it sent this; we got it about half a round trip later.
+            let countdown = max(0.5, Double(startInMs) / 1000 - (link.bestRTT ?? 0) / 2)
+            startMatch(seed: seed, countdown: countdown)
+        case let .ball(from, _, x, y, bar, score, level, progress):
+            guard phase == .playing else { return }
+            update(from) { opponent in
+                opponent.score = score
+                opponent.level = level
+                opponent.progress = progress
+            }
+            if let opponent = opponents.first(where: { $0.id == from }), opponent.alive, opponent.rescue == nil {
+                session?.scene?.receiveGhost(id: from, x: CGFloat(x), y: CGFloat(y), bar: bar)
+            }
+            if from == partner?.id {
+                checkRescue()
+            }
+        case let .died(from, result):
+            guard phase == .playing else { return }
+            update(from) { opponent in
+                guard opponent.result == nil else { return }
+                opponent.result = result
+                opponent.score = result.score
+                opponent.progress = result.progress
+                opponent.alive = false
+                opponent.rescue = nil
+            }
+            session?.scene?.hideGhost(id: from)
+            if from == partner?.id {
+                checkRescue()
+            }
+            if result.finished, myResult == nil {
+                // Someone reached the target first: this run is over too.
+                session?.scene?.endMatchRace()
+            }
+            decideIfDone()
+        case let .down(from, need, _):
+            guard phase == .playing else { return }
+            update(from) { opponent in
+                opponent.rescue = Rescue(
+                    need: need,
+                    startRings: self.myProgress,
+                    endsAt: ProcessInfo.processInfo.systemUptime + MatchRules.rescueWindow
+                )
+            }
+            session?.scene?.hideGhost(id: from)
+            if from == partner?.id, myResult == nil, myRescue == nil {
+                session?.scene?.notePartnerDown()
+            }
+        case let .revived(from):
+            guard phase == .playing else { return }
+            update(from) { $0.rescue = nil }
+        case let .attack(_, to, attack):
+            guard to == myID, phase == .playing, myResult == nil else { return }
+            session?.scene?.receiveAttack(attack)
+        case let .rematch(from):
+            update(from) { $0.wantsRematch = true }
+            startRematchIfReady()
+        case let .left(id):
+            playerGone(id)
+        case let .ping(t):
+            send(.pong(t), on: link)
+        case let .pong(t):
+            let rtt = ProcessInfo.processInfo.systemUptime - t
+            link.bestRTT = min(link.bestRTT ?? rtt, rtt)
+        }
+    }
+
+    private func update(_ id: String, _ change: (inout Opponent) -> Void) {
+        guard let index = opponents.firstIndex(where: { $0.id == id }) else { return }
+        change(&opponents[index])
+    }
+
+    /// Says why, then hangs up a moment later so the reason gets there.
+    private func refuse(_ link: Link, _ reason: String) {
+        send(.refused(reason), on: link)
+        links.removeAll { $0 === link }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            link.connection.cancel()
+        }
+    }
+
+    /// A player left or went quiet for too long.
+    private func playerGone(_ id: String) {
+        if !isHost, id == hostID {
+            hostGone()
+            return
+        }
+        if isHost {
+            if let link = links.first(where: { $0.peerID == id }) {
+                drop(link)
+            }
+            broadcast(.left(id))
+        }
+        switch phase {
+        case .hostLobby, .guestLobby:
+            members.removeAll { $0.id == id }; readyIDs.remove(id)
+            if isHost {
+                broadcast(lobbyMessage)
+            }
+        case .playing:
+            markGone(id)
+            decideIfDone()
+        case .results:
+            update(id) { $0.gone = true }
+            startRematchIfReady()
+        default:
+            break
+        }
+    }
+
+    private func markGone(_ id: String) {
+        update(id) { opponent in
+            opponent.gone = true
+            opponent.alive = false
+            opponent.rescue = nil
+            if opponent.result == nil {
+                // Away too long or left mid-match: they lose.
+                opponent.result = MatchRunResult(score: opponent.score, elapsed: 0, atBottom: false, forfeit: true)
+            }
+        }
+        session?.scene?.hideGhost(id: id)
+        if id == partner?.id {
+            checkRescue()
+        }
+    }
+
+    /// Guest: the host left or the connection is gone.
+    private func hostGone() {
+        closeLinks()
+        switch phase {
+        case .playing:
+            if opponents.count == 1 {
+                markGone(hostID)
+                decideIfDone()
+            } else {
+                // The others can't be heard without the host: the match can't count.
+                cancelled = true
+                for opponent in opponents {
+                    update(opponent.id) {
+                        $0.gone = true
+                        $0.alive = false
+                    }
+                    session?.scene?.hideGhost(id: opponent.id)
+                }
+            }
+        case .results:
+            for opponent in opponents {
+                update(opponent.id) { $0.gone = true }
+            }
+        default:
+            problem = .hostLeft
+            resetGame()
+            phase = listener != nil ? .discovering : .idle
+        }
+    }
+
+    private func returnedToForeground() {
+        defer {
+            backgroundedAt = nil
+            // Don't count our own time away as the others going quiet.
+            let now = ProcessInfo.processInfo.systemUptime
+            for link in links {
+                link.lastHeard = now
+            }
+        }
+        guard let backgroundedAt, phase == .playing, myResult == nil else { return }
+        if Date().timeIntervalSince(backgroundedAt) > MatchRules.forfeitAfter {
+            session?.scene?.forfeitMatch()
+        }
+    }
+
+    // MARK: - Network
+
+    private static func parameters() -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        // Works with no router or hotspot, phone to phone.
+        parameters.includePeerToPeer = true
+        return parameters
+    }
+
+    private func listenerChanged(_ state: NWListener.State) {
+        switch state {
+        case let .waiting(error), let .failed(error):
+            if Self.isPermissionDenied(error) {
+                problem = .permissionDenied
+            } else if case .failed = state {
+                problem = .failed("Couldn't start Multiplayer.")
+            } else {
+                return
+            }
+            closeAll()
+            phase = .idle
+        default:
+            break
+        }
+    }
+
+    private func browserChanged(_ state: NWBrowser.State) {
+        switch state {
+        case let .waiting(error), let .failed(error):
+            if Self.isPermissionDenied(error) {
+                problem = .permissionDenied
+            } else if case .failed = state {
+                problem = .failed("Couldn't look for nearby players.")
+            } else {
+                return
+            }
+            closeAll()
+            phase = .idle
+        default:
+            break
+        }
+    }
+
+    private static func isPermissionDenied(_ error: NWError) -> Bool {
+        if case let .dns(code) = error, code == policyDenied {
+            return true
+        }
+        return false
+    }
+
+    private func updatePlayers(_ results: Set<NWBrowser.Result>) {
+        players = results.compactMap { result in
+            guard case let .service(name, _, _, _) = result.endpoint,
+                  case let .bonjour(txt) = result.metadata,
+                  let id = txt["id"],
+                  // Our own advertisement.
+                  id != myID
+            else { return nil }
+            let status: NearbyPlayer.Status
+            switch txt["s"] {
+            case "setup":
+                status = .settingUp
+            case "open":
+                status = .hosting(
+                    mode: txt["m"].flatMap(MatchMode.init(rawValue:)) ?? .survive,
+                    count: txt["n"].flatMap(Int.init) ?? 1
+                )
+            case "in":
+                status = .inGame(hostID: txt["h"] ?? "")
+            case "play":
+                status = .playing
+            case "home":
+                status = .away
+            default:
+                status = .free
+            }
+            return NearbyPlayer(id: id, name: name, status: status, endpoint: result.endpoint)
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // Someone backed out: the rest may all be in now.
+    }
+
+    private func accept(_ connection: NWConnection) {
+        // An open game takes players (hello decides the rest); a phone looking at
+        // games takes an Ask to Join.
+        let openGame = isHost && phase == .hostLobby
+        let askable = !isHost && (phase == .discovering || phase == .idle) && pendingInvite == nil
+        guard openGame || askable else {
+            connection.cancel()
+            return
+        }
+        let link = Link(connection, outgoing: false)
+        links.append(link)
+        open(link)
+    }
+
+    private func open(_ link: Link) {
+        link.connection.stateUpdateHandler = { [weak self, weak link] state in
+            MainActor.assumeIsolated {
+                guard let self, let link else { return }
+                self.connectionChanged(link, state)
+            }
+        }
+        link.connection.start(queue: .main)
+        read(link)
+    }
+
+    private func connectionChanged(_ link: Link, _ state: NWConnection.State) {
+        guard links.contains(where: { $0 === link }) else { return }
+        switch state {
+        case .ready:
+            link.lastHeard = ProcessInfo.processInfo.systemUptime
+            if isHost, link.invitedID != nil {
+                send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
+            } else if !isHost, link.outgoing, phase.isJoining {
+                link.peerID = hostID
+                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+                // A first round trip before the start, for the countdown.
+                send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
+            }
+        case let .waiting(error):
+            if Self.isPermissionDenied(error) {
+                problem = .permissionDenied
+                closeAll()
+                phase = .idle
+            }
+        case .failed:
+            linkLost(link)
+        default:
+            break
+        }
+    }
+
+    private func linkLost(_ link: Link) {
+        guard links.contains(where: { $0 === link }) else { return }
+        if link === inviteLink {
+            // The host gave up or left before we answered.
+            inviteLink = nil
+            pendingInvite = nil
+            drop(link)
+            return
+        }
+        if isHost, link.peerID == nil, let id = link.invitedID {
+            // Busy, gone or said no by leaving.
+            if invites[id] == .asked {
+                invites[id] = .noAnswer
+            }
+            drop(link)
+            return
+        }
+        if let id = link.peerID {
+            playerGone(id)
+        } else if !isHost {
+            // Never reached the host.
+            drop(link)
+            problem = .connectionLost
+            resetGame()
+            phase = listener != nil ? .discovering : .idle
+        } else {
+            drop(link)
+        }
+    }
+
+    private func read(_ link: Link) {
+        link.connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self, weak link] data, _, isComplete, error in
+            MainActor.assumeIsolated {
+                guard let self, let link, self.links.contains(where: { $0 === link }) else { return }
+                if let data, !data.isEmpty {
+                    link.buffer.append(data)
+                    self.drainBuffer(of: link)
+                }
+                // drainBuffer may have dropped the link (left, refused).
+                guard self.links.contains(where: { $0 === link }) else { return }
+                if isComplete || error != nil {
+                    self.linkLost(link)
+                    return
+                }
+                self.read(link)
+            }
+        }
+    }
+
+    private func drainBuffer(of link: Link) {
+        while let newline = link.buffer.firstIndex(of: 0x0A) {
+            let line = Data(link.buffer[link.buffer.startIndex..<newline])
+            link.buffer.removeSubrange(link.buffer.startIndex...newline)
+            link.lastHeard = ProcessInfo.processInfo.systemUptime
+            if let message = try? NetMsg.decode(line: line) {
+                receive(message, from: link)
+            }
+            if !links.contains(where: { $0 === link }) { return }
+        }
+    }
+
+    private func send(_ message: NetMsg, on link: Link) {
+        guard let data = try? message.encodedLine() else { return }
+        link.connection.send(content: data, completion: .contentProcessed { _ in })
+    }
+
+    /// To every player we're connected to (just the host, for a guest).
+    private func broadcast(_ message: NetMsg) {
+        for link in links where !isHost || link.peerID != nil {
+            send(message, on: link)
+        }
+    }
+
+    private func drop(_ link: Link) {
+        links.removeAll { $0 === link }
+        link.connection.cancel()
+    }
+
+    private func startHeartbeat() {
+        heartbeat?.invalidate()
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.beat() }
+        }
+    }
+
+    private func beat() {
+        // Away in the background: our timer didn't run, so the silence isn't theirs.
+        guard UIApplication.shared.applicationState != .background else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        var late = false
+        for link in links where link.peerID != nil {
+            if now - link.lastPingSent >= 1 {
+                link.lastPingSent = now
+                send(.ping(now), on: link)
+            }
+            let silence = now - link.lastHeard
+            late = late || silence > MatchRules.reconnectingAfter
+            if silence > MatchRules.forfeitAfter {
+                linkLost(link)
+            }
+        }
+        reconnecting = late
+    }
+
+    private func closeLinks() {
+        heartbeat?.invalidate()
+        heartbeat = nil
+        for link in links {
+            link.connection.cancel()
+        }
+        links = []
+        inviteLink = nil
+        pendingInvite = nil
+        reconnecting = false
+    }
+
+    private func closeAll() {
+        closeLinks()
+        listener?.cancel()
+        listener = nil
+        browser?.cancel()
+        browser = nil
+        players = []
+    }
+
+    /// Out of any game (the last results stay until the next match).
+    private func resetGame() {
+        isHost = false
+        hostID = ""
+        members = []
+        readyIDs = []
+        invites = [:]
+        meWantsRematch = false
+    }
+}
+
+private extension NearbyMatch.Phase {
+    var isJoining: Bool {
+        if case .joining = self { return true }
+        return false
+    }
+}

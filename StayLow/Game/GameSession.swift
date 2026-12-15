@@ -31,6 +31,10 @@ final class GameSession: ObservableObject {
     @Published var finalScore: Int = 0
     @Published var level: Int = 1
     @Published var barsCleared: Int = 0
+    /// Race Sprints: rings collected or bars cleared toward the target.
+    @Published var matchProgress: Int = 0
+    /// Low Ground: seconds in the top third so far, while there.
+    @Published var lowGroundTime: TimeInterval?
     @Published var rings: Int = 0
     @Published var blastCharge: Int = 0
     @Published var blastCapacity: Int = 50
@@ -56,6 +60,10 @@ final class GameSession: ObservableObject {
     @Published var playgroundGems = 0
     /// Practice with Auto Burst on: shows the ∞ badge on Burst.
     @Published var practiceAutoBurst = false
+    /// The run is a Play Nearby match (#50); nil otherwise.
+    @Published var matchMode: MatchMode?
+    /// An opponent's attack is about to hit: its warning shows.
+    @Published var incomingAttack: MatchAttack?
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
@@ -103,6 +111,13 @@ final class GameSession: ObservableObject {
         options.save()
         bottomInset = nextRunBottomInset
         scene?.startPlay(playground: options)
+    }
+
+    /// Starts a Play Nearby match run after `countdown` seconds.
+    func requestMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
+        clearMove()
+        bottomInset = nextRunBottomInset
+        scene?.startMatch(seed: seed, mode: mode, countdown: countdown)
     }
 
     func requestPause() {

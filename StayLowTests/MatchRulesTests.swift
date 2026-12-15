@@ -1,0 +1,153 @@
+import XCTest
+@testable import Stay_Low
+
+final class MatchRulesTests: XCTestCase {
+    private func result(_ score: Int, _ elapsed: Double, forfeit: Bool = false) -> MatchRunResult {
+        MatchRunResult(score: score, elapsed: elapsed, atBottom: false, forfeit: forfeit)
+    }
+
+    func testSurviveLastAliveWinsWhateverTheScore() {
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(100, 40), them: result(9_000, 30)), .win)
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(9_000, 30), them: result(100, 40)), .lose)
+    }
+
+    func testSurviveLastStandingWinsEvenRightAfterTheOthers() {
+        // The others went out a moment ago: the one left still wins, whatever the score.
+        let last = MatchRunResult(score: 100, elapsed: 30.1, atBottom: false, finished: true)
+        for mode in [MatchMode.survive, .suddenDeath, .lowGround] {
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: last, others: [result(9_000, 30.0), result(5_000, 12)]), .win)
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: result(9_000, 30.0), them: last), .lose)
+        }
+    }
+
+    func testVersusNearlySameTimeGoesToScore() {
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(500, 30.2), them: result(400, 30.0)), .win)
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(400, 30.2), them: result(500, 30.0)), .lose)
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(500, 30.2), them: result(500, 30.0)), .draw)
+    }
+
+    func testBothPhonesAgree() {
+        let a = result(1_200, 51.3)
+        let b = result(1_900, 47.0)
+        for mode in MatchMode.allCases {
+            let mine = MatchRules.outcome(mode: mode, me: a, them: b)
+            let theirs = MatchRules.outcome(mode: mode, me: b, them: a)
+            switch mine {
+            case .win: XCTAssertEqual(theirs, .lose)
+            case .lose: XCTAssertEqual(theirs, .win)
+            case .draw: XCTAssertEqual(theirs, .draw)
+            }
+        }
+    }
+
+    func testSprintIsBestScore() {
+        XCTAssertEqual(MatchRules.outcome(mode: .sprint60, me: result(3_000, 60), them: result(2_000, 60)), .win)
+        // Dying early keeps your score; it can still win.
+        XCTAssertEqual(MatchRules.outcome(mode: .sprint60, me: result(3_000, 20), them: result(2_000, 60)), .win)
+        XCTAssertEqual(MatchRules.outcome(mode: .sprint60, me: result(2_000, 60), them: result(2_000, 60)), .draw)
+    }
+
+    func testRaceFirstToTargetWins() {
+        func race(_ score: Int, _ elapsed: Double, _ progress: Int, finished: Bool = false) -> MatchRunResult {
+            MatchRunResult(score: score, elapsed: elapsed, atBottom: false, progress: progress, finished: finished)
+        }
+        for mode in [MatchMode.rings100, .bars100] {
+            // Reaching 100 beats any score.
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: race(10, 50, 100, finished: true), them: race(9_000, 50, 99)), .win)
+            // Both reached it: the quicker one.
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: race(10, 50, 100, finished: true), them: race(9_000, 48, 100, finished: true)), .lose)
+            // No one did: the most rings or bars, then the score.
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: race(10, 20, 40), them: race(9_000, 60, 39)), .win)
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: race(10, 20, 40), them: race(20, 60, 40)), .lose)
+        }
+    }
+
+    func testSprintOptions() {
+        XCTAssertEqual(MatchMode.sprints, [.sprint60, .sprint120, .rings100, .bars100, .score10k])
+        XCTAssertEqual(MatchMode.survives, [.survive, .suddenDeath, .lowGround])
+        XCTAssertEqual(MatchMode.score10k.target, 10_000)
+        XCTAssertEqual(MatchMode.score10k.shown(score: 4_500, progress: 4_500), "4,500/10K")
+        XCTAssertEqual(MatchMode.tagTeam.requiredPlayers, 4)
+        XCTAssertNil(MatchMode.survive.requiredPlayers)
+        XCTAssertEqual(MatchMode.sprint120.timeLimit, 120)
+        XCTAssertNil(MatchMode.rings100.timeLimit)
+        XCTAssertEqual(MatchMode.bars100.target, 100)
+        XCTAssertFalse(MatchMode.survive.isSprint)
+        XCTAssertEqual(MatchMode.rings100.title, "Sprint · 100 Rings")
+        XCTAssertEqual(MatchMode.bars100.shown(score: 5_000, progress: 37), "37/100")
+    }
+
+    func testSuddenDeathSpeedsUpEveryTenSeconds() {
+        XCTAssertEqual(MatchMode.suddenDeath.riseFactor(elapsed: 9.9), 1)
+        XCTAssertEqual(MatchMode.suddenDeath.riseFactor(elapsed: 10), 1.15, accuracy: 0.0001)
+        XCTAssertEqual(MatchMode.suddenDeath.riseFactor(elapsed: 35), 1.45, accuracy: 0.0001)
+        XCTAssertEqual(MatchMode.survive.riseFactor(elapsed: 35), 1)
+        // Like Classic, the last one standing wins.
+        XCTAssertEqual(MatchRules.outcome(mode: .lowGround, me: result(100, 40), them: result(9_000, 30)), .win)
+    }
+
+    func testTagTeam() {
+        // 1st and 3rd against 2nd and 4th.
+        XCTAssertEqual((0..<4).map(MatchRules.team(ofIndex:)), [0, 1, 0, 1])
+        XCTAssertEqual([0, 1, 2, 3, 9].map(MatchRules.rescueCost(after:)), [5, 8, 12, 12, 12])
+        // The team whose last player lasted longer wins, whatever the scores.
+        XCTAssertEqual(MatchRules.teamOutcome(us: [result(10, 20), result(10, 61)], them: [result(9_000, 60), result(9_000, 59)]), .win)
+        // Same time: team score.
+        XCTAssertEqual(MatchRules.teamOutcome(us: [result(100, 30), result(50, 60)], them: [result(120, 60.2), result(10, 10)]), .win)
+        // A team that left entirely loses.
+        XCTAssertEqual(MatchRules.teamOutcome(us: [result(0, 0, forfeit: true), result(0, 0, forfeit: true)], them: [result(1, 1), result(1, 1)]), .lose)
+    }
+
+    func testForfeitLoses() {
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(0, 5, forfeit: true), them: result(10, 2)), .lose)
+        XCTAssertEqual(MatchRules.outcome(mode: .sprint60, me: result(10, 2), them: result(9_999, 50, forfeit: true)), .win)
+    }
+
+    func testGroupHasAtMostOneWinnerAndAllAgree() {
+        let results = [result(1_200, 51.3), result(1_900, 47.0), result(800, 51.1), result(50, 10, forfeit: true)]
+        for mode in MatchMode.allCases {
+            let outcomes = results.indices.map { i in
+                MatchRules.outcome(mode: mode, me: results[i], others: results.enumerated().filter { $0.offset != i }.map(\.element))
+            }
+            XCTAssertLessThanOrEqual(outcomes.filter { $0 == .win }.count, 1)
+            XCTAssertEqual(outcomes[3], .lose)
+        }
+        // Versus: 51.3 and 51.1 died at about the same time; 1,200 beats 800.
+        let others = Array(results.dropFirst())
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: results[0], others: others), .win)
+        XCTAssertEqual(MatchRules.place(mode: .survive, of: results[1], among: [results[0], results[2], results[3]]), 3)
+        // Sprint: best score wins.
+        XCTAssertEqual(MatchRules.outcome(mode: .sprint60, me: results[1], others: [results[0], results[2], results[3]]), .win)
+    }
+
+    func testEveryMessageSurvivesTheWire() throws {
+        let players = [MatchPlayer(id: "a1", name: "Ana"), MatchPlayer(id: "b2", name: "Bo")]
+        let messages: [NetMsg] = [
+            .hello(id: "b2", name: "Bo", appVersion: "1.4.0", protocolVersion: NetMsg.protocolVersion),
+            .refused("Game is full."),
+            .invite(hostID: "a1", hostName: "Ana", mode: .survive),
+            .decline,
+            .lobby(mode: .sprint60, players: players, ready: ["b2"]),
+            .ready(from: "b2", isReady: true),
+            .start(seed: 9_007_199_254_740_991, mode: .survive, startInMs: 3000, players: players),
+            .ball(from: "a1", t: 12.5, x: 0.25, y: -10, bar: 7, score: 1_200, level: 3, progress: 42),
+            .ball(from: "a1", t: 12.6, x: 0.4, y: 320, bar: nil, score: 1_200, level: 3, progress: 42),
+            .down(from: "a1", need: 5, deadline: 48.5),
+            .revived(from: "a1"),
+            .died(from: "b2", result: result(4_000, 33.3)),
+            .attack(from: "a1", to: "b2", attack: .sawCreep),
+            .rematch(from: "b2"),
+            .left("a1"),
+            .ping(1.5),
+            .pong(1.5),
+        ]
+        for message in messages {
+            var line = try message.encodedLine()
+            XCTAssertEqual(line.last, 0x0A)
+            // One message per line: no newline inside the JSON.
+            XCTAssertEqual(line.filter { $0 == 0x0A }.count, 1)
+            line.removeLast()
+            XCTAssertEqual(try NetMsg.decode(line: line), message)
+        }
+    }
+}

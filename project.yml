@@ -15,8 +15,8 @@ settings:
     INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     INFOPLIST_KEY_CFBundleDisplayName: Stay Low
     INFOPLIST_KEY_CFBundleName: Stay Low
-    CURRENT_PROJECT_VERSION: 2
-    MARKETING_VERSION: "1.3.3"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.4.4"
 targets:
   StayLow:
     type: application
@@ -62,12 +62,21 @@ targets:
         # Uses only exempt / OS encryption (e.g. HTTPS via system APIs) — skips App Store Connect export questionnaire.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: false
         CODE_SIGN_ENTITLEMENTS: StayLow/StayLow.entitlements
+        # Merged into the generated Info.plist: NSBonjourServices (an array, so no
+        # INFOPLIST_KEY_ for it). Without it, Play Nearby's browsing fails silently.
+        INFOPLIST_FILE: StayLow/Info.plist
+        # Play Nearby (#39): asked only when the player taps Host or Join.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Find nearby players to race."
+        # Play Nearby labels the game with the Wi‑Fi or hotspot name; iOS shares it only with Location allowed.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Stay Low reads your Wi‑Fi or hotspot name to label your Multiplayer game. Your location isn't used or saved."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     entitlements:
       path: StayLow/StayLow.entitlements
       properties:
         com.apple.developer.game-center: true
+        # Play Nearby: the Wi‑Fi or hotspot name (#39).
+        com.apple.developer.networking.wifi-info: true
         # iCloud key-value storage: progress survives a reinstall (#16).
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
     scheme:

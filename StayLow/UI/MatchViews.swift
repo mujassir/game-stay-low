@@ -1,0 +1,730 @@
+import SwiftUI
+
+/// A player's ball colour in Play Nearby.
+struct PlayerDot: View {
+    let colorIndex: Int
+    var size: CGFloat = 12
+
+    var body: some View {
+        Circle()
+            .fill(Color(uiColor: BallStyle.playerColor(colorIndex)))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A player's ball, numbered: place in the team on the team list (captain is 1), finishing
+/// place on the results. No number while places aren't known yet.
+struct NumberedBall: View {
+    let colorIndex: Int
+    let number: Int?
+    /// Your own ball: the green it starts each run in, not another player's colour.
+    var isMe = false
+    var size: CGFloat = 26
+
+    var body: some View {
+        let color = Color(uiColor: isMe ? BallStyle.ownStartColor : BallStyle.playerColor(colorIndex))
+        ZStack {
+            Circle().fill(color)
+            // A soft shine, like the ball in play.
+            Circle().fill(
+                RadialGradient(
+                    colors: [.white.opacity(0.45), .clear],
+                    center: UnitPoint(x: 0.32, y: 0.28),
+                    startRadius: 0,
+                    endRadius: size * 0.55
+                )
+            )
+            Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1)
+            if let number {
+            Text("\(number)")
+                .font(.system(size: size * 0.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 1, y: 0.5)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A finishing place on the results: gold, silver and bronze trophies, then a player icon.
+struct PlaceBadge: View {
+    @Environment(\.appTheme) private var theme
+    let place: Int
+
+    private var trophyColors: [Color]? {
+        switch place {
+        case 1: return [Color(red: 1, green: 0.86, blue: 0.3), Color(red: 0.93, green: 0.62, blue: 0.08)]
+        case 2: return [Color(red: 0.86, green: 0.88, blue: 0.92), Color(red: 0.58, green: 0.62, blue: 0.68)]
+        case 3: return [Color(red: 0.93, green: 0.62, blue: 0.38), Color(red: 0.66, green: 0.38, blue: 0.18)]
+        default: return nil
+        }
+    }
+
+    private var ordinal: String {
+        let ones = place % 10, tens = place % 100
+        let suffix = (11...13).contains(tens) ? "th" : ones == 1 ? "st" : ones == 2 ? "nd" : ones == 3 ? "rd" : "th"
+        return "\(place)\(suffix)"
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Group {
+                if let trophyColors {
+                    Image(systemName: "trophy.fill")
+                        .foregroundStyle(LinearGradient(colors: trophyColors, startPoint: .top, endPoint: .bottom))
+                } else {
+                    Image(systemName: "person.fill")
+                        .foregroundStyle(theme.mutedText)
+                }
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .frame(width: 22)
+            Text(ordinal)
+                .font(.gameLabel(14))
+                .foregroundStyle(place == 1 ? theme.game.accentInk : theme.mutedText)
+                .frame(width: 32, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ordinal)
+    }
+}
+
+/// In a match: the other players' live scores, Sprint 60's time left and connection
+/// trouble (#50).
+struct MatchHUDChip: View {
+    @ObservedObject var match: NearbyMatch
+    let mode: MatchMode
+    let elapsed: TimeInterval
+    /// Race Sprints: this player's rings or bars.
+    var myProgress: Int = 0
+
+    @Environment(\.appTheme) private var theme
+
+    private var game: GamePalette { theme.game }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let target = mode.target {
+                Text("\(min(myProgress, target))/\(target) \(mode.progressUnit)")
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(game.accentInk)
+                    .accessibilityLabel("You: \(myProgress) of \(target) \(mode.progressUnit)")
+                Rectangle().fill(theme.divider).frame(width: 1, height: 16)
+            }
+            if let limit = mode.timeLimit {
+                Text(timeText(max(0, limit - elapsed)))
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(limit - elapsed < 10 ? game.flame : theme.controlLabel)
+                Rectangle().fill(theme.divider).frame(width: 1, height: 16)
+            }
+            if match.reconnecting {
+                Text("Reconnecting…")
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(game.flame)
+            } else if match.opponents.count == 1, let them = match.opponents.first {
+                PlayerDot(colorIndex: them.colorIndex)
+                Text(status(them))
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(them.alive ? theme.mutedText : game.accentInk)
+                    .lineLimit(1)
+                score(them)
+            } else {
+                ForEach(match.opponents) { player in
+                    HStack(spacing: 5) {
+                        PlayerDot(colorIndex: player.colorIndex)
+                        score(player)
+                    }
+                    .opacity(player.alive && player.rescue == nil ? 1 : 0.45)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(player.name), \(shown(player))\(player.alive ? "" : ", out")")
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(game.key.opacity(0.92)))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func shown(_ player: NearbyMatch.Opponent) -> String {
+        mode.shown(score: player.score, progress: player.progress)
+    }
+
+    private func score(_ player: NearbyMatch.Opponent) -> some View {
+        Text(shown(player))
+            .font(.gameLabel(14))
+            .monospacedDigit()
+            .foregroundStyle(theme.controlLabel)
+    }
+
+    private func status(_ player: NearbyMatch.Opponent) -> String {
+        if player.gone { return "\(player.name) left" }
+        if player.rescue != nil { return "\(player.name) is down!" }
+        if !player.alive {
+            if player.result?.finished == true {
+                return mode.group == .survive ? "\(player.name) wins!" : "\(player.name) finished!"
+            }
+            return mode.group == .survive ? "\(player.name) is out!" : "\(player.name) done"
+        }
+        return "vs \(player.name)"
+    }
+
+    private func timeText(_ seconds: TimeInterval) -> String {
+        let whole = Int(seconds.rounded(.up))
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+/// Watching the others after going out: what's left, and the panel again.
+struct WatchingBar: View {
+    @ObservedObject var match: NearbyMatch
+
+    @Environment(\.appTheme) private var theme
+
+    private var game: GamePalette { theme.game }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "eye.fill")
+                .foregroundStyle(theme.mutedText)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.gameLabel(13))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.controlLabel)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button {
+                Haptics.ui()
+                match.stopWatching()
+            } label: {
+                Text("Options")
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(game.onAccent)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(game.accent))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows Watch, Lobby and Exit")
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(game.key.opacity(0.95)))
+        .padding(.horizontal, 20)
+    }
+
+    private var text: String {
+        let left = match.playersStillIn.count
+        if left == 0 { return "Finishing…" }
+        if left == 1, let player = match.playersStillIn.first {
+            return "Watching \(player.name)"
+        }
+        return "Watching · \(left) still in"
+    }
+}
+
+/// An attack is about to hit.
+struct AttackWarning: View {
+    let attack: MatchAttack
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .accessibilityHidden(true)
+            Text("\(attack.title) incoming!")
+                .font(.gameLabel(15))
+                .tracking(0.3)
+                .textCase(.uppercase)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Capsule().fill(theme.game.flame))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Replaces Game Over in a match: waiting for the others, then the result,
+/// Rematch and Leave (#50).
+struct MatchPanel: View {
+    @ObservedObject var match: NearbyMatch
+    let mode: MatchMode
+    let myScore: Int
+    let myElapsed: TimeInterval
+    /// Exit: out of the match, back to Home.
+    let onExit: () -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    private var game: GamePalette { theme.game }
+
+    /// One line of the score card.
+    private struct Row: Identifiable {
+        let id: String
+        let place: Int?
+        let name: String
+        let colorIndex: Int?
+        let detail: String
+        /// Score, or rings / bars in a race.
+        let value: String
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            if match.cancelled {
+                cancelledCard
+            } else if let outcome = match.outcome {
+                results(outcome)
+            } else {
+                waitingForOthers
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 28)
+        .frame(maxWidth: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(theme.panelFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(theme.panelStroke, lineWidth: 2)
+                }
+                .shadow(color: theme.panelShadow, radius: 24, y: 10)
+        }
+    }
+
+    // MARK: - Waiting
+
+    private var waitingForOthers: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: waitingTitle, size: 30)
+            Text(waitingText)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.softText)
+                .multilineTextAlignment(.center)
+
+            scoreCard(
+                [Row(id: "me", place: nil, name: "You", colorIndex: nil, detail: myDetail, value: mode.shown(score: myScore, progress: match.myResult?.progress ?? 0))]
+                    + match.opponents.map { player in
+                        Row(
+                            id: player.id,
+                            place: nil,
+                            name: player.name,
+                            colorIndex: player.colorIndex,
+                            detail: liveDetail(player),
+                            value: mode.shown(score: player.score, progress: player.progress)
+                        )
+                    }
+            )
+
+            ProgressView()
+                .tint(theme.mutedText)
+
+            MenuButton(title: "Watch", style: .primary) {
+                Haptics.ui()
+                match.watch()
+            }
+            .accessibilityHint("Keeps watching the players still in")
+            HStack(spacing: 12) {
+                MenuButton(title: "Lobby") {
+                    Haptics.ui()
+                    match.openLobby()
+                }
+                .accessibilityHint("Multiplayer, while the match goes on")
+                MenuButton(title: "Exit") {
+                    Haptics.ui()
+                    onExit()
+                }
+                .accessibilityHint("Leaves the match for the main screen")
+            }
+        }
+    }
+
+    private var waitingText: String {
+        let playing = match.opponents.filter { $0.result == nil }
+        if mode == .survive, playing.isEmpty {
+            return "Finishing…"
+        }
+        if playing.count == 1, let player = playing.first {
+            return "\(player.name) is still playing."
+        }
+        return "\(playing.count) players are still playing."
+    }
+
+    private func liveDetail(_ player: NearbyMatch.Opponent) -> String {
+        if player.gone { return "Left" }
+        if let result = player.result { return timeText(result.elapsed) }
+        return match.reconnecting ? "Reconnecting…" : "Playing"
+    }
+
+    private var waitingTitle: String {
+        if match.myResult?.finished == true {
+            return mode.group == .survive ? "Last One Standing!" : "Finished!"
+        }
+        if mode.target != nil, match.opponents.contains(where: { $0.result?.finished == true }) {
+            return "Race Over"
+        }
+        return timeUp ? "Time's Up" : "You're Out"
+    }
+
+    private var myDetail: String {
+        timeText(myElapsed)
+    }
+
+    private var timeUp: Bool {
+        guard let limit = mode.timeLimit else { return false }
+        return myElapsed >= limit - 0.01
+    }
+
+    // MARK: - Results
+
+    private func results(_ outcome: MatchOutcome) -> some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 6) {
+                GameTitle(text: headline(outcome), size: 34, color: outcome == .win ? game.accent : nil)
+                Text(mode.title)
+                    .font(.gameLabel(12))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.mutedText)
+            }
+
+            scoreCard(rankedRows)
+
+            if match.gemsWon > 0 {
+                HStack(spacing: 8) {
+                    GemStyle.Icon(size: 18)
+                        .accessibilityHidden(true)
+                    Text("+\(match.gemsWon) gems for the win")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(theme.controlLabel)
+                }
+            }
+
+            if let note = rematchNote {
+                Text(note)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(match.canRematch ? game.accentInk : theme.mutedText)
+                    .multilineTextAlignment(.center)
+            }
+
+            MenuButton(
+                title: match.meWantsRematch ? "Waiting…" : "Rematch",
+                style: .primary,
+                isEnabled: match.canRematch && !match.meWantsRematch
+            ) {
+                Haptics.ui()
+                match.requestRematch()
+            }
+            lobbyAndExit
+        }
+    }
+
+    /// Lobby: back to Play Nearby. Exit: back to Home.
+    private var lobbyAndExit: some View {
+        HStack(spacing: 12) {
+            MenuButton(title: "Lobby") {
+                Haptics.ui()
+                match.openLobby()
+            }
+            .accessibilityHint("Your team, as before the game")
+            MenuButton(title: "Exit") {
+                Haptics.ui()
+                onExit()
+            }
+        }
+    }
+
+    private var cancelledCard: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: "Match Ended", size: 30)
+            Text("The host left, so this match doesn't count.")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.softText)
+                .multilineTextAlignment(.center)
+            lobbyAndExit
+        }
+    }
+
+    /// Everyone, best first; every phone ranks the same way.
+    private var rankedRows: [Row] {
+        let me = match.myResult ?? MatchRunResult(score: myScore, elapsed: myElapsed, atBottom: false)
+        var entries: [(id: String, name: String, colorIndex: Int?, result: MatchRunResult)] = [
+            ("me", "You", nil, me),
+        ]
+        for player in match.opponents {
+            let result = player.result ?? MatchRunResult(score: player.score, elapsed: 0, atBottom: false, forfeit: true)
+            entries.append((player.id, player.name, player.colorIndex, result))
+        }
+        // Tag Team: places by team, the team on each line.
+        func team(_ entry: (id: String, name: String, colorIndex: Int?, result: MatchRunResult)) -> Int {
+            entry.id == "me" ? match.myTeam : MatchRules.team(ofIndex: entry.colorIndex ?? 0)
+        }
+        let rows = entries.enumerated().map { index, entry in
+            let others = entries.enumerated().filter { $0.offset != index }.map(\.element.result)
+            var place = MatchRules.place(mode: mode, of: entry.result, among: others)
+            var detail = resultDetail(entry.result)
+            if mode == .tagTeam {
+                let mine = team(entry)
+                let us = entries.filter { team($0) == mine }.map(\.result)
+                let them = entries.filter { team($0) != mine }.map(\.result)
+                place = MatchRules.teamOutcome(us: us, them: them) == .lose ? 2 : 1
+                detail = "Team \(mine + 1) · \(detail)"
+            }
+            return Row(
+                id: entry.id,
+                place: place,
+                name: entry.name,
+                colorIndex: entry.colorIndex,
+                detail: detail,
+                value: mode.shown(score: entry.result.score, progress: entry.result.progress)
+            )
+        }
+        return rows.sorted { a, b in
+            let pa = a.place ?? 0
+            let pb = b.place ?? 0
+            if pa != pb { return pa < pb }
+            return a.id == "me" && b.id != "me"
+        }
+    }
+
+    private var rematchNote: String? {
+        let staying = match.opponents.filter { !$0.gone }
+        let gone = match.opponents.filter(\.gone)
+        if !match.canRematch {
+            if staying.isEmpty {
+                return match.opponents.count == 1 ? "\(match.opponents[0].name) left the match." : "Everyone else left."
+            }
+            return "The host left the match."
+        }
+        let asking = staying.filter(\.wantsRematch).map(\.name)
+        if !asking.isEmpty, !match.meWantsRematch {
+            return "\(asking.formatted(.list(type: .and))) \(asking.count == 1 ? "wants" : "want") a rematch!"
+        }
+        if !gone.isEmpty {
+            return "\(gone.map(\.name).formatted(.list(type: .and))) left."
+        }
+        return nil
+    }
+
+    private func headline(_ outcome: MatchOutcome) -> String {
+        switch outcome {
+        case .win: return mode == .tagTeam ? "Your Team Wins!" : "You Win!"
+        case .draw: return "Draw"
+        case .lose:
+            if mode == .tagTeam { return "Your Team Lost" }
+            return match.opponents.count > 1 ? ordinal(match.place) + " Place" : "You Lose"
+        }
+    }
+
+    private func ordinal(_ place: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        return formatter.string(from: NSNumber(value: place)) ?? "\(place)"
+    }
+
+    private func resultDetail(_ result: MatchRunResult) -> String {
+        if result.forfeit { return "Left" }
+        return timeText(result.elapsed)
+    }
+
+    private func scoreCard(_ rows: [Row]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 {
+                    Rectangle().fill(theme.divider).frame(height: 1)
+                }
+                HStack(spacing: 10) {
+                    // Best first: a trophy for the top three, then a player icon; before
+                    // the places are known, just the player's ball.
+                    let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
+                    if let place = row.place {
+                        PlaceBadge(place: place)
+                    } else if let colorIndex {
+                        NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
+                    }
+                    Text(row.name)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(theme.controlLabel)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(row.detail)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.mutedText)
+                        .monospacedDigit()
+                    Text(row.value)
+                        .font(.gameLabel(16))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.controlLabel)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 2)
+        .background { GameCard() }
+    }
+
+    private func timeText(_ seconds: TimeInterval) -> String {
+        let whole = Int(seconds)
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+/// Someone nearby asks you to join their game: on Play Nearby or any menu (#39).
+struct InviteBanner: View {
+    @ObservedObject var match: NearbyMatch
+    let invite: NearbyMatch.Invite
+    /// Join: off to Play Nearby, joining the game.
+    let onJoin: () -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    private var game: GamePalette { theme.game }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(game.accentInk)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(invite.hostName) asks you to join")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(theme.controlLabel)
+                    Text("\(invite.mode.title) · \(invite.mode.summary)")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(theme.mutedText)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.ui()
+                    match.declineInvite()
+                } label: {
+                    Text("Cancel")
+                        .font(.gameLabel(14))
+                        .tracking(0.3)
+                        .textCase(.uppercase)
+                        .foregroundStyle(theme.controlLabel)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
+
+                Button {
+                    Haptics.ui()
+                    onJoin()
+                } label: {
+                    Text("Join")
+                        .font(.gameLabel(14))
+                        .tracking(0.3)
+                        .textCase(.uppercase)
+                        .foregroundStyle(game.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 12, depth: 4))
+            }
+        }
+        .padding(16)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(theme.panelFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(game.accent, lineWidth: 2)
+                }
+                .shadow(color: theme.panelShadow, radius: 20, y: 8)
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+/// Tag Team: who is down and how the rescue is going.
+struct RescueBanner: View {
+    @ObservedObject var match: NearbyMatch
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            if let text {
+                HStack(spacing: 8) {
+                    Image(systemName: "lifepreserver.fill")
+                        .accessibilityHidden(true)
+                    Text(text)
+                        .font(.gameLabel(14))
+                        .tracking(0.3)
+                        .textCase(.uppercase)
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(theme.game.flame))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private var text: String? {
+        guard let partner = match.partner else { return nil }
+        if let rescue = match.myRescue {
+            let got = max(0, min(rescue.need, partner.progress - rescue.startRings))
+            return "You're down · \(partner.name) \(got)/\(rescue.need) rings · \(secondsLeft(rescue))s"
+        }
+        if let rescue = partner.rescue, match.myResult == nil {
+            let got = max(0, min(rescue.need, match.myProgress - rescue.startRings))
+            return "Rescue \(partner.name)! \(got)/\(rescue.need) rings · \(secondsLeft(rescue))s"
+        }
+        return nil
+    }
+
+    private func secondsLeft(_ rescue: NearbyMatch.Rescue) -> Int {
+        max(0, Int((rescue.endsAt - ProcessInfo.processInfo.systemUptime).rounded(.up)))
+    }
+}
+
+/// Low Ground: in the top third, with the time left before you're out.
+struct LowGroundWarning: View {
+    let secondsLeft: TimeInterval
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down")
+                .accessibilityHidden(true)
+            Text("Get low! \(String(format: "%.1f", max(0, secondsLeft)))")
+                .font(.gameLabel(15))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Capsule().fill(theme.game.flame))
+        .accessibilityElement(children: .combine)
+    }
+}

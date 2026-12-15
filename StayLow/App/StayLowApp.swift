@@ -17,6 +17,7 @@ struct StayLowApp: App {
                 .preferredColorScheme(settings.appearance.preferredColorScheme)
                 .statusBarHidden(true)
                 .onAppear {
+                    NearbyMatch.shared.session = session
                     gameCenter.authenticate()
                 }
         }

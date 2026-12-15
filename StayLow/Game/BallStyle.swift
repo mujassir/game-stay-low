@@ -14,6 +14,23 @@ enum BallStyle {
         return texture
     }
 
+    /// Other players' balls in Play Nearby, by place in the game (host first): pink, blue,
+    /// purple and cyan, none of them one of the four colours your own ball moves through.
+    static let playerColors: [UIColor] = [
+        UIColor(red: 1.0, green: 0.30, blue: 0.66, alpha: 1),
+        UIColor(red: 0.16, green: 0.42, blue: 0.98, alpha: 1),
+        UIColor(red: 0.58, green: 0.26, blue: 0.92, alpha: 1),
+        UIColor(red: 0.0, green: 0.76, blue: 0.86, alpha: 1),
+    ]
+
+    /// Your own ball where a run starts (the dark green band): the team list shows it
+    /// for you, as you see yourself in play.
+    static let ownStartColor = UIColor(red: 0.08, green: 0.48, blue: 0.22, alpha: 1)
+
+    static func playerColor(_ index: Int) -> UIColor {
+        playerColors[((index % playerColors.count) + playerColors.count) % playerColors.count]
+    }
+
     private static var magnetCache: [UIColor: SKTexture] = [:]
 
     /// The ball while the magnet is active: red and blue poles inside a rim of the zone colour.
