@@ -22,6 +22,32 @@ enum WhatsNew {
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
         Release(
+            version: "1.4.7",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "trophy.fill",
+                    title: "Last One In Wins",
+                    detail: "In every battle, the game ends once everyone else is out, and the last one in wins. In 2 v 2, the last team in."
+                ),
+                Item(
+                    symbol: "circle.circle.fill",
+                    title: "Always See Each Other",
+                    detail: "Other players' balls stay on your screen after a Burst."
+                ),
+                Item(
+                    symbol: "equal.circle.fill",
+                    title: "No Points, No Winner",
+                    detail: "A battle where nobody scores a point is a draw."
+                ),
+                Item(
+                    symbol: "suit.diamond.fill",
+                    title: "Earn the Win",
+                    detail: "Clear at least 15 bars to get gems for a win."
+                )
+            ]
+        ),
+        Release(
             version: "1.4.6",
             headline: "New in Stay Low",
             items: [
