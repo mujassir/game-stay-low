@@ -803,13 +803,15 @@ final class NearbyMatch: ObservableObject {
     // MARK: - From the game
 
     /// The ball, about 15 times a second while the run is on.
-    func localBall(x: CGFloat, y: CGFloat, bar: Int?, score: Int, level: Int, progress: Int, elapsed: TimeInterval) {
+    func localBall(x: CGFloat, y: CGFloat, bar: Int?, score: Int, level: Int, progress: Int, elapsed: TimeInterval,
+                   screenX: CGFloat, screenY: CGFloat) {
         guard phase == .playing, myResult == nil else { return }
         if progress != myProgress { myProgress = progress }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastBallSent >= Self.ballInterval else { return }
         lastBallSent = now
-        broadcast(.ball(from: myID, t: elapsed, x: Float(x), y: Float(y), bar: bar, score: score, level: level, progress: progress))
+        broadcast(.ball(from: myID, t: elapsed, x: Float(x), y: Float(y), bar: bar, score: score, level: level,
+                        progress: progress, sx: Float(screenX), sy: Float(screenY)))
     }
 
     /// A full Burst: an attack on the leading player still in.
@@ -940,11 +942,16 @@ final class NearbyMatch: ObservableObject {
 
     /// Survive: everyone else is out, so the one still playing wins now
     /// instead of playing on alone.
+    /// Every game but Tag Team for two: once everyone else is out (in 2 v 2, the other team),
+    /// the match ends and the last one in wins.
     private func endIfLastStanding() {
         guard phase == .playing, myResult == nil, myRescue == nil, !cancelled,
-              mode.group == .survive, !opponents.isEmpty,
-              opponents.allSatisfy({ $0.result != nil })
+              mode != .tagDuo, !opponents.isEmpty
         else { return }
+        let rivals = mode.isTeam ? opponents.filter { $0.team != myTeam } : opponents
+        guard !rivals.isEmpty, rivals.allSatisfy({ $0.result != nil }) else { return }
+        // A race someone already won ends on its own (endMatchRace).
+        guard !rivals.contains(where: { $0.result?.finished == true }) else { return }
         session?.scene?.endMatchLastStanding()
     }
 
@@ -1058,7 +1065,7 @@ final class NearbyMatch: ObservableObject {
             // The host counts from when it sent this; we got it about half a round trip later.
             let countdown = max(0.5, Double(startInMs) / 1000 - (link.bestRTT ?? 0) / 2)
             startMatch(seed: seed, countdown: countdown)
-        case let .ball(from, _, x, y, bar, score, level, progress):
+        case let .ball(from, _, x, y, bar, score, level, progress, sx, sy):
             guard phase == .playing else { return }
             update(from) { opponent in
                 opponent.score = score
@@ -1066,7 +1073,8 @@ final class NearbyMatch: ObservableObject {
                 opponent.progress = progress
             }
             if let opponent = opponents.first(where: { $0.id == from }), opponent.alive, opponent.rescue == nil {
-                session?.scene?.receiveGhost(id: from, x: CGFloat(x), y: CGFloat(y), bar: bar)
+                session?.scene?.receiveGhost(id: from, x: CGFloat(x), y: CGFloat(y), bar: bar,
+                                             screen: sx.flatMap { sx in sy.map { CGPoint(x: CGFloat(sx), y: CGFloat($0)) } })
             }
             if from == partner?.id {
                 checkRescue()

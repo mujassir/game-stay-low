@@ -892,20 +892,34 @@ final class GameScene: SKScene {
     /// A player's ball. With `bar`: x is a share of that bar's width and y is points from its
     /// top, drawn on this phone's copy of the bar. Without: x across the bars' track and y
     /// down the course. Kept in this phone's course coordinates either way.
-    func receiveGhost(id: String, x: CGFloat, y: CGFloat, bar index: Int?) {
+    /// `screen`: the same ball as shares of the sender's track and play height. Used when the
+    /// bar isn't on this screen, e.g. after a Burst moved one phone ahead on the course.
+    func receiveGhost(id: String, x: CGFloat, y: CGFloat, bar index: Int?, screen: CGPoint? = nil) {
         guard match != nil, let ghost = ghosts[id] else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        let track = max(1, size.width - 2 * Self.barMargin)
         var trackX = x
         var courseY = y
-        if let index, let bar = bars.first(where: { $0.courseIndex == index }) {
-            let track = max(1, size.width - 2 * Self.barMargin)
+        let anchor = index.flatMap { index in bars.first { $0.courseIndex == index } }
+        let onScreen = anchor.map { $0.y + y > -Constants.ballRadius && $0.y + y < playHeight } ?? false
+        if let bar = anchor, onScreen || screen == nil {
             trackX = (bar.x + x * bar.w - Self.barMargin) / track
             courseY = bar.y + y + courseScroll - courseStartY
+        } else if let screen, index != nil || !courseOnScreen(y) {
+            // Not on this phone's screen by the course: show it where it is on theirs.
+            trackX = screen.x
+            courseY = screen.y * playHeight + courseScroll - courseStartY
         }
         ghost.samples.append((now, min(1.2, max(-0.2, trackX)), courseY))
         if ghost.samples.count > 12 {
             ghost.samples.removeFirst(ghost.samples.count - 12)
         }
+    }
+
+    /// A course position (see `receiveGhost`) that falls on this phone's screen.
+    private func courseOnScreen(_ courseY: CGFloat) -> Bool {
+        let screenY = courseY + courseStartY - courseScroll
+        return screenY > -Constants.ballRadius && screenY < playHeight
     }
 
     func hideGhost(id: String) {
@@ -1074,8 +1088,12 @@ final class GameScene: SKScene {
         let progress = matchProgress
         let elapsed = elapsed
         let anchorBar = bar
+        let track = max(1, size.width - 2 * Self.barMargin)
+        let screenX = (ballX - Self.barMargin) / track
+        let screenY = ballY / max(1, playHeight)
         Task { @MainActor in
-            NearbyMatch.shared.localBall(x: x, y: y, bar: anchorBar, score: score, level: level, progress: progress, elapsed: elapsed)
+            NearbyMatch.shared.localBall(x: x, y: y, bar: anchorBar, score: score, level: level, progress: progress,
+                                         elapsed: elapsed, screenX: screenX, screenY: screenY)
         }
     }
 
@@ -1095,7 +1113,7 @@ final class GameScene: SKScene {
         endMatchTimeUp()
     }
 
-    /// Survive: everyone else is out. The run ends here as the winner.
+    /// Everyone else is out (2 v 2: the other team). The run ends here as the winner.
     func endMatchLastStanding() {
         guard match != nil, gameState == .play || gameState == .countdown else { return }
         spawnComboPopup("Last one standing!", fontSize: 24, fill: playfield.danger, at: CGPoint(x: size.width / 2, y: size.height * 0.6))

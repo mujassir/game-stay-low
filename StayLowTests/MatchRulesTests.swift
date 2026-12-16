@@ -89,6 +89,17 @@ final class MatchRulesTests: XCTestCase {
         XCTAssertEqual(MatchRules.outcome(mode: .lowGround, me: result(100, 40), them: result(9_000, 30)), .win)
     }
 
+    func testLastOneInWinsEveryVersusGame() {
+        func last(_ score: Int, _ elapsed: Double) -> MatchRunResult {
+            var r = result(score, elapsed); r.finished = true; return r
+        }
+        for mode in [MatchMode.survive, .suddenDeath, .lowGround, .sprint60, .sprint120, .rings100, .bars100, .score10k] {
+            // Out first with more points still loses to the last one in.
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: last(100, 30), them: result(5_000, 20)), .win, "\(mode)")
+            XCTAssertEqual(MatchRules.outcome(mode: mode, me: result(5_000, 20), them: last(100, 30)), .lose, "\(mode)")
+        }
+    }
+
     func testWinGemsNeedFifteenBars() {
         XCTAssertEqual(MatchRules.winnerGems(bars: 0), 0)
         XCTAssertEqual(MatchRules.winnerGems(bars: 14), 0)
@@ -157,6 +168,7 @@ final class MatchRulesTests: XCTestCase {
             .start(seed: 9_007_199_254_740_991, mode: .survive, startInMs: 3000, players: players),
             .ball(from: "a1", t: 12.5, x: 0.25, y: -10, bar: 7, score: 1_200, level: 3, progress: 42),
             .ball(from: "a1", t: 12.6, x: 0.4, y: 320, bar: nil, score: 1_200, level: 3, progress: 42),
+            .ball(from: "a1", t: 12.7, x: 0.4, y: 320, bar: 9, score: 1_200, level: 3, progress: 42, sx: 0.5, sy: 0.7),
             .down(from: "a1", need: 5, deadline: 48.5),
             .revived(from: "a1"),
             .died(from: "b2", result: result(4_000, 33.3)),

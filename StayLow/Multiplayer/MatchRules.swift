@@ -302,6 +302,10 @@ enum MatchRules {
             }
             return compareScores(me.score, them.score)
         case .sprint60, .sprint120:
+            // The last one still in ends the match and wins it; else the best score.
+            if me.finished != them.finished {
+                return me.finished ? .win : .lose
+            }
             return compareScores(me.score, them.score)
         case .rings100, .bars100, .score10k:
             // First to the target wins; else the most rings or bars, then the score.
@@ -364,7 +368,9 @@ enum NetMsg: Codable, Equatable {
     /// ~15 times a second while alive. With `bar` (its place in the course, -1 for the start
     /// bar): x is a share of that bar's width and y is points from its top, so the ball sits
     /// on the same bar on any screen. Without: x across the bars' track, y down the course.
-    case ball(from: String, t: Double, x: Float, y: Float, bar: Int?, score: Int, level: Int, progress: Int)
+    /// `sx`/`sy`: the ball's place on the sender's screen (shares of the track and play height),
+    /// for when the bar isn't on the other screen (a Burst moves a phone ahead on the course).
+    case ball(from: String, t: Double, x: Float, y: Float, bar: Int?, score: Int, level: Int, progress: Int, sx: Float? = nil, sy: Float? = nil)
     case died(from: String, result: MatchRunResult)
     /// Tag Team: down, waiting for a rescue: `need` more rings from the partner by
     /// `deadline` (seconds from GO). The downed phone decides the rescue.
