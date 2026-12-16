@@ -59,6 +59,8 @@ final class OnlineMatchmaker: NSObject {
     /// Join with Code before Game Center finished signing in: joins once it has.
     private var pendingCode: String?
     private var pendingHostName: String?
+    /// Our own invite link opened before Game Center finished signing in.
+    private var pendingHostCode: String?
     /// A code-matched guest waits this long for the captain, then searches again
     /// (two guests can be matched with each other before the captain).
     private static let captainWait: TimeInterval = 12
@@ -188,36 +190,59 @@ final class OnlineMatchmaker: NSObject {
     func join(code text: String, hostName: String? = nil) {
         let code = Self.cleanCode(text)
         guard Self.isValidCode(code) else { return }
+        // Our own code: there is no other captain to find; be the captain again.
+        guard !match.isOwnCode(code) else {
+            hostAgain(code)
+            return
+        }
         guard GKLocalPlayer.local.isAuthenticated else {
             // Joins as soon as Game Center has signed in.
             pendingCode = code
             pendingHostName = hostName
-            GameCenterManager.shared.presentDashboard()
+            GameCenterManager.shared.signInOrWait()
             return
         }
         pendingCode = nil
         pendingHostName = nil
         guard match.beginCodeJoin(code, hostName: hostName) else { return }
+        // Our own captain's search (another code) may still be running: one search at a time.
+        stopSearching()
         searchAsGuest(code)
     }
 
+    /// The latest guest search: a cancelled older one must not end the new one.
+    private var guestSearch = 0
+
+    /// Game Center can search for a match without end: a guest gives up after this long.
+    private static let guestSearchLimit: TimeInterval = 45
+
     private func searchAsGuest(_ code: String) {
-        GKMatchmaker.shared().findMatch(for: codeRequest(code)) { [weak self] found, _ in
+        guestSearch += 1
+        let search = guestSearch
+        var answered = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.guestSearchLimit) { [weak self] in
+            guard let self, !answered, search == self.guestSearch, self.match.joinCode == code else { return }
+            self.guestSearch += 1
+            self.stopSearching()
+            self.match.codeJoinFailed(reason: "Game Center didn't find it.")
+        }
+        GKMatchmaker.shared().findMatch(for: codeRequest(code)) { [weak self] found, error in
             Task { @MainActor in
+                answered = true
                 guard let self else { return }
-                guard self.match.joinCode == code else {
+                guard self.match.joinCode == code, search == self.guestSearch else {
                     found?.disconnect()
                     return
                 }
                 guard let found else {
-                    self.match.codeJoinFailed()
+                    self.match.codeJoinFailed(reason: error?.localizedDescription)
                     return
                 }
                 found.delegate = self
                 self.match.onlineCodeMatchFound(found)
                 // Matched with someone who isn't the captain: try again.
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.captainWait) {
-                    guard self.match.joinCode == code, self.match.isStillFindingCaptain else { return }
+                    guard self.match.joinCode == code, search == self.guestSearch, self.match.isStillFindingCaptain else { return }
                     self.match.restartCodeJoin()
                     self.searchAsGuest(code)
                 }
@@ -225,8 +250,35 @@ final class OnlineMatchmaker: NSObject {
         }
     }
 
+    /// Our own invite link (or code) opened: this phone is captain again with that code,
+    /// so friends with the link still find us. Opened before Game Center signed in: once it has.
+    func hostAgain(_ code: String) {
+        guard GKLocalPlayer.local.isAuthenticated else {
+            pendingHostCode = code
+            GameCenterManager.shared.signInOrWait()
+            return
+        }
+        pendingHostCode = nil
+        guard match.hostCode != code else { return }
+        // Captain alone with another code: swap to this one.
+        if match.isHost, match.phase == .hostLobby, match.hostCode != nil, match.members.count == 1 {
+            stopSearching()
+            match.leave()
+        }
+        guard match.beginOnlineHosting(code: code) else {
+            match.ownLinkBusy()
+            return
+        }
+        searchAsCaptain(code)
+    }
+
     /// Game Center signed in: a code from a link waiting for it joins now.
     func signedIn() {
+        if let code = pendingHostCode {
+            pendingHostCode = nil
+            hostAgain(code)
+            return
+        }
         guard let code = pendingCode else { return }
         let name = pendingHostName
         pendingCode = nil

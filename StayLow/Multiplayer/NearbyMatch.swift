@@ -1,3 +1,4 @@
+import os
 import Foundation
 import GameKit
 import Network
@@ -85,7 +86,7 @@ final class NearbyMatch: ObservableObject {
         var gone = false
         var wantsRematch = false
         /// Tag Team: 0 or 1.
-        var team: Int { MatchRules.team(ofIndex: colorIndex) }
+        var team = 0
         /// Tag Team: down, waiting for their partner.
         var rescue: Rescue?
     }
@@ -95,8 +96,10 @@ final class NearbyMatch: ObservableObject {
         let need: Int
         /// The rescuer's ring count when it started.
         let startRings: Int
-        /// systemUptime when the rescue window closes.
-        let endsAt: TimeInterval
+        /// Rings collected toward it so far (the downed phone's count).
+        var got = 0
+
+        var fraction: Double { need > 0 ? min(1, Double(got) / Double(need)) : 0 }
     }
 
     /// Someone asked this phone to join their game.
@@ -140,6 +143,14 @@ final class NearbyMatch: ObservableObject {
     private var rescueTimer: Timer?
     /// Tag Team: rescues this player has had; each costs more.
     private var rescuesUsed = 0
+    /// Tag Team: rescues on this player's team this match (either partner brought back).
+    @Published private(set) var teamRescues = 0
+    /// Tag Team: gems for the team score (in `gemsWon` too).
+    @Published private(set) var teamGemsWon = 0
+    /// Tag Team: revives this player made as the rescuer, and the gems they earned
+    /// (given right away; in `gemsWon` too).
+    private var rescuesMade = 0
+    @Published private(set) var rescueGemsWon = 0
     /// This player's rings (Tag Team) or race progress, from the last ball report.
     @Published private(set) var myProgress = 0
     @Published private(set) var outcome: MatchOutcome?
@@ -152,6 +163,8 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var pendingInvite: Invite?
     /// Host: players asked to join, by id.
     @Published private(set) var invites: [String: InviteState] = [:]
+    /// Team member: nearby players we asked the captain to invite.
+    @Published private(set) var askedCaptain: Set<String> = []
     /// Out of the run, watching the others with the panel tucked away.
     @Published private(set) var watching = false
     /// Out of the run, on Play Nearby while the match goes on underneath.
@@ -176,6 +189,13 @@ final class NearbyMatch: ObservableObject {
     /// One connection: to the host (guest), or to one guest (host). Nearby phones use a
     /// network connection; Game Center friends a player in the Game Center match.
     @MainActor
+    /// Which way each player is connected, for testing: `log stream --predicate 'subsystem == "StayLow"'`.
+    private static let log = Logger(subsystem: "StayLow", category: "match")
+
+    private static func route(_ link: Link) -> String {
+        link.onlinePlayer != nil ? "Game Center (internet)" : "nearby (Wi-Fi / hotspot / peer-to-peer)"
+    }
+
     private final class Link {
         let connection: NWConnection?
         let onlinePlayer: GKPlayer?
@@ -219,7 +239,9 @@ final class NearbyMatch: ObservableObject {
     /// Online guest: the host's id until its lobby names it.
     private static let onlineHostPrefix = "gc:"
     /// Captain: the code friends enter to join (shared on WhatsApp and the like).
-    @Published private(set) var hostCode: String?
+    @Published private(set) var hostCode: String? {
+        didSet { if let hostCode { rememberOwnCode(hostCode) } }
+    }
     /// Join with Code: the code this phone is looking for.
     @Published private(set) var joinCode: String?
     private(set) var hostID = ""
@@ -292,12 +314,28 @@ final class NearbyMatch: ObservableObject {
         members.firstIndex { $0.id == myID } ?? 0
     }
 
-    var myTeam: Int { MatchRules.team(ofIndex: myIndex) }
+    var myTeam: Int { MatchRules.team(ofIndex: myIndex, mode: mode) }
 
     /// Tag Team: the other player on this team.
     var partner: Opponent? {
-        guard mode == .tagTeam else { return nil }
+        guard mode.isTeam else { return nil }
         return opponents.first { $0.team == myTeam }
+    }
+
+    /// Tag Team: the partner is playing (not down, out or gone).
+    var partnerInRun: Bool {
+        guard let partner else { return false }
+        return partner.alive && partner.rescue == nil && !partner.gone
+    }
+
+    /// Tag Team: both partners are playing, so points count ×1.2.
+    var bothInBonus: Bool {
+        mode.isTeam && phase == .playing && myResult == nil && myRescue == nil && partnerInRun
+    }
+
+    /// Tag Team: tells the game whether points get the both-in bonus.
+    private func refreshTeamBonus() {
+        session?.scene?.setTeamBonus(mode.isTeam && phase == .playing && partnerInRun)
     }
 
     /// The host's name, for guests.
@@ -549,6 +587,19 @@ final class NearbyMatch: ObservableObject {
         }
     }
 
+    /// Team member: the captain asks this nearby player to join (only the captain can).
+    func askCaptainToAdd(_ player: NearbyPlayer) {
+        guard !isHost, phase == .guestLobby, members.count < MatchRules.maxPlayers,
+              !members.contains(where: { $0.id == player.id }),
+              !askedCaptain.contains(player.id)
+        else { return }
+        broadcast(.addPlayer(from: myID, playerID: player.id))
+        askedCaptain.insert(player.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.inviteTimeout) { [weak self] in
+            self?.askedCaptain.remove(player.id)
+        }
+    }
+
     /// Join, on an Ask to Join (from Play Nearby or any menu).
     func acceptInvite() {
         guard let invite = pendingInvite, let link = inviteLink,
@@ -684,8 +735,16 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func startMatch(seed: UInt64, countdown: TimeInterval) {
+        for link in links where link.peerID != nil {
+            Self.log.notice("Match starting: \(link.peerID ?? "?", privacy: .public) via \(Self.route(link), privacy: .public)")
+        }
         opponents = members.enumerated().compactMap { index, player in
-            player.id == myID ? nil : Opponent(id: player.id, name: player.name, colorIndex: index)
+            player.id == myID ? nil : Opponent(
+                id: player.id,
+                name: player.name,
+                colorIndex: index,
+                team: MatchRules.team(ofIndex: index, mode: mode)
+            )
         }
         myResult = nil
         readyIDs = []
@@ -694,6 +753,11 @@ final class NearbyMatch: ObservableObject {
         rescueTimer?.invalidate()
         rescueTimer = nil
         rescuesUsed = 0
+        askedCaptain = []
+        teamRescues = 0
+        teamGemsWon = 0
+        rescuesMade = 0
+        rescueGemsWon = 0
         myProgress = 0
         outcome = nil
         place = 1
@@ -705,6 +769,7 @@ final class NearbyMatch: ObservableObject {
         phase = .playing
         session?.scene?.prepareGhosts(opponents.map { ($0.id, $0.colorIndex) })
         session?.requestMatch(seed: seed, mode: mode, countdown: countdown)
+        refreshTeamBonus()
     }
 
     // MARK: - From the game
@@ -722,7 +787,7 @@ final class NearbyMatch: ObservableObject {
     /// A full Burst: an attack on the leading player still in.
     func localBurst() {
         guard phase == .playing, myResult == nil else { return }
-        let rivals = opponents.filter { $0.alive && !$0.gone && (mode != .tagTeam || $0.team != myTeam) }
+        let rivals = opponents.filter { $0.alive && !$0.gone && (!mode.isTeam || $0.team != myTeam) }
         guard let target = rivals.max(by: { $0.score < $1.score }) else { return }
         let attack = MatchAttack.allCases.randomElement() ?? .speedSpike
         let message = NetMsg.attack(from: myID, to: target.id, attack: attack)
@@ -737,44 +802,61 @@ final class NearbyMatch: ObservableObject {
         session?.scene?.noteAttackSent(attack, to: opponents.count > 1 ? target.name : nil)
     }
 
+    /// Tag Team: picked up a magnet or slowdown; the partner gets it too, at half the time.
+    func localAssist(_ assist: MatchAssist, seconds: TimeInterval) {
+        guard mode.isTeam, phase == .playing, myResult == nil, myRescue == nil,
+              let partner, partnerInRun
+        else { return }
+        let message = NetMsg.assist(from: myID, to: partner.id, assist: assist, seconds: seconds * MatchAssist.share)
+        if isHost {
+            if let link = links.first(where: { $0.peerID == partner.id }) {
+                send(message, on: link)
+            }
+        } else {
+            // The host passes it on.
+            broadcast(message)
+        }
+    }
+
     /// Tag Team: this player died. With a partner still playing they're down and can be
     /// rescued; otherwise the run is over. Returns true when down.
     func localDown(_ result: MatchRunResult) -> Bool {
-        guard phase == .playing, myResult == nil, myRescue == nil, mode == .tagTeam,
+        guard phase == .playing, myResult == nil, myRescue == nil, mode.isTeam,
               let partner, partner.alive, partner.rescue == nil, !partner.gone
         else { return false }
         let need = MatchRules.rescueCost(after: rescuesUsed)
         downResult = result
-        myRescue = Rescue(
-            need: need,
-            startRings: partner.progress,
-            endsAt: ProcessInfo.processInfo.systemUptime + MatchRules.rescueWindow
-        )
-        broadcast(.down(from: myID, need: need, deadline: result.elapsed + MatchRules.rescueWindow))
-        rescueTimer?.invalidate()
-        rescueTimer = Timer.scheduledTimer(withTimeInterval: MatchRules.rescueWindow, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.rescueFailed() }
-        }
+        myRescue = Rescue(need: need, startRings: partner.progress)
+        // No deadline: down until the heart is full, or the partner is down too.
+        broadcast(.down(from: myID, need: need, deadline: 0))
         return true
     }
 
     /// The downed phone decides: enough rings from the partner since going down.
     private func checkRescue() {
-        guard let rescue = myRescue, let partner else { return }
-        if partner.progress - rescue.startRings >= rescue.need {
+        guard var rescue = myRescue, let partner else { return }
+        let got = max(0, min(rescue.need, partner.progress - rescue.startRings))
+        if got != rescue.got {
+            rescue.got = got
+            myRescue = rescue
+            broadcast(.rescueProgress(from: myID, got: got))
+        }
+        if got >= rescue.need {
             rescueTimer?.invalidate()
             rescueTimer = nil
             myRescue = nil
             downResult = nil
             rescuesUsed += 1
+            teamRescues += 1
             broadcast(.revived(from: myID))
             session?.scene?.reviveInMatch()
-        } else if !partner.alive || partner.gone {
+        } else if !partner.alive || partner.gone || partner.rescue != nil {
+            // No one left to collect rings (down at the same time counts too): out.
             rescueFailed()
         }
     }
 
-    /// Time ran out, or the partner went down too: this player is out.
+    /// The partner went down too, or is out: this player is out.
     private func rescueFailed() {
         guard myRescue != nil else { return }
         rescueTimer?.invalidate()
@@ -800,20 +882,24 @@ final class NearbyMatch: ObservableObject {
         let others = opponents.compactMap(\.result)
         guard others.count == opponents.count else { return }
         let result: MatchOutcome
-        if mode == .tagTeam {
+        if mode.isTeam {
             let mine = [me] + opponents.filter { $0.team == myTeam }.compactMap(\.result)
             let theirs = opponents.filter { $0.team != myTeam }.compactMap(\.result)
-            result = MatchRules.teamOutcome(us: mine, them: theirs)
+            // Two players together: no other team to beat, just how long you lasted.
+            result = mode == .tagDuo ? .draw : MatchRules.teamOutcome(us: mine, them: theirs)
             place = result == .lose ? 2 : 1
+            teamGemsWon = MatchRules.teamGems(teamScore: mine.map(\.score).reduce(0, +))
         } else {
             result = MatchRules.outcome(mode: mode, me: me, others: others)
             place = MatchRules.place(mode: mode, of: me, among: others)
         }
         outcome = result
-        if result == .win {
-            gemsWon = MatchRules.winnerGems
-            LocalLeaderboard.shared.recordGems(gemsWon)
+        let earned = (result == .win ? MatchRules.winnerGems : 0) + teamGemsWon
+        if earned > 0 {
+            LocalLeaderboard.shared.recordGems(earned)
         }
+        // Rescue gems were given as they came.
+        gemsWon = earned + rescueGemsWon
         phase = .results
         // The results come up, unless they're looking at the lobby.
         watching = false
@@ -837,11 +923,16 @@ final class NearbyMatch: ObservableObject {
     private func receive(_ message: NetMsg, from link: Link) {
         if isHost {
             switch message {
-            case .ball, .died, .rematch, .down, .revived:
+            case .ball, .died, .rematch, .down, .rescueProgress, .revived:
                 for other in links where other !== link && other.peerID != nil {
                     send(message, on: other)
                 }
             case let .attack(_, to, _) where to != myID:
+                if let target = links.first(where: { $0.peerID == to }) {
+                    send(message, on: target)
+                }
+                return
+            case let .assist(_, to, _, _) where to != myID:
                 if let target = links.first(where: { $0.peerID == to }) {
                     send(message, on: target)
                 }
@@ -857,6 +948,7 @@ final class NearbyMatch: ObservableObject {
         switch message {
         case let .hello(id, name, _, version):
             guard isHost else { return }
+            Self.log.notice("Captain: hello from \(name, privacy: .public) via \(Self.route(link), privacy: .public)")
             if version != NetMsg.protocolVersion {
                 refuse(link, "That phone has a different version of Stay Low.")
             } else if phase != .hostLobby {
@@ -875,6 +967,12 @@ final class NearbyMatch: ObservableObject {
                 }
                 broadcast(lobbyMessage)
             }
+        case let .addPlayer(_, playerID):
+            // A team member found someone nearby: the captain asks them.
+            guard isHost, phase == .hostLobby,
+                  let player = players.first(where: { $0.id == playerID })
+            else { return }
+            invite(player)
         case let .ready(from, isReady):
             guard isHost, phase == .hostLobby, members.contains(where: { $0.id == from }) else { return }
             if isReady { readyIDs.insert(from) } else { readyIDs.remove(from) }
@@ -907,6 +1005,9 @@ final class NearbyMatch: ObservableObject {
             phase = listener != nil ? .discovering : .idle
         case let .lobby(mode, players, ready):
             guard !isHost else { return }
+            if phase.isJoining {
+                Self.log.notice("Joined \(players.first?.name ?? "?", privacy: .public)'s team via \(Self.route(link), privacy: .public)")
+            }
             if hostID.hasPrefix(Self.onlineHostPrefix), let host = players.first {
                 // Online: now we know the captain's id.
                 hostID = host.id
@@ -915,6 +1016,7 @@ final class NearbyMatch: ObservableObject {
             self.mode = mode
             members = players
             readyIDs = Set(ready)
+            askedCaptain.subtract(players.map(\.id))
             if phase.isJoining {
                 phase = .guestLobby
             }
@@ -951,6 +1053,7 @@ final class NearbyMatch: ObservableObject {
             session?.scene?.hideGhost(id: from)
             if from == partner?.id {
                 checkRescue()
+                refreshTeamBonus()
             }
             if result.finished, myResult == nil {
                 // Someone reached the target first: this run is over too.
@@ -960,19 +1063,40 @@ final class NearbyMatch: ObservableObject {
         case let .down(from, need, _):
             guard phase == .playing else { return }
             update(from) { opponent in
-                opponent.rescue = Rescue(
-                    need: need,
-                    startRings: self.myProgress,
-                    endsAt: ProcessInfo.processInfo.systemUptime + MatchRules.rescueWindow
-                )
+                opponent.rescue = Rescue(need: need, startRings: self.myProgress)
             }
             session?.scene?.hideGhost(id: from)
-            if from == partner?.id, myResult == nil, myRescue == nil {
-                session?.scene?.notePartnerDown()
+            if from == partner?.id {
+                refreshTeamBonus()
+                if myRescue != nil {
+                    // Both down at once: the team is out.
+                    checkRescue()
+                } else if myResult == nil {
+                    session?.scene?.notePartnerDown()
+                }
             }
+        case let .rescueProgress(from, got):
+            guard phase == .playing else { return }
+            update(from) { $0.rescue?.got = got }
         case let .revived(from):
             guard phase == .playing else { return }
             update(from) { $0.rescue = nil }
+            if from == partner?.id {
+                // Our partner is back: a rescue for the team, made with our rings.
+                teamRescues += 1
+                rescuesMade += 1
+                let gems = MatchRules.rescueGems(forRescue: rescuesMade)
+                rescueGemsWon += gems
+                LocalLeaderboard.shared.recordGems(gems)
+                refreshTeamBonus()
+                if myResult == nil, myRescue == nil {
+                    session?.scene?.notePartnerRescued(gems: gems)
+                }
+            }
+        case let .assist(from, to, assist, seconds):
+            guard to == myID, phase == .playing, myResult == nil, myRescue == nil else { return }
+            let name = opponents.first { $0.id == from }?.name
+            session?.scene?.receiveAssist(assist, seconds: min(seconds, 10), from: name)
         case let .attack(_, to, attack):
             guard to == myID, phase == .playing, myResult == nil else { return }
             session?.scene?.receiveAttack(attack)
@@ -1045,6 +1169,7 @@ final class NearbyMatch: ObservableObject {
         session?.scene?.hideGhost(id: id)
         if id == partner?.id {
             checkRescue()
+            refreshTeamBonus()
         }
     }
 
@@ -1102,6 +1227,15 @@ final class NearbyMatch: ObservableObject {
             || (isHost && phase == .hostLobby && (onlineMatch == nil || hostCode != nil))
     }
 
+    /// Someone on the team joined over the local network (Wi‑Fi, hotspot, peer-to-peer):
+    /// the team stays nearby, so no internet invites.
+    var hasNearbyMembers: Bool {
+        links.contains { link in
+            guard link.connection != nil, let id = link.peerID else { return false }
+            return members.contains { $0.id == id }
+        }
+    }
+
     /// Invite Game Center friends: this phone becomes captain, as with the + on a player.
     /// With a code, friends who enter it join too.
     func beginOnlineHosting(code: String? = nil) -> Bool {
@@ -1141,8 +1275,46 @@ final class NearbyMatch: ObservableObject {
 
     func openInviteLink(_ url: URL) {
         guard let invite = OnlineMatchmaker.invite(in: url) else { return }
-        linkInvite = LinkInvite(code: invite.code, from: invite.from)
+        if isOwnCode(invite.code) {
+            // Our own link: back to our game as captain, same code (joining it would
+            // leave our own game and search forever).
+            linkInvite = nil
+            ownLinkCode = invite.code
+        } else {
+            ownLinkCode = nil
+            linkInvite = LinkInvite(code: invite.code, from: invite.from)
+        }
         linkOpened += 1
+    }
+
+    /// Our own invite link was opened: Multiplayer opens our game with this code.
+    @Published private(set) var ownLinkCode: String?
+
+    /// On Multiplayer after our own link: captain again with its code.
+    func openOwnLinkedGame() {
+        guard let code = ownLinkCode else { return }
+        ownLinkCode = nil
+        OnlineMatchmaker.shared.hostAgain(code)
+    }
+
+    /// Our own link, but this phone is busy in another game.
+    func ownLinkBusy() {
+        problem = .refused("You're in another game. Leave it, then open your invite link again.")
+    }
+
+    /// Codes this phone shared as captain (the last few, kept across launches).
+    private static let ownCodesKey = "multiplayer.ownCodes"
+    private static let ownCodesLimit = 20
+
+    func isOwnCode(_ code: String) -> Bool {
+        code == hostCode || (UserDefaults.standard.stringArray(forKey: Self.ownCodesKey) ?? []).contains(code)
+    }
+
+    private func rememberOwnCode(_ code: String) {
+        var codes = UserDefaults.standard.stringArray(forKey: Self.ownCodesKey) ?? []
+        guard !codes.contains(code) else { return }
+        codes.append(code)
+        UserDefaults.standard.set(Array(codes.suffix(Self.ownCodesLimit)), forKey: Self.ownCodesKey)
     }
 
     /// Join on the link's card: Game Center finds that captain; Ready once in.
@@ -1207,11 +1379,12 @@ final class NearbyMatch: ObservableObject {
         onlineMatch = nil
     }
 
-    func codeJoinFailed() {
+    func codeJoinFailed(reason: String? = nil) {
         guard joinCode != nil, phase.isJoining else { return }
         closeLinks()
         resetGame()
-        problem = .refused("Couldn't find that game. Check the code and that your friend is still waiting.")
+        let detail = reason.map { " (\($0))" } ?? ""
+        problem = .refused("Couldn't find that game\(detail). Check the code, that your friend is still waiting, and that you both have the same version of Stay Low.")
         phase = listener != nil ? .discovering : .idle
     }
 
@@ -1535,6 +1708,16 @@ final class NearbyMatch: ObservableObject {
         guard UIApplication.shared.applicationState != .background else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var late = false
+        // Captain online: Game Center can hand over a match before a player's connection is
+        // up, so the captain's introduction can be lost. Say it again until they say hello.
+        if isHost, phase == .hostLobby {
+            for link in links where link.onlinePlayer != nil && link.peerID == nil {
+                if now - link.lastPingSent >= 1 {
+                    link.lastPingSent = now
+                    send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
+                }
+            }
+        }
         for link in links where link.peerID != nil {
             if now - link.lastPingSent >= 1 {
                 link.lastPingSent = now

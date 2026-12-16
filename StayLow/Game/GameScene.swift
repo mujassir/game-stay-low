@@ -177,6 +177,16 @@ final class GameScene: SKScene {
         doubleSpeedMode != .off && isInDoubleSpeedZone
     }
     private var scoreMul: Int { doubleSpeedActive ? 2 : 1 }
+    /// Tag Team: the partner is in the run too, so points count ×1.2.
+    private var teamBonusOn = false
+
+    /// Points for a pickup, land or skip: 2× in double speed, ×1.2 in Tag Team while
+    /// both partners are in.
+    private func points(_ base: Int) -> Int {
+        let doubled = base * scoreMul
+        guard match?.mode.isTeam == true, teamBonusOn else { return doubled }
+        return Int((Double(doubled) * MatchRules.bothInBonus).rounded())
+    }
     private var speedMul: CGFloat { doubleSpeedActive ? 2 : 1 }
     private var shake: CGFloat = 0
     private var flash: CGFloat = 0
@@ -1072,7 +1082,7 @@ final class GameScene: SKScene {
     /// Race Sprints: rings collected or bars cleared this run.
     private var matchProgress: Int {
         switch match?.mode {
-        case .rings100?, .tagTeam?: return ringsCollected
+        case .rings100?, .tagDuo?, .tagTeam?: return ringsCollected
         case .bars100?: return barsCleared
         case .score10k?: return score
         default: return 0
@@ -1149,6 +1159,43 @@ final class GameScene: SKScene {
         highTime = 0
         beginCountdown()
         publishSession()
+    }
+
+    /// Tag Team: whether the partner is in the run, for the ×1.2 bonus.
+    func setTeamBonus(_ on: Bool) {
+        teamBonusOn = on
+    }
+
+    /// Tag Team: a magnet or slowdown picked up goes to the partner too, at half the time.
+    private func shareAssist(_ assist: MatchAssist, seconds: TimeInterval) {
+        guard match?.mode.isTeam == true else { return }
+        Task { @MainActor in
+            NearbyMatch.shared.localAssist(assist, seconds: seconds)
+        }
+    }
+
+    /// Tag Team: the partner picked up a magnet or slowdown and shared it.
+    func receiveAssist(_ assist: MatchAssist, seconds: TimeInterval, from name: String?) {
+        guard match?.mode.isTeam == true, gameState == .play || gameState == .countdown else { return }
+        switch assist {
+        case .magnet: magnetRemaining = max(magnetRemaining, seconds)
+        case .slowdown: slowdownRemaining = max(slowdownRemaining, seconds)
+        }
+        spawnComboPopup(
+            name.map { "\(assist.title) from \($0)!" } ?? "\(assist.title) from your partner!",
+            fontSize: 20,
+            fill: playfield.green,
+            at: CGPoint(x: size.width / 2, y: size.height * 0.62)
+        )
+        Haptics.ui()
+        publishSession()
+    }
+
+    /// Tag Team: our rings brought the partner back.
+    func notePartnerRescued(gems: Int) {
+        guard match != nil, gameState == .play else { return }
+        spawnComboPopup("Partner rescued! +\(gems) \(gems == 1 ? "gem" : "gems")", fontSize: 22, fill: playfield.green, at: CGPoint(x: size.width / 2, y: size.height * 0.62))
+        Haptics.ui()
     }
 
     /// Tag Team: the partner is down. A nudge to go get rings.
@@ -1707,11 +1754,11 @@ final class GameScene: SKScene {
               bars[barIndex].rings.indices.contains(ringIndex) else { return }
         let ringNode = bars[barIndex].rings[ringIndex].node
         bars[barIndex].rings.remove(at: ringIndex)
-        score += Constants.ringPoints * scoreMul
+        score += points(Constants.ringPoints)
         awardRingPickup(playHaptic: playHaptic)
         if bars[barIndex].sweepable, bars[barIndex].rings.isEmpty {
             bars[barIndex].sweepable = false
-            score += Constants.sweepPoints * scoreMul
+            score += points(Constants.sweepPoints)
         }
 
         let pop = SKAction.group([
@@ -1812,6 +1859,7 @@ final class GameScene: SKScene {
         bars[index].magnetNode = nil
         magnetRemaining = Constants.magnetDuration
         pendingPlay.magnets += 1
+        shareAssist(.magnet, seconds: Constants.magnetDuration)
         SoundManager.shared.playPickup()
         Haptics.start()
 
@@ -1849,6 +1897,7 @@ final class GameScene: SKScene {
         let node = bars[index].slowdownNode
         bars[index].slowdownNode = nil
         slowdownRemaining = Constants.slowdownDuration
+        shareAssist(.slowdown, seconds: Constants.slowdownDuration)
         SoundManager.shared.playPickup()
         Haptics.start()
 
@@ -1916,7 +1965,7 @@ final class GameScene: SKScene {
         // Score 2× land points for every bar currently on screen, then blow them away.
         let snapshot = bars
         // They don't count toward levels.
-        let burstPoints = snapshot.count * Constants.landPoints * 2 * scoreMul
+        let burstPoints = points(snapshot.count * Constants.landPoints * 2)
         score += burstPoints
 
         let origin = CGPoint(x: ballX, y: size.height - ballY)
@@ -2368,7 +2417,7 @@ final class GameScene: SKScene {
     private func addLandScore() {
         // Land still awards points, but no floating popup.
         let awarded = isInBonusZone ? Constants.landPoints * 2 : Constants.landPoints
-        score += awarded * scoreMul
+        score += points(awarded)
     }
 
     /// Skips in one drop: 200, +300, +400, then +500 each, doubled for a drop from the lower
@@ -2382,7 +2431,7 @@ final class GameScene: SKScene {
         }
         let base = Constants.skipPoints[min(skipStreak, Constants.skipPoints.count - 1)]
         skipStreak += 1
-        pendingSkipScore += base * (dropStartedLow ? Constants.lowerSkipMul : 1) * scoreMul
+        pendingSkipScore += points(base * (dropStartedLow ? Constants.lowerSkipMul : 1))
     }
 
     private func spawnLevelUpPopup() {
@@ -2532,7 +2581,7 @@ final class GameScene: SKScene {
 
         if match != nil {
             clearAttacks()
-            if match?.mode == .tagTeam, !forfeit {
+            if match?.mode.isTeam == true, !forfeit {
                 goDownInMatch(atBottom: atBottom)
             } else {
                 finishMatchRun(atBottom: atBottom, forfeit: forfeit)

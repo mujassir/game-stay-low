@@ -22,6 +22,37 @@ enum WhatsNew {
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
         Release(
+            version: "1.4.6",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "person.2.fill",
+                    title: "Tag Team for Two",
+                    detail: "Team up with one friend. When one of you is down, the other keeps playing to bring you back."
+                ),
+                Item(
+                    symbol: "heart.fill",
+                    title: "Fill the Heart",
+                    detail: "Collect rings to fill your partner's heart and revive them: 10 rings, then 50, 100 and 200."
+                ),
+                Item(
+                    symbol: "suit.diamond.fill",
+                    title: "Gems for Rescues",
+                    detail: "Earn 1 gem for your first rescue, 2 for the next, then 5 for every rescue after that."
+                ),
+                Item(
+                    symbol: "bolt.fill",
+                    title: "Better Together",
+                    detail: "Magnets and slowdowns you pick up help your partner too, and points count ×1.2 while you're both in."
+                ),
+                Item(
+                    symbol: "person.badge.plus",
+                    title: "Anyone Can Add Players",
+                    detail: "Everyone on the team can add players nearby, not just the captain."
+                )
+            ]
+        ),
+        Release(
             version: "1.4.5",
             headline: "New in Stay Low",
             items: [

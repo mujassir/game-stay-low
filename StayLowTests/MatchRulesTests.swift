@@ -68,6 +68,9 @@ final class MatchRulesTests: XCTestCase {
         XCTAssertEqual(MatchMode.score10k.target, 10_000)
         XCTAssertEqual(MatchMode.score10k.shown(score: 4_500, progress: 4_500), "4,500/10K")
         XCTAssertEqual(MatchMode.tagTeam.requiredPlayers, 4)
+        XCTAssertEqual(MatchMode.tagDuo.requiredPlayers, 2)
+        XCTAssertEqual(MatchMode.teams, [.tagDuo, .tagTeam])
+        XCTAssertEqual(MatchMode.tagDuo.title, "Tag Team · 2 Players")
         XCTAssertNil(MatchMode.survive.requiredPlayers)
         XCTAssertEqual(MatchMode.sprint120.timeLimit, 120)
         XCTAssertNil(MatchMode.rings100.timeLimit)
@@ -88,8 +91,13 @@ final class MatchRulesTests: XCTestCase {
 
     func testTagTeam() {
         // 1st and 3rd against 2nd and 4th.
-        XCTAssertEqual((0..<4).map(MatchRules.team(ofIndex:)), [0, 1, 0, 1])
-        XCTAssertEqual([0, 1, 2, 3, 9].map(MatchRules.rescueCost(after:)), [5, 8, 12, 12, 12])
+        XCTAssertEqual((0..<4).map { MatchRules.team(ofIndex: $0, mode: .tagTeam) }, [0, 1, 0, 1])
+        // Two players: one team.
+        XCTAssertEqual((0..<2).map { MatchRules.team(ofIndex: $0, mode: .tagDuo) }, [0, 0])
+        XCTAssertEqual([0, 1, 2, 3, 4, 9].map(MatchRules.rescueCost(after:)), [10, 50, 100, 200, 200, 200])
+        // The rescuer: 1 gem, then 2, then 5 for every later revive.
+        XCTAssertEqual([1, 2, 3, 4, 10].map(MatchRules.rescueGems(forRescue:)), [1, 2, 5, 5, 5])
+        XCTAssertEqual([0, 4_999, 5_000, 12_000, 99_000].map(MatchRules.teamGems(teamScore:)), [0, 0, 1, 2, 5])
         // The team whose last player lasted longer wins, whatever the scores.
         XCTAssertEqual(MatchRules.teamOutcome(us: [result(10, 20), result(10, 61)], them: [result(9_000, 60), result(9_000, 59)]), .win)
         // Same time: team score.

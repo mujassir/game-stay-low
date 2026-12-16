@@ -658,7 +658,9 @@ struct NearbyView: View {
 
     @ViewBuilder
     private func askButton(_ player: NearbyMatch.NearbyPlayer) -> some View {
-        let state = match.invites[player.id]
+        // A team member asks the captain; the captain asks the player.
+        let viaCaptain = !match.isHost && match.phase == .guestLobby
+        let state = viaCaptain ? (match.askedCaptain.contains(player.id) ? .asked : nil) : match.invites[player.id]
         if state == .asked {
             Text("Asked…")
                 .font(.gameLabel(12))
@@ -677,7 +679,11 @@ struct NearbyView: View {
                 Button {
                     Haptics.ui()
                     nameFocused = false
-                    match.add(player)
+                    if viaCaptain {
+                        match.askCaptainToAdd(player)
+                    } else {
+                        match.add(player)
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 17, weight: .heavy))
@@ -688,7 +694,8 @@ struct NearbyView: View {
                 .buttonStyle(.plain)
                 .disabled(match.members.count >= MatchRules.maxPlayers)
                 .accessibilityLabel("Add \(player.name)")
-                .accessibilityHint(match.isHost ? "Asks them to join your team" : "Makes you captain and asks them to join")
+                .accessibilityHint(viaCaptain ? "Asks \(match.hostName) to invite them to the team"
+                    : match.isHost ? "Asks them to join your team" : "Makes you captain and asks them to join")
             }
         }
     }
@@ -699,7 +706,7 @@ struct NearbyView: View {
         VStack(spacing: 12) {
             modeSection("Survive", modes: MatchMode.survives, group: .survive, hint: "Last one standing wins.")
             modeSection("Sprint", modes: MatchMode.sprints, group: .sprint, hint: "Best score in a set time, or first to the target.")
-            modeSection("Team", modes: [.tagTeam], group: .team, hint: "Needs 4 players.")
+            modeSection("Team", modes: MatchMode.teams, group: .team, hint: "Play together, or 2 v 2.")
 
             MenuButton(title: "Ready", style: .primary) {
                 Haptics.ui()
@@ -787,19 +794,29 @@ struct NearbyView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the list of games")
 
-            playersCard(
-                title: "Add players",
-                players: match.players.filter { player in
-                    !match.members.contains { $0.id == player.id }
-                },
-                empty: "No one else nearby right now.",
-                askable: true
-            )
+            if roomForMore {
+                playersCard(
+                    title: "Add players",
+                    players: match.players.filter { player in
+                        !match.members.contains { $0.id == player.id }
+                    },
+                    empty: "No one else nearby right now.",
+                    askable: true
+                )
 
-            if match.canInviteOnline {
-                onlineCard
+                // A nearby team stays nearby: no internet invites once someone joined that way.
+                if match.canInviteOnline, !match.hasNearbyMembers {
+                    onlineCard
+                }
             }
         }
+    }
+
+    /// The team can take another player: not full, and not at the game's size
+    /// (2-player Tag Team with both in hides adding players for everyone).
+    private var roomForMore: Bool {
+        let size = match.mode.requiredPlayers ?? MatchRules.maxPlayers
+        return match.members.count < size
     }
 
     /// The chosen game, the same card for the captain (tap to change) and the team.
@@ -838,7 +855,7 @@ struct NearbyView: View {
         VStack(spacing: 12) {
             modeSection("Survive", modes: MatchMode.survives, group: .survive) { pickingGame = false }
             modeSection("Sprint", modes: MatchMode.sprints, group: .sprint) { pickingGame = false }
-            modeSection("Team", modes: [.tagTeam], group: .team) { pickingGame = false }
+            modeSection("Team", modes: MatchMode.teams, group: .team) { pickingGame = false }
         }
     }
 
@@ -872,6 +889,18 @@ struct NearbyView: View {
             if match.reconnecting {
                 reconnectingLabel
             }
+
+            // Anyone on the team can add players: the captain sends the ask.
+            if roomForMore {
+                playersCard(
+                    title: "Add players",
+                    players: match.players.filter { player in
+                        !match.members.contains { $0.id == player.id }
+                    },
+                    empty: "No one else nearby right now.",
+                    askable: true
+                )
+            }
         }
     }
 
@@ -882,13 +911,14 @@ struct NearbyView: View {
             role = match.readyIDs.contains(match.members[index].id) ? "Ready" : "Not ready"
         }
         guard match.mode == .tagTeam else { return role }
-        return "\(role) · Team \(MatchRules.team(ofIndex: index) + 1)"
+        return "\(role) · Team \(MatchRules.team(ofIndex: index, mode: match.mode) + 1)"
     }
 
     private var membersCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                label("\(match.mode.title) · \(match.members.count)/\(MatchRules.maxPlayers)")
+                // 2-player Tag Team is always two: no count.
+                label(match.mode == .tagDuo ? match.mode.title : "\(match.mode.title) · \(match.members.count)/\(MatchRules.maxPlayers)")
                 Spacer()
             }
             .padding(.horizontal, 4)

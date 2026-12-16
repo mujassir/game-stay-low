@@ -18,6 +18,8 @@ enum MatchMode: String, Codable, CaseIterable, Identifiable {
     case bars100
     /// First to 10,000 points.
     case score10k
+    /// Two players on one team, linked lives: a partner rescues you with rings.
+    case tagDuo
     /// 2 v 2, linked lives: a partner rescues you with rings (#51).
     case tagTeam
 
@@ -30,7 +32,7 @@ enum MatchMode: String, Codable, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .survive, .suddenDeath, .lowGround: return .survive
-        case .tagTeam: return .team
+        case .tagDuo, .tagTeam: return .team
         default: return .sprint
         }
     }
@@ -38,15 +40,18 @@ enum MatchMode: String, Codable, CaseIterable, Identifiable {
     /// Picker order in each section.
     static let survives: [MatchMode] = [.survive, .suddenDeath, .lowGround]
     static let sprints: [MatchMode] = [.sprint60, .sprint120, .rings100, .bars100, .score10k]
+    static let teams: [MatchMode] = [.tagDuo, .tagTeam]
 
     var isSprint: Bool { group == .sprint }
+    /// Tag Team, either size: partners rescue each other with rings.
+    var isTeam: Bool { group == .team }
 
     /// Full name, e.g. "Sprint · 100 Rings".
     var title: String {
         switch group {
         case .sprint: return "Sprint · \(optionTitle)"
         case .survive: return "Survive · \(optionTitle)"
-        case .team: return "Tag Team 2v2"
+        case .team: return self == .tagDuo ? "Tag Team · 2 Players" : "Tag Team 2v2"
         }
     }
 
@@ -61,6 +66,7 @@ enum MatchMode: String, Codable, CaseIterable, Identifiable {
         case .rings100: return "100 Rings"
         case .bars100: return "100 Bars"
         case .score10k: return "10K Score"
+        case .tagDuo: return "2 Players"
         case .tagTeam: return "2 v 2"
         }
     }
@@ -78,13 +84,18 @@ enum MatchMode: String, Codable, CaseIterable, Identifiable {
         case .rings100: return "First to collect 100 rings wins."
         case .bars100: return "First to clear 100 bars wins."
         case .score10k: return "First to 10,000 points wins."
+        case .tagDuo: return "You and a partner on one team. When one of you is down, the other rescues you by collecting rings. Last as long as you can together."
         case .tagTeam: return "Two teams of two. When you're down, your partner rescues you by collecting rings. The team that lasts longer wins."
         }
     }
 
     /// Players needed to start; nil for any number from 2.
     var requiredPlayers: Int? {
-        self == .tagTeam ? 4 : nil
+        switch self {
+        case .tagDuo: return 2
+        case .tagTeam: return 4
+        default: return nil
+        }
     }
 
     /// Timed Sprints' run length; nil when the run lasts until death or the target.
@@ -155,6 +166,22 @@ enum MatchAttack: String, Codable, CaseIterable {
     static let sawRise: CGFloat = 70
 }
 
+/// Tag Team: a magnet or slowdown picked up also goes to the partner, at half its time.
+enum MatchAssist: String, Codable, CaseIterable {
+    case magnet
+    case slowdown
+
+    var title: String {
+        switch self {
+        case .magnet: return "Magnet"
+        case .slowdown: return "Slowdown"
+        }
+    }
+
+    /// The partner's share of the pickup's time.
+    static let share: Double = 0.5
+}
+
 /// How one player's run ended.
 struct MatchRunResult: Codable, Equatable {
     var score: Int
@@ -197,17 +224,35 @@ enum MatchRules {
     /// Low Ground: the top share of the playfield that counts as high.
     static let lowGroundZone: CGFloat = 1.0 / 3.0
     /// Tag Team: rings your partner needs for each rescue, then the last one again.
-    static let rescueCosts = [5, 8, 12]
-    /// Tag Team: seconds your partner has to rescue you.
-    static let rescueWindow: TimeInterval = 8
+    /// No time limit: a downed player waits until the heart is full or the partner is down too.
+    static let rescueCosts = [10, 50, 100, 200]
+
+    /// Tag Team: points count this much more while both partners are in the run.
+    static let bothInBonus: Double = 1.2
+    /// Tag Team: a gem for each partner at every this many team points, up to the cap.
+    static let teamGemStep = 5_000
+    static let teamGemCap = 5
+
+    static func teamGems(teamScore: Int) -> Int {
+        min(teamGemCap, max(0, teamScore) / teamGemStep)
+    }
+
+    /// Tag Team: gems for the rescuer on their 1st, 2nd, then every later revive.
+    static let rescueGems = [1, 2, 5]
+
+    /// Gems for a rescuer's `nth` revive (1 for the first).
+    static func rescueGems(forRescue nth: Int) -> Int {
+        rescueGems[min(max(nth, 1), rescueGems.count) - 1]
+    }
 
     static func rescueCost(after rescues: Int) -> Int {
         rescueCosts[min(rescues, rescueCosts.count - 1)]
     }
 
     /// Tag Team: 0 or 1, by place in the game (host first): 1st and 3rd against 2nd and 4th.
-    static func team(ofIndex index: Int) -> Int {
-        index % 2
+    /// With 2 players, both are on team 0.
+    static func team(ofIndex index: Int, mode: MatchMode) -> Int {
+        mode == .tagDuo ? 0 : index % 2
     }
 
     /// Tag Team: one team against the other. The team that lasted longer wins (its last
@@ -233,7 +278,7 @@ enum MatchRules {
             return .draw
         }
         switch mode {
-        case .survive, .suddenDeath, .lowGround, .tagTeam:
+        case .survive, .suddenDeath, .lowGround, .tagDuo, .tagTeam:
             // Survive: the last one still in ends the match and wins it.
             if me.finished != them.finished {
                 return me.finished ? .win : .lose
@@ -296,6 +341,8 @@ enum NetMsg: Codable, Equatable {
     case decline
     /// Host → guests: who's in and the mode, whenever it changes.
     case lobby(mode: MatchMode, players: [MatchPlayer], ready: [String])
+    /// Team member → captain: please ask this nearby player to join the team.
+    case addPlayer(from: String, playerID: String)
     /// Team member → captain: Ready, or not any more.
     case ready(from: String, isReady: Bool)
     /// Host → guests: start after `startInMs`, with these players.
@@ -308,8 +355,13 @@ enum NetMsg: Codable, Equatable {
     /// Tag Team: down, waiting for a rescue: `need` more rings from the partner by
     /// `deadline` (seconds from GO). The downed phone decides the rescue.
     case down(from: String, need: Int, deadline: Double)
+    /// Tag Team: rings the partner has collected toward the rescue, from the downed phone,
+    /// so both screens fill the same heart.
+    case rescueProgress(from: String, got: Int)
     /// Tag Team: rescued, back in the run.
     case revived(from: String)
+    /// Tag Team: a magnet or slowdown shared with the partner, for this many seconds.
+    case assist(from: String, to: String, assist: MatchAssist, seconds: Double)
     /// A full Burst at one player.
     case attack(from: String, to: String, attack: MatchAttack)
     case rematch(from: String)
@@ -318,7 +370,7 @@ enum NetMsg: Codable, Equatable {
     case ping(Double)
     case pong(Double)
 
-    static let protocolVersion = 6
+    static let protocolVersion = 10
 
     func encodedLine() throws -> Data {
         var data = try JSONEncoder().encode(self)

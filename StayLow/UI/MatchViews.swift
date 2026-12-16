@@ -99,6 +99,8 @@ struct MatchHUDChip: View {
     let elapsed: TimeInterval
     /// Race Sprints: this player's rings or bars.
     var myProgress: Int = 0
+    /// Tag Team: this player's score, for the team total.
+    var myScore: Int = 0
 
     @Environment(\.appTheme) private var theme
 
@@ -106,6 +108,9 @@ struct MatchHUDChip: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            if mode == .tagTeam, !match.reconnecting {
+                teamScores
+            }
             if let target = mode.target {
                 Text("\(min(myProgress, target))/\(target) \(mode.progressUnit)")
                     .font(.gameLabel(14))
@@ -127,6 +132,24 @@ struct MatchHUDChip: View {
                     .tracking(0.3)
                     .textCase(.uppercase)
                     .foregroundStyle(game.flame)
+            } else if mode == .tagDuo, let partner = match.partner {
+                // Two players together: the partner, never "vs", and no team score.
+                if match.bothInBonus {
+                    Text("×1.2")
+                        .font(.gameLabel(12))
+                        .foregroundStyle(game.gold)
+                        .accessibilityLabel("Points times 1.2")
+                    Rectangle().fill(theme.divider).frame(width: 1, height: 16)
+                }
+                PlayerDot(colorIndex: partner.colorIndex)
+                Text(partnerStatus(partner))
+                    .font(.gameLabel(13))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(partner.alive && partner.rescue == nil ? theme.mutedText : game.flame)
+                    .lineLimit(1)
+            } else if mode.isTeam {
+                EmptyView()
             } else if match.opponents.count == 1, let them = match.opponents.first {
                 PlayerDot(colorIndex: them.colorIndex)
                 Text(status(them))
@@ -158,11 +181,45 @@ struct MatchHUDChip: View {
         mode.shown(score: player.score, progress: player.progress)
     }
 
+    /// Tag Team: both team scores, with ×1.2 while both partners are in.
+    private var teamScores: some View {
+        let ours = myScore + (match.partner?.score ?? 0)
+        let theirs = match.opponents.filter { $0.team != match.myTeam }.map(\.score).reduce(0, +)
+        return HStack(spacing: 8) {
+            Text("Team \(ours.formatted())")
+                .font(.gameLabel(14))
+                .monospacedDigit()
+                .foregroundStyle(game.accentInk)
+            if match.bothInBonus {
+                Text("×1.2")
+                    .font(.gameLabel(12))
+                    .foregroundStyle(game.gold)
+            }
+            if mode == .tagTeam {
+                Rectangle().fill(theme.divider).frame(width: 1, height: 16)
+                Text("Them \(theirs.formatted())")
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.controlLabel)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your team \(ours), the other team \(theirs)\(match.bothInBonus ? ", points times 1.2" : "")")
+    }
+
     private func score(_ player: NearbyMatch.Opponent) -> some View {
         Text(shown(player))
             .font(.gameLabel(14))
             .monospacedDigit()
             .foregroundStyle(theme.controlLabel)
+    }
+
+    /// 2-player Tag Team: how the partner is doing.
+    private func partnerStatus(_ partner: NearbyMatch.Opponent) -> String {
+        if partner.gone { return "\(partner.name) left" }
+        if partner.rescue != nil { return "\(partner.name) is down" }
+        if !partner.alive { return "\(partner.name) is out" }
+        return "With \(partner.name)"
     }
 
     private func status(_ player: NearbyMatch.Opponent) -> String {
@@ -406,11 +463,18 @@ struct MatchPanel: View {
 
             scoreCard(rankedRows)
 
+            if mode.isTeam {
+                Text(teamSummary)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.softText)
+                    .multilineTextAlignment(.center)
+            }
+
             if match.gemsWon > 0 {
                 HStack(spacing: 8) {
                     GemStyle.Icon(size: 18)
                         .accessibilityHidden(true)
-                    Text("+\(match.gemsWon) gems for the win")
+                    Text(gemsNote)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(theme.controlLabel)
                 }
@@ -473,7 +537,7 @@ struct MatchPanel: View {
         }
         // Tag Team: places by team, the team on each line.
         func team(_ entry: (id: String, name: String, colorIndex: Int?, result: MatchRunResult)) -> Int {
-            entry.id == "me" ? match.myTeam : MatchRules.team(ofIndex: entry.colorIndex ?? 0)
+            entry.id == "me" ? match.myTeam : MatchRules.team(ofIndex: entry.colorIndex ?? 0, mode: mode)
         }
         let rows = entries.enumerated().map { index, entry in
             let others = entries.enumerated().filter { $0.offset != index }.map(\.element.result)
@@ -503,6 +567,28 @@ struct MatchPanel: View {
         }
     }
 
+    /// Tag Team: both team scores and the rescues this team made.
+    private var teamSummary: String {
+        let myTeamScore = (match.myResult?.score ?? myScore)
+            + match.opponents.filter { $0.team == match.myTeam }.map { $0.result?.score ?? $0.score }.reduce(0, +)
+        let theirScore = match.opponents.filter { $0.team != match.myTeam }.map { $0.result?.score ?? $0.score }.reduce(0, +)
+        let rescues = match.teamRescues == 1 ? "1 rescue" : "\(match.teamRescues) rescues"
+        if mode == .tagDuo {
+            let lasted = ([match.myResult?.elapsed ?? myElapsed] + match.opponents.compactMap { $0.result?.elapsed }).max() ?? 0
+            return "Team score \(myTeamScore.formatted()) · Lasted \(timeText(lasted)) · \(rescues)"
+        }
+        return "Your team \(myTeamScore.formatted()) · Them \(theirScore.formatted()) · \(rescues)"
+    }
+
+    private var gemsNote: String {
+        var reasons: [String] = []
+        if match.gemsWon - match.teamGemsWon - match.rescueGemsWon > 0 { reasons.append("the win") }
+        if match.rescueGemsWon > 0 { reasons.append("rescues") }
+        if match.teamGemsWon > 0 { reasons.append("team score") }
+        let total = match.gemsWon
+        return "+\(total) \(total == 1 ? "gem" : "gems") for \(reasons.formatted(.list(type: .and)))"
+    }
+
     private var rematchNote: String? {
         let staying = match.opponents.filter { !$0.gone }
         let gone = match.opponents.filter(\.gone)
@@ -525,7 +611,7 @@ struct MatchPanel: View {
     private func headline(_ outcome: MatchOutcome) -> String {
         switch outcome {
         case .win: return mode == .tagTeam ? "Your Team Wins!" : "You Win!"
-        case .draw: return "Draw"
+        case .draw: return mode == .tagDuo ? "Game Over" : "Draw"
         case .lose:
             if mode == .tagTeam { return "Your Team Lost" }
             return match.opponents.count > 1 ? ordinal(match.place) + " Place" : "You Lose"
@@ -660,48 +746,75 @@ struct InviteBanner: View {
     }
 }
 
-/// Tag Team: who is down and how the rescue is going.
+/// Tag Team: a heart that fills as the partner collects rings. Both partners see the same
+/// heart (the downed phone's count); when it's full the downed player is back.
 struct RescueBanner: View {
     @ObservedObject var match: NearbyMatch
 
     @Environment(\.appTheme) private var theme
 
+    private var game: GamePalette { theme.game }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            if let text {
-                HStack(spacing: 8) {
-                    Image(systemName: "lifepreserver.fill")
-                        .accessibilityHidden(true)
-                    Text(text)
-                        .font(.gameLabel(14))
-                        .tracking(0.3)
-                        .textCase(.uppercase)
-                        .monospacedDigit()
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Capsule().fill(theme.game.flame))
-                .accessibilityElement(children: .combine)
+        if let state {
+            HStack(spacing: 6) {
+                RescueHeart(fraction: state.rescue.fraction, color: game.flame, empty: theme.divider)
+                    .frame(width: 22, height: 20)
+                Text("\(state.rescue.got)/\(state.rescue.need)")
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.controlLabel)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(game.key.opacity(0.92)))
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: state.rescue.got)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(state.caption). \(state.rescue.got) of \(state.rescue.need) rings.")
         }
     }
 
-    private var text: String? {
+    private var state: (rescue: NearbyMatch.Rescue, caption: String)? {
         guard let partner = match.partner else { return nil }
         if let rescue = match.myRescue {
-            let got = max(0, min(rescue.need, partner.progress - rescue.startRings))
-            return "You're down · \(partner.name) \(got)/\(rescue.need) rings · \(secondsLeft(rescue))s"
+            return (rescue, "You're down, \(partner.name) is collecting rings")
         }
         if let rescue = partner.rescue, match.myResult == nil {
-            let got = max(0, min(rescue.need, match.myProgress - rescue.startRings))
-            return "Rescue \(partner.name)! \(got)/\(rescue.need) rings · \(secondsLeft(rescue))s"
+            return (rescue, "Rescue \(partner.name), pick up rings")
         }
         return nil
     }
+}
 
-    private func secondsLeft(_ rescue: NearbyMatch.Rescue) -> Int {
-        max(0, Int((rescue.endsAt - ProcessInfo.processInfo.systemUptime).rounded(.up)))
+/// A heart filled from the bottom up.
+struct RescueHeart: View {
+    let fraction: Double
+    let color: Color
+    let empty: Color
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "heart.fill")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(empty)
+            Image(systemName: "heart.fill")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(color)
+                .mask {
+                    GeometryReader { proxy in
+                        Rectangle()
+                            .frame(height: proxy.size.height * max(0, min(1, fraction)))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            Image(systemName: "heart")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(color)
+        }
+        .accessibilityHidden(true)
     }
 }
 

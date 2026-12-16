@@ -37,6 +37,16 @@ final class GameCenterManager: NSObject, ObservableObject {
     private let legacyPendingSurvivalKey = "pendingSurvivalSeconds.v2"
     private var isPresentingGameCenter = false
     private var didConfigureAuthHandler = false
+    /// Game Center answered the launch sign-in (signed in, or failed).
+    private var signInAnswered = false
+
+    /// For something that needs Game Center (an invite link opened at launch): while the
+    /// launch sign-in is still going, wait for it (`didSignIn` picks the work up) instead
+    /// of showing "Sign in to Game Center"; otherwise the usual sign-in prompt.
+    func signInOrWait() {
+        if didConfigureAuthHandler, !signInAnswered { return }
+        presentDashboard()
+    }
 
     private override init() {
         super.init()
@@ -74,6 +84,7 @@ final class GameCenterManager: NSObject, ObservableObject {
                 guard let self else { return }
 
                 if let error {
+                    self.signInAnswered = true
                     self.authErrorMessage = error.localizedDescription
                     self.isAuthenticated = false
                     // Silent — cancelled / unavailable Game Center is common in sim & offline.
@@ -85,6 +96,7 @@ final class GameCenterManager: NSObject, ObservableObject {
                     return
                 }
 
+                self.signInAnswered = true
                 self.isAuthenticated = player.isAuthenticated
                 self.localPlayerName = player.isAuthenticated ? player.displayName : ""
                 self.localPlayerAlias = player.isAuthenticated ? player.alias : ""
@@ -171,7 +183,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         if !GKLocalPlayer.local.isAuthenticated {
             authenticate()
             if !GKLocalPlayer.local.isAuthenticated {
-                statusMessage = "Sign in to Game Center in Settings, then try again."
+                statusMessage = Self.signInPrompt
             }
             return
         }
@@ -248,7 +260,11 @@ final class GameCenterManager: NSObject, ObservableObject {
         GKAchievement.report(achievements) { _ in }
     }
 
+    private static let signInPrompt = "Sign in to Game Center in Settings, then try again."
+
     private func didSignIn() {
+        // Signed in now: the sign-in prompt no longer applies.
+        if statusMessage == Self.signInPrompt { statusMessage = nil }
         // Invites from Game Center friends to play Multiplayer.
         GKLocalPlayer.local.register(OnlineMatchmaker.shared)
         OnlineMatchmaker.shared.signedIn()

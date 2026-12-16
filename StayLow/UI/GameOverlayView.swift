@@ -128,13 +128,10 @@ struct GameOverlayView: View {
             if let mode = session.matchMode,
                session.state == .play || session.state == .countdown || (session.state == .dead && watchingMatch) {
                 VStack(spacing: 10) {
-                    MatchHUDChip(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress)
+                    MatchHUDChip(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress, myScore: session.score)
                     if let attack = session.incomingAttack {
                         AttackWarning(attack: attack)
                             .transition(.scale.combined(with: .opacity))
-                    }
-                    if mode == .tagTeam {
-                        RescueBanner(match: nearby)
                     }
                     if let time = session.lowGroundTime {
                         LowGroundWarning(secondsLeft: MatchRules.lowGroundLimit - time)
@@ -145,6 +142,16 @@ struct GameOverlayView: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .modifier(HUDScale(scale: session.hudScale))
                 .allowsHitTesting(false)
+
+                if mode.isTeam {
+                    // Tag Team: a small heart under the score, filling as the partner collects rings.
+                    RescueBanner(match: nearby)
+                        .padding(.top, 112)
+                        .padding(.trailing, 16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .modifier(HUDScale(scale: session.hudScale))
+                        .allowsHitTesting(false)
+                }
             }
 
             if session.state == .countdown {
@@ -1519,10 +1526,11 @@ struct GameOverlayView: View {
     // MARK: - Game over
 
     private func openLinkedGameIfReady() {
-        guard nearby.linkInvite != nil, session.state == .title else { return }
+        guard nearby.linkInvite != nil || nearby.ownLinkCode != nil, session.state == .title else { return }
         showTutorial = false
         menuScreen = .nearby
         nearby.startDiscovery()
+        nearby.openOwnLinkedGame()
     }
 
     /// The winner gets confetti and a big "You Win!" for a moment, then the results.
