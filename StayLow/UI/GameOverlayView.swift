@@ -12,6 +12,8 @@ private enum MenuScreen: Equatable {
     case inventory
     case playground
     case nearby
+    case map
+    case arcade
 }
 
 struct GameOverlayView: View {
@@ -22,6 +24,7 @@ struct GameOverlayView: View {
     @ObservedObject private var challenges = ChallengeStore.shared
     @ObservedObject private var shop = ShopStore.shared
     @ObservedObject private var nearby = NearbyMatch.shared
+    @ObservedObject private var mapStore = MapProgressStore.shared
     @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,6 +57,10 @@ struct GameOverlayView: View {
     @State private var tutorialBonus: Int?
     /// The run paused because the player dragged on Two thumbs: Pause shows the Controls choice.
     @State private var suggestingControls = false
+    /// The level just passed, for the map's pass animation.
+    @State private var mapCelebration: LevelResult?
+    /// The map opens the next level's card after the animation (the result screen's Next).
+    @State private var mapOpensNext = false
 
     var body: some View {
         ZStack {
@@ -112,7 +119,10 @@ struct GameOverlayView: View {
             if session.state == .play {
                 Group {
                     pauseAndBlastControls
-                    doubleSpeedControl
+                    // Map levels: no Burst and no 2×.
+                    if session.mapLevel == nil {
+                        doubleSpeedControl
+                    }
                 }
                 .modifier(HUDScale(scale: session.hudScale))
             } else if session.isInRun {
@@ -179,7 +189,7 @@ struct GameOverlayView: View {
                     case .title:
                         // iPad: every menu page, buttons included, drawn larger.
                         mainMenu
-                            .padding(.horizontal, 28)
+                            .padding(.horizontal, menuScreen == .map ? 0 : 28)
                             .modifier(MenuScale(scale: session.menuScale))
                     case .paused:
                         Group {
@@ -228,6 +238,35 @@ struct GameOverlayView: View {
                             .scaleEffect(celebratingWin ? 0.9 : 1)
                             .allowsHitTesting(gameOverShows(.panel) && !celebratingWin)
                         }
+                    case .cleared:
+                        if let result = session.levelResult {
+                            LevelCompletePanel(result: result, onNext: {
+                                Haptics.ui()
+                                openMap(celebrating: result, opensNext: true)
+                            }, onReplay: {
+                                Haptics.ui()
+                                session.requestLevel(result.level)
+                            }, onMap: {
+                                Haptics.ui()
+                                openMap(celebrating: result, opensNext: false)
+                            })
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 26)
+                            .frame(maxWidth: .infinity)
+                            .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        }
+                    case .dead where session.mapLevel != nil:
+                        levelDeathPanel
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 28)
+                            .frame(maxWidth: .infinity)
+                            .background { gameOverPanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            .opacity(gameOverShows(.panel) ? 1 : 0)
+                            .offset(y: gameOverShows(.panel) ? 0 : 80)
+                            .allowsHitTesting(gameOverShows(.panel))
                     case .dead where session.isPlayground:
                         playgroundDeathPanel
                             .padding(.horizontal, 22)
@@ -572,7 +611,7 @@ struct GameOverlayView: View {
 
     private var showsMenuChrome: Bool {
         switch session.state {
-        case .title, .paused, .dead: return true
+        case .title, .paused, .dead, .cleared: return true
         default: return false
         }
     }
@@ -796,17 +835,21 @@ struct GameOverlayView: View {
         .allowsHitTesting(true)
     }
 
+    /// Map levels: the level and its progress. Arcade's speed level no longer shows.
+    @ViewBuilder
     private var levelHeader: some View {
-        Text(session.isInRun ? "Level \(session.level)" : "")
-            .font(.gameDisplay(14))
-            .textCase(.uppercase)
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .foregroundStyle(game.text)
-            .padding(.top, 18)
-            .opacity(session.isInRun ? 1 : 0)
-            .accessibilityLabel("Level \(session.level)")
+        if let level = session.mapLevel, session.isInRun {
+            LevelHUD(
+                level: level,
+                passed: session.levelBarsPassed,
+                goal: session.levelGoal,
+                ringShare: session.levelRingShare,
+                usedResume: session.levelUsedResume,
+                usedBurst: session.levelUsedBurst
+            )
+        } else {
+            Color.clear.frame(width: 1, height: 44)
+        }
     }
 
     private var ringHeader: some View {
@@ -929,9 +972,51 @@ struct GameOverlayView: View {
             playgroundMenu
         case .nearby:
             NearbyView(match: nearby) {
+                menuScreen = .arcade
+            }
+        case .arcade:
+            arcadeMenu
+        case .map:
+            LevelMapView(celebration: mapCelebration, opensNext: mapOpensNext, onPlay: { level in
+                mapCelebration = nil
+                session.requestLevel(level)
+            }, onBack: {
+                mapCelebration = nil
                 menuScreen = .root
+            })
+        }
+    }
+
+    /// Home's Play: the next map level, or an Arcade run (with the tutorial the first time).
+    private func playLast() {
+        switch LastPlayed.mode {
+        case .map:
+            session.requestLevel(mapStore.progress.currentLevel)
+        case .arcade:
+            if settings.hasSeenTutorial {
+                session.requestStart()
+            } else {
+                presentTutorial(startsGame: true)
             }
         }
+    }
+
+    private var playLastSubtitle: String {
+        switch LastPlayed.mode {
+        case .map:
+            let level = mapStore.progress.currentLevel
+            return LevelMap.isBoss(level) ? "Map · Boss \(level)" : "Map · Level \(level)"
+        case .arcade:
+            return "Arcade"
+        }
+    }
+
+    /// Leaves the run for the map; with a pass, the map plays its animation.
+    private func openMap(celebrating result: LevelResult?, opensNext: Bool) {
+        mapCelebration = result
+        mapOpensNext = opensNext
+        menuScreen = .map
+        session.requestMenu()
     }
 
     private var mainMenuRoot: some View {
@@ -960,65 +1045,46 @@ struct GameOverlayView: View {
             }
             .padding(.bottom, 14)
 
+            // Plays the mode played last: the next map level, or an Arcade run.
             Button {
                 Haptics.ui()
-                if settings.hasSeenTutorial {
-                    session.requestStart()
-                } else {
-                    presentTutorial(startsGame: true)
-                }
+                playLast()
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 22, weight: .black))
-                        .accessibilityHidden(true)
-                    Text("Play")
-                        .font(.gameDisplay(26))
+                VStack(spacing: 2) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 26, weight: .black))
+                            .accessibilityHidden(true)
+                        Text("Play")
+                            .font(.gameDisplay(34))
+                            .textCase(.uppercase)
+                    }
+                    Text(playLastSubtitle)
+                        .font(.gameLabel(13))
                         .textCase(.uppercase)
+                        .opacity(0.75)
                 }
                 .foregroundStyle(game.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 72)
+                .frame(maxWidth: .infinity, minHeight: 84)
             }
-            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
+            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 22, depth: 8))
+            .accessibilityLabel("Play, \(playLastSubtitle)")
 
-            Button {
-                Haptics.ui()
-                playgroundOptions = PlaygroundOptions.load()
-                menuScreen = .playground
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "figure.play")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(game.sky)
-                        .accessibilityHidden(true)
-                    Text("Practice")
-                        .font(.gameDisplay(15))
-                        .textCase(.uppercase)
-                        .foregroundStyle(game.text)
+            HStack(spacing: 12) {
+                GameTile(palette: game, title: "Map", icon: "map.fill", tint: game.accentInk) {
+                    Haptics.ui()
+                    menuScreen = .map
                 }
-                .frame(maxWidth: .infinity, minHeight: 46)
-            }
-            .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 5))
-            .accessibilityHint("Practice with no score")
-
-            Button {
-                Haptics.ui()
-                menuScreen = .nearby
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(game.gem)
-                        .accessibilityHidden(true)
-                    Text("Multiplayer")
-                        .font(.gameDisplay(15))
-                        .textCase(.uppercase)
-                        .foregroundStyle(game.text)
+                GameTile(palette: game, title: "Arcade", icon: "infinity", tint: game.gold) {
+                    Haptics.ui()
+                    menuScreen = .arcade
                 }
-                .frame(maxWidth: .infinity, minHeight: 46)
+                GameTile(palette: game, title: "Practice", icon: "figure.play", tint: game.sky) {
+                    Haptics.ui()
+                    playgroundOptions = PlaygroundOptions.load()
+                    menuScreen = .playground
+                }
             }
-            .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 5))
-            .accessibilityHint("Race a friend's phone nearby")
 
             HStack(spacing: 12) {
                 GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
@@ -1425,19 +1491,17 @@ struct GameOverlayView: View {
             GameTitle(text: "Paused", size: 34)
 
             HStack(spacing: 8) {
-                statTile("Level", session.level, game.sky)
+                statTile("Level", session.mapLevel ?? session.level, game.sky)
                 statTile("Rings", session.rings, game.gold)
-                if session.isPlayground {
+                if session.mapLevel != nil {
+                    statTile("Bars", session.levelBarsPassed, game.text)
+                } else if session.isPlayground {
                     timeTile
                 } else {
                     statTile("Score", session.score, game.text)
                 }
             }
             .padding(.bottom, 4)
-
-            VStack(spacing: 4) {
-                controlsRows(chipHeight: 36, slideAreaNote: "From the next run")
-            }
 
             VStack(spacing: 12) {
                 MenuButton(title: "Resume", style: .primary) {
@@ -1447,6 +1511,11 @@ struct GameOverlayView: View {
                 if session.isPlayground {
                     MenuButton(title: "End Practice") {
                         endPractice()
+                    }
+                } else if session.mapLevel != nil {
+                    MenuButton(title: "Map") {
+                        Haptics.ui()
+                        openMap(celebrating: nil, opensNext: false)
                     }
                 } else {
                     MenuButton(title: "Main Menu") {
@@ -1608,7 +1677,7 @@ struct GameOverlayView: View {
     /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
     private var isNewBest: Bool {
         // Practice and matches don't go on the leaderboard.
-        guard !session.isPlayground, session.matchMode == nil else { return false }
+        guard !session.isPlayground, session.matchMode == nil, session.mapLevel == nil else { return false }
         let best = leaderboard.bestScore
         return best > 0 && session.finalScore > best
     }
@@ -1746,6 +1815,77 @@ struct GameOverlayView: View {
         }
     }
 
+    // MARK: - Map level
+
+    /// Death in a map level: how far the player got, Retry, the map, and a resume that costs the third star.
+    private var levelDeathPanel: some View {
+        let level = session.mapLevel ?? 1
+        let best = MapProgressStore.shared.progress.stars(level)
+        return VStack(spacing: 16) {
+            GameTitle(
+                text: LevelMap.isBoss(level) ? "Boss · Level \(level)" : "Level \(level)",
+                size: 30,
+                color: theme.isLight ? Color(red: 0.78, green: 0.18, blue: 0.18) : Color(red: 1.0, green: 0.30, blue: 0.34)
+            )
+            VStack(spacing: 8) {
+                Text("\(session.levelBarsPassed) / \(session.levelGoal) bars")
+                    .font(.gameDisplay(26))
+                    .monospacedDigit()
+                    .foregroundStyle(game.text)
+                GameProgressBar(
+                    fraction: session.levelGoal > 0 ? CGFloat(session.levelBarsPassed) / CGFloat(session.levelGoal) : 0,
+                    color: game.accent
+                )
+                .frame(maxWidth: 220)
+                if best > 0 {
+                    HStack(spacing: 4) {
+                        Text("Best")
+                            .font(.gameLabel(12))
+                            .textCase(.uppercase)
+                            .foregroundStyle(game.softText)
+                        ForEach(0..<3, id: \.self) { i in
+                            Image(systemName: i < best ? "star.fill" : "star")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(i < best ? game.gold : game.softText.opacity(0.4))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Best \(best) of 3 stars")
+                }
+            }
+
+            VStack(spacing: 12) {
+                MenuButton(title: "Retry", style: .primary) {
+                    Haptics.ui()
+                    session.requestLevel(level)
+                }
+                MenuButton(title: "Map") {
+                    Haptics.ui()
+                    openMap(celebrating: nil, opensNext: false)
+                }
+                if session.freeResume {
+                    MenuButton(title: "Resume · Free") {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                } else {
+                    ResumeButton(
+                        price: session.resumePrice,
+                        balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
+                        isEnabled: session.canContinueFromDeath
+                    ) {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                }
+                Text("Resuming rules out ★★★")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(game.softText)
+            }
+            .modifier(TouchGuard(shown: gameOverShows(.buttons)))
+        }
+    }
+
     // MARK: - Playground
 
     /// Death in Playground: no Game Over, just a free Continue or End Practice.
@@ -1771,6 +1911,87 @@ struct GameOverlayView: View {
     }
 
     /// Setup: pick what shows up more often, then play. Nothing counts or banks.
+    /// Arcade: the endless game, alone or with friends.
+    private var arcadeMenu: some View {
+        VStack(spacing: 18) {
+            menuTitle("Arcade")
+
+            VStack(spacing: 14) {
+                Spacer(minLength: 0)
+                Image(systemName: "infinity")
+                    .font(.system(size: 84, weight: .black))
+                    .foregroundStyle(game.gold)
+                    .accessibilityHidden(true)
+                Text("The endless game. Stay down as long as you can.")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(game.softText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if leaderboard.bestScore > 0 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .accessibilityHidden(true)
+                        Text("BEST \(leaderboard.bestScore.formatted())")
+                            .font(.gameLabel(15))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(game.gold)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity)
+
+            VStack(spacing: 12) {
+                Button {
+                    Haptics.ui()
+                    if settings.hasSeenTutorial {
+                        session.requestStart()
+                    } else {
+                        presentTutorial(startsGame: true)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .accessibilityHidden(true)
+                        Text("Single Player")
+                            .font(.gameDisplay(20))
+                            .textCase(.uppercase)
+                    }
+                    .foregroundStyle(game.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 62)
+                }
+                .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
+
+                Button {
+                    Haptics.ui()
+                    menuScreen = .nearby
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(game.gem)
+                            .accessibilityHidden(true)
+                        Text("Multiplayer")
+                            .font(.gameDisplay(20))
+                            .textCase(.uppercase)
+                            .foregroundStyle(game.text)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 62)
+                }
+                .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 20, depth: 7))
+                .accessibilityHint("Play with friends")
+
+                MenuButton(title: "Back") {
+                    Haptics.ui()
+                    menuScreen = .root
+                }
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
     private var playgroundMenu: some View {
         VStack(spacing: 18) {
             menuTitle("Practice")
@@ -1785,7 +2006,7 @@ struct GameOverlayView: View {
 
                     VStack(spacing: 6) {
                         SettingsChoiceRow(
-                            title: "Start level",
+                            title: "Speed",
                             choices: PlaygroundOptions.startLevels,
                             label: { "\($0)" },
                             selection: $playgroundOptions.startLevel,
@@ -1838,7 +2059,7 @@ struct GameOverlayView: View {
             } else {
                 game.canvas.opacity(0.82)
             }
-            if session.state == .paused || (session.state == .dead && !showsTeamOverMatch) {
+            if session.state == .paused || session.state == .cleared || (session.state == .dead && !showsTeamOverMatch) {
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .environment(\.colorScheme, theme.materialScheme)

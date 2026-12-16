@@ -64,6 +64,25 @@ final class GameSession: ObservableObject {
     @Published var matchMode: MatchMode?
     /// An opponent's attack is about to hit: its warning shows.
     @Published var incomingAttack: MatchAttack?
+    /// The map level being played; nil in Arcade, Practice and matches.
+    @Published var mapLevel: Int?
+    /// Map level: bars to clear, and how many are passed so far.
+    @Published var levelGoal = 0
+    @Published var levelBarsPassed = 0
+    /// Map level: rings that appeared and were collected, for the ring share.
+    @Published var levelRingsAppeared = 0
+    @Published var levelRingsCollected = 0
+    /// Map level: rings left on skipped bars, counted at 50% toward the stars.
+    @Published var levelRingsSkipped = 0
+    /// Map level: a resume or Burst rules out the third star.
+    @Published var levelUsedResume = false
+    @Published var levelUsedBurst = false
+    /// The last map level passed, until the next run starts.
+    @Published var levelResult: LevelResult?
+
+    var levelRingShare: Double {
+        StarRating.share(collected: levelRingsCollected, appeared: levelRingsAppeared, skipped: levelRingsSkipped)
+    }
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
@@ -102,8 +121,18 @@ final class GameSession: ObservableObject {
     }
 
     func requestStart() {
+        LastPlayed.mode = .arcade
+        levelResult = nil
         bottomInset = nextRunBottomInset
         scene?.startPlay()
+    }
+
+    /// Starts a map level.
+    func requestLevel(_ number: Int) {
+        LastPlayed.mode = .map
+        levelResult = nil
+        bottomInset = nextRunBottomInset
+        scene?.startLevel(LevelMap.level(number))
     }
 
     /// Starts Playground practice with these options, and remembers them.
@@ -172,5 +201,33 @@ final class GameSession: ObservableObject {
 
     func openGameCenterLeaderboards() {
         GameCenterManager.shared.presentLeaderboards()
+    }
+}
+
+/// What Home's Play button starts: the mode played last (Arcade until a map level is played).
+/// Kept in iCloud too, so a reinstall picks up where the player left off.
+@MainActor
+enum LastPlayed {
+    enum Mode: String {
+        case map, arcade
+    }
+
+    private static let key = "home.lastPlayed.v1"
+
+    static var mode: Mode {
+        get {
+            if let local = UserDefaults.standard.string(forKey: key).flatMap(Mode.init) {
+                return local
+            }
+            if let cloud = NSUbiquitousKeyValueStore.default.string(forKey: key).flatMap(Mode.init) {
+                return cloud
+            }
+            // A reinstall before iCloud says: map progress means the map was being played.
+            return MapProgressStore.shared.progress.levelsPassed > 0 ? .map : .arcade
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+            NSUbiquitousKeyValueStore.default.set(newValue.rawValue, forKey: key)
+        }
     }
 }

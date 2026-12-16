@@ -24,7 +24,7 @@ struct ContentView: View {
             switch state {
             case .play, .countdown: SoundManager.shared.play(.game)
             case .dead: SoundManager.shared.playDeath(atBottom: session.diedAtBottom)
-            case .title, .paused: SoundManager.shared.play(.menu)
+            case .title, .paused, .cleared: SoundManager.shared.play(.menu)
             }
         }
         .onChange(of: session.level, initial: true) { _, level in

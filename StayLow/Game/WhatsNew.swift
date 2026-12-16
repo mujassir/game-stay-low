@@ -22,6 +22,32 @@ enum WhatsNew {
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
         Release(
+            version: "1.5.0",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "map.fill",
+                    title: "The Map",
+                    detail: "100 levels across 9 zones. Reach the finish bar to pass a level, then take on the next."
+                ),
+                Item(
+                    symbol: "star.fill",
+                    title: "Earn 3 Stars",
+                    detail: "Pass for 1 star. Collect half the rings for 2, or 60% with no resume for 3. Stars open new zones."
+                ),
+                Item(
+                    symbol: "crown.fill",
+                    title: "Boss Levels",
+                    detail: "From level 25, every fifth level is a boss with a rising saw and a new kind of bar. Beat one with 2 stars to double your rings and gems."
+                ),
+                Item(
+                    symbol: "play.fill",
+                    title: "Arcade and Quick Play",
+                    detail: "The endless game is now Arcade, alone or with friends. Play on Home starts whatever you played last."
+                )
+            ]
+        ),
+        Release(
             version: "1.4.7",
             headline: "New in Stay Low",
             items: [

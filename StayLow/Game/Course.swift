@@ -32,6 +32,10 @@ struct BarRolls: Equatable {
     var gem: Double
     var magnet: Double
     var slowdown: Double
+    /// Map levels: which hurdle the bar is, and its side or direction. Drawn after the
+    /// others, so the rolls above stay the same as before they existed.
+    var hurdle: Double = 1
+    var side: Double = 0.5
 
     /// For bars made without rolls (start and rescue bars): nothing spawns.
     static let none = BarRolls(width: 0.5, x: 0.5, gap: 0.5, rings: 1, gem: 1, magnet: 1, slowdown: 1)
@@ -53,7 +57,9 @@ enum Course {
             rings: rng.unit(),
             gem: rng.unit(),
             magnet: rng.unit(),
-            slowdown: rng.unit()
+            slowdown: rng.unit(),
+            hurdle: rng.unit(),
+            side: rng.unit()
         )
     }
 
