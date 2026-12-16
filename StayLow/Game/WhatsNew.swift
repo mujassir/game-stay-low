@@ -44,11 +44,6 @@ enum WhatsNew {
                     symbol: "bolt.fill",
                     title: "Better Together",
                     detail: "Magnets and slowdowns you pick up help your partner too, and points count ×1.2 while you're both in."
-                ),
-                Item(
-                    symbol: "person.badge.plus",
-                    title: "Anyone Can Add Players",
-                    detail: "Everyone on the team can add players nearby, not just the captain."
                 )
             ]
         ),

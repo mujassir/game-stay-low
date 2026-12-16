@@ -156,6 +156,10 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var outcome: MatchOutcome?
     @Published private(set) var place = 1
     @Published private(set) var gemsWon = 0
+    /// Bars this player cleared in the run (win gems need `MatchRules.winGemMinBars`).
+    private var myBars = 0
+    /// Won, but cleared too few bars for the win gems.
+    @Published private(set) var winGemsMissed = false
     @Published private(set) var meWantsRematch = false
     /// The host left a game of three or more: it can't be finished.
     @Published private(set) var cancelled = false
@@ -253,6 +257,8 @@ final class NearbyMatch: ObservableObject {
     private var presenceWanted = false
     private var heartbeat: Timer?
     private var backgroundedAt: Date?
+    /// iOS stopped local networking (often while in the background): start it again on return.
+    private var needsNetworkRestart = false
     private let networkLookup = NetworkName()
     /// Tells this phone apart in the nearby list, so it never lists itself.
     let myID = String(UUID().uuidString.prefix(8))
@@ -376,8 +382,13 @@ final class NearbyMatch: ObservableObject {
 
     /// Exit from a match: out of it and off Play Nearby, back to Home.
     func exitToHome() {
+        let wasInMatch = isInMatch
         leave()
         stopDiscovery()
+        // Back to Home even if the match was already gone (Exit must always work).
+        if !wasInMatch {
+            session?.requestMenu()
+        }
     }
 
     /// On the menus (not in a run): stay visible so a host can Ask to Join.
@@ -645,12 +656,27 @@ final class NearbyMatch: ObservableObject {
         lobbyOpen = false
     }
 
-    /// Out of the run: Play Nearby, with the match still going.
+    /// Out of the run: Play Nearby, with the match still going. With the captain gone the
+    /// team is over: leave it and go to the Multiplayer list instead.
     func openLobby() {
         guard isInMatch else { return }
+        if captainLeft {
+            leave()
+            listRequested += 1
+            return
+        }
         lobbyOpen = true
         watching = false
     }
+
+    /// Team member: the captain left (or the match was called off), so the team can't play on.
+    var captainLeft: Bool {
+        guard !isHost else { return false }
+        return cancelled || opponents.first { $0.id == hostID }?.gone == true
+    }
+
+    /// The menus should open the Multiplayer list.
+    @Published private(set) var listRequested = 0
 
     /// From the lobby back to the match: watching, or its results.
     func showMatch() {
@@ -762,6 +788,8 @@ final class NearbyMatch: ObservableObject {
         outcome = nil
         place = 1
         gemsWon = 0
+        myBars = 0
+        winGemsMissed = false
         meWantsRematch = false
         cancelled = false
         watching = false
@@ -866,8 +894,9 @@ final class NearbyMatch: ObservableObject {
     }
 
     /// This phone's run is over: died, Sprint time up, or forfeit.
-    func localRunEnded(_ result: MatchRunResult) {
+    func localRunEnded(_ result: MatchRunResult, bars: Int) {
         guard phase == .playing, myResult == nil else { return }
+        myBars = bars
         myRescue = nil
         rescueTimer?.invalidate()
         rescueTimer = nil
@@ -894,7 +923,9 @@ final class NearbyMatch: ObservableObject {
             place = MatchRules.place(mode: mode, of: me, among: others)
         }
         outcome = result
-        let earned = (result == .win ? MatchRules.winnerGems : 0) + teamGemsWon
+        let winGems = result == .win ? MatchRules.winnerGems(bars: myBars) : 0
+        winGemsMissed = result == .win && winGems == 0
+        let earned = winGems + teamGemsWon
         if earned > 0 {
             LocalLeaderboard.shared.recordGems(earned)
         }
@@ -1204,6 +1235,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func returnedToForeground() {
+        restartNetworking()
         defer {
             backgroundedAt = nil
             // Don't count our own time away as the others going quiet.
@@ -1492,6 +1524,7 @@ final class NearbyMatch: ObservableObject {
             if Self.isPermissionDenied(error) {
                 problem = .permissionDenied
             } else if case .failed = state {
+                guard !networkStoppedForNow() else { return }
                 problem = .failed("Couldn't start Multiplayer.")
             } else {
                 return
@@ -1503,12 +1536,47 @@ final class NearbyMatch: ObservableObject {
         }
     }
 
+    /// The listener or browser failed. In the background, or with a game on (lobby, match or
+    /// results), that's iOS pausing local networking: keep the game and its connections, and
+    /// start looking again on return. Returns true when handled that way.
+    private func networkStoppedForNow() -> Bool {
+        let away = backgroundedAt != nil || UIApplication.shared.applicationState == .background
+        guard away || (phase != .discovering && phase != .idle) else { return false }
+        listener?.cancel()
+        listener = nil
+        browser?.cancel()
+        browser = nil
+        players = []
+        needsNetworkRestart = true
+        if !away {
+            restartNetworking()
+        }
+        return true
+    }
+
+    /// Back from the background (or after a hiccup): listen and look for players again.
+    private func restartNetworking() {
+        guard needsNetworkRestart else { return }
+        needsNetworkRestart = false
+        if phase == .idle {
+            updatePresence()
+            return
+        }
+        if listener == nil {
+            startListener()
+        }
+        if browser == nil {
+            startBrowser()
+        }
+    }
+
     private func browserChanged(_ state: NWBrowser.State) {
         switch state {
         case let .waiting(error), let .failed(error):
             if Self.isPermissionDenied(error) {
                 problem = .permissionDenied
             } else if case .failed = state {
+                guard !networkStoppedForNow() else { return }
                 problem = .failed("Couldn't look for nearby players.")
             } else {
                 return

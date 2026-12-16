@@ -1223,7 +1223,7 @@ final class GameScene: SKScene {
             if ringsToBank > 0 {
                 LocalLeaderboard.shared.recordRings(ringsToBank)
             }
-            NearbyMatch.shared.localRunEnded(result)
+            NearbyMatch.shared.localRunEnded(result, bars: self.barsCleared)
             self.publishSession()
         }
     }

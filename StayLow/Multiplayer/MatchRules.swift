@@ -211,6 +211,12 @@ enum MatchRules {
     static let sameTimeWindow: Double = 0.5
     /// Gems for winning a match.
     static let winnerGems = 3
+    /// Bars the winner must clear in their own run to earn the win gems.
+    static let winGemMinBars = 15
+
+    static func winnerGems(bars: Int) -> Int {
+        bars >= winGemMinBars ? winnerGems : 0
+    }
     /// Away from the game (backgrounded or no messages) for longer than this: that player loses.
     static let forfeitAfter: TimeInterval = 5
     /// Messages this late: show "Reconnecting…".
@@ -258,6 +264,10 @@ enum MatchRules {
     /// Tag Team: one team against the other. The team that lasted longer wins (its last
     /// player out), then the higher team score; a team that forfeits entirely loses.
     static func teamOutcome(us: [MatchRunResult], them: [MatchRunResult]) -> MatchOutcome {
+        // Nobody scored a point: nobody wins.
+        if us.allSatisfy({ $0.score == 0 }), them.allSatisfy({ $0.score == 0 }) {
+            return .draw
+        }
         let usAll = us.allSatisfy(\.forfeit)
         let themAll = them.allSatisfy(\.forfeit)
         if usAll != themAll { return usAll ? .lose : .win }
@@ -275,6 +285,10 @@ enum MatchRules {
             return me.forfeit ? .lose : .win
         }
         if me.forfeit && them.forfeit {
+            return .draw
+        }
+        // Both on 0 points: nobody wins.
+        if me.score == 0 && them.score == 0 {
             return .draw
         }
         switch mode {

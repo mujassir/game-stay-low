@@ -89,6 +89,23 @@ final class MatchRulesTests: XCTestCase {
         XCTAssertEqual(MatchRules.outcome(mode: .lowGround, me: result(100, 40), them: result(9_000, 30)), .win)
     }
 
+    func testWinGemsNeedFifteenBars() {
+        XCTAssertEqual(MatchRules.winnerGems(bars: 0), 0)
+        XCTAssertEqual(MatchRules.winnerGems(bars: 14), 0)
+        XCTAssertEqual(MatchRules.winnerGems(bars: 15), MatchRules.winnerGems)
+        XCTAssertEqual(MatchRules.winnerGems(bars: 40), MatchRules.winnerGems)
+    }
+
+    func testNobodyWinsOnZeroPoints() {
+        // 0 to 0: a draw, whoever lasted longer.
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(0, 30), them: result(0, 9)), .draw)
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(0, 30), others: [result(0, 9)]), .draw)
+        XCTAssertEqual(MatchRules.place(mode: .survive, of: result(0, 9), among: [result(0, 30)]), 1)
+        XCTAssertEqual(MatchRules.teamOutcome(us: [result(0, 30), result(0, 9)], them: [result(0, 20), result(0, 5)]), .draw)
+        // One point is enough to win.
+        XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(1, 30), them: result(0, 9)), .win)
+    }
+
     func testTagTeam() {
         // 1st and 3rd against 2nd and 4th.
         XCTAssertEqual((0..<4).map { MatchRules.team(ofIndex: $0, mode: .tagTeam) }, [0, 1, 0, 1])

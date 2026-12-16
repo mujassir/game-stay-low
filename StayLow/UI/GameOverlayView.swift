@@ -343,6 +343,12 @@ struct GameOverlayView: View {
         }
         // An invite link: straight to Multiplayer, with a Join card (after a run ends).
         .onChange(of: nearby.linkOpened, initial: true) { _, _ in openLinkedGameIfReady() }
+        .onChange(of: nearby.listRequested) { _, _ in
+            // The captain left: Lobby lands on the Multiplayer list.
+            showTutorial = false
+            menuScreen = .nearby
+            nearby.startDiscovery()
+        }
         .onChange(of: session.state) { _, _ in openLinkedGameIfReady() }
         .task(id: homeIsQuiet) {
             await askForReviewIfNeeded()

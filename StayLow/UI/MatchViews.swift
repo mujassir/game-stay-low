@@ -480,6 +480,13 @@ struct MatchPanel: View {
                 }
             }
 
+            if match.winGemsMissed {
+                Text("Clear \(MatchRules.winGemMinBars) bars to earn gems for a win.")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.controlLabel.opacity(0.7))
+                    .multilineTextAlignment(.center)
+            }
+
             if let note = rematchNote {
                 Text(note)
                     .font(.system(size: 14, weight: .semibold))
