@@ -61,6 +61,8 @@ struct GameOverlayView: View {
     @State private var mapCelebration: LevelResult?
     /// The map opens the next level's card after the animation (the result screen's Next).
     @State private var mapOpensNext = false
+    /// A level needed a heart and none were left: the map shows the Out of hearts sheet.
+    @State private var showOutOfHearts = false
 
     var body: some View {
         ZStack {
@@ -245,7 +247,7 @@ struct GameOverlayView: View {
                                 openMap(celebrating: result, opensNext: true)
                             }, onReplay: {
                                 Haptics.ui()
-                                session.requestLevel(result.level)
+                                startLevel(result.level)
                             }, onMap: {
                                 Haptics.ui()
                                 openMap(celebrating: result, opensNext: false)
@@ -845,7 +847,8 @@ struct GameOverlayView: View {
                 goal: session.levelGoal,
                 ringShare: session.levelRingShare,
                 usedResume: session.levelUsedResume,
-                usedBurst: session.levelUsedBurst
+                usedBurst: session.levelUsedBurst,
+                feats: session.levelFeats
             )
         } else {
             Color.clear.frame(width: 1, height: 44)
@@ -978,12 +981,31 @@ struct GameOverlayView: View {
             arcadeMenu
         case .map:
             LevelMapView(celebration: mapCelebration, opensNext: mapOpensNext, onPlay: { level in
-                mapCelebration = nil
-                session.requestLevel(level)
+                startLevel(level)
             }, onBack: {
                 mapCelebration = nil
+                showOutOfHearts = false
                 menuScreen = .root
             })
+            .overlay {
+                if showOutOfHearts {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture { showOutOfHearts = false }
+                        OutOfHeartsSheet(onPlayArcade: {
+                            Haptics.ui()
+                            showOutOfHearts = false
+                            session.requestStart()
+                        }, onClose: {
+                            Haptics.ui()
+                            showOutOfHearts = false
+                        })
+                        .padding(.horizontal, 14)
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
     }
 
@@ -991,7 +1013,7 @@ struct GameOverlayView: View {
     private func playLast() {
         switch LastPlayed.mode {
         case .map:
-            session.requestLevel(mapStore.progress.currentLevel)
+            startLevel(mapStore.progress.currentLevel)
         case .arcade:
             if settings.hasSeenTutorial {
                 session.requestStart()
@@ -1009,6 +1031,18 @@ struct GameOverlayView: View {
         case .arcade:
             return "Arcade"
         }
+    }
+
+    /// Starts a map level. With no hearts left for it, opens the map with the Out of hearts sheet.
+    private func startLevel(_ level: Int) {
+        mapCelebration = nil
+        guard !session.requestLevel(level) else { return }
+        if session.state == .title {
+            menuScreen = .map
+        } else {
+            openMap(celebrating: nil, opensNext: false)
+        }
+        withAnimation(.easeOut(duration: 0.2)) { showOutOfHearts = true }
     }
 
     /// Leaves the run for the map; with a pass, the map plays its animation.
@@ -1837,6 +1871,11 @@ struct GameOverlayView: View {
                     color: game.accent
                 )
                 .frame(maxWidth: 220)
+                // A retry costs a heart here: show how many are left.
+                if HeartsStore.shared.costs(level) {
+                    HeartsLeftLine()
+                        .padding(.top, 2)
+                }
                 if best > 0 {
                     HStack(spacing: 4) {
                         Text("Best")
@@ -1857,7 +1896,7 @@ struct GameOverlayView: View {
             VStack(spacing: 12) {
                 MenuButton(title: "Retry", style: .primary) {
                     Haptics.ui()
-                    session.requestLevel(level)
+                    startLevel(level)
                 }
                 MenuButton(title: "Map") {
                     Haptics.ui()

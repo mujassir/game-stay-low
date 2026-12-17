@@ -21,6 +21,38 @@ enum WhatsNew {
     /// Newest first. Each entry lists what changed since the version before it.
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
+        // Lists everything since 1.4.6, the last version players had, so it covers 1.4.7 and 1.5.0 too.
+        Release(
+            version: "1.5.2",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "map.fill",
+                    title: "The Map",
+                    detail: "100 levels in 9 zones, then Boss Rush: every boss again, faster. Pass them all to become Champion."
+                ),
+                Item(
+                    symbol: "star.fill",
+                    title: "Earn 3 Stars",
+                    detail: "Pass for 1 star, collect half the rings for 2. For 3, collect more with no resume. Stars open new zones."
+                ),
+                Item(
+                    symbol: "crown.fill",
+                    title: "Boss Levels",
+                    detail: "From level 25, every fifth level is a boss with a rising saw. Win with 2 stars for double rings and gems."
+                ),
+                Item(
+                    symbol: "heart.fill",
+                    title: "Hearts",
+                    detail: "New levels from Zone 2 cost a heart, given back when you pass. They refill over time, or at once for gems."
+                ),
+                Item(
+                    symbol: "play.fill",
+                    title: "Arcade and Quick Play",
+                    detail: "The endless game is now Arcade, and Play starts what you played last. In battles, the last one in wins."
+                )
+            ]
+        ),
         Release(
             version: "1.5.0",
             headline: "New in Stay Low",

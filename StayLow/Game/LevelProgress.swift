@@ -100,6 +100,21 @@ struct MapProgress: CloudMergeable {
     }
 }
 
+/// The title at the end of the map.
+enum MapTitle: Equatable {
+    /// Every level passed.
+    case champion
+    /// Every level passed with all three stars.
+    case legend
+}
+
+extension MapProgress {
+    var title: MapTitle? {
+        guard levelsPassed >= LevelMap.levelCount else { return nil }
+        return totalStars >= LevelMap.maxStars ? .legend : .champion
+    }
+}
+
 /// Saves map progress on the phone and in iCloud.
 @MainActor
 final class MapProgressStore: ObservableObject {
@@ -130,10 +145,12 @@ final class MapProgressStore: ObservableObject {
         runRings: Int,
         runGems: Int,
         usedResume: Bool,
-        usedBurst: Bool
+        usedBurst: Bool,
+        feats: LevelFeats = LevelFeats()
     ) -> LevelResult {
         let zonesOpenBefore = Set(LevelMap.zones.map(\.number).filter { progress.isZoneOpen($0) })
-        let stars = StarRating.stars(ringShare: ringShare, usedResume: usedResume, usedBurst: usedBurst)
+        let goalMet = level.starGoal?.isMet(feats) ?? true
+        let stars = StarRating.stars(level: level.number, ringShare: ringShare, usedResume: usedResume, usedBurst: usedBurst, goalMet: goalMet)
         let firstPass = !progress.passed(level.number)
         var reward = LevelReward.compute(
             level: level,
@@ -170,6 +187,8 @@ final class MapProgressStore: ObservableObject {
             runGems: runGems,
             usedResume: usedResume,
             usedBurst: usedBurst,
+            feats: feats,
+            starGoal: level.starGoal,
             reward: reward,
             unlockedZone: opened
         )

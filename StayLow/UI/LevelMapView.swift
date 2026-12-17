@@ -14,14 +14,32 @@ struct LevelMapView: View {
     let onBack: () -> Void
 
     @State private var selected: Int?
-    /// Where the player's ball sits; hops along the path after a pass.
+    /// Where the player's ball sits; nil means the current level.
     @State private var markerLevel: Int?
+    /// How far the ball has travelled along the road to the next level, 0 to 1.
+    @State private var hop: CGFloat = 0
     /// The passed level's stars shown so far during the animation.
     @State private var revealedStars: Int?
     @State private var stampScale: CGFloat = 1
     @State private var bossShake = 0
     @State private var zoneBanner: MapZone?
     @State private var didAnimate = false
+    /// A title this pass just earned: Champion or Legend.
+    @State private var earnedTitle: MapTitle?
+
+    init(celebration: LevelResult?, opensNext: Bool, onPlay: @escaping (Int) -> Void, onBack: @escaping () -> Void) {
+        self.celebration = celebration
+        self.opensNext = opensNext
+        self.onPlay = onPlay
+        self.onBack = onBack
+        // Open on the moment before the pass: the ball still on the passed level, its
+        // stars not in yet, so the first frame doesn't show the end of the animation.
+        if let result = celebration {
+            _markerLevel = State(initialValue: result.level)
+            _revealedStars = State(initialValue: 0)
+            _stampScale = State(initialValue: 0.2)
+        }
+    }
 
     private var game: GamePalette { theme.game }
     private var progress: MapProgress { store.progress }
@@ -36,6 +54,7 @@ struct LevelMapView: View {
                     MapCanvas(
                         progress: progress,
                         markerLevel: markerLevel ?? progress.currentLevel,
+                        hop: hop,
                         celebrating: celebration?.level,
                         revealedStars: revealedStars,
                         stampScale: stampScale,
@@ -62,7 +81,7 @@ struct LevelMapView: View {
                     Button {
                         Haptics.ui()
                         withAnimation(.easeInOut(duration: 0.4)) {
-                            proxy.scrollTo(progress.currentLevel, anchor: .center)
+                            proxy.scrollTo(MapSpot(level: progress.currentLevel), anchor: .center)
                         }
                     } label: {
                         Image(systemName: "scope")
@@ -73,6 +92,13 @@ struct LevelMapView: View {
                     .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 14, depth: 4))
                     .padding(16)
                     .accessibilityLabel("Go to current level")
+                }
+                .overlay(alignment: .bottomLeading) {
+                    // Hearts only matter from Zone 2, so new players don't see them yet.
+                    if progress.isZoneOpen(2) {
+                        HeartsBadge()
+                            .padding(16)
+                    }
                 }
             }
         }
@@ -91,6 +117,16 @@ struct LevelMapView: View {
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+        }
+        .overlay {
+            if let title = earnedTitle {
+                ZStack {
+                    Color.black.opacity(0.55).ignoresSafeArea()
+                    titleCard(title)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -169,39 +205,54 @@ struct LevelMapView: View {
             if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
             var instant = Transaction()
             instant.disablesAnimations = true
-            withTransaction(instant) { proxy.scrollTo(level, anchor: .center) }
+            withTransaction(instant) { proxy.scrollTo(MapSpot(level: level), anchor: .center) }
         }
     }
 
+    /// The tick and stars land on the passed level, then the ball travels along the road to
+    /// the next one while the map follows it, and its card opens as the ball lands.
     private func playPassAnimation(_ proxy: ScrollViewProxy) async {
         guard let result = celebration, !didAnimate else { return }
         didAnimate = true
         let next = progress.currentLevel
+        // The ball only travels on a first pass; a replay leaves it where it is.
+        let travels = next == result.level + 1
+        let newTitle = Self.titleEarned(by: result, now: progress.title)
         guard !reduceMotion else {
-            markerLevel = next
-            proxy.scrollTo(next, anchor: .center)
-            if opensNext { selected = next }
+            markerLevel = nil
+            revealedStars = nil
+            stampScale = 1
+            if let newTitle {
+                proxy.scrollTo(MapSpot.finale, anchor: .center)
+                earnedTitle = newTitle
+            } else {
+                proxy.scrollTo(MapSpot(level: next), anchor: .center)
+                if opensNext { selected = next }
+            }
             return
         }
-        markerLevel = result.level
-        revealedStars = 0
-        stampScale = 0.2
-        try? await Task.sleep(for: .milliseconds(350))
+        if !travels { markerLevel = nil }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { stampScale = 1 }
         Haptics.land()
         for star in 1...max(1, result.stars) {
-            try? await Task.sleep(for: .milliseconds(260))
+            try? await Task.sleep(for: .milliseconds(240))
             withAnimation(.spring(response: 0.25, dampingFraction: 0.55)) { revealedStars = star }
             Haptics.ring()
         }
-        try? await Task.sleep(for: .milliseconds(350))
+        try? await Task.sleep(for: .milliseconds(300))
         revealedStars = nil
-        if next != result.level {
-            withAnimation(.easeInOut(duration: 0.55)) {
-                markerLevel = next
-                proxy.scrollTo(next, anchor: .center)
+        if travels {
+            withAnimation(.easeInOut(duration: 0.8)) {
+                hop = 1
+                proxy.scrollTo(MapSpot(level: next), anchor: .center)
             }
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(820))
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
+                markerLevel = nil
+                hop = 0
+            }
             Haptics.land()
             if LevelMap.isBoss(next) {
                 withAnimation(.linear(duration: 0.4)) { bossShake += 1 }
@@ -210,14 +261,86 @@ struct LevelMapView: View {
         if let zone = result.unlockedZone {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { zoneBanner = LevelMap.zone(zone) }
             Haptics.celebrate()
-            try? await Task.sleep(for: .milliseconds(1600))
+            try? await Task.sleep(for: .milliseconds(1400))
             withAnimation(.easeOut(duration: 0.3)) { zoneBanner = nil }
         }
+        if let newTitle {
+            // The road is done: follow it down to the trophy and crown the player.
+            try? await Task.sleep(for: .milliseconds(300))
+            withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(MapSpot.finale, anchor: .center) }
+            try? await Task.sleep(for: .milliseconds(1300))
+            Haptics.celebrate()
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { earnedTitle = newTitle }
+            return
+        }
         if opensNext {
-            try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selected = next }
         }
     }
+
+    /// The title a pass just earned: Champion with the last level's first pass, Legend with
+    /// the last missing star.
+    static func titleEarned(by result: LevelResult, now title: MapTitle?) -> MapTitle? {
+        if title == .legend, result.stars > result.previousStars { return .legend }
+        if title != nil, result.firstPass { return .champion }
+        return nil
+    }
+
+    private func titleCard(_ title: MapTitle) -> some View {
+        let gold = Color(red: 1.0, green: 0.8, blue: 0.2)
+        return VStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [gold.opacity(0.5), .clear], center: .center, startRadius: 8, endRadius: 80))
+                    .frame(width: 160, height: 160)
+                VStack(spacing: -6) {
+                    if title == .legend {
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 30, weight: .black))
+                            .foregroundStyle(gold)
+                    }
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 78, weight: .black))
+                        .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.45), gold, Color(red: 0.85, green: 0.55, blue: 0.05)], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: .black.opacity(0.3), radius: 0, y: 3)
+                }
+            }
+            GameTitle(text: title == .legend ? "You are a Legend!" : "You are the Champion!", size: 26, color: game.gold)
+                .multilineTextAlignment(.center)
+            Text(title == .legend
+                 ? "All \(LevelMap.levelCount) levels with all \(LevelMap.maxStars) ★. Nobody plays it better."
+                 : "You passed all \(LevelMap.levelCount) levels. Earn all \(LevelMap.maxStars) ★ to become a Legend.")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(game.softText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            MenuButton(title: "Continue", style: .primary) {
+                Haptics.ui()
+                withAnimation(.easeOut(duration: 0.25)) { earnedTitle = nil }
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: 380)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(theme.panelFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .stroke(gold, lineWidth: 3)
+                }
+                .shadow(color: theme.panelShadow, radius: 24, y: 8)
+        }
+        .padding(.horizontal, 24)
+    }
+}
+
+/// A scroll target for a level. Its own type, so it can't match the level nodes, whose ids
+/// are the bare level numbers and whose frames cover the whole map.
+private struct MapSpot: Hashable {
+    let level: Int
+
+    /// The trophy at the end of the map.
+    static let finale = MapSpot(level: LevelMap.levelCount + 1)
 }
 
 // MARK: - Layout
@@ -226,7 +349,8 @@ struct LevelMapView: View {
 private enum MapLayout {
     static let rowHeight: CGFloat = 96
     static let zoneHeader: CGFloat = 150
-    static let bottomPad: CGFloat = 120
+    /// The trophy at the end of the road.
+    static let finaleHeight: CGFloat = 420
 
     /// Top of each zone's band.
     static func zoneTop(_ zone: Int) -> CGFloat {
@@ -242,7 +366,16 @@ private enum MapLayout {
     }
 
     static var totalHeight: CGFloat {
-        zoneTop(10) + bottomPad
+        finaleTop + finaleHeight
+    }
+
+    static var finaleTop: CGFloat {
+        zoneTop(LevelMap.zones.count + 1)
+    }
+
+    /// Where the road runs into the trophy's band.
+    static func finalePoint(width: CGFloat) -> CGPoint {
+        CGPoint(x: width / 2, y: finaleTop + 40)
     }
 
     static func point(_ level: Int, width: CGFloat) -> CGPoint {
@@ -253,6 +386,24 @@ private enum MapLayout {
         let swing = sin(Double(level) * 1.15) * 0.3
         let x = width * (0.5 + CGFloat(swing))
         return CGPoint(x: x, y: y)
+    }
+
+    /// The road between two levels: the curve both the path and the travelling ball follow.
+    static func segment(_ level: Int, width: CGFloat) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
+        let a = point(level, width: width)
+        let b = point(level + 1, width: width)
+        let midY = (a.y + b.y) / 2
+        return (a, CGPoint(x: a.x, y: midY), CGPoint(x: b.x, y: midY), b)
+    }
+
+    /// A point `t` of the way along the road from `level` to the next one.
+    static func pointAlong(_ level: Int, t: CGFloat, width: CGFloat) -> CGPoint {
+        guard t > 0, level < LevelMap.levelCount else { return point(level, width: width) }
+        let (p0, c1, c2, p3) = segment(level, width: width)
+        let u = 1 - t
+        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+        return CGPoint(x: a * p0.x + b * c1.x + c * c2.x + d * p3.x,
+                       y: a * p0.y + b * c1.y + c * c2.y + d * p3.y)
     }
 }
 
@@ -282,6 +433,8 @@ private struct ZoneLook {
                                 decor: [("drop.fill", c(0.45, 0.38, 0.22)), ("tree.fill", c(0.3, 0.48, 0.2)), ("bubbles.and.sparkles.fill", c(0.85, 0.9, 0.6))])
         case 8: return ZoneLook(top: c(0.28, 0.2, 0.52), bottom: c(0.48, 0.34, 0.72), ground: c(0.2, 0.14, 0.38),
                                 decor: [("sparkle", c(1, 0.95, 0.6)), ("moon.stars.fill", c(1, 0.9, 0.5)), ("bolt.fill", c(0.75, 0.6, 1))])
+        case 10: return ZoneLook(top: c(0.32, 0.08, 0.12), bottom: c(0.6, 0.16, 0.14), ground: c(0.2, 0.05, 0.08),
+                                 decor: [("crown.fill", c(1, 0.82, 0.2)), ("flame.fill", c(1, 0.5, 0.15)), ("bolt.fill", c(1, 0.9, 0.4)), ("flame.fill", c(1, 0.35, 0.2))])
         default: return ZoneLook(top: c(0.18, 0.62, 0.72), bottom: c(0.1, 0.42, 0.58), ground: c(0.05, 0.3, 0.45),
                                  decor: [("fish.fill", c(1, 0.65, 0.3)), ("water.waves", c(0.6, 0.9, 1)), ("bubbles.and.sparkles.fill", c(0.75, 0.95, 1)), ("fish.fill", c(1, 0.9, 0.4))])
         }
@@ -315,6 +468,7 @@ private struct MapCanvas: View {
 
     let progress: MapProgress
     let markerLevel: Int
+    let hop: CGFloat
     let celebrating: Int?
     let revealedStars: Int?
     let stampScale: CGFloat
@@ -329,7 +483,10 @@ private struct MapCanvas: View {
                     ZoneBand(zone: zone, progress: progress, width: width)
                         .offset(y: MapLayout.zoneTop(zone.number))
                 }
-                MapPath(progress: progress, width: width)
+                MapPath(pavedTo: markerLevel, hop: hop, finished: progress.title != nil, width: width)
+                // Over the road, which runs into it from above.
+                MapFinale(progress: progress, width: width)
+                    .offset(y: MapLayout.finaleTop)
                 // Zone banners sit over the road, like a gate.
                 ForEach(LevelMap.zones) { zone in
                     ZoneBand(zone: zone, progress: progress, width: width, bannerOnly: true)
@@ -353,9 +510,10 @@ private struct MapCanvas: View {
                     ForEach(LevelMap.zones) { zone in
                         Color.clear.frame(height: MapLayout.zoneHeader)
                         ForEach(Array(zone.levels), id: \.self) { n in
-                            Color.clear.frame(height: MapLayout.rowHeight).id(n)
+                            Color.clear.frame(height: MapLayout.rowHeight).id(MapSpot(level: n))
                         }
                     }
+                    Color.clear.frame(height: MapLayout.finaleHeight).id(MapSpot.finale)
                 }
                 .frame(width: width)
                 .allowsHitTesting(false)
@@ -366,16 +524,167 @@ private struct MapCanvas: View {
                 }
                 // The player's ball, bouncing on the current level.
                 PlayerMarker()
-                    .position(markerPoint(width: width))
+                    .modifier(FollowRoad(level: markerLevel, t: hop, width: width))
             }
         }
         .frame(height: MapLayout.totalHeight)
     }
+}
 
-    private func markerPoint(width: CGFloat) -> CGPoint {
-        let p = MapLayout.point(markerLevel, width: width)
-        let lift: CGFloat = LevelMap.isBoss(markerLevel) ? 58 : 48
-        return CGPoint(x: p.x, y: p.y - lift)
+/// Places the ball above the road, `t` of the way from a level to the next, with a little
+/// jump on the way.
+private struct FollowRoad: ViewModifier, Animatable {
+    let level: Int
+    var t: CGFloat
+    let width: CGFloat
+
+    var animatableData: CGFloat {
+        get { t }
+        set { t = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let p = MapLayout.pointAlong(level, t: t, width: width)
+        let liftFrom: CGFloat = LevelMap.isBoss(level) ? 58 : 48
+        let liftTo: CGFloat = LevelMap.isBoss(level + 1) ? 58 : 48
+        let lift = liftFrom + (liftTo - liftFrom) * t + 26 * sin(t * .pi)
+        return content.position(x: p.x, y: p.y - lift)
+    }
+}
+
+/// The end of the road: a trophy on a podium. Grey until every level is passed, gold for a
+/// Champion, and glowing with a crown for a Legend (all three stars everywhere).
+private struct MapFinale: View {
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let progress: MapProgress
+    let width: CGFloat
+
+    @State private var glow = false
+
+    private var title: MapTitle? { progress.title }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            LinearGradient(
+                colors: title == .legend
+                    ? [Color(red: 0.16, green: 0.08, blue: 0.3), Color(red: 0.42, green: 0.2, blue: 0.5)]
+                    : [Color(red: 0.12, green: 0.1, blue: 0.24), Color(red: 0.26, green: 0.2, blue: 0.42)],
+                startPoint: .top, endPoint: .bottom
+            )
+            stars
+            VStack(spacing: 0) {
+                Spacer().frame(height: 18)
+                trophy
+                Spacer().frame(height: 40)
+                plaque
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(width: width, height: MapLayout.finaleHeight)
+        .clipped()
+        .accessibilityElement(children: .combine)
+        .onAppear {
+            guard title != nil, !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { glow = true }
+        }
+    }
+
+    private var stars: some View {
+        ZStack {
+            ForEach(0..<14, id: \.self) { i in
+                let seed = Double(i * 53 + 7)
+                Image(systemName: i % 3 == 0 ? "sparkle" : "star.fill")
+                    .font(.system(size: CGFloat(8 + (i * 5) % 10)))
+                    .foregroundStyle(Color(red: 1, green: 0.92, blue: 0.6).opacity(title == nil ? 0.35 : 0.8))
+                    .position(x: width * CGFloat((sin(seed) + 1) / 2 * 0.9 + 0.05),
+                              y: CGFloat(20 + (i * 97) % 360))
+            }
+        }
+        .frame(width: width, height: MapLayout.finaleHeight)
+        .accessibilityHidden(true)
+    }
+
+    private var trophy: some View {
+        let gold = Color(red: 1.0, green: 0.8, blue: 0.2)
+        return ZStack {
+            if title != nil {
+                Circle()
+                    .fill(RadialGradient(colors: [gold.opacity(0.55), .clear], center: .center, startRadius: 10, endRadius: 90))
+                    .frame(width: 190, height: 190)
+                    .scaleEffect(glow ? 1.12 : 0.92)
+            }
+            VStack(spacing: -6) {
+                if title == .legend {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 34, weight: .black))
+                        .foregroundStyle(gold)
+                        .shadow(color: .black.opacity(0.3), radius: 0, y: 2)
+                }
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 92, weight: .black))
+                    .foregroundStyle(
+                        title == nil
+                            ? AnyShapeStyle(Color(white: 0.6))
+                            : AnyShapeStyle(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.45), gold, Color(red: 0.85, green: 0.55, blue: 0.05)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .shadow(color: .black.opacity(0.35), radius: 0, y: 4)
+                    .overlay {
+                        if title == nil {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 22, weight: .heavy))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .offset(y: -12)
+                        }
+                    }
+            }
+        }
+        .frame(height: 170)
+    }
+
+    private var plaque: some View {
+        let game = theme.game
+        return VStack(spacing: 6) {
+            Text(headline)
+                .font(.gameDisplay(22))
+                .textCase(.uppercase)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(title == nil ? game.text : game.gold)
+            Text(detail)
+                .font(.gameLabel(13))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(game.softText)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Label("\(progress.levelsPassed) / \(LevelMap.levelCount)", systemImage: "flag.checkered")
+                Label("\(progress.totalStars) / \(LevelMap.maxStars)", systemImage: "star.fill")
+            }
+            .font(.gameLabel(13))
+            .monospacedDigit()
+            .foregroundStyle(game.gold)
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: 300)
+        .background { GameCard(radius: 16) }
+    }
+
+    private var headline: String {
+        switch title {
+        case .legend: return "You are a Legend!"
+        case .champion: return "You are the Champion!"
+        case nil: return "The Champion's Trophy"
+        }
+    }
+
+    private var detail: String {
+        switch title {
+        case .legend: return "Every level, every star. Nobody plays it better."
+        case .champion: return "Every level passed. Earn all \(LevelMap.maxStars) ★ to become a Legend."
+        case nil: return "Pass all \(LevelMap.levelCount) levels to become the Champion."
+        }
     }
 }
 
@@ -557,6 +866,9 @@ private struct ZoneBand: View {
         if let hurdle = zone.hurdle {
             return "New at level \(zone.levels.lowerBound + 4): \(hurdle.title)"
         }
+        if zone.number == 10 {
+            return "Every boss again: faster, with more bars"
+        }
         return "Learn the ropes. No bosses here."
     }
 }
@@ -577,15 +889,19 @@ private struct Ribbon: Shape {
     }
 }
 
-/// The road through every level: paved gold up to the current level, a dashed trail after.
+/// The road through every level: paved gold up to the ball, a dashed trail after. While the
+/// ball travels, the gold follows it onto the next stretch.
 private struct MapPath: View {
-    let progress: MapProgress
+    let pavedTo: Int
+    let hop: CGFloat
+    /// Every level passed: the last stretch to the trophy is paved too.
+    let finished: Bool
     let width: CGFloat
 
     var body: some View {
-        let current = progress.currentLevel
-        let all = curve(1...LevelMap.levelCount)
-        let done = curve(1...max(1, current))
+        let all = wholeRoad
+        let done = finished ? all : curve(1...max(1, pavedTo))
+        let stretch = pavedTo < LevelMap.levelCount ? curve(pavedTo...(pavedTo + 1)) : Path()
         ZStack {
             // Road edge and surface.
             all.stroke(Color.black.opacity(0.16), style: StrokeStyle(lineWidth: 30, lineCap: .round, lineJoin: .round))
@@ -595,10 +911,30 @@ private struct MapPath: View {
             // The way already walked.
             done.stroke(Color(red: 1.0, green: 0.78, blue: 0.2), style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
             done.stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [10, 14]))
+            stretch.trim(from: 0, to: hop)
+                .stroke(Color(red: 1.0, green: 0.78, blue: 0.2), style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
         }
         .frame(width: width, height: MapLayout.totalHeight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// Every level, then on to the trophy.
+    private var wholeRoad: Path {
+        var path = curve(1...LevelMap.levelCount)
+        path.addPath(lastStretch)
+        return path
+    }
+
+    /// From the last level to the trophy.
+    private var lastStretch: Path {
+        Path { path in
+            let a = MapLayout.point(LevelMap.levelCount, width: width)
+            let b = MapLayout.finalePoint(width: width)
+            let midY = (a.y + b.y) / 2
+            path.move(to: a)
+            path.addCurve(to: b, control1: CGPoint(x: a.x, y: midY), control2: CGPoint(x: b.x, y: midY))
+        }
     }
 
     private func curve(_ levels: ClosedRange<Int>) -> Path {
@@ -859,7 +1195,9 @@ struct LevelCard: View {
             }
             .accessibilityElement(children: .combine)
 
-            if let hurdle = level.newHurdle {
+            if let original = level.rematchOf {
+                rematchBox(original)
+            } else if let hurdle = level.newHurdle {
                 hurdleBox(hurdle, isNew: true)
             } else if !level.hurdles.isEmpty {
                 HStack(spacing: 8) {
@@ -880,7 +1218,9 @@ struct LevelCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 ruleRow("★", "Pass the level")
                 ruleRow("★★", "Collect 50% of the rings")
-                ruleRow("★★★", "60% of the rings, no resume")
+                ruleRow("★★★", level.starGoal.map {
+                    "\(StarRating.threeStarPercent(level: level.number))% of the rings, no resume, \($0.text)"
+                } ?? "\(StarRating.threeStarPercent(level: level.number))% of the rings, no resume")
                 if let boss = level.boss {
                     Divider().padding(.vertical, 2)
                     ruleRow("Boss", "★★ or more doubles the rings and gems you collect")
@@ -896,6 +1236,12 @@ struct LevelCard: View {
 
             if unlocked {
                 MenuButton(title: progress.passed(level.number) ? "Play Again" : "Start", style: .primary, action: onStart)
+                if Hearts.costs(level: level.number, progress: progress) {
+                    Label("Costs 1 heart · back when you pass", systemImage: "heart.fill")
+                        .font(.gameLabel(12))
+                        .foregroundStyle(game.softText)
+                        .accessibilityLabel("Costs 1 heart, given back when you pass")
+                }
             } else {
                 Text(lockedReason)
                     .font(.gameLabel(14))
@@ -931,6 +1277,27 @@ struct LevelCard: View {
             return "Open Zone \(level.zone) first"
         }
         return "Pass level \(level.number - 1) first"
+    }
+
+    /// Boss Rush: which boss comes back, and how much harder.
+    private func rematchBox(_ original: Int) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(game.onAccent)
+                .frame(width: 46, height: 46)
+                .background { RoundedRectangle(cornerRadius: 12).fill(game.flame) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Boss \(original) again")
+                    .font(.gameLabel(15))
+                    .foregroundStyle(game.text)
+                Text("+\(Int((level.extraSpeed * 100).rounded()))% speed, +\(Int((level.extraBars * 100).rounded()))% bars")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(game.softText)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func hurdleBox(_ hurdle: Hurdle, isNew: Bool) -> some View {

@@ -134,6 +134,10 @@ final class GameScene: SKScene {
     /// Rings still on bars the ball skipped; they count at 50% toward the stars.
     private var levelRingsSkipped = 0
     private var levelSkippedBars: Set<UUID> = []
+    /// What this level run did toward an extra ★★★ goal: combos, full bars, landings.
+    private var levelFeats = LevelFeats()
+    /// Special bars already counted as landed on.
+    private var levelLandedBars: Set<UUID> = []
     /// Gems credited this run, for a boss's double.
     private var levelGemsFound = 0
     /// Course bars passed so far: landed on, skipped or burst.
@@ -1543,6 +1547,8 @@ final class GameScene: SKScene {
         levelBarsPassed = 0
         levelRingsSkipped = 0
         levelSkippedBars = []
+        levelFeats = LevelFeats()
+        levelLandedBars = []
         finishSpawned = false
         sawWaveWait = Self.sawWaveInterval
         courseBarIndex = 0
@@ -1748,6 +1754,10 @@ final class GameScene: SKScene {
         // Auto 2×: stays armed and reactivates when the ball is back in the lower 75%.
         if doubleSpeedMode == .manual && !isInDoubleSpeedZone {
             doubleSpeedMode = .off
+        }
+        // Map levels: the top quarter is the same line 2× uses.
+        if mapLevel != nil, !levelFeats.wentHigh, !isInDoubleSpeedZone {
+            levelFeats.wentHigh = true
         }
 
         var baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
@@ -2022,6 +2032,7 @@ final class GameScene: SKScene {
         let runGems = levelGemsFound
         let usedResume = levelUsedResume
         let usedBurst = levelUsedBurst
+        let feats = levelFeats
         flash = 1
         flashColor = Constants.ringGold
         Haptics.celebrate()
@@ -2034,13 +2045,16 @@ final class GameScene: SKScene {
             if ringsToBank > 0 {
                 LocalLeaderboard.shared.recordRings(ringsToBank)
             }
+            // A pass gives the try's heart back.
+            HeartsStore.shared.refundIfCharged(level.number)
             let result = MapProgressStore.shared.recordPass(
                 level: level,
                 ringShare: share,
                 runRings: runRings,
                 runGems: runGems,
                 usedResume: usedResume,
-                usedBurst: usedBurst
+                usedBurst: usedBurst,
+                feats: feats
             )
             self.session?.levelResult = result
             self.publishSession()
@@ -2097,6 +2111,7 @@ final class GameScene: SKScene {
         if bars[barIndex].sweepable, bars[barIndex].rings.isEmpty {
             bars[barIndex].sweepable = false
             score += points(Constants.sweepPoints)
+            if mapLevel != nil { levelFeats.fullBars += 1 }
         }
 
         let pop = SKAction.group([
@@ -2680,6 +2695,15 @@ final class GameScene: SKScene {
 
     /// Banks pending skip points and awards land score after a safe touchdown.
     private func commitSafeLanding(at index: Int) {
+        if mapLevel != nil {
+            if skipStreak > 1 {
+                levelFeats.combos.append(skipStreak)
+                if dropStartedLow { levelFeats.lowCombos.append(skipStreak) }
+            }
+            if let hurdle = bars[index].hurdle, levelLandedBars.insert(bars[index].id).inserted {
+                levelFeats.landings[hurdle, default: 0] += 1
+            }
+        }
         if bars[index].isFinish {
             completeLevel()
             return
@@ -3107,6 +3131,7 @@ final class GameScene: SKScene {
         let publishedRingsSkipped = levelRingsSkipped
         let publishedUsedResume = levelUsedResume
         let publishedUsedBurst = levelUsedBurst
+        let publishedFeats = levelFeats
         Task { @MainActor in
             session.mapLevel = publishedMapLevel
             session.levelGoal = publishedLevelGoal
@@ -3116,6 +3141,7 @@ final class GameScene: SKScene {
             session.levelRingsSkipped = publishedRingsSkipped
             session.levelUsedResume = publishedUsedResume
             session.levelUsedBurst = publishedUsedBurst
+            if session.levelFeats != publishedFeats { session.levelFeats = publishedFeats }
             session.diedAtBottom = publishedDiedAtBottom
             session.state = publishedState
             session.elapsed = publishedElapsed

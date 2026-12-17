@@ -100,6 +100,13 @@ struct MapLevel: Equatable, Identifiable {
     let slowdowns: Bool
     let gems: Bool
     let seed: UInt64
+    /// Something more ★★★ needs on a few levels, such as a combo; nil for most.
+    var starGoal: StarGoal? = nil
+    /// Boss Rush: the boss level this one replays, faster and longer.
+    var rematchOf: Int? = nil
+    /// Boss Rush: how much faster and how many more bars than the original, as fractions.
+    var extraSpeed: Double = 0
+    var extraBars: Double = 0
 
     var id: Int { number }
     var isBoss: Bool { boss != nil }
@@ -108,7 +115,11 @@ struct MapLevel: Equatable, Identifiable {
 }
 
 enum LevelMap {
-    static let levelCount = 100
+    static let levelCount = 116
+    /// The last level of the nine main zones; Boss Rush comes after.
+    static let mainLevelCount = 100
+    /// Boss Rush: every boss again in order, from level 101.
+    static let rematches = Array(stride(from: 25, through: 100, by: 5))
     static let maxStars = levelCount * 3
     /// Order the hurdles arrive in: one per zone from Zone 2.
     static let hurdleOrder: [Hurdle] = [.side, .icy, .bouncy, .moving, .crumbling, .sticky, .blinking, .conveyor]
@@ -122,6 +133,8 @@ enum LevelMap {
             let need = z == 2 ? 45 : 23
             zones.append(MapZone(number: z, name: names[z - 1], levels: first...(first + 9), hurdle: hurdleOrder[z - 2], starsToEnter: need))
         }
+        // Boss Rush: every boss again, faster and longer. No new hurdle.
+        zones.append(MapZone(number: 10, name: "Boss Rush", levels: 101...(100 + rematches.count), hurdle: nil, starsToEnter: 23))
         return zones
     }()
 
@@ -136,11 +149,12 @@ enum LevelMap {
     }
 
     static func zoneNumber(ofLevel n: Int) -> Int {
-        n <= 20 ? 1 : 2 + (n - 21) / 10
+        if n > mainLevelCount { return 10 }
+        return n <= 20 ? 1 : 2 + (n - 21) / 10
     }
 
     static func isBoss(_ n: Int) -> Bool {
-        n >= 25 && n % 5 == 0
+        n > mainLevelCount || (n >= 25 && n % 5 == 0)
     }
 
     /// Boss bonus for a 3-star first pass: 5 gems for the first boss, 2 more for each after.
@@ -156,7 +170,38 @@ enum LevelMap {
         return 30 + (n - 21) * 20 / 79
     }
 
+    /// Boss Rush: the original boss, 20% faster and 30% more bars at level 101, and 1% more
+    /// of each for every level after.
+    private static func makeRematch(_ n: Int) -> MapLevel {
+        let i = n - mainLevelCount - 1
+        let original = makeLevel(rematches[i])
+        let speed = 0.2 + 0.01 * Double(i)
+        let bars = 0.3 + 0.01 * Double(i)
+        let s = CGFloat(1 + speed)
+        return MapLevel(
+            number: n,
+            zone: 10,
+            boss: rematches.count + i + 1,
+            goalBars: Int((Double(original.goalBars) * (1 + bars)).rounded()),
+            startSpeed: original.startSpeed * s,
+            speedRamp: original.speedRamp * s,
+            maxSpeed: original.maxSpeed * s,
+            minBarWidth: original.minBarWidth,
+            maxBarWidth: original.maxBarWidth,
+            hurdles: original.hurdles,
+            newHurdle: nil,
+            magnets: original.magnets,
+            slowdowns: original.slowdowns,
+            gems: original.gems,
+            seed: original.seed,
+            rematchOf: original.number,
+            extraSpeed: speed,
+            extraBars: bars
+        )
+    }
+
     private static func makeLevel(_ n: Int) -> MapLevel {
+        if n > mainLevelCount { return makeRematch(n) }
         let zone = zoneNumber(ofLevel: n)
         let bossNumber = isBoss(n) ? (n - 20) / 5 : nil
         let goal = bossNumber == nil ? regularGoal(n) : Int((Double(regularGoal(n - 1)) * 1.5).rounded())
@@ -191,16 +236,45 @@ enum LevelMap {
             hurdles: mix,
             newHurdle: newHurdle,
             magnets: n >= 6,
-            slowdowns: n >= 14,
+            // No slowdowns on the map: a level's speed is part of its challenge.
+            slowdowns: false,
             gems: n >= 21,
-            seed: 0x5EED_0000 &+ UInt64(n) &* 0x9E37_79B9
+            seed: 0x5EED_0000 &+ UInt64(n) &* 0x9E37_79B9,
+            starGoal: starGoals[n]
         )
     }
+
+    /// Levels whose ★★★ needs something more. Zone 1 builds up combos (level 20: a 5x and,
+    /// from another drop, a 3x). The level before each boss trains for it: before a zone's
+    /// first boss a skill, before its last boss landings on the zone's bar type.
+    static let starGoals: [Int: StarGoal] = [
+        5: .combos([2]),
+        10: .combos([3]),
+        15: .combos([4]),
+        20: .combos([5, 3]),
+        24: .combos([3]),
+        29: .landOn(.side, 5),
+        34: .fullBars(4),
+        39: .landOn(.icy, 5),
+        44: .lowCombo(3),
+        49: .landOn(.bouncy, 5),
+        54: .combosOf(count: 3, size: 2),
+        59: .landOn(.moving, 6),
+        64: .combos([5]),
+        69: .landOn(.crumbling, 6),
+        74: .fullBars(6),
+        79: .landOn(.sticky, 6),
+        84: .lowCombo(4),
+        89: .landOn(.blinking, 7),
+        94: .stayLow,
+        99: .landOn(nil, 8),
+    ]
 
     /// Which hurdles a level uses: its zone's new one, with older ones at low weight.
     static func hurdleMix(_ n: Int) -> ([Hurdle: Double], Hurdle?) {
         let zone = zoneNumber(ofLevel: n)
         guard zone >= 2 else { return ([:], nil) }
+        if n > mainLevelCount { return (hurdleMix(rematches[n - mainLevelCount - 1]).0, nil) }
         let current = hurdleOrder[zone - 2]
         let older = Array(hurdleOrder[0..<(zone - 2)])
         if n == 100 {
@@ -226,9 +300,10 @@ enum LevelMap {
             }
         }
         // Never more than 85% special bars.
-        let total = mix.values.reduce(0, +)
+        // Summed in a fixed order, so a level always gets exactly the same mix.
+        let total = hurdleOrder.reduce(0) { $0 + (mix[$1] ?? 0) }
         if total > 0.85 {
-            for key in mix.keys { mix[key]! *= 0.85 / total }
+            for key in hurdleOrder where mix[key] != nil { mix[key]! *= 0.85 / total }
         }
         return (mix, newHurdle)
     }
@@ -245,13 +320,25 @@ enum LevelMap {
     }
 }
 
-/// Stars for a passed level: 1 for passing, 2 with half the rings, 3 with 60% and no help.
+/// Stars for a passed level: 1 for passing, 2 with half the rings, 3 with 60–75% (by level) and no help.
 enum StarRating {
     static let twoStarShare = 0.5
-    static let threeStarShare = 0.6
+    /// The ring share ★★★ needs: 60% on levels 1–5, 65% on 6–10, 70% on 11–20, 75% after.
+    static func threeStarShare(level: Int) -> Double {
+        switch level {
+        case ...5: return 0.6
+        case ...10: return 0.65
+        case ...20: return 0.7
+        default: return 0.75
+        }
+    }
 
-    static func stars(ringShare: Double, usedResume: Bool, usedBurst: Bool) -> Int {
-        if ringShare >= threeStarShare, !usedResume, !usedBurst { return 3 }
+    static func threeStarPercent(level: Int) -> Int {
+        Int((threeStarShare(level: level) * 100).rounded())
+    }
+
+    static func stars(level: Int, ringShare: Double, usedResume: Bool, usedBurst: Bool, goalMet: Bool = true) -> Int {
+        if ringShare >= threeStarShare(level: level) - 1e-9, !usedResume, !usedBurst, goalMet { return 3 }
         if ringShare >= twoStarShare { return 2 }
         return 1
     }
@@ -267,17 +354,20 @@ enum StarRating {
     }
 
     /// Why a star was missed, for the result screen; nil when all three were earned.
-    static func missedReason(ringShare: Double, usedResume: Bool, usedBurst: Bool) -> String? {
+    static func missedReason(level: Int, ringShare: Double, usedResume: Bool, usedBurst: Bool, goal: StarGoal? = nil, feats: LevelFeats = LevelFeats()) -> String? {
         let percent = Int((ringShare * 100).rounded(.down))
         if ringShare < twoStarShare {
             return "★★ needs 50% of the rings: you got \(percent)%"
         }
-        if ringShare < threeStarShare {
-            return "★★★ needs 60% of the rings: you got \(percent)%"
+        if ringShare < threeStarShare(level: level) - 1e-9 {
+            return "★★★ needs \(threeStarPercent(level: level))% of the rings: you got \(percent)%"
         }
         if usedResume && usedBurst { return "★★★ needs no resume and no Burst" }
         if usedResume { return "★★★ needs no resume: you resumed" }
         if usedBurst { return "★★★ needs no Burst: you used Burst" }
+        if let goal, !goal.isMet(feats) {
+            return "★★★ needs \(goal.text): \(goal.shortfall(feats))"
+        }
         return nil
     }
 }
@@ -330,7 +420,125 @@ struct LevelResult: Equatable {
     let runGems: Int
     let usedResume: Bool
     let usedBurst: Bool
+    /// What the run did toward the level's extra ★★★ goal, and that goal.
+    var feats = LevelFeats()
+    var starGoal: StarGoal? = nil
     let reward: LevelReward
     /// A new zone opened with this pass.
     let unlockedZone: Int?
+}
+
+/// What a map level run did that a ★★★ goal can ask for.
+struct LevelFeats: Equatable {
+    /// Every combo landed (2x and up), and those from a drop that started in the lower half.
+    var combos: [Int] = []
+    var lowCombos: [Int] = []
+    /// Bars whose rings were all collected.
+    var fullBars = 0
+    /// Safe landings on special bars, each bar counted once.
+    var landings: [Hurdle: Int] = [:]
+    /// The ball went into the top quarter of the screen.
+    var wentHigh = false
+
+    var specialLandings: Int { landings.values.reduce(0, +) }
+}
+
+/// Something more a level's ★★★ needs, on top of the ring share and no resume.
+enum StarGoal: Equatable {
+    /// Combos at least these big, each from its own drop.
+    case combos([Int])
+    /// A combo this big from a drop that started in the lower half (the double-score one).
+    case lowCombo(Int)
+    /// Several combos, each at least `size`.
+    case combosOf(count: Int, size: Int)
+    /// Collect every ring on this many bars.
+    case fullBars(Int)
+    /// Land on this many bars of one type; nil means any special bar.
+    case landOn(Hurdle?, Int)
+    /// Never go into the top quarter of the screen.
+    case stayLow
+
+    func isMet(_ f: LevelFeats) -> Bool {
+        switch self {
+        case .combos(let goals):
+            let goals = goals.sorted(by: >)
+            let combos = f.combos.sorted(by: >)
+            guard combos.count >= goals.count else { return false }
+            return zip(goals, combos).allSatisfy { $1 >= $0 }
+        case .lowCombo(let size):
+            return (f.lowCombos.max() ?? 0) >= size
+        case .combosOf(let count, let size):
+            return f.combos.filter { $0 >= size }.count >= count
+        case .fullBars(let count):
+            return f.fullBars >= count
+        case .landOn(let hurdle, let count):
+            return landed(on: hurdle, f) >= count
+        case .stayLow:
+            return !f.wentHigh
+        }
+    }
+
+    /// Can no longer be met this run.
+    func isLost(_ f: LevelFeats) -> Bool {
+        self == .stayLow && f.wentHigh
+    }
+
+    /// For the level card and the result: "a 3x combo", "land on 5 icy bars".
+    var text: String {
+        switch self {
+        case .combos(let goals):
+            return goals.sorted(by: >).map { "a \($0)x combo" }.joined(separator: " and ")
+        case .lowCombo(let size):
+            return "a \(size)x combo from the lower half"
+        case .combosOf(let count, let size):
+            return "\(count) combos of \(size)x or more"
+        case .fullBars(let count):
+            return "every ring on \(count) bars"
+        case .landOn(let hurdle, let count):
+            return "landing on \(count) \(hurdle.map { $0.title.lowercased() } ?? "special bars")"
+        case .stayLow:
+            return "staying out of the top quarter"
+        }
+    }
+
+    /// The in-game chip: "4x", "Icy 3/5", "Full 2/4".
+    func chip(_ f: LevelFeats) -> String {
+        switch self {
+        case .combos(let goals):
+            return goals.sorted(by: >).map { "\($0)x" }.joined(separator: " + ")
+        case .lowCombo(let size):
+            return "Low \(size)x"
+        case .combosOf(let count, let size):
+            return "\(size)x+ \(min(count, f.combos.filter { $0 >= size }.count))/\(count)"
+        case .fullBars(let count):
+            return "Full \(min(count, f.fullBars))/\(count)"
+        case .landOn(let hurdle, let count):
+            let name = hurdle.map { $0.title.replacingOccurrences(of: " bars", with: "") } ?? "Special"
+            return "\(name) \(min(count, landed(on: hurdle, f)))/\(count)"
+        case .stayLow:
+            return "Stay low"
+        }
+    }
+
+    /// What the run got, after a missed goal: "your best was 2x".
+    func shortfall(_ f: LevelFeats) -> String {
+        switch self {
+        case .combos:
+            return f.combos.max().map { "your best was \($0)x" } ?? "you landed none"
+        case .lowCombo:
+            return f.lowCombos.max().map { "your best was \($0)x" } ?? "you landed none"
+        case .combosOf(_, let size):
+            return "you landed \(f.combos.filter { $0 >= size }.count)"
+        case .fullBars:
+            return "you cleared \(f.fullBars)"
+        case .landOn(let hurdle, _):
+            return "you landed on \(landed(on: hurdle, f))"
+        case .stayLow:
+            return "you went too high"
+        }
+    }
+
+    private func landed(on hurdle: Hurdle?, _ f: LevelFeats) -> Int {
+        hurdle.map { f.landings[$0] ?? 0 } ?? f.specialLandings
+    }
 }

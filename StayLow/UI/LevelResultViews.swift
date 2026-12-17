@@ -10,8 +10,11 @@ struct LevelHUD: View {
     let ringShare: Double
     let usedResume: Bool
     let usedBurst: Bool
+    let feats: LevelFeats
 
     private var game: GamePalette { theme.game }
+    private var starGoal: StarGoal? { LevelMap.level(level).starGoal }
+    private var goalMet: Bool { starGoal?.isMet(feats) ?? true }
 
     var body: some View {
         VStack(spacing: 5) {
@@ -36,6 +39,9 @@ struct LevelHUD: View {
                 if usedBurst {
                     usedMark("burst.fill")
                 }
+                if let starGoal {
+                    goalChip(starGoal)
+                }
             }
         }
         .padding(.top, 10)
@@ -44,7 +50,27 @@ struct LevelHUD: View {
     }
 
     private var starsReached: Int {
-        StarRating.stars(ringShare: ringShare, usedResume: usedResume, usedBurst: usedBurst)
+        StarRating.stars(level: level, ringShare: ringShare, usedResume: usedResume, usedBurst: usedBurst, goalMet: goalMet)
+    }
+
+    /// The extra ★★★ goal: its progress, ticked when met, struck through when lost.
+    private func goalChip(_ goal: StarGoal) -> some View {
+        let met = goal.isMet(feats)
+        let lost = goal.isLost(feats)
+        return HStack(spacing: 3) {
+            if met && !lost {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 8, weight: .black))
+            }
+            Text(goal.chip(feats))
+                .font(.gameLabel(11))
+                .monospacedDigit()
+                .strikethrough(lost)
+        }
+        .foregroundStyle(lost ? game.flame : met ? game.accentInk : game.softText)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background { Capsule().fill(game.key.opacity(0.8)) }
     }
 
     /// Rings collected as a share of those seen, with the 2- and 3-star marks.
@@ -83,6 +109,10 @@ struct LevelHUD: View {
 
     private var accessibilityText: String {
         var text = "Level \(level), \(passed) of \(goal) bars, \(Int(ringShare * 100)) percent of rings"
+        if let starGoal {
+            text += starGoal.isLost(feats) ? ", three star goal missed"
+                : goalMet ? ", three star goal done" : ", three stars need \(starGoal.text)"
+        }
         if usedResume || usedBurst { text += ", three stars no longer possible" }
         return text
     }
@@ -127,7 +157,7 @@ struct LevelCompletePanel: View {
                     .font(.gameLabel(16))
                     .monospacedDigit()
                     .foregroundStyle(game.gold)
-                if let missed = StarRating.missedReason(ringShare: result.ringShare, usedResume: result.usedResume, usedBurst: result.usedBurst) {
+                if let missed = StarRating.missedReason(level: result.level, ringShare: result.ringShare, usedResume: result.usedResume, usedBurst: result.usedBurst, goal: result.starGoal, feats: result.feats) {
                     Text(missed)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(game.softText)

@@ -77,6 +77,8 @@ final class GameSession: ObservableObject {
     /// Map level: a resume or Burst rules out the third star.
     @Published var levelUsedResume = false
     @Published var levelUsedBurst = false
+    /// Map level: what the run did so far toward an extra ★★★ goal.
+    @Published var levelFeats = LevelFeats()
     /// The last map level passed, until the next run starts.
     @Published var levelResult: LevelResult?
 
@@ -127,12 +129,16 @@ final class GameSession: ObservableObject {
         scene?.startPlay()
     }
 
-    /// Starts a map level.
-    func requestLevel(_ number: Int) {
+    /// Starts a map level, taking a heart if it costs one.
+    /// False, and nothing starts, when it costs a heart and none are left.
+    @discardableResult
+    func requestLevel(_ number: Int) -> Bool {
+        guard HeartsStore.shared.charge(number) else { return false }
         LastPlayed.mode = .map
         levelResult = nil
         bottomInset = nextRunBottomInset
         scene?.startLevel(LevelMap.level(number))
+        return true
     }
 
     /// Starts Playground practice with these options, and remembers them.

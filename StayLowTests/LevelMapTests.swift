@@ -4,10 +4,13 @@ import XCTest
 final class LevelMapTests: XCTestCase {
     // MARK: - Map layout
 
-    func testHundredLevelsInNineZones() {
-        XCTAssertEqual(LevelMap.levels.count, 100)
-        XCTAssertEqual(LevelMap.levels.map(\.number), Array(1...100))
-        XCTAssertEqual(LevelMap.zones.count, 9)
+    func testLevelsInTenZones() {
+        XCTAssertEqual(LevelMap.levels.count, 116)
+        XCTAssertEqual(LevelMap.levels.map(\.number), Array(1...116))
+        XCTAssertEqual(LevelMap.zones.count, 10)
+        XCTAssertEqual(LevelMap.zone(10).levels, 101...116)
+        XCTAssertEqual(LevelMap.zoneNumber(ofLevel: 101), 10)
+        XCTAssertEqual(LevelMap.maxStars, 348)
         XCTAssertEqual(LevelMap.zone(1).levels, 1...20)
         XCTAssertEqual(LevelMap.zone(2).levels, 21...30)
         XCTAssertEqual(LevelMap.zone(9).levels, 91...100)
@@ -18,14 +21,14 @@ final class LevelMapTests: XCTestCase {
 
     func testSixteenBossesFromLevel25() {
         let bosses = LevelMap.levels.filter(\.isBoss).map(\.number)
-        XCTAssertEqual(bosses, Array(stride(from: 25, through: 100, by: 5)))
+        XCTAssertEqual(bosses, Array(stride(from: 25, through: 100, by: 5)) + Array(101...116))
         XCTAssertEqual(LevelMap.level(25).boss, 1)
         XCTAssertEqual(LevelMap.level(100).boss, 16)
         XCTAssertTrue(LevelMap.levels.prefix(20).allSatisfy { !$0.isBoss })
     }
 
     func testBossesAreLongerThanTheLevelBefore() {
-        for boss in LevelMap.levels where boss.isBoss {
+        for boss in LevelMap.levels where boss.isBoss && boss.rematchOf == nil {
             XCTAssertGreaterThan(boss.goalBars, LevelMap.level(boss.number - 1).goalBars)
         }
     }
@@ -81,16 +84,16 @@ final class LevelMapTests: XCTestCase {
     // MARK: - Stars
 
     func testStarThresholds() {
-        XCTAssertEqual(StarRating.stars(ringShare: 0.49, usedResume: false, usedBurst: false), 1)
-        XCTAssertEqual(StarRating.stars(ringShare: 0.5, usedResume: false, usedBurst: false), 2)
-        XCTAssertEqual(StarRating.stars(ringShare: 0.59, usedResume: false, usedBurst: false), 2)
-        XCTAssertEqual(StarRating.stars(ringShare: 0.6, usedResume: false, usedBurst: false), 3)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.49, usedResume: false, usedBurst: false), 1)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.5, usedResume: false, usedBurst: false), 2)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.59, usedResume: false, usedBurst: false), 2)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.6, usedResume: false, usedBurst: false), 3)
     }
 
     func testResumeOrBurstRulesOutThreeStars() {
-        XCTAssertEqual(StarRating.stars(ringShare: 0.9, usedResume: true, usedBurst: false), 2)
-        XCTAssertEqual(StarRating.stars(ringShare: 0.9, usedResume: false, usedBurst: true), 2)
-        XCTAssertEqual(StarRating.stars(ringShare: 0.3, usedResume: true, usedBurst: true), 1)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.9, usedResume: true, usedBurst: false), 2)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.9, usedResume: false, usedBurst: true), 2)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.3, usedResume: true, usedBurst: true), 1)
     }
 
     func testRingShare() {
@@ -103,13 +106,13 @@ final class LevelMapTests: XCTestCase {
         // 20 collected, 20 left on skipped bars → 20 + 10 = 30 of 50.
         XCTAssertEqual(StarRating.share(collected: 20, appeared: 50, skipped: 20), 0.6, accuracy: 1e-9)
         // Skipping everything earns ★★; ★★★ needs some collecting.
-        XCTAssertEqual(StarRating.stars(ringShare: StarRating.share(collected: 0, appeared: 50, skipped: 50), usedResume: false, usedBurst: false), 2)
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: StarRating.share(collected: 0, appeared: 50, skipped: 50), usedResume: false, usedBurst: false), 2)
     }
 
     func testMissedReasonNamesWhatWasMissing() {
-        XCTAssertNil(StarRating.missedReason(ringShare: 0.7, usedResume: false, usedBurst: false))
-        XCTAssertEqual(StarRating.missedReason(ringShare: 0.7, usedResume: false, usedBurst: true), "★★★ needs no Burst: you used Burst")
-        XCTAssertEqual(StarRating.missedReason(ringShare: 0.55, usedResume: false, usedBurst: false), "★★★ needs 60% of the rings: you got 55%")
+        XCTAssertNil(StarRating.missedReason(level: 1, ringShare: 0.7, usedResume: false, usedBurst: false))
+        XCTAssertEqual(StarRating.missedReason(level: 1, ringShare: 0.7, usedResume: false, usedBurst: true), "★★★ needs no Burst: you used Burst")
+        XCTAssertEqual(StarRating.missedReason(level: 1, ringShare: 0.55, usedResume: false, usedBurst: false), "★★★ needs 60% of the rings: you got 55%")
     }
 
     // MARK: - Rewards
@@ -216,5 +219,150 @@ final class LevelMapTests: XCTestCase {
         XCTAssertEqual(merged.stars(3), 1)
         XCTAssertEqual(merged.bonusPaid, [25, 30])
         XCTAssertEqual(merged.totalStars, 6)
+    }
+
+    func testStarGoalsOnZoneOneAndBeforeEachBoss() {
+        XCTAssertEqual(LevelMap.level(5).starGoal, .combos([2]))
+        XCTAssertEqual(LevelMap.level(20).starGoal, .combos([5, 3]))
+        XCTAssertNil(LevelMap.level(6).starGoal)
+        XCTAssertNil(LevelMap.level(25).starGoal)
+        // Every level before a main boss has one.
+        for boss in stride(from: 25, through: 100, by: 5) {
+            XCTAssertNotNil(LevelMap.level(boss - 1).starGoal, "level \(boss - 1)")
+        }
+        // Before a zone's last boss: its own bar type, which that level has.
+        for zone in 2...8 {
+            let level = LevelMap.level(zone * 10 + 9)
+            guard case .landOn(let hurdle?, _) = level.starGoal else { return XCTFail("level \(level.number)") }
+            XCTAssertEqual(hurdle, LevelMap.zone(zone).hurdle)
+            XCTAssertGreaterThan(level.hurdles[hurdle] ?? 0, 0)
+        }
+        XCTAssertEqual(LevelMap.level(99).starGoal, .landOn(nil, 8))
+    }
+
+    func testCombosNeededForThreeStars() {
+        func feats(_ combos: [Int]) -> LevelFeats { LevelFeats(combos: combos) }
+        XCTAssertFalse(StarGoal.combos([3]).isMet(feats([2, 2])))
+        XCTAssertTrue(StarGoal.combos([3]).isMet(feats([2, 4])))
+        // Level 20: a 5x and, from another drop, a 3x or bigger.
+        XCTAssertFalse(StarGoal.combos([5, 3]).isMet(feats([5])))
+        XCTAssertFalse(StarGoal.combos([5, 3]).isMet(feats([4, 4])))
+        XCTAssertTrue(StarGoal.combos([5, 3]).isMet(feats([3, 2, 6])))
+        XCTAssertEqual(StarRating.stars(level: 1, ringShare: 0.9, usedResume: false, usedBurst: false, goalMet: false), 2)
+        XCTAssertEqual(
+            StarRating.missedReason(level: 1, ringShare: 0.7, usedResume: false, usedBurst: false, goal: .combos([5, 3]), feats: feats([4])),
+            "★★★ needs a 5x combo and a 3x combo: your best was 4x"
+        )
+        XCTAssertEqual(
+            StarRating.missedReason(level: 1, ringShare: 0.7, usedResume: false, usedBurst: false, goal: .combos([2]), feats: feats([])),
+            "★★★ needs a 2x combo: you landed none"
+        )
+    }
+
+    func testOtherStarGoals() {
+        var f = LevelFeats()
+        XCTAssertTrue(StarGoal.stayLow.isMet(f))
+        f.wentHigh = true
+        XCTAssertFalse(StarGoal.stayLow.isMet(f))
+        XCTAssertTrue(StarGoal.stayLow.isLost(f))
+
+        f = LevelFeats(combos: [4, 3], lowCombos: [3])
+        XCTAssertTrue(StarGoal.lowCombo(3).isMet(f))
+        XCTAssertFalse(StarGoal.lowCombo(4).isMet(f))
+        XCTAssertFalse(StarGoal.combosOf(count: 3, size: 2).isMet(f))
+        f.combos.append(2)
+        XCTAssertTrue(StarGoal.combosOf(count: 3, size: 2).isMet(f))
+        XCTAssertEqual(StarGoal.combosOf(count: 3, size: 2).chip(f), "2x+ 3/3")
+
+        f.fullBars = 3
+        XCTAssertFalse(StarGoal.fullBars(4).isMet(f))
+        XCTAssertEqual(StarGoal.fullBars(4).chip(f), "Full 3/4")
+
+        f.landings = [.icy: 4, .side: 3]
+        XCTAssertFalse(StarGoal.landOn(.icy, 5).isMet(f))
+        XCTAssertEqual(StarGoal.landOn(.icy, 5).chip(f), "Icy 4/5")
+        XCTAssertTrue(StarGoal.landOn(nil, 7).isMet(f))
+        XCTAssertEqual(StarGoal.landOn(.icy, 5).text, "landing on 5 icy bars")
+        XCTAssertEqual(
+            StarRating.missedReason(level: 39, ringShare: 0.8, usedResume: false, usedBurst: false, goal: .landOn(.icy, 5), feats: f),
+            "★★★ needs landing on 5 icy bars: you landed on 4"
+        )
+    }
+
+    func testThreeStarShareRisesWithLevel() {
+        XCTAssertEqual(StarRating.threeStarPercent(level: 5), 60)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 6), 65)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 10), 65)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 11), 70)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 20), 70)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 21), 75)
+        XCTAssertEqual(StarRating.threeStarPercent(level: 100), 75)
+        XCTAssertEqual(StarRating.stars(level: 12, ringShare: 0.69, usedResume: false, usedBurst: false), 2)
+        XCTAssertEqual(StarRating.stars(level: 12, ringShare: 0.7, usedResume: false, usedBurst: false), 3)
+        XCTAssertEqual(StarRating.stars(level: 30, ringShare: 0.7, usedResume: false, usedBurst: false), 2)
+        XCTAssertEqual(
+            StarRating.missedReason(level: 30, ringShare: 0.72, usedResume: false, usedBurst: false),
+            "★★★ needs 75% of the rings: you got 72%"
+        )
+    }
+
+    func testBossRushReplaysEveryBossFasterAndLonger() {
+        for (i, original) in stride(from: 25, through: 100, by: 5).enumerated() {
+            let rematch = LevelMap.level(101 + i)
+            let boss = LevelMap.level(original)
+            let speed = 1.2 + 0.01 * Double(i)
+            let bars = 1.3 + 0.01 * Double(i)
+            XCTAssertEqual(rematch.rematchOf, original)
+            XCTAssertEqual(rematch.boss, 17 + i)
+            XCTAssertEqual(rematch.zone, 10)
+            XCTAssertEqual(rematch.seed, boss.seed)
+            XCTAssertEqual(rematch.hurdles, boss.hurdles)
+            XCTAssertNil(rematch.newHurdle)
+            XCTAssertEqual(Double(rematch.startSpeed), Double(boss.startSpeed) * speed, accuracy: 1e-6)
+            XCTAssertEqual(Double(rematch.maxSpeed), Double(boss.maxSpeed) * speed, accuracy: 1e-6)
+            XCTAssertEqual(rematch.goalBars, Int((Double(boss.goalBars) * bars).rounded()))
+        }
+        XCTAssertEqual(LevelMap.level(101).extraSpeed, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(LevelMap.level(116).extraSpeed, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(LevelMap.level(116).extraBars, 0.45, accuracy: 1e-9)
+    }
+
+    func testBossRushOpensAfterZoneNine() {
+        var progress = MapProgress()
+        for n in 1...100 { progress.recordPass(level: n, stars: 3, ringShare: 0.8) }
+        XCTAssertTrue(progress.isUnlocked(101))
+        XCTAssertFalse(progress.isUnlocked(102))
+        XCTAssertEqual(progress.currentLevel, 101)
+        var short = MapProgress()
+        for n in 1...100 { short.recordPass(level: n, stars: n > 90 ? 2 : 3, ringShare: 0.6) }
+        XCTAssertFalse(short.isUnlocked(101), "needs 23 of Zone 9's 30 stars")
+    }
+
+    func testNoSlowdownsOnTheMap() {
+        XCTAssertTrue(LevelMap.levels.allSatisfy { !$0.slowdowns })
+    }
+
+    func testChampionAndLegendTitles() {
+        var progress = MapProgress()
+        for n in 1...115 { progress.recordPass(level: n, stars: 3, ringShare: 0.8) }
+        XCTAssertNil(progress.title)
+        progress.recordPass(level: 116, stars: 2, ringShare: 0.6)
+        XCTAssertEqual(progress.title, .champion)
+        progress.recordPass(level: 116, stars: 3, ringShare: 0.8)
+        XCTAssertEqual(progress.title, .legend)
+    }
+
+    func testTitleCelebratedOnlyWhenJustEarned() {
+        func result(stars: Int, previous: Int, firstPass: Bool) -> LevelResult {
+            LevelResult(level: 116, stars: stars, previousStars: previous, firstPass: firstPass, ringShare: 0.8,
+                        runRings: 0, runGems: 0, usedResume: false, usedBurst: false, reward: LevelReward(), unlockedZone: nil)
+        }
+        XCTAssertEqual(LevelMapView.titleEarned(by: result(stars: 2, previous: 0, firstPass: true), now: .champion), .champion)
+        XCTAssertEqual(LevelMapView.titleEarned(by: result(stars: 3, previous: 0, firstPass: true), now: .legend), .legend)
+        XCTAssertEqual(LevelMapView.titleEarned(by: result(stars: 3, previous: 2, firstPass: false), now: .legend), .legend)
+        // A replay that changes nothing, or a pass before the end.
+        XCTAssertNil(LevelMapView.titleEarned(by: result(stars: 2, previous: 2, firstPass: false), now: .champion))
+        XCTAssertNil(LevelMapView.titleEarned(by: result(stars: 3, previous: 3, firstPass: false), now: .legend))
+        XCTAssertNil(LevelMapView.titleEarned(by: result(stars: 3, previous: 0, firstPass: true), now: nil))
     }
 }
