@@ -33,6 +33,19 @@ final class LevelMapTests: XCTestCase {
         }
     }
 
+    func testLevelsFromSixHaveHalfAgainTheBars() {
+        for n in 1...5 {
+            XCTAssertEqual(LevelMap.level(n).goalBars, LevelMap.baseGoal(n))
+        }
+        for n in 6...LevelMap.levelCount {
+            XCTAssertEqual(LevelMap.level(n).goalBars, Int((Double(LevelMap.baseGoal(n)) * 1.5).rounded()), "level \(n)")
+        }
+        let expected = [1: 15, 5: 20, 6: 30, 20: 53, 25: 68, 99: 74, 100: 111, 101: 89, 116: 161]
+        for (n, bars) in expected {
+            XCTAssertEqual(LevelMap.level(n).goalBars, bars, "level \(n)")
+        }
+    }
+
     func testBonusGemsStartAtFiveAndGrowByTwo() {
         XCTAssertEqual(LevelMap.bonusGems(boss: 1), 5)
         XCTAssertEqual(LevelMap.bonusGems(boss: 2), 7)
@@ -320,7 +333,9 @@ final class LevelMapTests: XCTestCase {
             XCTAssertNil(rematch.newHurdle)
             XCTAssertEqual(Double(rematch.startSpeed), Double(boss.startSpeed) * speed, accuracy: 1e-6)
             XCTAssertEqual(Double(rematch.maxSpeed), Double(boss.maxSpeed) * speed, accuracy: 1e-6)
-            XCTAssertEqual(rematch.goalBars, Int((Double(boss.goalBars) * bars).rounded()))
+            let base = Int((Double(LevelMap.baseGoal(original)) * bars).rounded())
+            XCTAssertEqual(LevelMap.baseGoal(101 + i), base)
+            XCTAssertEqual(rematch.goalBars, Int((Double(base) * LevelMap.barScale).rounded()))
         }
         XCTAssertEqual(LevelMap.level(101).extraSpeed, 0.2, accuracy: 1e-9)
         XCTAssertEqual(LevelMap.level(116).extraSpeed, 0.35, accuracy: 1e-9)

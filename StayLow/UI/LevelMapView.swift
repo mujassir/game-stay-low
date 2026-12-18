@@ -50,8 +50,10 @@ struct LevelMapView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             ScrollViewReader { proxy in
+                GeometryReader { geo in
                 ScrollView(.vertical) {
                     MapCanvas(
+                        width: geo.size.width,
                         progress: progress,
                         markerLevel: markerLevel ?? progress.currentLevel,
                         hop: hop,
@@ -66,6 +68,7 @@ struct LevelMapView: View {
                     )
                 }
                 .scrollIndicators(.hidden)
+                }
                 .task {
                     await centre(proxy, on: celebration?.level ?? progress.currentLevel)
                     await playPassAnimation(proxy)
@@ -413,6 +416,8 @@ private struct ZoneLook {
     let bottom: Color
     let ground: Color
     let decor: [(symbol: String, color: Color)]
+    /// The zone banner's ribbon, when the ground is too pale to carry white text.
+    var ribbon: Color? = nil
 
     static func of(_ zone: Int) -> ZoneLook {
         func c(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
@@ -422,7 +427,8 @@ private struct ZoneLook {
         case 2: return ZoneLook(top: c(0.55, 0.62, 0.86), bottom: c(0.72, 0.76, 0.92), ground: c(0.42, 0.45, 0.62),
                                 decor: [("mountain.2.fill", c(0.4, 0.43, 0.6)), ("flag.fill", c(1, 0.4, 0.35)), ("cloud.fill", .white)])
         case 3: return ZoneLook(top: c(0.62, 0.88, 1.0), bottom: c(0.86, 0.96, 1.0), ground: c(0.92, 0.97, 1.0),
-                                decor: [("snowflake", .white), ("mountain.2.fill", c(0.7, 0.85, 0.95)), ("snowflake", c(0.5, 0.8, 1))])
+                                decor: [("snowflake", c(0.3, 0.62, 0.9)), ("mountain.2.fill", c(0.45, 0.64, 0.84)), ("snowflake", c(0.2, 0.5, 0.85))],
+                                ribbon: c(0.2, 0.48, 0.8))
         case 4: return ZoneLook(top: c(1.0, 0.72, 0.86), bottom: c(0.82, 0.95, 0.62), ground: c(0.45, 0.78, 0.3),
                                 decor: [("camera.macro", c(1, 0.35, 0.6)), ("leaf.fill", c(0.3, 0.7, 0.25)), ("camera.macro", c(1, 0.8, 0.2)), ("ladybug.fill", c(0.9, 0.2, 0.2))])
         case 5: return ZoneLook(top: c(1.0, 0.8, 0.5), bottom: c(1.0, 0.9, 0.68), ground: c(0.92, 0.66, 0.35),
@@ -464,8 +470,7 @@ private struct Hills: Shape {
 // MARK: - Canvas
 
 private struct MapCanvas: View {
-    @Environment(\.appTheme) private var theme
-
+    let width: CGFloat
     let progress: MapProgress
     let markerLevel: Int
     let hop: CGFloat
@@ -476,58 +481,108 @@ private struct MapCanvas: View {
     let onTap: (Int) -> Void
 
     var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width
-            ZStack(alignment: .topLeading) {
+        let markerZone = LevelMap.zoneNumber(ofLevel: markerLevel)
+        ZStack(alignment: .topLeading) {
+            // Scroll targets: one row per level, laid out like the path, so scrolling to a
+            // level lands on its node. Plain views, so they exist before their zone is drawn.
+            VStack(spacing: 0) {
                 ForEach(LevelMap.zones) { zone in
-                    ZoneBand(zone: zone, progress: progress, width: width)
-                        .offset(y: MapLayout.zoneTop(zone.number))
-                }
-                MapPath(pavedTo: markerLevel, hop: hop, finished: progress.title != nil, width: width)
-                // Over the road, which runs into it from above.
-                MapFinale(progress: progress, width: width)
-                    .offset(y: MapLayout.finaleTop)
-                // Zone banners sit over the road, like a gate.
-                ForEach(LevelMap.zones) { zone in
-                    ZoneBand(zone: zone, progress: progress, width: width, bannerOnly: true)
-                        .offset(y: MapLayout.zoneTop(zone.number))
-                }
-                ForEach(LevelMap.levels) { level in
-                    LevelNode(
-                        level: level,
-                        progress: progress,
-                        celebrating: celebrating == level.number,
-                        revealedStars: celebrating == level.number ? revealedStars : nil,
-                        stampScale: celebrating == level.number ? stampScale : 1,
-                        bossShake: bossShake,
-                        onTap: { onTap(level.number) }
-                    )
-                    .position(MapLayout.point(level.number, width: width))
-                }
-                // Scroll targets: one row per level, laid out like the path, so
-                // scrolling to a level lands on its node.
-                VStack(spacing: 0) {
-                    ForEach(LevelMap.zones) { zone in
-                        Color.clear.frame(height: MapLayout.zoneHeader)
-                        ForEach(Array(zone.levels), id: \.self) { n in
-                            Color.clear.frame(height: MapLayout.rowHeight).id(MapSpot(level: n))
-                        }
+                    Color.clear.frame(height: MapLayout.zoneHeader)
+                    ForEach(Array(zone.levels), id: \.self) { n in
+                        Color.clear.frame(height: MapLayout.rowHeight).id(MapSpot(level: n))
                     }
-                    Color.clear.frame(height: MapLayout.finaleHeight).id(MapSpot.finale)
                 }
-                .frame(width: width)
-                .allowsHitTesting(false)
-                // Clouds over zones not reached yet.
-                ForEach(LevelMap.zones.filter { !progress.isZoneOpen($0.number) && $0.number > 1 }) { zone in
-                    LockedFog(width: width, height: MapLayout.zoneHeight(zone.number) - MapLayout.zoneHeader)
-                        .offset(y: MapLayout.zoneTop(zone.number) + MapLayout.zoneHeader)
+                Color.clear.frame(height: MapLayout.finaleHeight).id(MapSpot.finale)
+            }
+            .frame(width: width)
+            .allowsHitTesting(false)
+
+            // The map itself, one zone at a time: only the zones near the screen are drawn,
+            // so scrolling stays smooth with every level on the road.
+            LazyVStack(spacing: 0) {
+                ForEach(LevelMap.zones) { zone in
+                    ZoneChunk(
+                        zone: zone,
+                        width: width,
+                        progress: progress,
+                        markerLevel: markerLevel,
+                        hop: hop,
+                        celebrating: celebrating,
+                        revealedStars: revealedStars,
+                        stampScale: stampScale,
+                        bossShake: bossShake,
+                        onTap: onTap
+                    )
+                    // The ball can hop over the edge into the next zone; keep it on top.
+                    .zIndex(zone.number == markerZone ? 1 : 0)
                 }
-                // The player's ball, bouncing on the current level.
+                MapFinale(progress: progress, width: width)
+            }
+            .frame(width: width)
+        }
+        .frame(width: width, height: MapLayout.totalHeight, alignment: .top)
+    }
+}
+
+/// One zone of the map: its scene, its stretch of road, its banner, levels and fog, and the
+/// player's ball when it is here. Drawn in the zone's own frame, from the zone's top.
+private struct ZoneChunk: View {
+    let zone: MapZone
+    let width: CGFloat
+    let progress: MapProgress
+    let markerLevel: Int
+    let hop: CGFloat
+    let celebrating: Int?
+    let revealedStars: Int?
+    let stampScale: CGFloat
+    let bossShake: Int
+    let onTap: (Int) -> Void
+
+    var body: some View {
+        let top = MapLayout.zoneTop(zone.number)
+        let height = MapLayout.zoneHeight(zone.number)
+        ZStack(alignment: .topLeading) {
+            ZoneBand(zone: zone, progress: progress, width: width)
+            // The road from the level before this zone to the one after it, cut at the
+            // zone's edges, so the zones above and below carry on exactly where it stops.
+            MapPath(
+                pavedTo: markerLevel,
+                hop: hop,
+                finished: progress.title != nil,
+                width: width,
+                levels: max(1, zone.levels.lowerBound - 1)...min(LevelMap.levelCount, zone.levels.upperBound + 1),
+                originY: top
+            )
+            .frame(width: width, height: height)
+            .clipped()
+            // The banner sits over the road, like a gate.
+            ZoneBand(zone: zone, progress: progress, width: width, bannerOnly: true)
+            ForEach(Array(zone.levels), id: \.self) { n in
+                let level = LevelMap.level(n)
+                let p = MapLayout.point(n, width: width)
+                LevelNode(
+                    level: level,
+                    progress: progress,
+                    celebrating: celebrating == n,
+                    revealedStars: celebrating == n ? revealedStars : nil,
+                    stampScale: celebrating == n ? stampScale : 1,
+                    bossShake: bossShake,
+                    onTap: { onTap(n) }
+                )
+                .position(x: p.x, y: p.y - top)
+            }
+            // Clouds over a zone not reached yet.
+            if zone.number > 1, !progress.isZoneOpen(zone.number) {
+                LockedFog(width: width, height: height - MapLayout.zoneHeader)
+                    .offset(y: MapLayout.zoneHeader)
+            }
+            // The player's ball, bouncing on the current level.
+            if LevelMap.zoneNumber(ofLevel: markerLevel) == zone.number {
                 PlayerMarker()
-                    .modifier(FollowRoad(level: markerLevel, t: hop, width: width))
+                    .modifier(FollowRoad(level: markerLevel, t: hop, width: width, originY: top))
             }
         }
-        .frame(height: MapLayout.totalHeight)
+        .frame(width: width, height: height, alignment: .topLeading)
     }
 }
 
@@ -537,6 +592,8 @@ private struct FollowRoad: ViewModifier, Animatable {
     let level: Int
     var t: CGFloat
     let width: CGFloat
+    /// The top of the frame the ball is placed in, in map coordinates.
+    var originY: CGFloat = 0
 
     var animatableData: CGFloat {
         get { t }
@@ -548,7 +605,7 @@ private struct FollowRoad: ViewModifier, Animatable {
         let liftFrom: CGFloat = LevelMap.isBoss(level) ? 58 : 48
         let liftTo: CGFloat = LevelMap.isBoss(level + 1) ? 58 : 48
         let lift = liftFrom + (liftTo - liftFrom) * t + 26 * sin(t * .pi)
-        return content.position(x: p.x, y: p.y - lift)
+        return content.position(x: p.x, y: p.y - lift - originY)
     }
 }
 
@@ -825,7 +882,7 @@ private struct ZoneBand: View {
             .padding(.vertical, 9)
             .background {
                 Ribbon()
-                    .fill(open ? look.ground : Color(white: 0.45))
+                    .fill(open ? (look.ribbon ?? look.ground) : Color(white: 0.45))
                     .shadow(color: .black.opacity(0.25), radius: 0, y: 4)
             }
             .zIndex(1)
@@ -897,11 +954,17 @@ private struct MapPath: View {
     /// Every level passed: the last stretch to the trophy is paved too.
     let finished: Bool
     let width: CGFloat
+    /// The levels whose road this draws.
+    var levels: ClosedRange<Int> = 1...LevelMap.levelCount
+    /// Map y drawn at the top of this view.
+    var originY: CGFloat = 0
 
     var body: some View {
         let all = wholeRoad
-        let done = finished ? all : curve(1...max(1, pavedTo))
-        let stretch = pavedTo < LevelMap.levelCount ? curve(pavedTo...(pavedTo + 1)) : Path()
+        let paved = min(pavedTo, levels.upperBound)
+        let done = finished ? all : (paved > levels.lowerBound ? curve(levels.lowerBound...paved) : Path())
+        let stretch = pavedTo < LevelMap.levelCount && levels.contains(pavedTo) && levels.contains(pavedTo + 1)
+            ? curve(pavedTo...(pavedTo + 1)) : Path()
         ZStack {
             // Road edge and surface.
             all.stroke(Color.black.opacity(0.16), style: StrokeStyle(lineWidth: 30, lineCap: .round, lineJoin: .round))
@@ -914,36 +977,42 @@ private struct MapPath: View {
             stretch.trim(from: 0, to: hop)
                 .stroke(Color(red: 1.0, green: 0.78, blue: 0.2), style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
         }
-        .frame(width: width, height: MapLayout.totalHeight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    /// Every level, then on to the trophy.
+    /// This stretch of levels, then on to the trophy when it reaches the last level.
     private var wholeRoad: Path {
-        var path = curve(1...LevelMap.levelCount)
-        path.addPath(lastStretch)
+        var path = curve(levels)
+        if levels.upperBound == LevelMap.levelCount {
+            path.addPath(lastStretch)
+        }
         return path
     }
 
     /// From the last level to the trophy.
     private var lastStretch: Path {
         Path { path in
-            let a = MapLayout.point(LevelMap.levelCount, width: width)
-            let b = MapLayout.finalePoint(width: width)
+            let a = local(MapLayout.point(LevelMap.levelCount, width: width))
+            let b = local(MapLayout.finalePoint(width: width))
             let midY = (a.y + b.y) / 2
             path.move(to: a)
             path.addCurve(to: b, control1: CGPoint(x: a.x, y: midY), control2: CGPoint(x: b.x, y: midY))
         }
     }
 
+    /// A map point in this view's frame.
+    private func local(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x, y: p.y - originY)
+    }
+
     private func curve(_ levels: ClosedRange<Int>) -> Path {
         Path { path in
-            var previous = MapLayout.point(levels.lowerBound, width: width)
+            var previous = local(MapLayout.point(levels.lowerBound, width: width))
             path.move(to: previous)
             guard levels.count > 1 else { return }
             for n in (levels.lowerBound + 1)...levels.upperBound {
-                let p = MapLayout.point(n, width: width)
+                let p = local(MapLayout.point(n, width: width))
                 let midY = (previous.y + p.y) / 2
                 path.addCurve(to: p, control1: CGPoint(x: previous.x, y: midY), control2: CGPoint(x: p.x, y: midY))
                 previous = p

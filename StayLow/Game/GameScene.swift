@@ -1585,7 +1585,9 @@ final class GameScene: SKScene {
         bottomInset = (session?.bottomInset ?? 0) / worldScale
         layoutChrome()
 
-        let startY = playHeight - 110
+        // A quarter of the way up, so the first bars below the ball are on screen from the start
+        // and a first move off the starter bar has somewhere to land.
+        let startY = min(playHeight - 110, playHeight * 0.75)
         courseStartY = startY
         courseScroll = 0
         // Starter bar is already under the ball — no land bonus for it.
@@ -2154,6 +2156,10 @@ final class GameScene: SKScene {
         let pulled = bars[index].rings
         bars[index].rings.removeAll()
         bars[index].sweepable = false
+        // Rings on a bar already counted as skipped (at 50%) now count in full, not 150%.
+        if levelSkippedBars.contains(bars[index].id) {
+            levelRingsSkipped = max(0, levelRingsSkipped - pulled.count)
+        }
 
         for (offset, ring) in pulled.enumerated() {
             awardRingPickup(playHaptic: false)

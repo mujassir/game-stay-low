@@ -164,6 +164,28 @@ enum LevelMap {
 
     // MARK: - Tuning
 
+    /// From this level on, every level has `barScale` times its base bar count.
+    static let barScaleFrom = 6
+    static let barScale = 1.5
+
+    /// Bars to clear on level `n`: the base count, times `barScale` from level `barScaleFrom`.
+    static func goalBars(_ n: Int) -> Int {
+        let base = baseGoal(n)
+        guard n >= barScaleFrom else { return base }
+        return Int((Double(base) * barScale).rounded())
+    }
+
+    /// The bar count before `barScale`: regular levels by `regularGoal`, bosses 1.5x the level
+    /// before, and Boss Rush the original boss plus `extraBars`.
+    static func baseGoal(_ n: Int) -> Int {
+        if n > mainLevelCount {
+            let i = n - mainLevelCount - 1
+            let bars = 0.3 + 0.01 * Double(i)
+            return Int((Double(baseGoal(rematches[i])) * (1 + bars)).rounded())
+        }
+        return isBoss(n) ? Int((Double(regularGoal(n - 1)) * 1.5).rounded()) : regularGoal(n)
+    }
+
     private static func regularGoal(_ n: Int) -> Int {
         if n <= 5 { return 15 + (n - 1) * 5 / 4 }
         if n <= 20 { return 20 + (n - 6) * 15 / 14 }
@@ -182,7 +204,7 @@ enum LevelMap {
             number: n,
             zone: 10,
             boss: rematches.count + i + 1,
-            goalBars: Int((Double(original.goalBars) * (1 + bars)).rounded()),
+            goalBars: goalBars(n),
             startSpeed: original.startSpeed * s,
             speedRamp: original.speedRamp * s,
             maxSpeed: original.maxSpeed * s,
@@ -204,7 +226,6 @@ enum LevelMap {
         if n > mainLevelCount { return makeRematch(n) }
         let zone = zoneNumber(ofLevel: n)
         let bossNumber = isBoss(n) ? (n - 20) / 5 : nil
-        let goal = bossNumber == nil ? regularGoal(n) : Int((Double(regularGoal(n - 1)) * 1.5).rounded())
         // 0 at level 1, 1 at level 100.
         let d = CGFloat(n - 1) / 99
         var start = 70 + CGFloat(n - 1) * 1.4
@@ -227,7 +248,7 @@ enum LevelMap {
             number: n,
             zone: zone,
             boss: bossNumber,
-            goalBars: goal,
+            goalBars: goalBars(n),
             startSpeed: start,
             speedRamp: ramp,
             maxSpeed: cap,
