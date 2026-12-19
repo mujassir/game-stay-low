@@ -359,7 +359,7 @@ struct GameOverlayView: View {
                 Color.clear
                     .onAppear { applyLayout(geo) }
                     .onChange(of: Self.screenSize(geo)) { _, _ in applyLayout(geo) }
-                    .onChange(of: geo.safeAreaInsets.bottom) { _, _ in applyLayout(geo) }
+                    .onChange(of: Self.safeBottom(geo)) { _, _ in applyLayout(geo) }
             }
         }
         .onAppear {
@@ -698,20 +698,31 @@ struct GameOverlayView: View {
     /// The whole screen, safe areas included, as the game canvas sees it.
     private static func screenSize(_ geo: GeometryProxy) -> CGSize {
         let insets = geo.safeAreaInsets
+        // Whole points: on some iPads the parts add up to 1376 on one pass and
+        // 1375.9999999999998 on the next, and each flip would lay the screen out again.
         return CGSize(
-            width: geo.size.width + insets.leading + insets.trailing,
-            height: geo.size.height + insets.top + insets.bottom
+            width: (geo.size.width + insets.leading + insets.trailing).rounded(),
+            height: (geo.size.height + insets.top + insets.bottom).rounded()
         )
+    }
+
+    /// The bottom safe area to half a point, for the same reason.
+    private static func safeBottom(_ geo: GeometryProxy) -> CGFloat {
+        (geo.safeAreaInsets.bottom * 2).rounded() / 2
     }
 
     /// Safe area and iPad scales for the game canvas and the in-run HUD.
     private func applyLayout(_ geo: GeometryProxy) {
         let screen = Self.screenSize(geo)
-        let bottom = geo.safeAreaInsets.bottom
-        session.safeAreaBottom = bottom
-        session.hudScale = GameLayout.hudScale(for: screen)
-        session.menuScale = GameLayout.menuScale(for: screen)
-        session.worldScale = GameLayout.worldScale(for: screen, safeAreaBottom: bottom)
+        let bottom = Self.safeBottom(geo)
+        if session.safeAreaBottom != bottom { session.safeAreaBottom = bottom }
+        // Set only on a real change: every set redraws the screen, which measures again.
+        let hud = GameLayout.hudScale(for: screen)
+        let menu = GameLayout.menuScale(for: screen)
+        let world = GameLayout.worldScale(for: screen, safeAreaBottom: bottom)
+        if session.hudScale != hud { session.hudScale = hud }
+        if session.menuScale != menu { session.menuScale = menu }
+        if session.worldScale != world { session.worldScale = world }
     }
 
     /// The run being played has a thumb strip under the playfield.
@@ -1297,7 +1308,6 @@ struct GameOverlayView: View {
     private var settingsMenuContent: some View {
         VStack(spacing: 22) {
             VStack(spacing: 14) {
-                SettingsAppearanceRow(selection: $settings.appearance)
                 SettingsToggleRow(
                     title: "Music",
                     isOn: $settings.musicEnabled
@@ -2505,36 +2515,6 @@ private struct SettingsChoiceRow<Choice: Hashable>: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
-    }
-}
-
-private struct SettingsAppearanceRow: View {
-    @Environment(\.appTheme) private var theme
-    @Binding var selection: AppearanceMode
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Appearance")
-                .font(.gameLabel(14))
-                .tracking(0.3)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.controlLabel)
-
-            HStack(spacing: 6) {
-                ForEach(AppearanceMode.allCases) { mode in
-                    Button {
-                        guard selection != mode else { return }
-                        selection = mode
-                        Haptics.ui()
-                    } label: {
-                        GameChip(text: mode.title, selected: selection == mode)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 8)
     }
 }
 

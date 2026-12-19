@@ -64,11 +64,16 @@ struct MapProgress: CloudMergeable {
 
     /// The next level to play: the first open one not passed yet, else the last open one.
     var currentLevel: Int {
+        // Zone by zone: inside an open zone each level opens once the one before is passed,
+        // so only the zones' doors need checking. (Level by level with `isUnlocked` checks
+        // every zone before it again for each level, which the map felt.)
         var lastOpen = 1
-        for n in 1...LevelMap.levelCount {
-            guard isUnlocked(n) else { break }
-            if !passed(n) { return n }
-            lastOpen = n
+        for zone in LevelMap.zones {
+            guard isZoneOpen(zone.number) else { break }
+            for n in zone.levels {
+                if !passed(n) { return n }
+                lastOpen = n
+            }
         }
         return lastOpen
     }

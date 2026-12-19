@@ -54,6 +54,7 @@ struct LevelMapView: View {
                 ScrollView(.vertical) {
                     MapCanvas(
                         width: geo.size.width,
+                        viewport: geo.size.height,
                         progress: progress,
                         markerLevel: markerLevel ?? progress.currentLevel,
                         hop: hop,
@@ -411,7 +412,7 @@ private enum MapLayout {
 }
 
 /// Each zone's scene: sky, ground, and the things that live there.
-private struct ZoneLook {
+struct ZoneLook {
     let top: Color
     let bottom: Color
     let ground: Color
@@ -448,7 +449,7 @@ private struct ZoneLook {
 }
 
 /// Rolling hills along the bottom of a zone.
-private struct Hills: Shape {
+struct Hills: Shape {
     var bumps: Double
     var phase: Double
 
@@ -471,6 +472,8 @@ private struct Hills: Shape {
 
 private struct MapCanvas: View {
     let width: CGFloat
+    /// Height of the visible part of the map.
+    let viewport: CGFloat
     let progress: MapProgress
     let markerLevel: Int
     let hop: CGFloat
@@ -482,6 +485,8 @@ private struct MapCanvas: View {
 
     var body: some View {
         let markerZone = LevelMap.zoneNumber(ofLevel: markerLevel)
+        // Worked out once here, not by every level on the map.
+        let current = progress.currentLevel
         ZStack(alignment: .topLeading) {
             // Scroll targets: one row per level, laid out like the path, so scrolling to a
             // level lands on its node. Plain views, so they exist before their zone is drawn.
@@ -497,14 +502,16 @@ private struct MapCanvas: View {
             .frame(width: width)
             .allowsHitTesting(false)
 
-            // The map itself, one zone at a time: only the zones near the screen are drawn,
-            // so scrolling stays smooth with every level on the road.
-            LazyVStack(spacing: 0) {
+            // The map itself, one zone at a time: every zone keeps its full height, so the
+            // scroll range is exact, but only the zones near the screen are drawn, so
+            // scrolling stays smooth with every level on the road.
+            VStack(spacing: 0) {
                 ForEach(LevelMap.zones) { zone in
                     ZoneChunk(
                         zone: zone,
                         width: width,
                         progress: progress,
+                        currentLevel: current,
                         markerLevel: markerLevel,
                         hop: hop,
                         celebrating: celebrating,
@@ -513,14 +520,38 @@ private struct MapCanvas: View {
                         bossShake: bossShake,
                         onTap: onTap
                     )
+                    .modifier(DrawWhenNear(height: MapLayout.zoneHeight(zone.number), viewport: viewport))
                     // The ball can hop over the edge into the next zone; keep it on top.
                     .zIndex(zone.number == markerZone ? 1 : 0)
                 }
                 MapFinale(progress: progress, width: width)
+                    .modifier(DrawWhenNear(height: MapLayout.finaleHeight, viewport: viewport))
             }
             .frame(width: width)
         }
         .frame(width: width, height: MapLayout.totalHeight, alignment: .top)
+    }
+}
+
+/// Holds a part of the map's place at its full height, and draws it only while it is within
+/// a screen of the visible part of the map.
+private struct DrawWhenNear: ViewModifier {
+    let height: CGFloat
+    let viewport: CGFloat
+    @State private var near = false
+
+    func body(content: Content) -> some View {
+        Color.clear
+            .frame(height: height)
+            .overlay(alignment: .top) {
+                if near { content }
+            }
+            .onGeometryChange(for: Bool.self) { proxy in
+                let frame = proxy.frame(in: .scrollView)
+                return frame.maxY > -viewport && frame.minY < viewport * 2
+            } action: { isNear in
+                near = isNear
+            }
     }
 }
 
@@ -530,6 +561,7 @@ private struct ZoneChunk: View {
     let zone: MapZone
     let width: CGFloat
     let progress: MapProgress
+    let currentLevel: Int
     let markerLevel: Int
     let hop: CGFloat
     let celebrating: Int?
@@ -557,12 +589,18 @@ private struct ZoneChunk: View {
             .clipped()
             // The banner sits over the road, like a gate.
             ZoneBand(zone: zone, progress: progress, width: width, bannerOnly: true)
+            // Whether the zone is open is the same for all its levels: worked out once.
+            let open = progress.isZoneOpen(zone.number)
             ForEach(Array(zone.levels), id: \.self) { n in
                 let level = LevelMap.level(n)
                 let p = MapLayout.point(n, width: width)
+                let passed = progress.passed(n)
+                let unlocked = open && (n == zone.levels.lowerBound || progress.passed(n - 1))
                 LevelNode(
                     level: level,
                     progress: progress,
+                    unlocked: unlocked,
+                    isCurrent: n == currentLevel && unlocked && !passed,
                     celebrating: celebrating == n,
                     revealedStars: celebrating == n ? revealedStars : nil,
                     stampScale: celebrating == n ? stampScale : 1,
@@ -791,6 +829,71 @@ private struct LockedFog: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Behind the play screen: the plain playfield, or in a map level a soft version of its
+/// zone's scene, so the level feels like the place on the map. Kept faint, and the scenery
+/// stays along the edges, so bars, rings and pickups read the same as anywhere else.
+struct PlayBackdrop: View {
+    /// The map zone being played; nil in Arcade, Practice and battles.
+    let zone: Int?
+    let isLight: Bool
+
+    var body: some View {
+        let base = Color(PlayfieldTheme.resolve(isLight: isLight).background)
+        GeometryReader { geo in
+            ZStack {
+                base
+                if let zone {
+                    zoneScene(zone, size: geo.size)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.35), value: zone)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func zoneScene(_ zone: Int, size: CGSize) -> some View {
+        let look = ZoneLook.of(zone)
+        // Light theme: the scene over the cream playfield. Dark: a tint over black, so white bars still stand out.
+        let sky = isLight ? 0.5 : 0.34
+        let decor = isLight ? 0.3 : 0.22
+        return ZStack {
+            LinearGradient(colors: [look.top, look.bottom], startPoint: .top, endPoint: .bottom)
+                .opacity(sky)
+            // Scenery down both edges, away from the middle where most of the play is.
+            let count = 8
+            ForEach(0..<count, id: \.self) { i in
+                let item = look.decor[(i + zone) % look.decor.count]
+                let seed = Double(i * 97 + zone * 31)
+                let left = i % 2 == 0
+                let jitter = CGFloat((sin(seed) + 1) / 2)
+                let x = size.width * (left ? 0.05 + 0.06 * jitter : 0.89 + 0.06 * jitter)
+                let y = size.height * (0.16 + 0.66 * (CGFloat(i) + 0.5) / CGFloat(count))
+                let side = 22 + 14 * CGFloat((cos(seed * 1.7) + 1) / 2)
+                Image(systemName: item.symbol)
+                    .font(.system(size: side, weight: .bold))
+                    .foregroundStyle(item.color)
+                    .opacity(decor)
+                    .position(x: x, y: y)
+            }
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ZStack(alignment: .bottom) {
+                    Hills(bumps: 3, phase: Double(zone))
+                        .fill(look.ground.opacity(isLight ? 0.28 : 0.22))
+                        .frame(height: 90)
+                    Hills(bumps: 2, phase: Double(zone) * 2.1)
+                        .fill(look.ground.opacity(isLight ? 0.4 : 0.3))
+                        .frame(height: 62)
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
     }
 }
 
@@ -1028,6 +1131,10 @@ private struct LevelNode: View {
 
     let level: MapLevel
     let progress: MapProgress
+    /// Open to play. Passed in, so each level doesn't work it out from the whole map.
+    let unlocked: Bool
+    /// The next level to play.
+    let isCurrent: Bool
     let celebrating: Bool
     let revealedStars: Int?
     let stampScale: CGFloat
@@ -1039,8 +1146,6 @@ private struct LevelNode: View {
     private var game: GamePalette { theme.game }
     private var stars: Int { revealedStars ?? progress.stars(level.number) }
     private var passed: Bool { progress.passed(level.number) }
-    private var unlocked: Bool { progress.isUnlocked(level.number) }
-    private var isCurrent: Bool { progress.currentLevel == level.number && unlocked && !passed }
 
     var body: some View {
         Button(action: onTap) {

@@ -2,30 +2,6 @@ import Foundation
 import Combine
 import SwiftUI
 
-enum AppearanceMode: String, CaseIterable, Identifiable {
-    case system
-    case light
-    case dark
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-
-    var preferredColorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-}
-
 /// How the ball is steered.
 enum ControlStyle: String, CaseIterable, Identifiable {
     /// Hold the left or right half of the screen (1.1.0 and earlier).
@@ -119,13 +95,6 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    @Published var appearance: AppearanceMode {
-        didSet {
-            UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance)
-            settingsChanged()
-        }
-    }
-
     @Published var controlStyle: ControlStyle {
         didSet {
             UserDefaults.standard.set(controlStyle.rawValue, forKey: Keys.controlStyle)
@@ -178,7 +147,6 @@ final class AppSettings: ObservableObject {
         static let musicVolume = "settings.musicVolume.v1"
         static let pickupVolume = "settings.pickupVolume.v1"
         static let haptics = "settings.hapticsEnabled"
-        static let appearance = "settings.appearance"
         static let tutorialSeen = "onboarding.tutorialSeen.v1"
         static let controlStyle = "settings.controlStyle.v1"
         static let slideArea = "settings.slideArea.v1"
@@ -202,13 +170,6 @@ final class AppSettings: ObservableObject {
             hapticsEnabled = true
         } else {
             hapticsEnabled = defaults.bool(forKey: Keys.haptics)
-        }
-        if let raw = defaults.string(forKey: Keys.appearance),
-           let mode = AppearanceMode(rawValue: raw) {
-            appearance = mode
-        } else {
-            // A new install starts in the light theme.
-            appearance = .light
         }
         hasSeenTutorial = defaults.bool(forKey: Keys.tutorialSeen)
         // Players updating from 1.1.0 stay on Tap sides.
@@ -242,7 +203,8 @@ final class AppSettings: ObservableObject {
             musicVolume: musicVolume,
             pickupVolume: pickupVolume,
             hapticsEnabled: hapticsEnabled,
-            appearance: appearance.rawValue,
+            // The app is always light now; the field stays so older versions read synced settings.
+            appearance: "light",
             controlStyle: controlStyle.rawValue,
             slideArea: slideArea.rawValue,
             buttonsOnRight: buttonsOnRightChoice,
@@ -262,7 +224,6 @@ final class AppSettings: ObservableObject {
         if musicVolume != merged.musicVolume { musicVolume = merged.musicVolume }
         if pickupVolume != merged.pickupVolume { pickupVolume = merged.pickupVolume }
         if hapticsEnabled != merged.hapticsEnabled { hapticsEnabled = merged.hapticsEnabled }
-        if let mode = AppearanceMode(rawValue: merged.appearance), mode != appearance { appearance = mode }
         if let style = ControlStyle(rawValue: merged.controlStyle), style != controlStyle { controlStyle = style }
         if let area = SlideArea(rawValue: merged.slideArea), area != slideArea { slideArea = area }
         if buttonsOnRightChoice != merged.buttonsOnRight { buttonsOnRightChoice = merged.buttonsOnRight }

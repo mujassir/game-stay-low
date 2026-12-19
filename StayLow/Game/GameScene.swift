@@ -310,7 +310,9 @@ final class GameScene: SKScene {
     }
 
     override func didMove(to view: SKView) {
-        backgroundColor = playfield.background
+        // Clear: the playfield colour, or a map zone's scene, is drawn behind the view (PlayBackdrop).
+        backgroundColor = .clear
+        view.allowsTransparency = true
         anchorPoint = .zero
         addChild(worldNode)
 
@@ -414,11 +416,15 @@ final class GameScene: SKScene {
         guard isLightTheme != isLight else { return }
         isLightTheme = isLight
         playfield = PlayfieldTheme.resolve(isLight: isLight)
-        backgroundColor = playfield.background
         dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
         dangerWash.fillColor = playfield.danger.withAlphaComponent(0.08)
         for i in bars.indices {
             applyBarAppearance(&bars[i])
+            if bars[i].isFinish {
+                bars[i].node.enumerateChildNodes(withName: Self.finishInkName) { node, _ in
+                    (node as? SKSpriteNode)?.color = self.playfield.ink
+                }
+            }
         }
         virtualFloorNode.fillColor = Constants.ringGold.withAlphaComponent(0.85)
         virtualFloorNode.strokeColor = Constants.ringGold
@@ -627,7 +633,8 @@ final class GameScene: SKScene {
         bar.phase = CGFloat(rolls.side) * 2 * .pi
         bar.direction = rolls.side < 0.5 ? -1 : 1
         if bar.isFinish {
-            addBarLabel("FINISH", to: bar, size: 13, y: 16)
+            addFinishPlaque(to: bar)
+            addFinishScene(to: bar)
             return
         }
         switch bar.hurdle {
@@ -643,12 +650,115 @@ final class GameScene: SKScene {
         }
     }
 
+    /// Finish line: a glossy gold bar with a white FINISH plate in its middle,
+    /// so the word reads on any zone background.
+    private func addFinishPlaque(to bar: BarData) {
+        let ink = UIColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+
+        // Shine along the top of the bar.
+        let shineSize = CGSize(width: max(1, bar.w - 16), height: 2.5)
+        let shineImage = UIGraphicsImageRenderer(size: shineSize, format: format).image { _ in
+            UIColor.white.withAlphaComponent(0.7).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: shineSize), cornerRadius: 1.25).fill()
+        }
+        let shine = SKSpriteNode(texture: SKTexture(image: shineImage), size: shineSize)
+        shine.position = CGPoint(x: 0, y: Constants.barHeight / 2 - 3.5)
+        shine.zPosition = 1
+        bar.node.addChild(shine)
+
+        // The plate.
+        let plateSize = CGSize(width: 96, height: 26)
+        let line: CGFloat = 2
+        let plateImage = UIGraphicsImageRenderer(size: plateSize, format: format).image { _ in
+            let rect = CGRect(origin: .zero, size: plateSize).insetBy(dx: line / 2, dy: line / 2)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 7)
+            UIColor.white.setFill()
+            path.fill()
+            ink.setStroke()
+            path.lineWidth = line
+            path.stroke()
+            let text = NSAttributedString(string: "FINISH", attributes: [
+                .font: UIFont.gameDisplay(14),
+                .foregroundColor: ink
+            ])
+            let textSize = text.size()
+            text.draw(at: CGPoint(x: (plateSize.width - textSize.width) / 2,
+                                  y: (plateSize.height - textSize.height) / 2))
+        }
+        let plate = SKSpriteNode(texture: SKTexture(image: plateImage), size: plateSize)
+        plate.zPosition = 2
+        bar.node.addChild(plate)
+    }
+
+    /// Past the finish: checkered flags standing on both ends of the bar, and home below it,
+    /// a house between two flags in the empty space where no more bars come.
+    private func addFinishScene(to bar: BarData) {
+        let ink = UIColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+        func symbol(_ name: String, pointSize: CGFloat, colors: [UIColor]) -> SKSpriteNode? {
+            let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .bold)
+            guard let symbol = UIImage(systemName: name, withConfiguration: config)?
+                .withTintColor(colors.first ?? ink, renderingMode: .alwaysOriginal) else { return nil }
+            // Drawn into a bitmap: SpriteKit would otherwise show a symbol in black, whatever its tint.
+            let format = UIGraphicsImageRendererFormat.default()
+            format.opaque = false
+            let image = UIGraphicsImageRenderer(size: symbol.size, format: format).image { _ in
+                symbol.draw(at: .zero)
+            }
+            let node = SKSpriteNode(texture: SKTexture(image: image), size: image.size)
+            node.zPosition = 1
+            return node
+        }
+        // Flags are drawn white and tinted with the theme's ink, so they stay visible in dark mode too.
+        func tintWithInk(_ node: SKSpriteNode) {
+            node.name = Self.finishInkName
+            node.color = playfield.ink
+            node.colorBlendFactor = 1
+        }
+        let half = bar.w / 2
+        // Flags on the bar's ends, leaning out like a finish gate.
+        for side in [-1.0, 1.0] as [CGFloat] {
+            guard let flag = symbol("flag.checkered", pointSize: 22, colors: [.white]) else { continue }
+            tintWithInk(flag)
+            flag.anchorPoint = CGPoint(x: 0.15, y: 0)
+            flag.xScale = side < 0 ? 1 : -1
+            flag.position = CGPoint(x: side * (half - 26), y: Constants.barHeight / 2)
+            bar.node.addChild(flag)
+        }
+        // Home below the line.
+        let homeY: CGFloat = -78
+        // A gold house over a dark copy of itself, so it reads on pale and dark zone backgrounds.
+        if let shadow = symbol("house.fill", pointSize: 46, colors: [ink.withAlphaComponent(0.85)]),
+           let house = symbol("house.fill", pointSize: 42, colors: [Constants.ringGold]) {
+            shadow.position = CGPoint(x: 0, y: homeY - 2)
+            bar.node.addChild(shadow)
+            house.position = CGPoint(x: 0, y: homeY - 1)
+            house.zPosition = 2
+            bar.node.addChild(house)
+        }
+        for side in [-1.0, 1.0] as [CGFloat] {
+            guard let flag = symbol("flag.checkered.2.crossed", pointSize: 28, colors: [.white]) else { continue }
+            tintWithInk(flag)
+            flag.position = CGPoint(x: side * 74, y: homeY - 8)
+            bar.node.addChild(flag)
+        }
+    }
+
+    private static let finishInkName = "finishInk"
+
     private func addBarLabel(_ text: String, to bar: BarData, size fontSize: CGFloat, y: CGFloat) {
         let label = SKLabelNode()
-        label.attributedText = NSAttributedString(string: text, attributes: [
+        var attributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.gameDisplay(fontSize),
             .foregroundColor: bar.isFinish ? Constants.ringGold : SKColor(white: 0.1, alpha: 0.75)
-        ])
+        ]
+        if bar.isFinish {
+            // A dark edge keeps the gold word readable on pale and dark zone backgrounds alike.
+            attributes[.strokeColor] = SKColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+            attributes[.strokeWidth] = -5
+        }
+        label.attributedText = NSAttributedString(string: text, attributes: attributes)
         label.horizontalAlignmentMode = .center
         label.verticalAlignmentMode = .baseline
         label.position = CGPoint(x: 0, y: y)
@@ -656,13 +766,25 @@ final class GameScene: SKScene {
         bar.node.addChild(label)
     }
 
+    /// Outline for coloured bars on map levels: the zone backgrounds are close in tone to many bar colours,
+    /// and a dark edge stands out on every zone, from Frost to Boss Rush.
+    private static let mapBarEdge = SKColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+
     private func applyBarAppearance(_ bar: inout BarData) {
         styleBar(bar.node, shadow: bar.shadow)
-        guard let fill = Self.hurdleColor(bar) else { return }
+        guard let fill = Self.hurdleColor(bar) else {
+            // A coloured bar style (Neon, Wood, Ice, Candy) on a zone background.
+            if mapLevel != nil, runBarStyle != .classic {
+                bar.node.strokeColor = Self.mapBarEdge
+                bar.node.lineWidth = 2.5
+                bar.shadow.fillColor = SKColor.black.withAlphaComponent(0.25)
+            }
+            return
+        }
         bar.node.fillColor = fill
-        bar.node.strokeColor = bar.isFinish ? SKColor(red: 0.72, green: 0.5, blue: 0, alpha: 1) : fill.withAlphaComponent(0.6)
-        bar.node.lineWidth = bar.isFinish ? 2 : 1
-        bar.shadow.fillColor = fill.withAlphaComponent(0.2)
+        bar.node.strokeColor = Self.mapBarEdge
+        bar.node.lineWidth = 2.5
+        bar.shadow.fillColor = SKColor.black.withAlphaComponent(bar.isFinish ? 0.3 : 0.25)
     }
 
     private static func hurdleColor(_ bar: BarData) -> SKColor? {
@@ -670,7 +792,7 @@ final class GameScene: SKScene {
         switch bar.hurdle {
         case nil: return nil
         case .side?: return SKColor(red: 0.55, green: 0.62, blue: 0.82, alpha: 1)
-        case .icy?: return SKColor(red: 0.66, green: 0.9, blue: 1.0, alpha: 1)
+        case .icy?: return SKColor(red: 0.5, green: 0.82, blue: 1.0, alpha: 1)
         case .bouncy?: return SKColor(red: 1.0, green: 0.42, blue: 0.74, alpha: 1)
         case .moving?: return SKColor(red: 1.0, green: 0.6, blue: 0.2, alpha: 1)
         case .crumbling?: return SKColor(red: 0.7, green: 0.5, blue: 0.32, alpha: 1)
@@ -826,48 +948,15 @@ final class GameScene: SKScene {
         publishSession()
     }
 
-    /// Screen split into 4 vertical bands (y grows downward from the top).
-    private enum BallZone {
-        case topRed
-        case upperOrange
-        case lowerGreen
-        case bottomParrot
-    }
-
-    private var ballZone: BallZone {
-        let h = max(1, playHeight)
-        let t = ballY / h
-        if t < 0.25 { return .topRed }
-        if t < 0.50 { return .upperOrange }
-        if t < 0.75 { return .lowerGreen }
-        return .bottomParrot
-    }
-
     private func syncBallNode() {
         let skY = size.height - ballY
         ballNode.position = CGPoint(x: ballX, y: skY)
-        let zoneColor = ballFillColor()
-        ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture(zoneColor) : BallStyle.texture(zoneColor)
+        ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture : BallStyle.texture(ballFillColor())
     }
 
+    /// One orange ball at every height (it used to change colour from red to green by height).
     private func ballFillColor() -> SKColor {
-        switch ballZone {
-        case .topRed:
-            // Top 25%
-            return SKColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
-        case .upperOrange:
-            // 25% → 50%
-            return SKColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
-        case .lowerGreen:
-            // 50% → 75% — dark green
-            return BallStyle.ownStartColor
-        case .bottomParrot:
-            // Bottom 25% — bright parrot / lime green, deeper in light theme so it
-            // stands out from the pale background.
-            return isLightTheme
-                ? SKColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)
-                : SKColor(red: 0.55, green: 1.0, blue: 0.15, alpha: 1)
-        }
+        BallStyle.orange
     }
 
     /// `a` to `b` by a roll in 0..<1.

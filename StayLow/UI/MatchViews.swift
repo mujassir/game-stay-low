@@ -18,7 +18,7 @@ struct PlayerDot: View {
 struct NumberedBall: View {
     let colorIndex: Int
     let number: Int?
-    /// Your own ball: the green it starts each run in, not another player's colour.
+    /// Your own ball: orange, as in play, not another player's colour.
     var isMe = false
     var size: CGFloat = 26
 

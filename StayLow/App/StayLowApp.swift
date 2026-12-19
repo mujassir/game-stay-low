@@ -14,7 +14,7 @@ struct StayLowApp: App {
                 .environmentObject(session)
                 .environmentObject(settings)
                 .environmentObject(leaderboard)
-                .preferredColorScheme(settings.appearance.preferredColorScheme)
+                .preferredColorScheme(.light)
                 .statusBarHidden(true)
                 // Invite links: https://mujassir.com/staylow/join/?code=… or staylow://join?code=…
                 .onOpenURL { url in

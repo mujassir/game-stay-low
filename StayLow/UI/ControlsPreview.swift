@@ -143,7 +143,7 @@ struct ControlsPreview: View {
     }
 
     private func ball(x: CGFloat, y: CGFloat) -> some View {
-        Image(uiImage: BallStyle.image(UIColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)))
+        Image(uiImage: BallStyle.image(BallStyle.orange))
             .resizable()
             .interpolation(.high)
             .frame(width: 22, height: 22)

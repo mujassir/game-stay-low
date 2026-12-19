@@ -240,11 +240,9 @@ private struct WelcomeBonusBadge: View {
 
 // MARK: - Illustrations
 
-/// Ball colours by height, as in the game.
+/// The ball's colour, as in the game: orange at every height.
 private enum BallTint {
-    static let red = UIColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
-    static let orange = UIColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
-    static let green = UIColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)
+    static let orange = BallStyle.orange
 }
 
 /// Mini playfield on a raised key: a 260×190 canvas in the in-game palette, shown larger.
@@ -422,7 +420,7 @@ private struct MoveArt: View {
                     .at(192, 72)
 
                 Bar(color: c.ink, width: 190).at(130, 164)
-                Ball(tint: BallTint.green).at(right ? 178 : 82, 146)
+                Ball(tint: BallTint.orange).at(right ? 178 : 82, 146)
                 Image(systemName: "arrow.left")
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(theme.game.accentInk.opacity(right ? 0 : 1))
@@ -493,7 +491,7 @@ private struct DropArt: View {
                         .offset(y: -30)
                         .opacity(fallen ? 0 : 1)
                     Ball(tint: BallTint.orange).opacity(fallen ? 0 : 1)
-                    Ball(tint: BallTint.green).opacity(fallen ? 1 : 0)
+                    Ball(tint: BallTint.orange).opacity(fallen ? 1 : 0)
                 }
                 .at(162, fallen ? 148 : 76)
 
@@ -524,7 +522,7 @@ private struct RingsArt: View {
                 FallStreaks(color: c.ink.opacity(0.25)).at(130, 70)
                 ScoreTag(text: "3x Combo", color: c.green, size: 16).at(130, 110)
                 Bar(color: c.ink, width: 170).at(130, 168)
-                Ball(tint: BallTint.green).at(130, 150)
+                Ball(tint: BallTint.orange).at(130, 150)
                 ForEach(0..<2, id: \.self) { i in
                     RingStyle.Icon(size: 18).at(72 + CGFloat(i) * 24, 148)
                     RingStyle.Icon(size: 18).at(164 + CGFloat(i) * 24, 148)

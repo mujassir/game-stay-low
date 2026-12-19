@@ -13,7 +13,8 @@ struct GameCanvasView: View {
 
     var body: some View {
         GeometryReader { geo in
-            SpriteView(scene: configuredScene(size: geo.size), options: [.ignoresSiblingOrder])
+            // See-through, so the backdrop behind it (a map zone's scene) shows.
+            SpriteView(scene: configuredScene(size: geo.size), options: [.ignoresSiblingOrder, .allowsTransparency])
                 .frame(width: geo.size.width, height: geo.size.height)
                 .onAppear {
                     scene.applyTheme(isLight: colorScheme == .light)
