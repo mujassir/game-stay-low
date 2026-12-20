@@ -1,54 +1,15 @@
 import Foundation
-import GameKit
 import UIKit
 
 /// Multiplayer over the internet. Codes and invite links go through the Stay Low relay
 /// (#62): the captain opens a room for the code, friends join it, no sign-in needed. The match
 /// itself runs exactly like Play Nearby: the captain hosts, the others talk only to the
 /// captain, with the same messages (see `NearbyMatch`).
-///
-/// Game Center friend invites still work alongside (to go once the relay is live): the one
-/// who sends the invites is the captain; someone who accepts joins that team, already Ready.
 @MainActor
-final class OnlineMatchmaker: NSObject {
+final class OnlineMatchmaker {
     static let shared = OnlineMatchmaker()
 
-    /// Who hosts the match this matchmaker screen is for: nil means this phone.
-    private var expectedHost: GKPlayer?
-    private var isInviter = false
-
     private var match: NearbyMatch { NearbyMatch.shared }
-
-    /// Game Center's invite screen: pick friends (or anyone in Messages) to play with.
-    func inviteFriends() {
-        guard GKLocalPlayer.local.isAuthenticated else {
-            GameCenterManager.shared.authenticate()
-            return
-        }
-        guard match.beginOnlineHosting() else { return }
-        let request = GKMatchRequest()
-        request.minPlayers = 2
-        request.maxPlayers = MatchRules.maxPlayers
-        request.inviteMessage = "Race me in Stay Low!"
-        guard let viewController = GKMatchmakerViewController(matchRequest: request) else {
-            match.onlineCancelled()
-            return
-        }
-        viewController.matchmakingMode = .inviteOnly
-        viewController.matchmakerDelegate = self
-        expectedHost = nil
-        isInviter = true
-        present(viewController)
-    }
-
-    /// Accepted an invite (in a notification or Messages): Game Center connects us.
-    private func accept(_ invite: GKInvite) {
-        guard let viewController = GKMatchmakerViewController(invite: invite) else { return }
-        viewController.matchmakerDelegate = self
-        expectedHost = invite.sender
-        isInviter = false
-        present(viewController)
-    }
 
     // MARK: - Invite by code (WhatsApp, Messages, anything)
 
@@ -184,51 +145,5 @@ final class OnlineMatchmaker: NSObject {
     private func present(_ viewController: UIViewController) {
         guard let host = GameCenterManager.shared.topViewController() else { return }
         host.present(viewController, animated: true)
-    }
-
-    private func finished(_ viewController: GKMatchmakerViewController, found gkMatch: GKMatch?) {
-        viewController.dismiss(animated: true)
-        let wasInviter = isInviter
-        let host = expectedHost
-        isInviter = false
-        expectedHost = nil
-        if let gkMatch {
-            gkMatch.delegate = self
-            match.onlineMatchFound(gkMatch, host: wasInviter ? nil : host)
-        } else if wasInviter {
-            match.onlineCancelled()
-        }
-    }
-}
-
-extension OnlineMatchmaker: GKMatchmakerViewControllerDelegate {
-    nonisolated func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) {
-        Task { @MainActor in self.finished(viewController, found: nil) }
-    }
-
-    nonisolated func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFailWithError error: Error) {
-        Task { @MainActor in self.finished(viewController, found: nil) }
-    }
-
-    nonisolated func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFind match: GKMatch) {
-        Task { @MainActor in self.finished(viewController, found: match) }
-    }
-}
-
-extension OnlineMatchmaker: GKMatchDelegate {
-    nonisolated func match(_ match: GKMatch, didReceive data: Data, fromRemotePlayer player: GKPlayer) {
-        Task { @MainActor in NearbyMatch.shared.onlineReceived(data, from: player, in: match) }
-    }
-
-    nonisolated func match(_ match: GKMatch, player: GKPlayer, didChange state: GKPlayerConnectionState) {
-        Task { @MainActor in
-            NearbyMatch.shared.onlinePlayer(player, connected: state == .connected, in: match)
-        }
-    }
-}
-
-extension OnlineMatchmaker: GKLocalPlayerListener {
-    nonisolated func player(_ player: GKPlayer, didAccept invite: GKInvite) {
-        Task { @MainActor in self.accept(invite) }
     }
 }

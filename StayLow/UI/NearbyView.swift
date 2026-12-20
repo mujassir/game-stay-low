@@ -6,7 +6,6 @@ import UIKit
 /// the team members are Ready.
 struct NearbyView: View {
     @ObservedObject var match: NearbyMatch
-    @ObservedObject private var gameCenter = GameCenterManager.shared
     let onBack: () -> Void
 
     @Environment(\.appTheme) private var theme
@@ -298,15 +297,12 @@ struct NearbyView: View {
         }
     }
 
-    /// Friends anywhere: Game Center invites, an invite link for WhatsApp and the like,
-    /// or a code from a friend.
+    /// Friends anywhere: an invite link for WhatsApp and the like, or a code from a friend.
     private var onlineCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Friends anywhere")
             // Codes and links go through the Stay Low relay: no sign-in needed (#62).
-            Text(gameCenter.isAuthenticated
-                ? "Play over the internet. Share a link on WhatsApp or Messages, or invite Game Center friends."
-                : "Play over the internet. Share a link on WhatsApp or Messages, or enter a friend's code.")
+            Text("Play over the internet. Share a link on WhatsApp or Messages, or enter a friend's code.")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(theme.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -337,19 +333,10 @@ struct NearbyView: View {
             ) {
                 OnlineMatchmaker.shared.shareCode()
             }
-            if match.hostCode == nil {
-                HStack(spacing: 10) {
-                    if gameCenter.isAuthenticated {
-                        onlineButton("Game Center", icon: "person.crop.circle.badge.plus", primary: false) {
-                            OnlineMatchmaker.shared.inviteFriends()
-                        }
-                    }
-                    if !match.isHost {
-                        onlineButton("Enter Code", icon: "keyboard", primary: false) {
-                            typedCode = ""
-                            enteringCode = true
-                        }
-                    }
+            if match.hostCode == nil, !match.isHost {
+                onlineButton("Enter Code", icon: "keyboard", primary: false) {
+                    typedCode = ""
+                    enteringCode = true
                 }
             }
         }

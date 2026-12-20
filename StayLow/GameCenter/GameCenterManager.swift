@@ -265,8 +265,6 @@ final class GameCenterManager: NSObject, ObservableObject {
     private func didSignIn() {
         // Signed in now: the sign-in prompt no longer applies.
         if statusMessage == Self.signInPrompt { statusMessage = nil }
-        // Invites from Game Center friends to play Multiplayer.
-        GKLocalPlayer.local.register(OnlineMatchmaker.shared)
         flushPendingScores()
         Task { await syncFromLeaderboards() }
     }
