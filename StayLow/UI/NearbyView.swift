@@ -210,8 +210,9 @@ struct NearbyView: View {
         case .guestLobby:
             guestLobby
         case let .joining(name):
-            if match.joinCode != nil, match.hostID.isEmpty {
-                waiting("Looking for \(name)…", note: "Your friend's game shows up as soon as Game Center finds it.")
+            if match.joinCode != nil, name.hasPrefix("game ") {
+                // Joined with a code: the captain's name comes with their lobby.
+                waiting("Joining \(name)…", note: nil)
             } else {
                 waiting("Joining \(name)'s game…", note: nil)
             }
@@ -278,19 +279,8 @@ struct NearbyView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.mutedText)
             }
-            if gameCenter.isAuthenticated {
-                onlineButton("Join", icon: "person.2.fill", primary: true) {
-                    match.joinLinkedGame()
-                }
-            } else {
-                Text("Sign in to Game Center to join. You'll join as soon as you're signed in.")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                onlineButton("Sign In and Join", icon: "gamecontroller.fill", primary: true) {
-                    match.joinLinkedGame()
-                }
+            onlineButton("Join", icon: "person.2.fill", primary: true) {
+                match.joinLinkedGame()
             }
             Button("Not now") {
                 Haptics.ui()
@@ -313,53 +303,53 @@ struct NearbyView: View {
     private var onlineCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Friends anywhere")
-            if gameCenter.isAuthenticated {
-                Text("Play over the internet. Share a link on WhatsApp or Messages, or invite Game Center friends.")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let code = match.hostCode {
-                    HStack {
-                        Text("Your code")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(theme.mutedText)
-                        Spacer()
+            // Codes and links go through the Stay Low relay: no sign-in needed (#62).
+            Text(gameCenter.isAuthenticated
+                ? "Play over the internet. Share a link on WhatsApp or Messages, or invite Game Center friends."
+                : "Play over the internet. Share a link on WhatsApp or Messages, or enter a friend's code.")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+            if let code = match.hostCode {
+                HStack {
+                    Text("Your code")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.mutedText)
+                    Spacer()
+                    if match.relayHosting {
                         Text(OnlineMatchmaker.formatted(code))
                             .font(.gameLabel(20))
                             .tracking(1.5)
                             .foregroundStyle(theme.controlLabel)
                             .textSelection(.enabled)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(theme.mutedText)
                     }
-                    .padding(.vertical, 4)
                 }
-                onlineButton(
-                    match.hostCode == nil ? "Share Invite Link" : "Share Again",
-                    icon: "square.and.arrow.up",
-                    primary: true
-                ) {
-                    OnlineMatchmaker.shared.shareCode()
-                }
-                if match.hostCode == nil {
-                    HStack(spacing: 10) {
+                .padding(.vertical, 4)
+            }
+            onlineButton(
+                match.hostCode == nil ? "Share Invite Link" : "Share Again",
+                icon: "square.and.arrow.up",
+                primary: true
+            ) {
+                OnlineMatchmaker.shared.shareCode()
+            }
+            if match.hostCode == nil {
+                HStack(spacing: 10) {
+                    if gameCenter.isAuthenticated {
                         onlineButton("Game Center", icon: "person.crop.circle.badge.plus", primary: false) {
                             OnlineMatchmaker.shared.inviteFriends()
                         }
-                        if !match.isHost {
-                            onlineButton("Enter Code", icon: "keyboard", primary: false) {
-                                typedCode = ""
-                                enteringCode = true
-                            }
+                    }
+                    if !match.isHost {
+                        onlineButton("Enter Code", icon: "keyboard", primary: false) {
+                            typedCode = ""
+                            enteringCode = true
                         }
                     }
-                }
-            } else {
-                Text("Sign in to Game Center to play friends over the internet, by link or invite.")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                onlineButton("Sign In", icon: "gamecontroller.fill", primary: true) {
-                    // Same as Settings: Game Center's own sign-in.
-                    gameCenter.presentDashboard()
                 }
             }
         }

@@ -2,12 +2,13 @@ import Foundation
 import GameKit
 import UIKit
 
-/// Multiplayer with Game Center friends, over the internet. Game Center finds and connects
-/// the players; the match itself runs exactly like Play Nearby: the captain hosts, the others
-/// talk only to the captain, with the same messages (see `NearbyMatch`).
+/// Multiplayer over the internet. Codes and invite links go through the Stay Low relay
+/// (#62): the captain opens a room for the code, friends join it, no sign-in needed. The match
+/// itself runs exactly like Play Nearby: the captain hosts, the others talk only to the
+/// captain, with the same messages (see `NearbyMatch`).
 ///
-/// The one who sends the invites is the captain. Someone who accepts an invite joins that
-/// captain's team, already Ready.
+/// Game Center friend invites still work alongside (to go once the relay is live): the one
+/// who sends the invites is the captain; someone who accepts joins that team, already Ready.
 @MainActor
 final class OnlineMatchmaker: NSObject {
     static let shared = OnlineMatchmaker()
@@ -56,14 +57,8 @@ final class OnlineMatchmaker: NSObject {
     private static let codeLetters = Array("ABCDEFGHJKMNPQRSTUVWXYZ")
     private static let codeDigits = Array("23456789")
     private static let codeLength = 6
-    /// Join with Code before Game Center finished signing in: joins once it has.
-    private var pendingCode: String?
-    private var pendingHostName: String?
-    /// Our own invite link opened before Game Center finished signing in.
-    private var pendingHostCode: String?
-    /// A code-matched guest waits this long for the captain, then searches again
-    /// (two guests can be matched with each other before the captain).
-    private static let captainWait: TimeInterval = 12
+    /// Captain: show the share sheet once the room for the code is open.
+    private var shareWhenOpen = false
 
     static func makeCode() -> String {
         String((0..<3).map { _ in codeLetters.randomElement()! } + (0..<3).map { _ in codeDigits.randomElement()! })
@@ -112,35 +107,40 @@ final class OnlineMatchmaker: NSObject {
         return (code, from.flatMap { $0.isEmpty ? nil : String($0.prefix(24)) })
     }
 
-    /// Game Center matches only players asking with the same group: the code picks it.
-    static func playerGroup(for code: String) -> Int {
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in "staylow:\(code)".utf8 {
-            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
-        }
-        return Int(hash & 0x3fff_ffff) + 1
-    }
-
-    private func codeRequest(_ code: String) -> GKMatchRequest {
-        let request = GKMatchRequest()
-        request.minPlayers = 2
-        request.maxPlayers = MatchRules.maxPlayers
-        request.playerGroup = Self.playerGroup(for: code)
-        return request
-    }
-
-    /// Captain: a new code, the share sheet (WhatsApp and the rest), and Game Center
-    /// waits for whoever enters it.
+    /// Captain: a new code and its room on the relay, then the share sheet (WhatsApp and
+    /// the rest). The room opens in well under a second; the sheet follows.
     func shareCode(from source: UIView? = nil) {
-        guard GKLocalPlayer.local.isAuthenticated else {
-            GameCenterManager.shared.presentDashboard()
+        if let code = match.hostCode, match.relayHosting {
+            presentShareSheet(code)
             return
         }
-        let code = match.hostCode ?? Self.makeCode()
         if match.hostCode == nil {
+            let code = Self.makeCode()
             guard match.beginOnlineHosting(code: code) else { return }
-            searchAsCaptain(code)
+            shareWhenOpen = true
+            match.openRelayRoom(code: code, fresh: true)
+        } else {
+            // Still opening (or reopening) the room.
+            shareWhenOpen = true
         }
+    }
+
+    /// The relay gave us the room for this code.
+    func roomOpened(_ code: String) {
+        guard shareWhenOpen, match.hostCode == code else { return }
+        shareWhenOpen = false
+        presentShareSheet(code)
+    }
+
+    /// Someone else's game holds the code we picked: pick another.
+    func codeTaken(_ code: String) {
+        guard match.hostCode == code else { return }
+        let next = Self.makeCode()
+        match.replaceHostCode(next)
+        match.openRelayRoom(code: next, fresh: true)
+    }
+
+    private func presentShareSheet(_ code: String) {
         let link = Self.inviteLink(code, from: match.displayName)
         let message = "Race me in Stay Low! Tap to join my game: \(link.absoluteString)\n\nOr open Multiplayer, tap Enter Code and type \(Self.formatted(code))"
         let sheet = UIActivityViewController(activityItems: [message], applicationActivities: nil)
@@ -152,41 +152,7 @@ final class OnlineMatchmaker: NSObject {
         present(sheet)
     }
 
-    private func searchAsCaptain(_ code: String) {
-        GKMatchmaker.shared().findMatch(for: codeRequest(code)) { [weak self] found, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                guard let found else {
-                    // Cancelled, or Game Center gave up: keep waiting while the code is up.
-                    if self.match.hostCode == code, self.match.isWaitingForCodePlayers {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.searchAsCaptain(code) }
-                    }
-                    return
-                }
-                guard self.match.hostCode == code else {
-                    found.disconnect()
-                    return
-                }
-                found.delegate = self
-                self.match.onlineMatchFound(found, host: nil)
-                self.addMorePlayers(to: found, code: code)
-            }
-        }
-    }
-
-    /// Captain: room for more, so others with the code can still join.
-    private func addMorePlayers(to found: GKMatch, code: String) {
-        guard match.hostCode == code, match.isWaitingForCodePlayers,
-              found.players.count + 1 < MatchRules.maxPlayers else { return }
-        GKMatchmaker.shared().addPlayers(to: found, matchRequest: codeRequest(code)) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.addMorePlayers(to: found, code: code) }
-            }
-        }
-    }
-
-    /// Join with Code: Game Center finds the captain who shared it.
+    /// Join with Code: straight into the captain's room on the relay.
     func join(code text: String, hostName: String? = nil) {
         let code = Self.cleanCode(text)
         guard Self.isValidCode(code) else { return }
@@ -195,99 +161,24 @@ final class OnlineMatchmaker: NSObject {
             hostAgain(code)
             return
         }
-        guard GKLocalPlayer.local.isAuthenticated else {
-            // Joins as soon as Game Center has signed in.
-            pendingCode = code
-            pendingHostName = hostName
-            GameCenterManager.shared.signInOrWait()
-            return
-        }
-        pendingCode = nil
-        pendingHostName = nil
-        guard match.beginCodeJoin(code, hostName: hostName) else { return }
-        // Our own captain's search (another code) may still be running: one search at a time.
-        stopSearching()
-        searchAsGuest(code)
-    }
-
-    /// The latest guest search: a cancelled older one must not end the new one.
-    private var guestSearch = 0
-
-    /// Game Center can search for a match without end: a guest gives up after this long.
-    private static let guestSearchLimit: TimeInterval = 45
-
-    private func searchAsGuest(_ code: String) {
-        guestSearch += 1
-        let search = guestSearch
-        var answered = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.guestSearchLimit) { [weak self] in
-            guard let self, !answered, search == self.guestSearch, self.match.joinCode == code else { return }
-            self.guestSearch += 1
-            self.stopSearching()
-            self.match.codeJoinFailed(reason: "Game Center didn't find it.")
-        }
-        GKMatchmaker.shared().findMatch(for: codeRequest(code)) { [weak self] found, error in
-            Task { @MainActor in
-                answered = true
-                guard let self else { return }
-                guard self.match.joinCode == code, search == self.guestSearch else {
-                    found?.disconnect()
-                    return
-                }
-                guard let found else {
-                    self.match.codeJoinFailed(reason: error?.localizedDescription)
-                    return
-                }
-                found.delegate = self
-                self.match.onlineCodeMatchFound(found)
-                // Matched with someone who isn't the captain: try again.
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.captainWait) {
-                    guard self.match.joinCode == code, search == self.guestSearch, self.match.isStillFindingCaptain else { return }
-                    self.match.restartCodeJoin()
-                    self.searchAsGuest(code)
-                }
-            }
-        }
+        shareWhenOpen = false
+        _ = match.beginCodeJoin(code, hostName: hostName)
     }
 
     /// Our own invite link (or code) opened: this phone is captain again with that code,
-    /// so friends with the link still find us. Opened before Game Center signed in: once it has.
+    /// so friends with the link still find us.
     func hostAgain(_ code: String) {
-        guard GKLocalPlayer.local.isAuthenticated else {
-            pendingHostCode = code
-            GameCenterManager.shared.signInOrWait()
-            return
-        }
-        pendingHostCode = nil
         guard match.hostCode != code else { return }
         // Captain alone with another code: swap to this one.
         if match.isHost, match.phase == .hostLobby, match.hostCode != nil, match.members.count == 1 {
-            stopSearching()
             match.leave()
         }
         guard match.beginOnlineHosting(code: code) else {
             match.ownLinkBusy()
             return
         }
-        searchAsCaptain(code)
-    }
-
-    /// Game Center signed in: a code from a link waiting for it joins now.
-    func signedIn() {
-        if let code = pendingHostCode {
-            pendingHostCode = nil
-            hostAgain(code)
-            return
-        }
-        guard let code = pendingCode else { return }
-        let name = pendingHostName
-        pendingCode = nil
-        pendingHostName = nil
-        join(code: code, hostName: name)
-    }
-
-    func stopSearching() {
-        GKMatchmaker.shared().cancel()
+        shareWhenOpen = false
+        match.openRelayRoom(code: code, fresh: false)
     }
 
     private func present(_ viewController: UIViewController) {

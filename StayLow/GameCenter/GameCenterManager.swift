@@ -267,7 +267,6 @@ final class GameCenterManager: NSObject, ObservableObject {
         if statusMessage == Self.signInPrompt { statusMessage = nil }
         // Invites from Game Center friends to play Multiplayer.
         GKLocalPlayer.local.register(OnlineMatchmaker.shared)
-        OnlineMatchmaker.shared.signedIn()
         flushPendingScores()
         Task { await syncFromLeaderboards() }
     }

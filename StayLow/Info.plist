@@ -15,6 +15,14 @@
 	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
+	<key>StayLowRelayURL</key>
+	<string>$(RELAY_URL)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- A local relay (`wrangler dev`) during development; the real relay is HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_staylow._tcp</string>

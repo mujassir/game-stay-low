@@ -1,0 +1,15 @@
+import type { PlayerKey } from "./playerKey";
+import type { Room } from "./room";
+
+export interface Env {
+  ROOMS: DurableObjectNamespace<Room>;
+  PLAYER_KEYS: DurableObjectNamespace<PlayerKey>;
+  /** Signs challenges and player tokens. A secret: `wrangler secret put TOKEN_SECRET`. */
+  TOKEN_SECRET: string;
+  /** Team ID + "." + bundle ID, as App Attest hashes it. */
+  APP_ID: string;
+  /** Which App Attest environments to accept: "production" or "production,development". */
+  ATTEST_ENVIRONMENTS: string;
+  /** "true" on staging and local dev only: simulators get a token without App Attest. */
+  ALLOW_DEV_PLAYERS: string;
+}

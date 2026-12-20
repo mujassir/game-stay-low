@@ -20,11 +20,20 @@ final class InviteCodeTests: XCTestCase {
         XCTAssertFalse(OnlineMatchmaker.isValidCode("UYU23"))
     }
 
-    func testTheSameCodeAlwaysPicksTheSameGroup() {
-        let group = OnlineMatchmaker.playerGroup(for: "UYU234")
-        XCTAssertEqual(group, OnlineMatchmaker.playerGroup(for: "UYU234"))
-        XCTAssertNotEqual(group, OnlineMatchmaker.playerGroup(for: "UYU235"))
-        XCTAssertGreaterThan(group, 0)
+    /// The relay (Server/relay, ROOM_CODE) accepts exactly these codes.
+    func testCodesMatchTheRelaysRoomCodes() throws {
+        let relayPattern = try NSRegularExpression(pattern: "^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$")
+        for _ in 0..<200 {
+            let code = OnlineMatchmaker.makeCode()
+            XCTAssertEqual(relayPattern.numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code)), 1, code)
+        }
+    }
+
+    func testRoomURLsUseWebSocketsAndTheRole() {
+        let url = RelayConfig.roomURL(code: "UYU234", role: .guest)
+        XCTAssertTrue(url.scheme == "wss" || url.scheme == "ws", url.absoluteString)
+        XCTAssertTrue(url.path.hasSuffix("/v1/rooms/UYU234"), url.absoluteString)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "role", value: "guest")])
     }
 
     func testInviteLinksCarryTheCodeAndTheCaptain() throws {

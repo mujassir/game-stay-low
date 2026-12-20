@@ -390,7 +390,8 @@ enum NetMsg: Codable, Equatable {
     case ping(Double)
     case pong(Double)
 
-    static let protocolVersion = 10
+    /// 11: internet play over the relay (#62) instead of Game Center code matches.
+    static let protocolVersion = 11
 
     func encodedLine() throws -> Data {
         var data = try JSONEncoder().encode(self)

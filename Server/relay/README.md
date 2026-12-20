@@ -1,0 +1,71 @@
+# Stay Low relay (#62)
+
+A Cloudflare Worker for online multiplayer. It gives each phone an anonymous player ID, with App Attest and no sign-in screen. It also runs one room per invite code, where a Durable Object passes Stay Low's `NetMsg` lines between the captain and up to three guests. The match logic stays in the app (`NearbyMatch`), exactly as with Play Nearby.
+
+| | |
+|---|---|
+| Production | `https://relay.mujassir.com` (Release builds) |
+| Staging | `https://relay-staging.mujassir.com` (Debug builds; simulators may use the dev sign-in) |
+| Local | `npm run dev`, then launch the app with `-relayURL http://127.0.0.1:8787` |
+
+## Develop
+
+```bash
+cd Server/relay
+npm install --legacy-peer-deps
+npm test          # vitest in the Workers runtime: App Attest, tokens, rooms over real WebSockets
+npm run typecheck
+npm run dev       # local relay; TOKEN_SECRET comes from .dev.vars (not committed)
+```
+
+## Deploy
+
+Both environments need a token secret, set once:
+
+```bash
+npx wrangler secret put TOKEN_SECRET --env staging
+npx wrangler secret put TOKEN_SECRET --env production
+```
+
+Then deploy:
+
+```bash
+npm run deploy:staging
+npm run deploy:production
+```
+
+`routes` in `wrangler.jsonc` add the `relay(-staging).mujassir.com` custom domains, with DNS on Cloudflare. Changing `TOKEN_SECRET` signs every player out once; their next connection signs in again without them noticing.
+
+## HTTP API
+
+| Call | Body | Answer |
+|---|---|---|
+| `GET /v1/challenge` | | `{challenge}`, good for 5 minutes, signed and not stored |
+| `POST /v1/player` | `{keyId, attestation, challenge}` (base64) | `{playerId, token, expiresAt}`: registers a new App Attest key |
+| `POST /v1/token` | `{keyId, assertion, challenge}` (base64) | A new token for a registered key; the assertion counter must go up |
+| `POST /v1/player/dev` | `{deviceId}` | A token without App Attest. Only where `ALLOW_DEV_PLAYERS` is `"true"` (local and staging) |
+| `GET /v1/rooms/<CODE>?role=host\|guest` | WebSocket upgrade, `Authorization: Bearer <token>` (or `?token=`) | The room socket |
+
+Codes match `^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$`, as `OnlineMatchmaker.makeCode()` makes them. Tokens last 30 days. The app attests over SHA-256 of the challenge's UTF-8 bytes. The server checks the attestation as Apple's "Validating apps that connect to your server" describes: chain to Apple's App Attestation root, nonce, key ID, app ID `KMW97A6XG2.com.mujassir.staylow`, counter 0, environment and credential ID.
+
+## Room wire protocol
+
+Text frames, one `NetMsg` JSON line per frame, without the newline.
+
+| From | Frame | What happens |
+|---|---|---|
+| guest | `<line>` | The captain gets `<peer> <line>` |
+| captain | `<peer> <line>` | That guest gets `<line>` |
+| captain | `* <line>` | Every guest gets `<line>` |
+| relay → captain | `!{"t":"hosting","code":"UYU234"}` | The room is yours |
+| relay → captain | `!{"t":"join","peer":"g1a2B"}` / `!{"t":"left","peer":…}` | A guest came or went |
+| relay → guest | `!{"t":"welcome","peer":"g1a2B"}` | You're in; say hello |
+| relay → guest | `!{"t":"hostLeft"}` then close 4001 | The captain left; the room is gone |
+| relay → anyone | `!{"t":"error","error":"notFound"\|"full"\|"taken"}` then close 4004 / 4029 / 4009 | No captain, already 3 guests, or another player's code |
+| captain | `!{"t":"close"}` | Closes the room for everyone |
+
+Frames over 8 KB close the socket (4013). A captain reconnecting with the same player ID replaces their old socket (4002), and the old guests are let go. A room stores nothing; it disappears when its last socket closes.
+
+## Costs
+
+See issue #62. A live match never hibernates (ball updates every 67 ms), so time used is most of the bill. The ways the issue lists to keep it down apply here: close rooms when a match ends, keep lobbies short, and set a billing alert.
