@@ -22,6 +22,8 @@
   "env": {
     "staging": {
       "name": "staylow-relay-staging",
+      // Only the custom domain: no workers.dev address.
+      "workers_dev": false,
       "routes": [{ "pattern": "relay-staging.mujassir.com", "custom_domain": true }],
       "durable_objects": {
         "bindings": [
@@ -37,6 +39,7 @@
     },
     "production": {
       "name": "staylow-relay",
+      "workers_dev": false,
       "routes": [{ "pattern": "relay.mujassir.com", "custom_domain": true }],
       "durable_objects": {
         "bindings": [
