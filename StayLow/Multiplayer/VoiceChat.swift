@@ -72,10 +72,11 @@ final class VoiceChat: NSObject, ObservableObject {
     // MARK: - Turning it on and off
 
     /// Join the voice chat of relay room `code` as game player `member`.
-    func start(code: String, member: String) {
+    func start(code: String, member: String, muted: Bool = false) {
         guard !isActive else { return }
         self.code = code
         self.member = member
+        isMuted = muted
         state = .connecting
         Task { await connect() }
     }

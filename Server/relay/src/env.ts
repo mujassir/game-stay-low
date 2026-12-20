@@ -1,9 +1,12 @@
+import type { Matchmaker } from "./matchmaker";
 import type { PlayerKey } from "./playerKey";
 import type { Room } from "./room";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
   PLAYER_KEYS: DurableObjectNamespace<PlayerKey>;
+  /** Quick Match queues (#64), one per mode and protocol version. */
+  MATCHMAKER: DurableObjectNamespace<Matchmaker>;
   /** Signs challenges and player tokens. A secret: `wrangler secret put TOKEN_SECRET`. */
   TOKEN_SECRET: string;
   /** Team ID + "." + bundle ID, as App Attest hashes it. */

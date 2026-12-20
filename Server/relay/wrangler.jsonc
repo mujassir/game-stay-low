@@ -8,10 +8,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
-      { "name": "PLAYER_KEYS", "class_name": "PlayerKey" }
+      { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "PlayerKey"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room", "PlayerKey"] },
+    { "tag": "v2", "new_sqlite_classes": ["Matchmaker"] }
+  ],
   // Local dev (`wrangler dev`): simulators may sign in without App Attest.
   // TOKEN_SECRET comes from .dev.vars locally and `wrangler secret put` when deployed.
   "vars": {
@@ -28,7 +32,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },
-          { "name": "PLAYER_KEYS", "class_name": "PlayerKey" }
+          { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
         ]
       },
       "vars": {
@@ -45,7 +50,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },
-          { "name": "PLAYER_KEYS", "class_name": "PlayerKey" }
+          { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
         ]
       },
       "vars": {

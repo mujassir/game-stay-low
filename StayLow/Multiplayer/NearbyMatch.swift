@@ -130,6 +130,7 @@ final class NearbyMatch: ObservableObject {
             if members != oldValue {
                 refreshAdvertisement()
                 startVoiceIfTeamed()
+                startQuickMatchIfFull()
             }
         }
     }
@@ -139,7 +140,9 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var opponents: [Opponent] = []
     @Published private(set) var myResult: MatchRunResult?
     /// Team members who tapped Ready (the captain doesn't need to).
-    @Published private(set) var readyIDs: Set<String> = []
+    @Published private(set) var readyIDs: Set<String> = [] {
+        didSet { if readyIDs != oldValue { startQuickMatchIfFull() } }
+    }
     /// Tag Team: this phone's player is down, waiting for the partner.
     @Published private(set) var myRescue: Rescue?
     /// Tag Team: the run so far when this player went down.
@@ -1427,7 +1430,65 @@ final class NearbyMatch: ObservableObject {
     private func startVoiceIfTeamed() {
         guard let room = voiceRoom, members.count > 1, voiceStartedIn != room else { return }
         voiceStartedIn = room
-        VoiceChat.shared.start(code: room, member: myID)
+        // Strangers (Quick Match) start muted: they can listen, and unmute to talk.
+        VoiceChat.shared.start(code: room, member: myID, muted: quickMatchSize != nil)
+    }
+
+    // MARK: - Quick Match (#64)
+
+    /// Grouped by Quick Match: how many the matchmaker put together. Nil otherwise.
+    @Published private(set) var quickMatchSize: Int?
+    private var quickJoinTries = 0
+    private var quickStart: Task<Void, Never>?
+    /// The captain starts without the missing once this long has passed.
+    private static let quickFillWait: TimeInterval = 10
+    /// The short countdown before a full Quick Match starts by itself.
+    private static let quickStartDelay: TimeInterval = 2
+
+    /// The matchmaker grouped us: the captain opens the room, the others join it.
+    func beginQuickMatch(code: String, isCaptain: Bool, mode: MatchMode, size: Int) {
+        if isCaptain {
+            guard beginOnlineHosting(code: code) else { return }
+            self.mode = mode
+            quickMatchSize = size
+            openRelayRoom(code: code, fresh: false)
+            // Someone who never shows up doesn't hold the rest back for long.
+            quickStart?.cancel()
+            quickStart = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.quickFillWait))
+                guard !Task.isCancelled, let self, self.quickMatchSize != nil, self.canStart else { return }
+                self.startNow()
+            }
+        } else {
+            guard beginCodeJoin(code, hostName: "a Quick Match") else { return }
+            quickMatchSize = size
+            quickJoinTries = 0
+        }
+    }
+
+    /// Captain: everyone grouped is in and Ready (they are on arrival): start shortly.
+    private func startQuickMatchIfFull() {
+        guard let size = quickMatchSize, isHost, phase == .hostLobby, members.count >= size, canStart else { return }
+        quickStart?.cancel()
+        quickStart = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.quickStartDelay))
+            guard !Task.isCancelled, let self, self.quickMatchSize != nil, self.canStart else { return }
+            self.startNow()
+        }
+    }
+
+    /// Guest: the captain may not have opened the room yet. Ask again for a few seconds.
+    private func retryQuickJoin(_ code: String) -> Bool {
+        guard quickMatchSize != nil, !isHost, phase.isJoining, quickJoinTries < 16 else { return false }
+        quickJoinTries += 1
+        relay?.close()
+        relay = nil
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.quickMatchSize != nil, self.phase.isJoining, self.joinCode == code else { return }
+            self.openRelay(code: code, role: .guest)
+        }
+        return true
     }
 
     private func openRelay(code: String, role: RelayClient.Role) {
@@ -1506,6 +1567,7 @@ final class NearbyMatch: ObservableObject {
             }
             return
         }
+        if error == "notFound", retryQuickJoin(code) { return }
         let shown = OnlineMatchmaker.formatted(code)
         switch error {
         case "notFound":
@@ -1864,6 +1926,9 @@ final class NearbyMatch: ObservableObject {
 
     /// Out of any game (the last results stay until the next match).
     private func resetGame() {
+        quickMatchSize = nil
+        quickStart?.cancel()
+        quickStart = nil
         isHost = false
         hostID = ""
         members = []

@@ -11,6 +11,8 @@ import { checkChallenge, checkToken, makeChallenge, makeToken } from "./token";
 
 export { Room } from "./room";
 export { PlayerKey } from "./playerKey";
+export { Matchmaker } from "./matchmaker";
+import { QUICK_MODES } from "./matchmaker";
 
 /** Room codes as the app makes them: 3 letters then 3 digits, no look-alikes. */
 export const ROOM_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$/;
@@ -32,6 +34,7 @@ export default {
       if (path === "/v1/player/dev" && request.method === "POST") return await devPlayer(request, env);
       const room = /^\/v1\/rooms\/([A-Za-z0-9]+)$/.exec(path);
       if (room && request.method === "GET") return await openRoom(request, env, room[1].toUpperCase(), url);
+      if (path === "/v1/match" && request.method === "GET") return await quickMatch(request, env, url);
       const voice = /^\/v1\/rooms\/([A-Za-z0-9]+)\/voice\/(publish|subscribe|answer|leave)$/.exec(path);
       if (voice && request.method === "POST") {
         return await handleVoice(request, env, voice[1].toUpperCase(), voice[2] as VoiceAction, sfuFor(env));
@@ -207,6 +210,23 @@ export async function handleVoice(request: Request, env: Env, code: string, acti
       await room.voiceLeave(me.pid);
       return json({});
   }
+}
+
+/**
+ * GET /v1/match?mode=<MatchMode>&v=<protocol>, upgraded to a WebSocket, with the player's
+ * token (#64): wait in that queue until grouped. See matchmaker.ts for the events.
+ */
+async function quickMatch(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected a WebSocket" }, {}, 426);
+  const mode = url.searchParams.get("mode") ?? "";
+  const version = url.searchParams.get("v") ?? "";
+  if (!QUICK_MODES[mode]) return json({ error: "unknown mode" }, {}, 400);
+  if (!/^[0-9]{1,4}$/.test(version)) return json({ error: "bad version" }, {}, 400);
+  const signedIn = await player(request, env, url);
+  if (!signedIn) return json({ error: "sign in again" }, {}, 401);
+  const queue = env.MATCHMAKER.get(env.MATCHMAKER.idFromName(`${mode}:v${version}`));
+  const headers = new Headers({ Upgrade: "websocket", "X-Relay-Player": signedIn.pid, "X-Relay-Mode": mode });
+  return queue.fetch(new Request("https://matchmaker/", { headers }));
 }
 
 /** GET /v1/rooms/<CODE>?role=host|guest, upgraded to a WebSocket, with the player's token. */
