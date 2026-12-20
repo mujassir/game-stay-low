@@ -1410,10 +1410,14 @@ final class NearbyMatch: ObservableObject {
 
     /// The captain's room is open: friends with the code can join.
     @Published private(set) var relayHosting = false
+    /// In a relay room (captain or guest): its code, for voice chat (#63).
+    @Published private(set) var voiceRoom: String?
 
     private func openRelay(code: String, role: RelayClient.Role) {
         relay?.close()
         relayHosting = false
+        voiceRoom = nil
+        VoiceChat.shared.roomClosed()
         let client = RelayClient(code: code, role: role)
         client.onEvent = { [weak self, weak client] event in
             guard let self, let client, client === self.relay else { return }
@@ -1432,6 +1436,7 @@ final class NearbyMatch: ObservableObject {
         switch event {
         case .hosting:
             relayHosting = true
+            voiceRoom = client.code
             OnlineMatchmaker.shared.roomOpened(client.code)
         case let .join(peer):
             guard isHost else { return }
@@ -1446,6 +1451,7 @@ final class NearbyMatch: ObservableObject {
         case let .welcome(peer):
             guard !isHost, let link = links.first(where: { $0.relay === client }) else { return }
             Self.log.notice("Relay: in room as \(peer, privacy: .public)")
+            voiceRoom = client.code
             link.peerID = hostID
             sayHello(on: link)
         case let .line(peer, text):
@@ -1461,6 +1467,8 @@ final class NearbyMatch: ObservableObject {
             if let link = links.first(where: { $0.relay === client }) {
                 linkLost(link)
             }
+        case let .voice(peers):
+            VoiceChat.shared.peersChanged(peers)
         case let .refused(error):
             relayRefused(error, code: client.code)
         case let .closed(reason):
@@ -1495,6 +1503,8 @@ final class NearbyMatch: ObservableObject {
     private func relayClosed(_ client: RelayClient, reason: String?) {
         relay = nil
         relayHosting = false
+        voiceRoom = nil
+        VoiceChat.shared.roomClosed()
         let lost = links.filter { $0.relay === client }
         if isHost {
             for link in lost {
@@ -1818,6 +1828,8 @@ final class NearbyMatch: ObservableObject {
         links = []
         relay?.close()
         relay = nil
+        voiceRoom = nil
+        VoiceChat.shared.roomClosed()
         relayHosting = false
         inviteLink = nil
         pendingInvite = nil

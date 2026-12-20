@@ -6,7 +6,7 @@
 //   guest → relay   "<NetMsg JSON>"                    forwarded to the host as "<peer> <NetMsg JSON>"
 //   host  → relay   "<peer> <NetMsg JSON>"             to one guest, which gets "<NetMsg JSON>"
 //   host  → relay   "* <NetMsg JSON>"                  to every guest
-//   relay → client  "!{...}"                           relay events: hosting, welcome, join, left, hostLeft, error
+//   relay → client  "!{...}"                           relay events: hosting, welcome, join, left, hostLeft, voice, error
 //   client → relay  "!{\"t\":\"close\"}"               host only: close the room now
 
 import { DurableObject } from "cloudflare:workers";
@@ -25,6 +25,17 @@ export const CLOSE = {
   full: 4029,
   tooBig: 4013,
 } as const;
+
+/** Someone talking in the room's voice chat (#63): their SFU session's "mic" track. */
+export interface VoicePeer {
+  /** The player's id in the game (MatchPlayer.id), for the app to show who's talking. */
+  member: string;
+  session: string;
+}
+
+interface VoiceEntry extends VoicePeer {
+  pid: string;
+}
 
 interface Attachment {
   role: "host" | "guest";
@@ -68,6 +79,7 @@ export class Room extends DurableObject<Env> {
       safeClose(old, CLOSE.replaced, "replaced");
     }
     this.closeGuests();
+    this.setVoice([]);
     ws.serializeAttachment({ role: "host", pid } satisfies Attachment);
     event(ws, { t: "hosting", code });
   }
@@ -93,6 +105,8 @@ export class Room extends DurableObject<Env> {
     ws.serializeAttachment({ role: "guest", pid, peer } satisfies Attachment);
     event(ws, { t: "welcome", peer });
     event(host, { t: "join", peer });
+    const voice = this.voice();
+    if (voice.length > 0) event(ws, { t: "voice", peers: voice.map(({ member, session }) => ({ member, session })) });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
@@ -140,13 +154,76 @@ export class Room extends DurableObject<Env> {
   private gone(ws: WebSocket) {
     const me = attachment(ws);
     if (!me || me.replaced) return;
+    if (!this.members(ws).has(me.pid)) this.removeVoice(me.pid);
     if (me.role === "host") {
       // The captain left: the team is over.
       this.closeGuests();
+      this.setVoice([]);
     } else if (me.peer) {
       const host = this.host();
       if (host) event(host, { t: "left", peer: me.peer });
     }
+  }
+
+  // MARK: Voice (#63). The Worker makes the SFU calls; the room says who may.
+
+  /** In the room now: the captain, or a guest who got in. */
+  voiceMember(pid: string): boolean {
+    return this.members().has(pid);
+  }
+
+  /** Published a microphone: everyone learns the new session. False if no longer in the room. */
+  voicePublished(pid: string, member: string, session: string): boolean {
+    if (!this.members().has(pid)) return false;
+    const voice = this.voice().filter((entry) => entry.pid !== pid && entry.member !== member);
+    voice.push({ pid, member, session });
+    this.setVoice(voice);
+    this.announceVoice();
+    return true;
+  }
+
+  /** `session` must be this player's; returns which of `publishers` they may hear. */
+  voiceCheck(pid: string, session: string, publishers: string[]): { ok: boolean; publishers: string[] } {
+    const voice = this.voice();
+    if (!this.members().has(pid) || !voice.some((entry) => entry.pid === pid && entry.session === session)) {
+      return { ok: false, publishers: [] };
+    }
+    const allowed = new Set(voice.filter((entry) => entry.pid !== pid).map((entry) => entry.session));
+    return { ok: true, publishers: [...new Set(publishers)].filter((publisher) => allowed.has(publisher)) };
+  }
+
+  /** Left voice (or the room). */
+  voiceLeave(pid: string): void {
+    this.removeVoice(pid);
+  }
+
+  private voice(): VoiceEntry[] {
+    return (this.ctx.storage.kv.get("voice") as VoiceEntry[] | undefined) ?? [];
+  }
+
+  private setVoice(voice: VoiceEntry[]) {
+    this.ctx.storage.kv.put("voice", voice);
+  }
+
+  private removeVoice(pid: string) {
+    const voice = this.voice();
+    const kept = voice.filter((entry) => entry.pid !== pid);
+    if (kept.length === voice.length) return;
+    this.setVoice(kept);
+    this.announceVoice();
+  }
+
+  private announceVoice() {
+    const peers = this.voice().map(({ member, session }) => ({ member, session }));
+    const host = this.host();
+    for (const ws of host ? [host, ...this.guests()] : []) event(ws, { t: "voice", peers });
+  }
+
+  /** Players with a live socket, `except` one closing now. */
+  private members(except?: WebSocket): Set<string> {
+    const host = this.host();
+    const live = host ? [host, ...this.guests()] : [];
+    return new Set(live.filter((ws) => ws !== except).map((ws) => attachment(ws)!.pid));
   }
 
   private host(): WebSocket | undefined {

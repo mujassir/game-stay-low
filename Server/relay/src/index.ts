@@ -6,6 +6,7 @@ import { AttestError, verifyAttestation, type AttestEnvironment } from "./appAtt
 import { fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
 import { pemToDer } from "./der";
 import type { Env } from "./env";
+import { Sfu, SfuError, type SessionDescription } from "./sfu";
 import { checkChallenge, checkToken, makeChallenge, makeToken } from "./token";
 
 export { Room } from "./room";
@@ -31,9 +32,17 @@ export default {
       if (path === "/v1/player/dev" && request.method === "POST") return await devPlayer(request, env);
       const room = /^\/v1\/rooms\/([A-Za-z0-9]+)$/.exec(path);
       if (room && request.method === "GET") return await openRoom(request, env, room[1].toUpperCase(), url);
+      const voice = /^\/v1\/rooms\/([A-Za-z0-9]+)\/voice\/(publish|subscribe|answer|leave)$/.exec(path);
+      if (voice && request.method === "POST") {
+        return await handleVoice(request, env, voice[1].toUpperCase(), voice[2] as VoiceAction, sfuFor(env));
+      }
       return json({ error: "not found" }, {}, 404);
     } catch (error) {
       if (error instanceof BadRequest) return json({ error: error.message }, {}, 400);
+      if (error instanceof SfuError) {
+        console.error("sfu error", error.message);
+        return json({ error: "voice unavailable" }, {}, error.status === 400 ? 400 : 502);
+      }
       console.error("relay error", error instanceof Error ? error.message : "unknown");
       return json({ error: "server error" }, {}, 500);
     }
@@ -122,6 +131,84 @@ async function devPlayer(request: Request, env: Env): Promise<Response> {
   return json({ playerId: pid, ...(await makeToken(env.TOKEN_SECRET, pid, "dev")) });
 }
 
+/** The signed-in player from `Authorization: Bearer <token>`. */
+async function player(request: Request, env: Env, url?: URL) {
+  const auth = request.headers.get("Authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7) : url?.searchParams.get("token");
+  const player = token ? await checkToken(env.TOKEN_SECRET, token) : null;
+  if (!player || (player.kind === "dev" && env.ALLOW_DEV_PLAYERS !== "true")) return null;
+  return player;
+}
+
+export type VoiceAction = "publish" | "subscribe" | "answer" | "leave";
+
+function sfuFor(env: Env): Sfu | null {
+  return env.REALTIME_APP_ID && env.REALTIME_APP_SECRET ? new Sfu(env.REALTIME_APP_ID, env.REALTIME_APP_SECRET) : null;
+}
+
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MEMBER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_SDP = 24 * 1024;
+
+function description(body: Record<string, unknown>, key: string, type: "offer" | "answer"): SessionDescription {
+  return { type, sdp: string(body, key, MAX_SDP) };
+}
+
+function sessionId(body: Record<string, unknown>, key: string): string {
+  const value = string(body, key, 128);
+  if (!SESSION_ID.test(value)) throw new BadRequest(`bad ${key}`);
+  return value;
+}
+
+/**
+ * POST /v1/rooms/<CODE>/voice/<action>, with the player's token (#63). Only players in the
+ * room may talk or listen, and only to the room's own sessions.
+ *   publish    {offer, mid, member}     → {session, answer}       our mic, a new session
+ *   subscribe  {session, publishers[]}  → {offer?, tracks[{session, mid}]}
+ *   answer     {session, answer}        → {}                      our answer to that offer
+ *   leave      {}                       → {}
+ */
+export async function handleVoice(request: Request, env: Env, code: string, action: VoiceAction, sfu: Sfu | null): Promise<Response> {
+  if (!ROOM_CODE.test(code)) return json({ error: "bad room code" }, {}, 400);
+  const me = await player(request, env);
+  if (!me) return json({ error: "sign in again" }, {}, 401);
+  if (!sfu) return json({ error: "voice is off" }, {}, 503);
+  const room = env.ROOMS.get(env.ROOMS.idFromName(code));
+  const body = action === "leave" ? {} : await readJson(request);
+
+  switch (action) {
+    case "publish": {
+      const member = string(body, "member", 64);
+      if (!MEMBER_ID.test(member)) throw new BadRequest("bad member");
+      const mid = string(body, "mid", 16);
+      if (!(await room.voiceMember(me.pid))) return json({ error: "not in this room" }, {}, 403);
+      const published = await sfu.publish(description(body, "offer", "offer"), mid);
+      if (!(await room.voicePublished(me.pid, member, published.session))) return json({ error: "not in this room" }, {}, 403);
+      return json({ session: published.session, answer: published.answer.sdp });
+    }
+    case "subscribe": {
+      const session = sessionId(body, "session");
+      const asked = Array.isArray(body.publishers) ? body.publishers.filter((p): p is string => typeof p === "string" && SESSION_ID.test(p)) : [];
+      if (asked.length === 0 || asked.length > 8) throw new BadRequest("publishers");
+      const check = await room.voiceCheck(me.pid, session, asked);
+      if (!check.ok) return json({ error: "not your session" }, {}, 403);
+      if (check.publishers.length === 0) return json({ tracks: [] });
+      const result = await sfu.subscribe(session, check.publishers);
+      return json({ offer: result.offer?.sdp, tracks: result.tracks });
+    }
+    case "answer": {
+      const session = sessionId(body, "session");
+      const check = await room.voiceCheck(me.pid, session, []);
+      if (!check.ok) return json({ error: "not your session" }, {}, 403);
+      await sfu.answer(session, description(body, "answer", "answer"));
+      return json({});
+    }
+    case "leave":
+      await room.voiceLeave(me.pid);
+      return json({});
+  }
+}
+
 /** GET /v1/rooms/<CODE>?role=host|guest, upgraded to a WebSocket, with the player's token. */
 async function openRoom(request: Request, env: Env, code: string, url: URL): Promise<Response> {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected a WebSocket" }, {}, 426);
@@ -129,17 +216,14 @@ async function openRoom(request: Request, env: Env, code: string, url: URL): Pro
   const role = url.searchParams.get("role");
   if (role !== "host" && role !== "guest") return json({ error: "role must be host or guest" }, {}, 400);
   // A header from the app; a query parameter for clients that can't set one.
-  const auth = request.headers.get("Authorization");
-  const token = auth?.startsWith("Bearer ") ? auth.slice(7) : url.searchParams.get("token");
-  const player = token ? await checkToken(env.TOKEN_SECRET, token) : null;
-  if (!player) return json({ error: "sign in again" }, {}, 401);
-  if (player.kind === "dev" && env.ALLOW_DEV_PLAYERS !== "true") return json({ error: "sign in again" }, {}, 401);
+  const signedIn = await player(request, env, url);
+  if (!signedIn) return json({ error: "sign in again" }, {}, 401);
 
   // Only what the room needs, set here: nothing from the client passes through.
   const headers = new Headers({
     Upgrade: "websocket",
     "X-Relay-Role": role,
-    "X-Relay-Player": player.pid,
+    "X-Relay-Player": signedIn.pid,
     "X-Relay-Code": code,
   });
   const room = env.ROOMS.get(env.ROOMS.idFromName(code));

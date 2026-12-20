@@ -1,0 +1,381 @@
+import AVFoundation
+import Foundation
+import os
+import WebRTC
+
+/// Someone in a relay room's voice chat: their game id and the SFU session with their mic.
+struct VoicePeer: Codable, Equatable, Hashable {
+    let member: String
+    let session: String
+}
+
+/// Voice chat for an online game (#63), through Cloudflare Realtime: one WebRTC connection
+/// to the SFU sends our microphone and receives everyone else's. The relay makes the SFU
+/// calls and checks that only players in the room talk and listen; the room tells everyone
+/// who is in voice (`peersChanged`). Off until the player turns it on.
+@MainActor
+final class VoiceChat: NSObject, ObservableObject {
+    static let shared = VoiceChat()
+    private static let log = Logger(subsystem: "com.mujassir.staylow", category: "voice")
+
+    enum State: Equatable {
+        case off
+        case connecting
+        case on
+        /// Couldn't start or lost the connection: shown once, then off.
+        case failed(String)
+    }
+
+    @Published private(set) var state: State = .off
+    /// Our microphone muted (still hearing the others).
+    @Published private(set) var isMuted = false
+    /// Game ids of everyone in voice, us included.
+    @Published private(set) var inVoice: Set<String> = []
+    /// Players this phone doesn't want to hear.
+    @Published private(set) var silenced: Set<String> = []
+
+    private var code: String?
+    private var member: String?
+    private var factory: RTCPeerConnectionFactory?
+    private var connection: RTCPeerConnection?
+    private var mic: RTCAudioTrack?
+    private var session: String?
+    /// Everyone in voice, from the room.
+    private var peers: [VoicePeer] = []
+    /// Publisher session → our receiving mid.
+    private var receiving: [String: String] = [:]
+    private var isSyncing = false
+    private var needsSync = false
+    private var gathered: CheckedContinuation<Void, Never>?
+
+    private static let iceServers = ["stun:stun.cloudflare.com:3478"]
+
+    var isActive: Bool { state == .on || state == .connecting }
+
+    // MARK: - Turning it on and off
+
+    /// Join the voice chat of relay room `code` as game player `member`.
+    func start(code: String, member: String) {
+        guard !isActive else { return }
+        self.code = code
+        self.member = member
+        state = .connecting
+        Task { await connect() }
+    }
+
+    /// Leave voice: tells the room, closes the connection.
+    func stop() {
+        guard isActive || connection != nil else {
+            if case .failed = state { state = .off }
+            return
+        }
+        if let code, session != nil {
+            let request = post(code: code, action: "leave", body: [:])
+            Task { _ = try? await request() }
+        }
+        tearDown()
+        state = .off
+    }
+
+    /// The relay room closed or changed: voice ends with it (the room drops us anyway).
+    func roomClosed() {
+        tearDown()
+        if state != .off { state = .off }
+        peers = []
+        inVoice = []
+    }
+
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        mic?.isEnabled = !muted
+    }
+
+    /// Stop (or start again) hearing one player, on this phone only.
+    func setSilenced(_ member: String, _ silenced: Bool) {
+        if silenced { self.silenced.insert(member) } else { self.silenced.remove(member) }
+        applySilenced()
+    }
+
+    // MARK: - From the room
+
+    func peersChanged(_ peers: [VoicePeer]) {
+        self.peers = peers
+        inVoice = Set(peers.map(\.member))
+        guard state == .on else { return }
+        // Gone from voice: drop them from what we hear (their track ends at the SFU).
+        let live = Set(peers.map(\.session))
+        for gone in receiving.keys where !live.contains(gone) {
+            receiving[gone] = nil
+        }
+        Task { await sync() }
+    }
+
+    // MARK: - WebRTC
+
+    private func connect() async {
+        guard await AVAudioApplication.requestRecordPermission() else {
+            fail("Allow the microphone for Stay Low in Settings to use voice chat.")
+            return
+        }
+        guard state == .connecting, let code, let member else { return }
+        configureAudio()
+        RTCInitializeSSL()
+        let factory = RTCPeerConnectionFactory()
+        let config = RTCConfiguration()
+        config.iceServers = [RTCIceServer(urlStrings: Self.iceServers)]
+        config.sdpSemantics = .unifiedPlan
+        config.bundlePolicy = .maxBundle
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+        guard let connection = factory.peerConnection(with: config, constraints: constraints, delegate: self) else {
+            fail("Voice chat couldn't start.")
+            return
+        }
+        let mic = factory.audioTrack(with: factory.audioSource(with: constraints), trackId: "mic")
+        mic.isEnabled = !isMuted
+        let sendOnly = RTCRtpTransceiverInit()
+        sendOnly.direction = .sendOnly
+        guard let transceiver = connection.addTransceiver(with: mic, init: sendOnly) else {
+            fail("Voice chat couldn't start.")
+            return
+        }
+        self.factory = factory
+        self.connection = connection
+        self.mic = mic
+
+        do {
+            let offer = try await connection.makeOffer()
+            try await connection.applyLocal(offer)
+            await waitForCandidates()
+            guard self.connection === connection, let local = connection.localDescription else { return }
+            let reply = try await post(code: code, action: "publish", body: [
+                "offer": local.sdp, "mid": transceiver.mid, "member": member
+            ])()
+            guard self.connection === connection,
+                  let session = reply["session"] as? String, let answer = reply["answer"] as? String
+            else { throw VoiceError.server }
+            try await connection.applyRemote(RTCSessionDescription(type: .answer, sdp: answer))
+            self.session = session
+            state = .on
+            Self.log.notice("Voice: on in \(code, privacy: .public)")
+            await sync()
+        } catch {
+            guard self.connection === connection else { return }
+            Self.log.error("Voice: couldn't start: \(error.localizedDescription, privacy: .public)")
+            fail((error as? VoiceError)?.message ?? "Voice chat couldn't connect.")
+        }
+    }
+
+    /// Hear everyone in voice we don't hear yet. One SDP exchange at a time.
+    private func sync() async {
+        guard !isSyncing else {
+            needsSync = true
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+        repeat {
+            needsSync = false
+            guard state == .on, let code, let session, let connection else { return }
+            let wanted = peers.map(\.session).filter { $0 != session && receiving[$0] == nil }
+            guard !wanted.isEmpty else { return }
+            do {
+                let reply = try await post(code: code, action: "subscribe", body: [
+                    "session": session, "publishers": wanted
+                ])()
+                guard self.connection === connection else { return }
+                for track in reply["tracks"] as? [[String: String]] ?? [] {
+                    if let publisher = track["session"], let mid = track["mid"] {
+                        receiving[publisher] = mid
+                    }
+                }
+                if let offer = reply["offer"] as? String {
+                    try await connection.applyRemote(RTCSessionDescription(type: .offer, sdp: offer))
+                    let answer = try await connection.makeAnswer()
+                    try await connection.applyLocal(answer)
+                    await waitForCandidates()
+                    guard self.connection === connection, let local = connection.localDescription else { return }
+                    _ = try await post(code: code, action: "answer", body: [
+                        "session": session, "answer": local.sdp
+                    ])()
+                }
+                applySilenced()
+            } catch {
+                Self.log.error("Voice: couldn't hear others: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+        } while needsSync
+    }
+
+    private func applySilenced() {
+        guard let connection else { return }
+        let bySession = Dictionary(peers.map { ($0.session, $0.member) }, uniquingKeysWith: { a, _ in a })
+        for (publisher, mid) in receiving {
+            guard let transceiver = connection.transceivers.first(where: { $0.mid == mid }) else { continue }
+            let member = bySession[publisher]
+            transceiver.receiver.track?.isEnabled = member.map { !silenced.contains($0) } ?? true
+        }
+    }
+
+    /// Candidates gathered (or a second and a half gone): the SFU gets them in the SDP.
+    private func waitForCandidates() async {
+        guard connection?.iceGatheringState != .complete else { return }
+        await withCheckedContinuation { continuation in
+            gathered = continuation
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                self.candidatesDone()
+            }
+        }
+    }
+
+    private func candidatesDone() {
+        gathered?.resume()
+        gathered = nil
+    }
+
+    private func fail(_ message: String) {
+        tearDown()
+        state = .failed(message)
+    }
+
+    private func tearDown() {
+        candidatesDone()
+        connection?.close()
+        connection = nil
+        mic = nil
+        factory = nil
+        session = nil
+        receiving = [:]
+        restoreAudio()
+    }
+
+    // MARK: - Audio session
+
+    /// Voice wants the mic and echo cancellation; game sounds keep playing alongside.
+    private func configureAudio() {
+        let config = RTCAudioSessionConfiguration.webRTC()
+        config.category = AVAudioSession.Category.playAndRecord.rawValue
+        config.mode = AVAudioSession.Mode.voiceChat.rawValue
+        config.categoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers]
+        RTCAudioSessionConfiguration.setWebRTC(config)
+        let session = RTCAudioSession.sharedInstance()
+        session.lockForConfiguration()
+        try? session.setConfiguration(config, active: true)
+        session.unlockForConfiguration()
+    }
+
+    /// Back to the game's own setting (SoundManager): ambient, mixed with other audio.
+    private func restoreAudio() {
+        let session = RTCAudioSession.sharedInstance()
+        session.lockForConfiguration()
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+        session.unlockForConfiguration()
+    }
+
+    // MARK: - Relay calls
+
+    enum VoiceError: Error {
+        case server
+        case refused(String)
+
+        var message: String {
+            switch self {
+            case .server: return "Voice chat couldn't connect."
+            case let .refused(reason): return reason
+            }
+        }
+    }
+
+    /// POST /v1/rooms/<code>/voice/<action> with our token; once more with a new token on 401.
+    private func post(code: String, action: String, body: [String: Any]) -> () async throws -> [String: Any] {
+        let url = RelayConfig.baseURL.appending(path: "v1/rooms/\(code)/voice/\(action)")
+        let payload = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8)
+        return {
+            for attempt in 0..<2 {
+                let token = try await PlayerIdentity.shared.token()
+                var request = URLRequest(url: url, timeoutInterval: 15)
+                request.httpMethod = "POST"
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = payload
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                if status == 401, attempt == 0 {
+                    PlayerIdentity.shared.tokenRejected()
+                    continue
+                }
+                if status == 503 { throw VoiceError.refused("Voice chat isn't available yet.") }
+                guard status == 200 else { throw VoiceError.server }
+                return json
+            }
+            throw VoiceError.server
+        }
+    }
+}
+
+extension VoiceChat: RTCPeerConnectionDelegate {
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {
+        guard newState == .complete else { return }
+        Task { @MainActor in self.candidatesDone() }
+    }
+
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCPeerConnectionState) {
+        guard newState == .failed else { return }
+        Task { @MainActor in
+            guard self.connection === peerConnection else { return }
+            Self.log.error("Voice: connection failed")
+            self.fail("Voice chat lost its connection.")
+        }
+    }
+
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    nonisolated func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) {
+        Task { @MainActor in self.applySilenced() }
+    }
+}
+
+/// The completion-handler calls, awaited.
+private extension RTCPeerConnection {
+    static let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+
+    func makeOffer() async throws -> RTCSessionDescription {
+        try await withCheckedThrowingContinuation { continuation in
+            offer(for: Self.constraints) { sdp, error in
+                if let sdp { continuation.resume(returning: sdp) } else { continuation.resume(throwing: error ?? VoiceChat.VoiceError.server) }
+            }
+        }
+    }
+
+    func makeAnswer() async throws -> RTCSessionDescription {
+        try await withCheckedThrowingContinuation { continuation in
+            answer(for: Self.constraints) { sdp, error in
+                if let sdp { continuation.resume(returning: sdp) } else { continuation.resume(throwing: error ?? VoiceChat.VoiceError.server) }
+            }
+        }
+    }
+
+    func applyLocal(_ sdp: RTCSessionDescription) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            setLocalDescription(sdp) { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
+        }
+    }
+
+    func applyRemote(_ sdp: RTCSessionDescription) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            setRemoteDescription(sdp) { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
+        }
+    }
+}

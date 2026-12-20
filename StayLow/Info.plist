@@ -13,6 +13,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Voice chat in online games (#63). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voice chat in online games: your team hears you only while you have voice chat on.</string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
 	<key>StayLowRelayURL</key>

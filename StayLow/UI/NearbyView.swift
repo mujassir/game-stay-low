@@ -756,6 +756,7 @@ struct NearbyView: View {
     private var hostLobby: some View {
         VStack(spacing: 12) {
             membersCard
+            voiceCard
             hint(startHint)
 
             if match.reconnecting {
@@ -855,6 +856,7 @@ struct NearbyView: View {
     private var guestLobby: some View {
         VStack(spacing: 12) {
             membersCard
+            voiceCard
 
             // The captain's pick; only they can change it.
             gameInfoCard(note: "\(match.hostName) picks the game.", showsChevron: false)
@@ -912,6 +914,7 @@ struct NearbyView: View {
                         .foregroundStyle(theme.controlLabel)
                         .lineLimit(1)
                     Spacer()
+                    VoiceMemberButton(memberID: member.id, isMe: member.id == match.myID)
                     if inMatchLobby {
                         matchMemberTrailing(index, member)
                     } else {
@@ -932,12 +935,21 @@ struct NearbyView: View {
         .background { GameCard(outline: game.accent) }
     }
 
+    /// Online teams only: talk over the relay room (#63). Shown once someone else is in.
+    @ViewBuilder
+    private var voiceCard: some View {
+        if let room = match.voiceRoom, match.members.count > 1 || VoiceChat.shared.isActive {
+            VoiceCard(room: room, myID: match.myID)
+        }
+    }
+
     // MARK: - Lobby during and after a match
 
     /// The team page again: the same game card, with Watch for anyone still playing.
     private var matchLobby: some View {
         VStack(spacing: 12) {
             membersCard
+            voiceCard
             hint(matchLobbyHint)
 
             if match.canPickGame {

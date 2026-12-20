@@ -69,3 +69,29 @@ Frames over 8 KB close the socket (4013). A captain reconnecting with the same p
 ## Costs
 
 See issue #62. A live match never hibernates (ball updates every 67 ms), so time used is most of the bill. The ways the issue lists to keep it down apply here: close rooms when a match ends, keep lobbies short, and set a billing alert.
+
+## Voice chat (#63)
+
+Voice goes through a Cloudflare Realtime SFU app. The relay keeps the app secret and makes
+every SFU call; clients (iOS now, Android later: plain HTTPS and WebRTC) do WebRTC with
+`rtc.live.cloudflare.com` and use `stun:stun.cloudflare.com:3478`. One PeerConnection per
+player: it publishes a `mic` track and receives the others'.
+
+All `POST /v1/rooms/<CODE>/voice/<action>` with `Authorization: Bearer <token>`. Only players
+connected to the room may use them, and only with the room's own sessions.
+
+| action | body | reply |
+| --- | --- | --- |
+| `publish` | `{offer, mid, member}` | `{session, answer}` (new session with our mic) |
+| `subscribe` | `{session, publishers: [session…]}` | `{offer?, tracks: [{session, mid}]}` |
+| `answer` | `{session, answer}` | `{}` (our answer to the SFU's offer) |
+| `leave` | `{}` | `{}` |
+
+`member` is the player's game id (`MatchPlayer.id`). The room tells every socket who is in
+voice with `!{"t":"voice","peers":[{"member","session"}]}`, on each change and to a guest
+who just joined. Leaving the room leaves voice. Without `REALTIME_APP_ID` and
+`REALTIME_APP_SECRET` the routes answer 503.
+
+Setup: create an app in the dashboard (Realtime → Serverless SFU), put its App ID in
+`REALTIME_APP_ID` for the environment, and the secret with
+`npx wrangler secret put REALTIME_APP_SECRET --env staging` (or `production`).

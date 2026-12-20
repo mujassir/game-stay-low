@@ -21,6 +21,8 @@ final class RelayClient: NSObject {
         case left(peer: String)
         /// Guest: the captain left, the room is closed.
         case hostLeft
+        /// Everyone: who's in the room's voice chat now (#63).
+        case voice([VoicePeer])
         /// The room said no: "notFound", "full" or "taken".
         case refused(String)
         /// A NetMsg line: from a guest (`peer`) for the captain, or from the captain (nil).
@@ -113,6 +115,7 @@ final class RelayClient: NSObject {
             case "join": event.peer.map { emit(.join(peer: $0)) }
             case "left": event.peer.map { emit(.left(peer: $0)) }
             case "hostLeft": emit(.hostLeft)
+            case "voice": emit(.voice(event.peers ?? []))
             case "error": emit(.refused(event.error ?? "unknown"))
             default: break
             }
@@ -130,6 +133,7 @@ final class RelayClient: NSObject {
         let t: String
         let peer: String?
         let error: String?
+        let peers: [VoicePeer]?
     }
 
     /// A NetMsg line (no newline). The captain names the guest, or "*" for all.

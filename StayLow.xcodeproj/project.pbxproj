@@ -18,6 +18,7 @@
 		1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDD55017B2389BE1FF935BB /* Challenges.swift */; };
 		12ABAF2AD01D16DA5896297B /* NearbyMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0AEE14B7614236E296668F3 /* NearbyMatch.swift */; };
 		1386EBE2C49EE5002E4F0395 /* sfx_death.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 583709D4E2E18E56E6450D95 /* sfx_death.m4a */; };
+		17D2876659AF8DF0890A4F7A /* VoiceChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1785DA201D047977EC2323 /* VoiceChat.swift */; };
 		1DCD1A89A766D6DBF9F43942 /* InviteCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
 		22DC5710095B1D672D8D1FE2 /* GameLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA032D38C6D6E1ADC17390B /* GameLayout.swift */; };
@@ -29,6 +30,7 @@
 		30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C33D81FB5599CCF210BB0BC /* AppTheme.swift */; };
 		32DE309F47767846AC49C6EA /* LevelProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA3EDEC49ECCA7283E48D4D /* LevelProgress.swift */; };
 		34ACB2DAE40D95D4CF49D7D3 /* NetworkName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF712E64C6C6D119A46CAED /* NetworkName.swift */; };
+		38621E3C45351416117F3D8A /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 3235D799CBEC06DA66BC3D5F /* WebRTC */; };
 		3B968A88144A2C7DAB309A2E /* MatchRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3C55102787F84D4B3ABDAB /* MatchRulesTests.swift */; };
 		3C3CF27A0F5E590F756F8404 /* AchievementRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0307585830973758BC6E5507 /* AchievementRulesTests.swift */; };
 		41EC2F2B0AF51CDF1F6E6F9B /* NewPlayerHelpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1261ADBC623618236A7CEB /* NewPlayerHelpTests.swift */; };
@@ -86,6 +88,7 @@
 		D3BEEADC1F0292CA8342A1F2 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8894D2948A0D8651AC59CA9 /* CloudSync.swift */; };
 		D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */; };
 		E14FAA5AA79C888F072480C4 /* Playground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F022AE566F574EB1503DE7B /* Playground.swift */; };
+		E92D1A494901BE0A83AF871A /* VoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA058180E7D6CA85075CAC8 /* VoiceViews.swift */; };
 		EF367DD34428F8C7AE6556CC /* PowerUpDemoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 266BC8E605669CD49EE356FC /* PowerUpDemoView.swift */; };
 		F6F4A073BCBD875D5876270E /* MagnetStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */; };
 		FB1E5D75EA045CF527113589 /* GameCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */; };
@@ -146,6 +149,7 @@
 		7AD4D03952C06E84537D0FED /* DailyGiftView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGiftView.swift; sourceTree = "<group>"; };
 		7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayLowApp.swift; sourceTree = "<group>"; };
 		7C2D497A75450EBE01EFFB90 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7E1785DA201D047977EC2323 /* VoiceChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceChat.swift; sourceTree = "<group>"; };
 		7F022AE566F574EB1503DE7B /* Playground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playground.swift; sourceTree = "<group>"; };
 		7F5705716AF50494FE8D6134 /* DailyStreak.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStreak.swift; sourceTree = "<group>"; };
 		7F8482675D7C31C02CD357A2 /* PlayControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayControls.swift; sourceTree = "<group>"; };
@@ -190,6 +194,7 @@
 		E8DDD3859E83A1491CB7E463 /* WinCelebration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WinCelebration.swift; sourceTree = "<group>"; };
 		EAA2B3CE926A20A58C3ECA66 /* LevelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelMapView.swift; sourceTree = "<group>"; };
 		EB6D44D441C0B59D99E3E1F4 /* LevelMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelMap.swift; sourceTree = "<group>"; };
+		EBA058180E7D6CA85075CAC8 /* VoiceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceViews.swift; sourceTree = "<group>"; };
 		ED3C55102787F84D4B3ABDAB /* MatchRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchRulesTests.swift; sourceTree = "<group>"; };
 		EE7218193BCCAC132E9701CA /* Hearts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hearts.swift; sourceTree = "<group>"; };
 		F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */ = {isa = PBXFileReference; path = sfx_pickup.m4a; sourceTree = "<group>"; };
@@ -197,6 +202,17 @@
 		F47919F1FB349594A49989F7 /* RunStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStatsTests.swift; sourceTree = "<group>"; };
 		FFC9BB33953F0DDC9425F529 /* StayLow.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = StayLow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DFEE8F9ED828668BE339B059 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38621E3C45351416117F3D8A /* WebRTC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		10ED8F7A22813EA5EFB50997 /* Products */ = {
@@ -231,6 +247,7 @@
 				E02BBE5D5F363BE731DAC54D /* RewardFlight.swift */,
 				4B1EF0F664FFE7C43D841084 /* ShopView.swift */,
 				18A4C0AD14E39B21BED4B357 /* TutorialView.swift */,
+				EBA058180E7D6CA85075CAC8 /* VoiceViews.swift */,
 				36F09988E0AEC4ACE0E275B5 /* WhatsNewView.swift */,
 				E8DDD3859E83A1491CB7E463 /* WinCelebration.swift */,
 			);
@@ -246,6 +263,7 @@
 				22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */,
 				B4BB99F49FF70B3C22D0EE0C /* PlayerIdentity.swift */,
 				4C95F73516572FBB6FC29625 /* RelayClient.swift */,
+				7E1785DA201D047977EC2323 /* VoiceChat.swift */,
 			);
 			path = Multiplayer;
 			sourceTree = "<group>";
@@ -384,6 +402,7 @@
 			buildPhases = (
 				D8744B4FBFB780CC2B466143 /* Sources */,
 				BBB5E6B387F5F3C4BBC4D239 /* Resources */,
+				DFEE8F9ED828668BE339B059 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -391,6 +410,7 @@
 			);
 			name = StayLow;
 			packageProductDependencies = (
+				3235D799CBEC06DA66BC3D5F /* WebRTC */,
 			);
 			productName = StayLow;
 			productReference = FFC9BB33953F0DDC9425F529 /* StayLow.app */;
@@ -442,6 +462,9 @@
 			);
 			mainGroup = A34EB90969D68E7598EB6CBF;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F28AE18BB24E9167953429F3 /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 10ED8F7A22813EA5EFB50997 /* Products */;
 			projectDirPath = "";
@@ -558,6 +581,8 @@
 				9552C232627EEA617808E87A /* ThumbDetector.swift in Sources */,
 				2520BBA66FE41DB811F0314D /* TutorialView.swift in Sources */,
 				A34D91613CDC48DFCA850E4B /* UpdateChecker.swift in Sources */,
+				17D2876659AF8DF0890A4F7A /* VoiceChat.swift in Sources */,
+				E92D1A494901BE0A83AF871A /* VoiceViews.swift in Sources */,
 				CCECB639DD439F97CABC85A3 /* WhatsNew.swift in Sources */,
 				893BC8F73603F8259F78B73A /* WhatsNewView.swift in Sources */,
 				8313B484F3A68264E0B63AE5 /* WinCelebration.swift in Sources */,
@@ -845,6 +870,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F28AE18BB24E9167953429F3 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = exactVersion;
+				version = 159.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		3235D799CBEC06DA66BC3D5F /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F28AE18BB24E9167953429F3 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 4E7446F20E5E07B8949EC728 /* Project object */;
 }

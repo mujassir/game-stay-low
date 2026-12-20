@@ -12,4 +12,8 @@ export interface Env {
   ATTEST_ENVIRONMENTS: string;
   /** "true" on staging and local dev only: simulators get a token without App Attest. */
   ALLOW_DEV_PLAYERS: string;
+  /** Realtime SFU app for voice chat (#63). Voice is off while either is missing. */
+  REALTIME_APP_ID?: string;
+  /** A secret: `wrangler secret put REALTIME_APP_SECRET`. */
+  REALTIME_APP_SECRET?: string;
 }
