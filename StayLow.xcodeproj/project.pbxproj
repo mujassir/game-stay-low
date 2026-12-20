@@ -91,7 +91,6 @@
 		E92D1A494901BE0A83AF871A /* VoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA058180E7D6CA85075CAC8 /* VoiceViews.swift */; };
 		EF367DD34428F8C7AE6556CC /* PowerUpDemoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 266BC8E605669CD49EE356FC /* PowerUpDemoView.swift */; };
 		F6F4A073BCBD875D5876270E /* MagnetStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9913FD4E7A52720CF4824A31 /* MagnetStyle.swift */; };
-		FA6A28EA62386D079C6FBEEB /* QuickMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBBB280DC36E08CCA5450D1 /* QuickMatch.swift */; };
 		FB1E5D75EA045CF527113589 /* GameCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8575D61D8325FCE2C0E23358 /* GameCanvasView.swift */; };
 		FB8B259D51C1CC17242FEDE4 /* GameOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A52DA8482D3FDCB3698F7EF7 /* GameOverlayView.swift */; };
 		FCA8EE525437A3069DBC1D29 /* ShopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1EF0F664FFE7C43D841084 /* ShopView.swift */; };
@@ -201,7 +200,6 @@
 		F2AD6825261E83F0A6096AD4 /* sfx_pickup.m4a */ = {isa = PBXFileReference; path = sfx_pickup.m4a; sourceTree = "<group>"; };
 		F403D4FB5A532E171F1C6D7C /* ShopStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopStore.swift; sourceTree = "<group>"; };
 		F47919F1FB349594A49989F7 /* RunStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStatsTests.swift; sourceTree = "<group>"; };
-		FCBBB280DC36E08CCA5450D1 /* QuickMatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickMatch.swift; sourceTree = "<group>"; };
 		FFC9BB33953F0DDC9425F529 /* StayLow.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = StayLow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -264,7 +262,6 @@
 				1EF712E64C6C6D119A46CAED /* NetworkName.swift */,
 				22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */,
 				B4BB99F49FF70B3C22D0EE0C /* PlayerIdentity.swift */,
-				FCBBB280DC36E08CCA5450D1 /* QuickMatch.swift */,
 				4C95F73516572FBB6FC29625 /* RelayClient.swift */,
 				7E1785DA201D047977EC2323 /* VoiceChat.swift */,
 			);
@@ -567,7 +564,6 @@
 				B0934860A48ABCCCE3045906 /* PlayerIdentity.swift in Sources */,
 				E14FAA5AA79C888F072480C4 /* Playground.swift in Sources */,
 				EF367DD34428F8C7AE6556CC /* PowerUpDemoView.swift in Sources */,
-				FA6A28EA62386D079C6FBEEB /* QuickMatch.swift in Sources */,
 				C927E6E87A4C2693EC10BC77 /* RelayClient.swift in Sources */,
 				CCEBD8FA1FF5362B365BEB41 /* ReviewPrompt.swift in Sources */,
 				A64445CA2C79E7AC037D331C /* RewardFlight.swift in Sources */,

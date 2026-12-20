@@ -6,7 +6,6 @@ import UIKit
 /// the team members are Ready.
 struct NearbyView: View {
     @ObservedObject var match: NearbyMatch
-    @ObservedObject private var quick = QuickMatch.shared
     let onBack: () -> Void
 
     @Environment(\.appTheme) private var theme
@@ -259,71 +258,9 @@ struct NearbyView: View {
             }
 
             if match.canInviteOnline {
-                if !match.isInMatch {
-                    quickMatchCard
-                }
                 onlineCard
             }
         }
-    }
-
-    /// Quick Match (#64): strangers online, in the game picked here.
-    private var quickMatchCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            label("Quick Match")
-            switch quick.state {
-            case let .searching(waiting):
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small).tint(theme.mutedText)
-                    Text(waiting > 1 ? "Found \(waiting - 1) so far. Finding more…" : "Finding players…")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.controlLabel)
-                }
-                Text(quick.mode.title)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                onlineButton("Cancel", icon: "xmark", primary: false) {
-                    quick.cancel()
-                }
-            default:
-                Text(quickNote)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Menu {
-                    Picker("Game", selection: $quick.mode) {
-                        ForEach(MatchMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text(quick.mode.title)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(theme.controlLabel)
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(theme.mutedText)
-                    }
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Game: \(quick.mode.title)")
-                onlineButton("Quick Match", icon: "bolt.fill", primary: true) {
-                    quick.dismissFailure()
-                    quick.find()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background { GameCard() }
-    }
-
-    private var quickNote: String {
-        if case let .failed(message) = quick.state { return message }
-        return "Play people online right now. Pick a game and go."
     }
 
     /// Opened from an invite link: join that captain's game, or not.
