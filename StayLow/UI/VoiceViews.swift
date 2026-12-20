@@ -1,90 +1,29 @@
 import SwiftUI
 
-/// Voice chat for an online team (#63): turn it on, mute yourself, or leave it.
-struct VoiceCard: View {
-    let room: String
-    let myID: String
+/// Voice chat in play (#63): one mic toggle, mute and unmute. Voice itself is on by default.
+struct VoiceMicButton: View {
     @ObservedObject private var voice = VoiceChat.shared
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Voice chat")
-                    .font(.gameLabel(13))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.mutedText)
-                Spacer()
-                if voice.state == .connecting {
-                    ProgressView().controlSize(.small)
-                }
+        if voice.isActive {
+            let muted = voice.isMuted
+            Button {
+                Haptics.ui()
+                voice.setMuted(!muted)
+            } label: {
+                Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(muted ? theme.mutedText : theme.game.text)
+                    .frame(width: 40, height: 38)
+                    .opacity(voice.state == .connecting ? 0.5 : 1)
             }
-            Text(note)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(theme.mutedText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                switch voice.state {
-                case .off, .failed:
-                    button(voice.state == .off ? "Join Voice" : "Try Again", icon: "mic.fill", primary: true) {
-                        voice.stop()
-                        voice.start(code: room, member: myID)
-                    }
-                case .connecting:
-                    button("Leave", icon: "phone.down.fill", primary: false) { voice.stop() }
-                case .on:
-                    button(voice.isMuted ? "Unmute" : "Mute", icon: voice.isMuted ? "mic.slash.fill" : "mic.fill", primary: voice.isMuted) {
-                        voice.setMuted(!voice.isMuted)
-                    }
-                    button("Leave", icon: "phone.down.fill", primary: false) { voice.stop() }
-                }
-            }
+            .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 13, depth: 3))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .disabled(voice.micDenied)
+            .accessibilityLabel(voice.micDenied ? "Microphone not allowed" : (muted ? "Unmute" : "Mute"))
         }
-        .padding(16)
-        .background { GameCard(outline: theme.game.accent) }
-    }
-
-    private var note: String {
-        let others = voice.inVoice.subtracting([myID]).count
-        switch voice.state {
-        case let .failed(message):
-            return message
-        case .connecting:
-            return "Connecting…"
-        case .on:
-            if others == 0 { return voice.isMuted ? "You're muted. No one else is in voice yet." : "You're on. No one else is in voice yet." }
-            return voice.isMuted ? "You're muted." : "Your team can hear you."
-        case .off:
-            return others == 0
-                ? "Talk with your team while you play."
-                : "\(others == 1 ? "1 player is" : "\(others) players are") talking. Join to hear them."
-        }
-    }
-
-    private func button(_ title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.ui()
-            action()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 15, weight: .bold))
-                Text(title)
-                    .font(.gameLabel(14))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(primary ? theme.primaryButtonText : theme.controlLabel)
-            .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(GameKeyStyle(
-            fill: primary ? theme.game.accent : theme.game.key,
-            edge: primary ? theme.game.accentEdge : theme.game.keyEdge,
-            radius: 12,
-            depth: 4
-        ))
     }
 }
 

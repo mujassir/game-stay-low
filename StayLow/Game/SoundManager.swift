@@ -119,6 +119,7 @@ final class SoundManager {
     private func startCurrent() {
         prepare()
         fadeOutTask?.cancel()
+        fadingOut = false
 
         applyRate()
         guard let musicPlayer else { return }
@@ -130,7 +131,21 @@ final class SoundManager {
     }
 
     private var musicVolume: Float {
-        Self.fullMusicVolume * Float(AppSettings.shared.musicVolume)
+        Self.fullMusicVolume * Float(AppSettings.shared.musicVolume) * (isDucked ? Self.duckedLevel : 1)
+    }
+
+    /// Music this much quieter while someone talks in voice chat.
+    private static let duckedLevel: Float = 0.2
+    private var isDucked = false
+    /// Music fading to silence: ducking leaves it alone.
+    private var fadingOut = false
+
+    /// Voice chat: someone started or stopped talking.
+    func setDucked(_ ducked: Bool) {
+        guard ducked != isDucked else { return }
+        isDucked = ducked
+        guard let musicPlayer, musicPlayer.isPlaying, !fadingOut else { return }
+        musicPlayer.setVolume(musicVolume, fadeDuration: ducked ? 0.25 : 0.8)
     }
 
     /// Follows the Settings slider while the music plays.
@@ -145,6 +160,7 @@ final class SoundManager {
 
     private func fadeOutMusic(duration: TimeInterval) {
         fadeOutTask?.cancel()
+        fadingOut = true
         musicPlayer?.setVolume(0, fadeDuration: duration)
         fadeOutTask = Task {
             try? await Task.sleep(for: .seconds(duration))

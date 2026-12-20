@@ -641,6 +641,10 @@ struct GameOverlayView: View {
                                 session.requestPause()
                             }
                         }
+                        // Online match with voice: the mic toggle in its place.
+                        if session.matchMode != nil {
+                            VoiceMicButton()
+                        }
 
                         bankHeader
                     }

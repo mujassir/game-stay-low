@@ -126,7 +126,12 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var mode: MatchMode = .survive
     /// Who's in the game, host first, this phone included.
     @Published private(set) var members: [MatchPlayer] = [] {
-        didSet { if members != oldValue { refreshAdvertisement() } }
+        didSet {
+            if members != oldValue {
+                refreshAdvertisement()
+                startVoiceIfTeamed()
+            }
+        }
     }
     /// No word from a phone for a moment.
     @Published private(set) var reconnecting = false
@@ -1411,7 +1416,19 @@ final class NearbyMatch: ObservableObject {
     /// The captain's room is open: friends with the code can join.
     @Published private(set) var relayHosting = false
     /// In a relay room (captain or guest): its code, for voice chat (#63).
-    @Published private(set) var voiceRoom: String?
+    @Published private(set) var voiceRoom: String? {
+        didSet { startVoiceIfTeamed() }
+    }
+    /// Voice already started (or tried) in this room: not again after a failure.
+    private var voiceStartedIn: String?
+
+    /// Voice is on by default online: once someone else is in the room, everyone hears
+    /// everyone straight away. The mic button in play mutes.
+    private func startVoiceIfTeamed() {
+        guard let room = voiceRoom, members.count > 1, voiceStartedIn != room else { return }
+        voiceStartedIn = room
+        VoiceChat.shared.start(code: room, member: myID)
+    }
 
     private func openRelay(code: String, role: RelayClient.Role) {
         relay?.close()

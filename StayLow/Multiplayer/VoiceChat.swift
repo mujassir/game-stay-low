@@ -12,7 +12,8 @@ struct VoicePeer: Codable, Equatable, Hashable {
 /// Voice chat for an online game (#63), through Cloudflare Realtime: one WebRTC connection
 /// to the SFU sends our microphone and receives everyone else's. The relay makes the SFU
 /// calls and checks that only players in the room talk and listen; the room tells everyone
-/// who is in voice (`peersChanged`). Off until the player turns it on.
+/// who is in voice (`peersChanged`). On by default once a team forms online; the mic
+/// button in play mutes. Music ducks while someone talks.
 @MainActor
 final class VoiceChat: NSObject, ObservableObject {
     static let shared = VoiceChat()
@@ -33,6 +34,17 @@ final class VoiceChat: NSObject, ObservableObject {
     @Published private(set) var inVoice: Set<String> = []
     /// Players this phone doesn't want to hear.
     @Published private(set) var silenced: Set<String> = []
+    /// No microphone permission: we only listen.
+    @Published private(set) var micDenied = false
+    /// Someone else is talking now (music ducks).
+    @Published private(set) var someoneTalking = false
+
+    private var levelTimer: Timer?
+    private var lastHeardTalk: TimeInterval = 0
+    /// Speech is well above this (0…1 audio level); room noise below.
+    private static let talkLevel = 0.02
+    /// Keeps the music down between words.
+    private static let talkHold: TimeInterval = 0.9
 
     private var code: String?
     private var member: String?
@@ -86,6 +98,7 @@ final class VoiceChat: NSObject, ObservableObject {
     }
 
     func setMuted(_ muted: Bool) {
+        guard !micDenied else { return }
         isMuted = muted
         mic?.isEnabled = !muted
     }
@@ -113,10 +126,9 @@ final class VoiceChat: NSObject, ObservableObject {
     // MARK: - WebRTC
 
     private func connect() async {
-        guard await AVAudioApplication.requestRecordPermission() else {
-            fail("Allow the microphone for Stay Low in Settings to use voice chat.")
-            return
-        }
+        // Without the mic we still listen: the others are heard straight away.
+        micDenied = !(await AVAudioApplication.requestRecordPermission())
+        if micDenied { isMuted = true }
         guard state == .connecting, let code, let member else { return }
         configureAudio()
         RTCInitializeSSL()
@@ -156,6 +168,7 @@ final class VoiceChat: NSObject, ObservableObject {
             try await connection.applyRemote(RTCSessionDescription(type: .answer, sdp: answer))
             self.session = session
             state = .on
+            startLevelTimer()
             Self.log.notice("Voice: on in \(code, privacy: .public)")
             await sync()
         } catch {
@@ -240,6 +253,12 @@ final class VoiceChat: NSObject, ObservableObject {
 
     private func tearDown() {
         candidatesDone()
+        levelTimer?.invalidate()
+        levelTimer = nil
+        if someoneTalking {
+            someoneTalking = false
+            SoundManager.shared.setDucked(false)
+        }
         connection?.close()
         connection = nil
         mic = nil
@@ -247,6 +266,49 @@ final class VoiceChat: NSObject, ObservableObject {
         session = nil
         receiving = [:]
         restoreAudio()
+    }
+
+    // MARK: - Who's talking
+
+    private func startLevelTimer() {
+        levelTimer?.invalidate()
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.readLevels() }
+        }
+    }
+
+    /// Incoming audio levels from WebRTC's stats: anyone we hear above room noise.
+    private func readLevels() {
+        guard let connection, !receiving.isEmpty else {
+            updateTalking(loud: false)
+            return
+        }
+        let silencedMids = silencedMids()
+        connection.statistics { [weak self] report in
+            var loud = false
+            for stat in report.statistics.values where stat.type == "inbound-rtp" {
+                guard (stat.values["kind"] as? String) == "audio",
+                      let level = (stat.values["audioLevel"] as? NSNumber)?.doubleValue,
+                      !silencedMids.contains(stat.values["mid"] as? String ?? "")
+                else { continue }
+                if level > Self.talkLevel { loud = true }
+            }
+            Task { @MainActor in self?.updateTalking(loud: loud) }
+        }
+    }
+
+    private func silencedMids() -> Set<String> {
+        let silencedSessions = Set(peers.filter { silenced.contains($0.member) }.map(\.session))
+        return Set(receiving.filter { silencedSessions.contains($0.key) }.map(\.value))
+    }
+
+    private func updateTalking(loud: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if loud { lastHeardTalk = now }
+        let talking = now - lastHeardTalk < Self.talkHold
+        guard talking != someoneTalking else { return }
+        someoneTalking = talking
+        SoundManager.shared.setDucked(talking)
     }
 
     // MARK: - Audio session
