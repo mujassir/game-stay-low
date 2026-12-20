@@ -56,6 +56,11 @@ final class VoiceChat: NSObject, ObservableObject {
     private var peers: [VoicePeer] = []
     /// Publisher session → our receiving mid.
     private var receiving: [String: String] = [:]
+    /// Publisher session → times asked without getting their track. A teammate who has
+    /// only just published isn't ready at the SFU yet: we ask again shortly.
+    private var attempts: [String: Int] = [:]
+    private var retry: Task<Void, Never>?
+    private static let maxAttempts = 12
     private var isSyncing = false
     private var needsSync = false
     private var gathered: CheckedContinuation<Void, Never>?
@@ -189,7 +194,9 @@ final class VoiceChat: NSObject, ObservableObject {
         repeat {
             needsSync = false
             guard state == .on, let code, let session, let connection else { return }
-            let wanted = peers.map(\.session).filter { $0 != session && receiving[$0] == nil }
+            let wanted = peers.map(\.session).filter {
+                $0 != session && receiving[$0] == nil && attempts[$0, default: 0] < Self.maxAttempts
+            }
             guard !wanted.isEmpty else { return }
             do {
                 let reply = try await post(code: code, action: "subscribe", body: [
@@ -199,7 +206,14 @@ final class VoiceChat: NSObject, ObservableObject {
                 for track in reply["tracks"] as? [[String: String]] ?? [] {
                     if let publisher = track["session"], let mid = track["mid"] {
                         receiving[publisher] = mid
+                        attempts[publisher] = nil
                     }
+                }
+                let missing = wanted.filter { receiving[$0] == nil }
+                if !missing.isEmpty {
+                    for publisher in missing { attempts[publisher, default: 0] += 1 }
+                    Self.log.notice("Voice: \(missing.count) not ready yet, asking again")
+                    scheduleRetry()
                 }
                 if let offer = reply["offer"] as? String {
                     try await connection.applyRemote(RTCSessionDescription(type: .offer, sdp: offer))
@@ -214,9 +228,24 @@ final class VoiceChat: NSObject, ObservableObject {
                 applySilenced()
             } catch {
                 Self.log.error("Voice: couldn't hear others: \(error.localizedDescription, privacy: .public)")
+                for publisher in wanted { attempts[publisher, default: 0] += 1 }
+                scheduleRetry()
                 return
             }
         } while needsSync
+    }
+
+    /// Again in a moment, a little later each time (0.5 s up to 3 s).
+    private func scheduleRetry() {
+        guard retry == nil else { return }
+        let tries = attempts.values.max() ?? 1
+        let delay = min(3.0, 0.5 * Double(tries))
+        retry = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            self.retry = nil
+            guard !Task.isCancelled else { return }
+            await self.sync()
+        }
     }
 
     private func applySilenced() {
@@ -265,6 +294,9 @@ final class VoiceChat: NSObject, ObservableObject {
         factory = nil
         session = nil
         receiving = [:]
+        attempts = [:]
+        retry?.cancel()
+        retry = nil
         restoreAudio()
     }
 

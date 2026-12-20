@@ -27,7 +27,8 @@ struct VoiceMicButton: View {
     }
 }
 
-/// On a player's row: in voice. Tap another player's to stop hearing them on this phone.
+/// On a player's row in voice. Your own: tap to mute or unmute your mic. Another
+/// player's: tap to stop (or start again) hearing them on this phone.
 struct VoiceMemberButton: View {
     let memberID: String
     let isMe: Bool
@@ -38,10 +39,19 @@ struct VoiceMemberButton: View {
         if voice.inVoice.contains(memberID) {
             let silenced = voice.silenced.contains(memberID)
             if isMe {
-                Image(systemName: voice.isMuted ? "mic.slash.fill" : "mic.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(theme.mutedText)
-                    .accessibilityLabel(voice.isMuted ? "You're muted" : "You're in voice")
+                Button {
+                    Haptics.ui()
+                    voice.setMuted(!voice.isMuted)
+                } label: {
+                    Image(systemName: voice.isMuted ? "mic.slash.fill" : "mic.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(voice.isMuted ? theme.mutedText : theme.game.accentInk)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(voice.micDenied)
+                .accessibilityLabel(voice.micDenied ? "Microphone not allowed" : (voice.isMuted ? "Unmute" : "Mute"))
             } else {
                 Button {
                     Haptics.ui()
