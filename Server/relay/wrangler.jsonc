@@ -34,7 +34,8 @@
       "vars": {
         "APP_ID": "KMW97A6XG2.com.mujassir.staylow",
         "ATTEST_ENVIRONMENTS": "production,development",
-        "ALLOW_DEV_PLAYERS": "true"
+        "ALLOW_DEV_PLAYERS": "true",
+        "REALTIME_APP_ID": "95864c1be5c86cb1262ee3b9459fc421"
       }
     },
     "production": {
