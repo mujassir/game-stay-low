@@ -21,6 +21,32 @@ enum WhatsNew {
     /// Newest first. Each entry lists what changed since the version before it.
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
+        Release(
+            version: "1.5.3",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "globe",
+                    title: "Play Friends Anywhere",
+                    detail: "Send an invite link on WhatsApp or Messages, or enter a friend's code. No Game Center sign-in needed."
+                ),
+                Item(
+                    symbol: "mic.fill",
+                    title: "Voice Chat",
+                    detail: "Talk with your team in online games. It's on as soon as a friend joins: tap the mic to mute yourself."
+                ),
+                Item(
+                    symbol: "speaker.wave.2.fill",
+                    title: "Hear Each Other",
+                    detail: "The music goes quiet while a teammate talks. Tap the speaker next to a player to stop hearing them."
+                ),
+                Item(
+                    symbol: "paintpalette.fill",
+                    title: "A Fresh Look",
+                    detail: "Each zone's scene now shows while you play, with a new gold finish line and easier-to-see bars."
+                )
+            ]
+        ),
         // Lists everything since 1.4.6, the last version players had, so it covers 1.4.7 and 1.5.0 too.
         Release(
             version: "1.5.2",
