@@ -107,7 +107,7 @@ private struct PlayerIDPanel: View {
                         icon(copied ? "checkmark" : "doc.on.doc")
                     }
                     .accessibilityLabel(copied ? "Copied" : "Copy player ID")
-                    ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Multiplayer, then Friends, and search for it.") {
+                    ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Multiplayer, then Friends, tap … and Find Players.") {
                         icon("square.and.arrow.up")
                     }
                     .accessibilityLabel("Share player ID")
@@ -154,12 +154,27 @@ struct FriendsRow: View {
     }
 }
 
-/// Friends (#71): find players by name or ID, answer requests, and look after the list.
+/// Friends (#71): the player's ID, friends and recent players. The menu at the top right
+/// opens the rest: finding players, requests and blocked players.
 struct FriendsView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
     let onBack: () -> Void
 
+    private enum Page {
+        case friends, find, requests, blocked
+
+        var title: String {
+            switch self {
+            case .friends: return "Friends"
+            case .find: return "Find Players"
+            case .requests: return "Requests"
+            case .blocked: return "Blocked"
+            }
+        }
+    }
+
+    @State private var page: Page = .friends
     @State private var query = ""
     @State private var found: [PlayerProfile.Found]?
     @State private var searchProblem: String?
@@ -187,7 +202,16 @@ struct FriendsView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            GameTitle(text: "Friends")
+            GameTitle(text: page.title)
+                .padding(.horizontal, 52)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) {
+                    if page == .friends, !profile.isDeleted { pageMenu }
+                }
+                .overlay(alignment: .topLeading) {
+                    // At the top: the keyboard covers the bottom while searching.
+                    if page != .friends { pageBack }
+                }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -196,15 +220,7 @@ struct FriendsView: View {
                             Task { await profile.createAgain() }
                         }
                     } else {
-                        PlayerIDPanel()
-                            .padding(12)
-                            .background { SectionCard(color: theme.game.gem) }
-                        searchCard
-                        requests
-                        friendsList
-                        recentList
-                        sentList
-                        blockedList
+                        sections
                     }
                     FriendsProblem()
                 }
@@ -216,14 +232,16 @@ struct FriendsView: View {
             .refreshable { await profile.loadAll() }
             .frame(maxHeight: .infinity, alignment: .top)
 
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                searchFocused = false
-                onBack()
+            if page == .friends {
+                MenuButton(title: "Back") {
+                    Haptics.ui()
+                    onBack()
+                }
             }
         }
         .padding(.vertical, 16)
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .animation(.easeInOut(duration: 0.2), value: page)
         .animation(.easeInOut(duration: 0.2), value: profile.people)
         .animation(.easeInOut(duration: 0.2), value: found)
         .animation(.easeInOut(duration: 0.2), value: profile.recent)
@@ -279,6 +297,92 @@ struct FriendsView: View {
         }
     }
 
+    @ViewBuilder
+    private var sections: some View {
+        switch page {
+        case .friends:
+            PlayerIDPanel()
+                .padding(12)
+                .background { SectionCard(color: theme.game.gem) }
+            friendsList
+            recentList
+        case .find:
+            searchCard
+        case .requests:
+            requests
+            sentList
+            if profile.friendsLoaded, profile.received.isEmpty, profile.sent.isEmpty {
+                emptyNote("No friend requests right now.")
+            }
+        case .blocked:
+            blockedList
+            if profile.friendsLoaded, profile.blocked.isEmpty {
+                emptyNote("You haven't blocked anyone. To block a player, tap … next to their name.")
+            }
+        }
+    }
+
+    private var pageBack: some View {
+        Button {
+            Haptics.ui()
+            searchFocused = false
+            page = .friends
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(theme.controlLabel)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
+        .accessibilityLabel("Back to Friends")
+    }
+
+    /// "…" at the top right, with a red count while requests wait.
+    private var pageMenu: some View {
+        let waiting = profile.received.count
+        return Menu {
+            Button("Find Players", systemImage: "magnifyingglass") { open(.find) }
+            Button(waiting > 0 ? "Friend Requests (\(waiting))" : "Friend Requests", systemImage: "envelope") { open(.requests) }
+            Button("Blocked Players", systemImage: "hand.raised") { open(.blocked) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(theme.controlLabel)
+                .frame(width: 44, height: 44)
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(theme.game.keyEdge)
+                        .offset(y: 4)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(theme.game.key)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if waiting > 0 {
+                        Text("\(waiting)")
+                            .font(.gameLabel(12))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(.red))
+                            .offset(x: 6, y: -6)
+                    }
+                }
+        }
+        .accessibilityLabel(waiting > 0 ? "More, \(waiting) friend request\(waiting == 1 ? "" : "s")" : "More")
+    }
+
+    private func open(_ page: Page) {
+        Haptics.ui()
+        self.page = page
+        if page == .find { searchFocused = true }
+    }
+
+    private func emptyNote(_ text: String) -> some View {
+        note(text)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+    }
+
     private func isShowing<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
@@ -296,7 +400,6 @@ struct FriendsView: View {
 
     private var searchCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FriendsLabel(text: "Find players", icon: "person.crop.circle.badge.plus", color: theme.game.sky)
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .bold))
@@ -415,10 +518,9 @@ struct FriendsView: View {
                 }
                 moreMenu(Person(id: friend.id, name: friend.shownName)) { friendActions(friend) }
             }
-        } else if profile.friendsLoaded, profile.people.isEmpty, found == nil {
-            note("No friends yet. Search for a name, or swap player IDs with a friend.")
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
+        } else if profile.friendsLoaded {
+            emptyNote("No friends yet. Find players by name, or swap player IDs with a friend.")
+            FriendsButton(title: "Find Players", icon: "magnifyingglass", primary: true) { open(.find) }
         }
     }
 
