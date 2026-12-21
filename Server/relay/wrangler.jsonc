@@ -67,7 +67,7 @@
         ]
       },
       // Profiles and friends (#71). New migrations: `npx wrangler d1 migrations apply DB`.
-      "d1_databases": [{ "binding": "DB", "database_name": "staylow-production", "migrations_dir": "migrations" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "staylow-production", "database_id": "5dc0315d-bc44-4c61-9362-f44f2eab02e4", "migrations_dir": "migrations" }],
       "ratelimits": [
         { "name": "SEARCH_LIMIT", "namespace_id": "7121", "simple": { "limit": 30, "period": 60 } },
         { "name": "FRIEND_LIMIT", "namespace_id": "7122", "simple": { "limit": 20, "period": 60 } }
