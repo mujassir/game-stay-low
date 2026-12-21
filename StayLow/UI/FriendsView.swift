@@ -178,21 +178,20 @@ struct FriendsRow: View {
 }
 
 /// Friends (#71): friends and recent players. The menu at the top right opens the rest:
-/// finding players, requests, the player's own ID and blocked players.
+/// finding players, requests and blocked players.
 struct FriendsView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
     let onBack: () -> Void
 
     private enum Page {
-        case friends, find, requests, me, blocked
+        case friends, find, requests, blocked
 
         var title: String {
             switch self {
             case .friends: return "Friends"
             case .find: return "Find Players"
             case .requests: return "Requests"
-            case .me: return "My Player ID"
             case .blocked: return "Blocked"
             }
         }
@@ -335,11 +334,6 @@ struct FriendsView: View {
             if profile.friendsLoaded, profile.received.isEmpty, profile.sent.isEmpty {
                 emptyNote("No friend requests right now.")
             }
-        case .me:
-            PlayerIDPanel()
-                .padding(12)
-                .background { SectionCard(color: theme.game.gem) }
-            emptyNote("Friends can find you with this ID.")
         case .blocked:
             blockedList
             if profile.friendsLoaded, profile.blocked.isEmpty {
@@ -369,7 +363,6 @@ struct FriendsView: View {
         return Menu {
             Button("Find Players", systemImage: "magnifyingglass") { open(.find) }
             Button(waiting > 0 ? "Friend Requests (\(waiting))" : "Friend Requests", systemImage: "envelope") { open(.requests) }
-            Button("My Player ID", systemImage: "person.text.rectangle") { open(.me) }
             Button("Blocked Players", systemImage: "hand.raised") { open(.blocked) }
         } label: {
             Image(systemName: "ellipsis")
