@@ -44,7 +44,7 @@ npm run deploy:production
 | `POST /v1/player` | `{keyId, attestation, challenge}` (base64) | `{playerId, token, expiresAt}`: registers a new App Attest key |
 | `POST /v1/token` | `{keyId, assertion, challenge}` (base64) | A new token for a registered key; the assertion counter must go up |
 | `POST /v1/player/dev` | `{deviceId}` | A token without App Attest. Only where `ALLOW_DEV_PLAYERS` is `"true"` (local and staging) |
-| `GET /v1/rooms/<CODE>?role=host\|guest` | WebSocket upgrade, `Authorization: Bearer <token>` (or `?token=`) | The room socket |
+| `GET /v1/rooms/<CODE>?role=host\|guest&member=<id>` | WebSocket upgrade, `Authorization: Bearer <token>` (or `?token=`) | The room socket |
 
 Codes match `^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$`, as `OnlineMatchmaker.makeCode()` makes them. Tokens last 30 days. The app attests over SHA-256 of the challenge's UTF-8 bytes. The server checks the attestation as Apple's "Validating apps that connect to your server" describes: chain to Apple's App Attestation root, nonce, key ID, app ID `KMW97A6XG2.com.mujassir.staylow`, counter 0, environment and credential ID.
 
@@ -60,9 +60,12 @@ Text frames, one `NetMsg` JSON line per frame, without the newline.
 | relay → captain | `!{"t":"hosting","code":"UYU234"}` | The room is yours |
 | relay → captain | `!{"t":"join","peer":"g1a2B"}` / `!{"t":"left","peer":…}` | A guest came or went |
 | relay → guest | `!{"t":"welcome","peer":"g1a2B"}` | You're in; say hello |
+| relay → everyone | `!{"t":"players","players":[{"member","id"}]}` | When someone joins: each player's id in the game and their public player ID, to report or block them |
 | relay → guest | `!{"t":"hostLeft"}` then close 4001 | The captain left; the room is gone |
 | relay → anyone | `!{"t":"error","error":"notFound"\|"full"\|"taken"}` then close 4004 / 4029 / 4009 | No captain, already 3 guests, or another player's code |
+| relay → anyone | `!{"t":"error","error":"noProfile"\|"suspended"\|"unavailable"}` then close 4003 | They need a profile first, are banned, or they and someone in the room are blocked |
 | captain | `!{"t":"close"}` | Closes the room for everyone |
+| captain | `!{"t":"kick","peer":"g1a2B"}` | That guest is out, as if the captain left |
 
 Frames over 8 KB close the socket (4013). A captain reconnecting with the same player ID replaces their old socket (4002), and the old guests are let go. A room stores nothing; it disappears when its last socket closes.
 
@@ -116,10 +119,11 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
 | `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played}]}`: shared an online room in the last 30 days |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
-| `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other |
-| `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days |
+| `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other, or join a room the other is in |
+| `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days (a daily cron clears old ones) |
 
-Blocks don't yet keep players out of each other's rooms or Quick Match groups (#66).
+Blocks don't yet keep players out of each other's Quick Match groups (#66). Rooms need a profile, so every
+player in one can be reported and blocked. A new profile can't be found by name until the player turns it on.
 
 ### Database
 
@@ -137,4 +141,12 @@ npx wrangler d1 migrations apply DB --local     # for npm run dev
 ```bash
 npx wrangler d1 execute DB --env staging --remote --command \
   "SELECT reported, reported_name, reason, count(*) AS n, datetime(max(created)/1000, 'unixepoch') AS last FROM reports GROUP BY reported, reason ORDER BY n DESC"
+```
+
+To suspend a player (`7KQ4M2XP`): no rooms, friends or profile, on any of their phones, also
+after they delete it. To undo, `DELETE FROM bans` for the same `pid`s.
+
+```bash
+npx wrangler d1 execute DB --env staging --remote --command \
+  "INSERT OR IGNORE INTO bans (pid, since) SELECT pid, unixepoch() * 1000 FROM devices WHERE profile = '7KQ4M2XP'"
 ```

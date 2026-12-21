@@ -97,9 +97,15 @@ final class PlayerProfile: ObservableObject {
     /// Newest first. Friends too; never blocked players.
     @Published private(set) var recent: [Recent] = []
     @Published private(set) var blocked: [Blocked] = []
+    /// The player agreed to have a profile, on this install or an earlier one. Nothing is
+    /// sent before that.
+    @Published private(set) var hasAgreed: Bool
     /// The player deleted their profile here: don't make another until they ask.
     @Published private(set) var isDeleted = UserDefaults.standard.bool(forKey: PlayerProfile.deletedKey)
     @Published var problem: String?
+
+    /// Online play and friends wait for `make`.
+    var needsProfile: Bool { isDeleted || !hasAgreed }
 
     var friends: [Friend] { people.filter { $0.state == .friends } }
     var received: [Friend] { people.filter { $0.state == .received } }
@@ -111,7 +117,9 @@ final class PlayerProfile: ObservableObject {
 
     private init() {
         // Shown at once, also offline; the relay's answer replaces it.
-        me = UserDefaults.standard.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
+        let saved = UserDefaults.standard.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
+        me = saved
+        hasAgreed = saved != nil || Keychain.read(Self.secretAccount) != nil
     }
 
     // MARK: - ID
@@ -142,16 +150,31 @@ final class PlayerProfile: ObservableObject {
 
     private struct Empty: Decodable {}
 
-    /// Makes the profile, or gets it back, with the name used in multiplayer.
+    /// Gets the profile, with the name used in multiplayer. Only once the player has made one.
     func load() async {
-        guard !isDeleted else { return }
+        guard !needsProfile else { return }
         await perform { _ = try await self.save(name: NearbyMatch.shared.displayName) }
     }
 
-    /// After Delete Profile: start again, with a new ID.
-    func createAgain() async {
+    /// The player said yes on the Make a Profile page. Throws for the page to show.
+    func make(name: String, findable: Bool) async throws {
+        // Before the server hears of it: a refused name would leave a profile called "Player".
+        guard !PlayerName.isOffensive(name) else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+        let made = try await save(name: name, findable: findable)
         setDeleted(false)
-        await load()
+        hasAgreed = true
+        keep(made)
+        useName(made.name)
+        problem = nil
+        guard made.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+    }
+
+    private static let nameNotAllowed = "That name isn't allowed. Pick another."
+
+    /// The same name in games, nearby ones too.
+    private func useName(_ name: String) {
+        NearbyMatch.shared.playerName = name
+        NearbyMatch.shared.refreshAdvertisement()
     }
 
     /// The player edited their name on the Multiplayer page.
@@ -169,6 +192,7 @@ final class PlayerProfile: ObservableObject {
             let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/profile")
             Keychain.delete(Self.secretAccount)
             self.setDeleted(true)
+            self.hasAgreed = false
             self.keep(nil)
             self.people = []
             self.recent = []
@@ -180,10 +204,8 @@ final class PlayerProfile: ObservableObject {
     /// From the edit page. Throws for the page to show. A name that isn't allowed stays as it was.
     func saveCard(name: String, avatar: String?, gender: Gender?) async throws {
         let checked = try await save(name: name, avatar: avatar ?? "", gender: gender?.rawValue ?? "")
-        guard checked.nameRefused != true else { throw PlayerIdentity.Failure.refused("That name isn't allowed. Pick another.") }
-        // The same name in games, nearby ones too.
-        NearbyMatch.shared.playerName = checked.name
-        NearbyMatch.shared.refreshAdvertisement()
+        guard checked.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+        useName(checked.name)
         problem = nil
     }
 
@@ -288,12 +310,17 @@ final class PlayerProfile: ObservableObject {
         }
     }
 
-    /// They can't find us or ask to be friends any more, and are off every list here.
-    func block(_ id: String) async {
+    /// They can't find us, ask to be friends or join our online games any more, and are off
+    /// every list here. True once the relay has it.
+    @discardableResult
+    func block(_ id: String) async -> Bool {
+        var done = false
         await perform {
             let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/blocks/\(id)")
+            done = true
             try await self.fetchAll()
         }
+        return done
     }
 
     func unblock(_ id: String) async {

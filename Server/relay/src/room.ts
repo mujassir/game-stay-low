@@ -6,13 +6,14 @@
 //   guest → relay   "<NetMsg JSON>"                    forwarded to the host as "<peer> <NetMsg JSON>"
 //   host  → relay   "<peer> <NetMsg JSON>"             to one guest, which gets "<NetMsg JSON>"
 //   host  → relay   "* <NetMsg JSON>"                  to every guest
-//   relay → client  "!{...}"                           relay events: hosting, welcome, join, left, hostLeft, voice, error
+//   relay → client  "!{...}"                           relay events: hosting, welcome, join, left, players, hostLeft, voice, error
 //   client → relay  "!{\"t\":\"close\"}"               host only: close the room now
+//   client → relay  "!{\"t\":\"kick\",\"peer\":…}"     host only: that guest is out
 
 import { DurableObject } from "cloudflare:workers";
 import { randomBytes, toBase64Url } from "./bytes";
 import type { Env } from "./env";
-import { recordPlayed } from "./safety";
+import { recordPlayed, roomPlayer } from "./safety";
 
 export const MAX_GUESTS = 3;
 export const MAX_FRAME = 8 * 1024;
@@ -25,6 +26,7 @@ export const CLOSE = {
   taken: 4009,
   full: 4029,
   tooBig: 4013,
+  notAllowed: 4003,
 } as const;
 
 /** Someone talking in the room's voice chat (#63): their SFU session's "mic" track. */
@@ -41,6 +43,10 @@ interface VoiceEntry extends VoicePeer {
 interface Attachment {
   role: "host" | "guest";
   pid: string;
+  /** Their public player ID (#71). */
+  profile?: string;
+  /** Their id in the game (MatchPlayer.id), as the app said when it connected. */
+  member?: string;
   /** Guests: the short id the host addresses them by. */
   peer?: string;
   /** A host replaced by a newer connection of the same player: its close is quiet. */
@@ -54,23 +60,32 @@ export class Room extends DurableObject<Env> {
     const code = request.headers.get("X-Relay-Code") ?? "";
     if ((role !== "host" && role !== "guest") || !pid) return new Response("bad request", { status: 400 });
 
+    // Before anything changes here: from the checks to the welcome nothing else runs.
+    const player = await roomPlayer(this.env, pid);
+    const who = { pid, profile: player.profile ?? undefined, member: request.headers.get("X-Relay-Member") || undefined };
+
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [role]);
 
-    if (role === "host") {
-      this.acceptHost(server, pid, code);
+    const refusal = player.banned ? "suspended" : player.profile === null ? "noProfile" : null;
+    if (refusal) {
+      server.serializeAttachment({ role, ...who, replaced: true } satisfies Attachment);
+      reject(server, refusal, CLOSE.notAllowed);
+    } else if (role === "host") {
+      this.acceptHost(server, who, code);
     } else {
-      this.acceptGuest(server, pid);
+      this.acceptGuest(server, who, player.blocks);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private acceptHost(ws: WebSocket, pid: string, code: string) {
+  private acceptHost(ws: WebSocket, who: Who, code: string) {
+    const { pid } = who;
     const others = this.ctx.getWebSockets("host").filter((other) => other !== ws);
     if (others.some((other) => attachment(other)?.pid !== pid)) {
       // Someone else is captain with this code: the app picks another.
-      ws.serializeAttachment({ role: "host", pid, replaced: true } satisfies Attachment);
+      ws.serializeAttachment({ role: "host", ...who, replaced: true } satisfies Attachment);
       reject(ws, "taken", CLOSE.taken);
       return;
     }
@@ -81,21 +96,28 @@ export class Room extends DurableObject<Env> {
     }
     this.closeGuests();
     this.setVoice([]);
-    ws.serializeAttachment({ role: "host", pid } satisfies Attachment);
+    ws.serializeAttachment({ role: "host", ...who } satisfies Attachment);
     event(ws, { t: "hosting", code });
   }
 
-  private acceptGuest(ws: WebSocket, pid: string) {
+  private acceptGuest(ws: WebSocket, who: Who, blocks: Set<string>) {
+    const { pid } = who;
     const host = this.host();
     if (!host) {
-      ws.serializeAttachment({ role: "guest", pid } satisfies Attachment);
+      ws.serializeAttachment({ role: "guest", ...who } satisfies Attachment);
       reject(ws, "notFound", CLOSE.notFound);
       return;
     }
     const guests = this.guests().filter((other) => other !== ws);
     if (guests.length >= MAX_GUESTS) {
-      ws.serializeAttachment({ role: "guest", pid } satisfies Attachment);
+      ws.serializeAttachment({ role: "guest", ...who } satisfies Attachment);
       reject(ws, "full", CLOSE.full);
+      return;
+    }
+    if ([host, ...guests].some((other) => blocks.has(attachment(other)?.profile ?? ""))) {
+      // One of them blocked the other. The app only says it couldn't join.
+      ws.serializeAttachment({ role: "guest", ...who } satisfies Attachment);
+      reject(ws, "unavailable", CLOSE.notAllowed);
       return;
     }
     const taken = new Set(guests.map((guest) => attachment(guest)?.peer));
@@ -103,9 +125,10 @@ export class Room extends DurableObject<Env> {
     do {
       peer = "g" + toBase64Url(randomBytes(3));
     } while (taken.has(peer));
-    ws.serializeAttachment({ role: "guest", pid, peer } satisfies Attachment);
+    ws.serializeAttachment({ role: "guest", ...who, peer } satisfies Attachment);
     event(ws, { t: "welcome", peer });
     event(host, { t: "join", peer });
+    this.announcePlayers();
     const voice = this.voice();
     if (voice.length > 0) event(ws, { t: "voice", peers: voice.map(({ member, session }) => ({ member, session })) });
     const others = [host, ...guests].map((other) => attachment(other)!.pid);
@@ -125,10 +148,19 @@ export class Room extends DurableObject<Env> {
     if (!me || me.replaced) return;
 
     if (message.startsWith("!")) {
-      // Relay commands. Only the host's close for now.
-      if (me.role === "host" && message.includes('"close"')) {
+      // Relay commands, from the host only.
+      if (me.role !== "host") return;
+      const command = parse(message.slice(1));
+      if (command?.t === "close") {
         this.closeGuests();
         safeClose(ws, 1000, "closed");
+      } else if (command?.t === "kick") {
+        const guest = this.guests().find((other) => attachment(other)?.peer === command.peer);
+        if (guest) {
+          const { pid } = attachment(guest)!;
+          this.letGo(guest);
+          if (!this.members().has(pid)) this.removeVoice(pid);
+        }
       }
       return;
     }
@@ -244,11 +276,34 @@ export class Room extends DurableObject<Env> {
   }
 
   private closeGuests() {
-    for (const guest of this.guests()) {
-      guest.serializeAttachment({ ...attachment(guest)!, peer: undefined });
-      event(guest, { t: "hostLeft" });
-      safeClose(guest, CLOSE.hostLeft, "host left");
-    }
+    for (const guest of this.guests()) this.letGo(guest);
+  }
+
+  private letGo(guest: WebSocket) {
+    guest.serializeAttachment({ ...attachment(guest)!, peer: undefined });
+    event(guest, { t: "hostLeft" });
+    safeClose(guest, CLOSE.hostLeft, "host left");
+  }
+
+  /** Everyone's public player ID by their id in the game, to report or block from the lobby. */
+  private announcePlayers() {
+    const host = this.host();
+    const live = host ? [host, ...this.guests()] : [];
+    const players = live.flatMap((ws) => {
+      const { member, profile } = attachment(ws)!;
+      return member && profile ? [{ member, id: profile }] : [];
+    });
+    if (players.length > 0) for (const ws of live) event(ws, { t: "players", players });
+  }
+}
+
+type Who = Pick<Attachment, "pid" | "profile" | "member">;
+
+function parse(text: string): { t?: unknown; peer?: unknown } | null {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 

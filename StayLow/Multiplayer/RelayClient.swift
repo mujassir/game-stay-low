@@ -23,7 +23,9 @@ final class RelayClient: NSObject {
         case hostLeft
         /// Everyone: who's in the room's voice chat now (#63).
         case voice([VoicePeer])
-        /// The room said no: "notFound", "full" or "taken".
+        /// Everyone: public player IDs by id in the game, to report or block (#66).
+        case players([String: String])
+        /// The room said no: "notFound", "full", "taken", "noProfile", "suspended" or "unavailable".
         case refused(String)
         /// A NetMsg line: from a guest (`peer`) for the captain, or from the captain (nil).
         case line(peer: String?, String)
@@ -34,6 +36,8 @@ final class RelayClient: NSObject {
 
     let code: String
     let role: Role
+    /// Our id in the game (MatchPlayer.id).
+    let member: String
     var onEvent: ((Event) -> Void)?
 
     private var task: URLSessionWebSocketTask?
@@ -42,9 +46,10 @@ final class RelayClient: NSObject {
     private var opened = false
     private var retriedToken = false
 
-    init(code: String, role: Role) {
+    init(code: String, role: Role, member: String) {
         self.code = code
         self.role = role
+        self.member = member
     }
 
     func connect() {
@@ -60,7 +65,7 @@ final class RelayClient: NSObject {
             return
         }
         guard !isClosed else { return }
-        var request = URLRequest(url: RelayConfig.roomURL(code: code, role: role))
+        var request = URLRequest(url: RelayConfig.roomURL(code: code, role: role, member: member))
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
@@ -116,6 +121,8 @@ final class RelayClient: NSObject {
             case "left": event.peer.map { emit(.left(peer: $0)) }
             case "hostLeft": emit(.hostLeft)
             case "voice": emit(.voice(event.peers ?? []))
+            case "players":
+                emit(.players(Dictionary((event.players ?? []).map { ($0.member, $0.id) }) { $1 }))
             case "error": emit(.refused(event.error ?? "unknown"))
             default: break
             }
@@ -134,6 +141,12 @@ final class RelayClient: NSObject {
         let peer: String?
         let error: String?
         let peers: [VoicePeer]?
+        let players: [Player]?
+
+        struct Player: Decodable {
+            let member: String
+            let id: String
+        }
     }
 
     /// A NetMsg line (no newline). The captain names the guest, or "*" for all.
@@ -141,6 +154,12 @@ final class RelayClient: NSObject {
         guard let task, !isClosed else { return }
         let frame = role == .host ? "\(peer ?? "*") \(line)" : line
         task.send(.string(frame)) { _ in }
+    }
+
+    /// Captain: that guest is out of the room.
+    func kick(_ peer: String) {
+        guard let task, !isClosed, role == .host else { return }
+        task.send(.string(#"!{"t":"kick","peer":"\#(peer)"}"#)) { _ in }
     }
 
     /// Leaves the room (the captain's leaving closes it for everyone).

@@ -1,6 +1,7 @@
 // Stay Low relay (#62): player identity (App Attest) and room WebSockets for online
 // multiplayer. See README.md for the HTTP API and the wire protocol.
 
+import { forgetOld } from "./safety";
 import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
 import { AttestError, verifyAttestation, type AttestEnvironment } from "./appAttest";
 import { fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
@@ -22,6 +23,10 @@ export const ROOM_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$/;
 let appleRoot: Uint8Array | undefined;
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await forgetOld(env);
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -215,6 +220,9 @@ async function openRoom(request: Request, env: Env, code: string, url: URL): Pro
   if (!ROOM_CODE.test(code)) return json({ error: "bad room code" }, {}, 400);
   const role = url.searchParams.get("role");
   if (role !== "host" && role !== "guest") return json({ error: "role must be host or guest" }, {}, 400);
+  // The player's id in the game, so the others know whose player ID is whose.
+  const member = url.searchParams.get("member") ?? "";
+  if (member && !MEMBER_ID.test(member)) return json({ error: "bad member" }, {}, 400);
   // A header from the app; a query parameter for clients that can't set one.
   const signedIn = await player(request, env, url);
   if (!signedIn) return json({ error: "sign in again" }, {}, 401);
@@ -225,6 +233,7 @@ async function openRoom(request: Request, env: Env, code: string, url: URL): Pro
     "X-Relay-Role": role,
     "X-Relay-Player": signedIn.pid,
     "X-Relay-Code": code,
+    "X-Relay-Member": member,
   });
   const room = env.ROOMS.get(env.ROOMS.idFromName(code));
   return room.fetch(new Request("https://room/", { headers }));

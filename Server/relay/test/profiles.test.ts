@@ -44,7 +44,7 @@ class Phone {
 
 async function phone(name: string): Promise<Phone> {
   const p = new Phone(await devToken());
-  p.id = (await p.save({ name })).body.id;
+  p.id = (await p.save({ name, findable: true })).body.id;
   return p;
 }
 
@@ -57,7 +57,7 @@ describe("profiles", () => {
     const p = new Phone(await devToken());
     const made = await p.save({ name: "  Swift   Otter " });
     expect(made.status).toBe(200);
-    expect(made.body).toMatchObject({ name: "Swift Otter", findable: true });
+    expect(made.body).toMatchObject({ name: "Swift Otter", findable: false });
     expect(cleanPlayerId(made.body.id)).toBe(made.body.id);
     expect((await p.save()).body).toEqual(made.body);
     expect((await p.save({ name: "Otter" })).body).toMatchObject({ id: made.body.id, name: "Otter" });
@@ -309,5 +309,37 @@ describe("recently played, block and report", () => {
       ),
     );
     expect((await a.call("POST", `/v1/reports/${b.id}`, { reason: "voice" })).status).toBe(429);
+  });
+});
+
+describe("suspended players", () => {
+  it("can only delete their profile, and a new one doesn't help", async () => {
+    const p = await phone(unique("banned"));
+    await relayEnv.DB.prepare("INSERT INTO bans (pid, since) SELECT pid, 0 FROM devices WHERE profile = ?").bind(p.id).run();
+    expect((await p.save({ name: "Again" })).status).toBe(403);
+    expect((await p.call("GET", "/v1/friends")).status).toBe(403);
+    expect((await p.call("DELETE", "/v1/profile")).status).toBe(200);
+    expect((await p.save({ name: "Again" })).status).toBe(403);
+    // Another phone with the same profile is suspended too.
+    const first = await phone(unique("two"));
+    const second = new Phone(await devToken(), first.secret);
+    await second.save();
+    await relayEnv.DB.prepare("INSERT INTO bans (pid, since) SELECT pid, 0 FROM devices WHERE profile = ? LIMIT 1").bind(first.id).run();
+    expect([(await first.save()).status, (await second.save()).status]).toEqual([403, 403]);
+  });
+});
+
+describe("old records", () => {
+  it("are forgotten: recently played after 30 days, reports after 90", async () => {
+    const { forgetOld } = await import("../src/safety");
+    const now = Date.now();
+    const days = (n: number) => now - n * 24 * 3600 * 1000;
+    const recent = relayEnv.DB.prepare("INSERT INTO recent (pid, other, played) VALUES ('old-test', ?, ?)");
+    const report = relayEnv.DB.prepare("INSERT INTO reports VALUES ('old-test', ?, 0, 'name', 'X', ?)");
+    await relayEnv.DB.batch([recent.bind("a", days(31)), recent.bind("b", days(29)), report.bind("a", days(91)), report.bind("b", days(89))]);
+    await forgetOld(relayEnv, now);
+    const left = async (sql: string) => (await relayEnv.DB.prepare(sql).all()).results;
+    expect(await left("SELECT other FROM recent WHERE pid = 'old-test'")).toEqual([{ other: "b" }]);
+    expect(await left("SELECT reported FROM reports WHERE reporter = 'old-test'")).toEqual([{ reported: "b" }]);
   });
 });

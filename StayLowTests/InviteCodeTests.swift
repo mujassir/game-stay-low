@@ -30,10 +30,10 @@ final class InviteCodeTests: XCTestCase {
     }
 
     func testRoomURLsUseWebSocketsAndTheRole() {
-        let url = RelayConfig.roomURL(code: "UYU234", role: .guest)
+        let url = RelayConfig.roomURL(code: "UYU234", role: .guest, member: "1A2B3C4D")
         XCTAssertTrue(url.scheme == "wss" || url.scheme == "ws", url.absoluteString)
         XCTAssertTrue(url.path.hasSuffix("/v1/rooms/UYU234"), url.absoluteString)
-        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "role", value: "guest")])
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "role", value: "guest"), URLQueryItem(name: "member", value: "1A2B3C4D")])
     }
 
     func testInviteLinksCarryTheCodeAndTheCaptain() throws {

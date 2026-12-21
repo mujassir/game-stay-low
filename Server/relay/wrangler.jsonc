@@ -5,6 +5,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Daily: forgets recently played after 30 days and reports after 90. For every environment.
+  "triggers": { "crons": ["17 3 * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },

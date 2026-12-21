@@ -22,6 +22,13 @@ struct NearbyView: View {
     @State private var pickingGame = false
     @State private var enteringCode = false
     @State private var typedCode = ""
+    @ObservedObject private var profile = PlayerProfile.shared
+    @State private var makingProfile = false
+    /// What the player wanted to do online, for after they make a profile.
+    @State private var afterProfile: (() -> Void)?
+    @State private var madeProfile = false
+    @State private var reporting: SafetyPerson?
+    @State private var blocking: SafetyPerson?
 
     private var game: GamePalette { theme.game }
 
@@ -59,8 +66,26 @@ struct NearbyView: View {
             runOpening()
         }
         .onChange(of: match.isLooking) { _, _ in runOpening() }
-        // Online teammates can only list players who have a profile (#71).
-        .task { await PlayerProfile.shared.load() }
+        .task { await profile.load() }
+        .sheet(isPresented: $makingProfile, onDismiss: {
+            let next = afterProfile
+            afterProfile = nil
+            if madeProfile { next?() }
+        }) {
+            MakeProfileView { madeProfile = true }
+                .environment(\.appTheme, theme)
+        }
+        .playerSafetyAlerts(
+            reporting: $reporting,
+            blocking: $blocking,
+            blockNote: match.isHost ? "They'll be taken off your team." : "You'll leave this team.",
+            report: { person, reason in await profile.report(person.id, for: reason) },
+            block: { person in
+                guard await profile.block(person.id) else { return false }
+                match.partWays(with: person.id)
+                return true
+            }
+        )
         .onChange(of: match.phase) { _, phase in
             if phase != .hostLobby { pickingGame = false }
             restartIfIdle()
@@ -74,6 +99,26 @@ struct NearbyView: View {
         match.startDiscovery()
     }
 
+    /// Online play needs a profile, so everyone in a room can be reported and blocked: asks
+    /// for one first, then goes on.
+    private func online(_ action: @escaping () -> Void) {
+        guard profile.needsProfile else {
+            action()
+            return
+        }
+        nameFocused = false
+        madeProfile = false
+        afterProfile = action
+        makingProfile = true
+    }
+
+    private func enterCode() {
+        online {
+            typedCode = ""
+            enteringCode = true
+        }
+    }
+
     /// Invite waits for the search for nearby players, so it goes on behind the new team.
     /// With Local Network off there's no search, and the invite works without it.
     private func runOpening() {
@@ -82,11 +127,10 @@ struct NearbyView: View {
         case .invite:
             guard match.isLooking || match.phase != .discovering else { return }
             opening.wrappedValue = nil
-            OnlineMatchmaker.shared.shareCode()
+            online { OnlineMatchmaker.shared.shareCode() }
         case .enterCode:
             opening.wrappedValue = nil
-            typedCode = ""
-            enteringCode = true
+            enterCode()
         }
     }
 
@@ -290,7 +334,7 @@ struct NearbyView: View {
                     .foregroundStyle(theme.mutedText)
             }
             onlineButton("Join", icon: "person.2.fill", primary: true) {
-                match.joinLinkedGame()
+                online { match.joinLinkedGame() }
             }
             Button("Not now") {
                 Haptics.ui()
@@ -342,12 +386,11 @@ struct NearbyView: View {
                 icon: "square.and.arrow.up",
                 primary: true
             ) {
-                OnlineMatchmaker.shared.shareCode()
+                online { OnlineMatchmaker.shared.shareCode() }
             }
             if match.hostCode == nil, !match.isHost {
                 onlineButton("Enter Code", icon: "keyboard", primary: false) {
-                    typedCode = ""
-                    enteringCode = true
+                    enterCode()
                 }
             }
         }
@@ -935,15 +978,34 @@ struct NearbyView: View {
                             .textCase(.uppercase)
                             .foregroundStyle(index == 0 || match.readyIDs.contains(member.id) ? game.accentInk : theme.mutedText)
                     }
+                    safetyMenu(member)
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, 12)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .background { GameCard(outline: game.accent) }
+    }
+
+    /// Report or block a teammate. Online only: nearby players are in the room with you.
+    @ViewBuilder
+    private func safetyMenu(_ member: MatchPlayer) -> some View {
+        if member.id != match.myID, let id = match.playerIDs[member.id] {
+            Menu {
+                Button("Report", systemImage: "exclamationmark.bubble") { reporting = SafetyPerson(id: id, name: member.name) }
+                Button("Block", systemImage: "hand.raised", role: .destructive) { blocking = SafetyPerson(id: id, name: member.name) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(theme.controlLabel)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("More for \(member.name)")
+        }
     }
 
     // MARK: - Lobby during and after a match

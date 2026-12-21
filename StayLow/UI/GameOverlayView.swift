@@ -1403,7 +1403,17 @@ struct GameOverlayView: View {
 
             aboutDivider
             aboutLink("Send Feedback", icon: "arrow.up.right") {
-                openURL(Self.supportURL)
+                openURL(WebLinks.support)
+            }
+
+            aboutDivider
+            aboutLink("Privacy Policy", icon: "arrow.up.right") {
+                openURL(WebLinks.privacy)
+            }
+
+            aboutDivider
+            aboutLink("Terms of Use", icon: "arrow.up.right") {
+                openURL(WebLinks.terms)
             }
         }
         .padding(.horizontal, 12)
@@ -1467,7 +1477,6 @@ struct GameOverlayView: View {
     }
 
     /// The support page from the App Store listing.
-    private static let supportURL = URL(string: "https://mujassir.com/staylow/support/")!
 
     private var aboutDivider: some View {
         Rectangle()

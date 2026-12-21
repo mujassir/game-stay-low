@@ -15,9 +15,9 @@ export function nameKey(name: string): string {
 }
 
 /** Never part of an ordinary word: refused anywhere in a word, or spelled out ("f u c k"). */
-const ANYWHERE = ["fuck", "nigger", "nigga", "faggot", "bitch", "whore", "hitler", "pedophile", "paedophile", "asshole", "childporn"];
+const ANYWHERE = ["fuck", "nigger", "nigga", "faggot", "bitch", "whore", "hitler", "pedophile", "paedophile", "asshole", "childporn", "hijodeputa", "arschloch", "hurensohn", "enculer", "bhenchod", "behenchod", "madarchod", "orospu", "vaffanculo"];
 /** Part of ordinary words or names too (Scunthorpe, grape): refused only on their own. */
-const WHOLE = ["cunt", "cunts", "shit", "slut", "sluts", "dick", "cock", "pussy", "rape", "rapist", "nazi", "nazis", "penis", "vagina", "porn", "fag", "kike", "spic", "chink", "paki", "tranny", "retard", "kkk"];
+const WHOLE = ["cunt", "cunts", "shit", "slut", "sluts", "dick", "cock", "pussy", "rape", "rapist", "nazi", "nazis", "penis", "vagina", "porn", "fag", "kike", "spic", "chink", "paki", "tranny", "retard", "kkk", "puta", "puto", "maricon", "mierda", "merde", "putain", "salope", "connard", "fotze", "scheisse", "wichser", "caralho", "viado", "cazzo", "stronzo", "puttana", "chutiya", "harami", "gandu", "sharmuta", "kurwa", "сука", "блядь", "хуй", "пидор"];
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
 
 export function isOffensive(name: string): boolean {

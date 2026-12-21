@@ -290,9 +290,9 @@ final class NearbyMatch: ObservableObject {
     /// The name other players see.
     var displayName: String {
         let trimmed = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return String(trimmed.prefix(24)) }
-        let alias = GameCenterManager.shared.localPlayerAlias
-        return alias.isEmpty ? "Player" : String(alias.prefix(24))
+        // Our own word list, then the relay's word on it.
+        if !trimmed.isEmpty, PlayerProfile.shared.me?.nameRefused != true { return PlayerName.shown(trimmed) }
+        return PlayerName.shown(PlayerProfile.shared.me?.name ?? GameCenterManager.shared.localPlayerAlias)
     }
 
     /// Open games nearby, with who has joined each.
@@ -1008,7 +1008,7 @@ final class NearbyMatch: ObservableObject {
                 link.peerID = id
                 link.invitedID = nil
                 invites[id] = nil
-                members.append(MatchPlayer(id: id, name: String(name.prefix(24))))
+                members.append(MatchPlayer(id: id, name: PlayerName.shown(name)))
                 if invited {
                     readyIDs.insert(id)
                 }
@@ -1034,7 +1034,7 @@ final class NearbyMatch: ObservableObject {
                 return
             }
             inviteLink = link
-            pendingInvite = Invite(hostID: hostID, hostName: String(hostName.prefix(24)), mode: mode)
+            pendingInvite = Invite(hostID: hostID, hostName: PlayerName.shown(hostName), mode: mode)
             Haptics.ui()
         case .decline:
             guard isHost, let id = link.invitedID else { return }
@@ -1056,7 +1056,7 @@ final class NearbyMatch: ObservableObject {
                 link.peerID = host.id
             }
             self.mode = mode
-            members = players
+            members = Self.checked(players)
             readyIDs = Set(ready)
             askedCaptain.subtract(players.map(\.id))
             if phase.isJoining {
@@ -1065,7 +1065,7 @@ final class NearbyMatch: ObservableObject {
         case let .start(seed, mode, startInMs, players):
             guard !isHost else { return }
             self.mode = mode
-            members = players
+            members = Self.checked(players)
             // The host counts from when it sent this; we got it about half a round trip later.
             let countdown = max(0.5, Double(startInMs) / 1000 - (link.bestRTT ?? 0) / 2)
             startMatch(seed: seed, countdown: countdown)
@@ -1325,7 +1325,7 @@ final class NearbyMatch: ObservableObject {
             ownLinkCode = invite.code
         } else {
             ownLinkCode = nil
-            linkInvite = LinkInvite(code: invite.code, from: invite.from)
+            linkInvite = LinkInvite(code: invite.code, from: invite.from.map(PlayerName.shown))
         }
         linkOpened += 1
     }
@@ -1407,6 +1407,31 @@ final class NearbyMatch: ObservableObject {
         phase = listener != nil ? .discovering : .idle
     }
 
+    // MARK: - Report and block (#66)
+
+    /// Online: public player IDs by id in the game, everyone met in this room.
+    @Published private(set) var playerIDs: [String: String] = [:]
+
+    private static func checked(_ players: [MatchPlayer]) -> [MatchPlayer] {
+        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name)) }
+    }
+
+    /// We blocked someone here: the captain takes them off the team; anyone else leaves it.
+    func partWays(with playerID: String) {
+        guard let member = playerIDs.first(where: { $0.value == playerID })?.key,
+              members.contains(where: { $0.id == member })
+        else { return }
+        VoiceChat.shared.setSilenced(member, true)
+        guard isHost else {
+            leave()
+            return
+        }
+        if let peer = links.first(where: { $0.peerID == member })?.relayPeer {
+            relay?.kick(peer)
+        }
+        playerGone(member)
+    }
+
     // MARK: - Relay (#62)
 
     /// Captain with a code: opens the room for it on the relay. `fresh`: a new code, which
@@ -1438,8 +1463,9 @@ final class NearbyMatch: ObservableObject {
         relay?.close()
         relayHosting = false
         voiceRoom = nil
+        playerIDs = [:]
         VoiceChat.shared.roomClosed()
-        let client = RelayClient(code: code, role: role)
+        let client = RelayClient(code: code, role: role, member: myID)
         client.onEvent = { [weak self, weak client] event in
             guard let self, let client, client === self.relay else { return }
             self.relayEvent(event, from: client)
@@ -1490,6 +1516,9 @@ final class NearbyMatch: ObservableObject {
             }
         case let .voice(peers):
             VoiceChat.shared.peersChanged(peers)
+        case let .players(ids):
+            // Whoever left stays in it: they can still be reported.
+            playerIDs.merge(ids) { $1 }
         case let .refused(error):
             relayRefused(error, code: client.code)
         case let .closed(reason):
@@ -1504,6 +1533,9 @@ final class NearbyMatch: ObservableObject {
             if error == "taken", relayCodeIsFresh {
                 // Someone else's game has this code: take another.
                 OnlineMatchmaker.shared.codeTaken(code)
+            } else if let reason = Self.notAllowed(error) {
+                problem = .refused(reason)
+                hostCode = nil
             } else {
                 problem = .refused("That code is in use by another game. Share a new invite link.")
                 hostCode = nil
@@ -1517,7 +1549,15 @@ final class NearbyMatch: ObservableObject {
         case "full":
             codeJoinFailed(reason: "Game \(shown) is full.")
         default:
-            codeJoinFailed(reason: "Couldn't join game \(shown).")
+            codeJoinFailed(reason: Self.notAllowed(error) ?? "Couldn't join game \(shown).")
+        }
+    }
+
+    private static func notAllowed(_ error: String) -> String? {
+        switch error {
+        case "noProfile": return "You need a player profile to play online. Make one in Settings."
+        case "suspended": return "You can't play online: this player is suspended for breaking the rules. Contact support if you think that's a mistake."
+        default: return nil
         }
     }
 
@@ -1674,7 +1714,7 @@ final class NearbyMatch: ObservableObject {
             default:
                 status = .free
             }
-            return NearbyPlayer(id: id, name: name, status: status, endpoint: result.endpoint)
+            return NearbyPlayer(id: id, name: PlayerName.shown(name), status: status, endpoint: result.endpoint)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         // Someone backed out: the rest may all be in now.
@@ -1872,6 +1912,7 @@ final class NearbyMatch: ObservableObject {
         hostID = ""
         members = []
         readyIDs = []
+        playerIDs = [:]
         invites = [:]
         meWantsRematch = false
         hostCode = nil

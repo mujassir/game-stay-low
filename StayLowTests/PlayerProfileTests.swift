@@ -30,4 +30,19 @@ final class PlayerProfileTests: XCTestCase {
         XCTAssertEqual(friends.map(\.shownName), ["Ann", "Bobby"])
         XCTAssertEqual(friends.map(\.state), [.friends, .received])
     }
+
+    func testOffensiveNamesShowAsPlayer() {
+        for name in ["fuck", "F.u.c.k", "f u c k", "Sh1t", "xXfuckerXx", "b!tch", "PUTA", "Fück", "fu\u{200B}ck", "", "  "] {
+            XCTAssertEqual(PlayerName.shown(name), "Player", name)
+        }
+        for name in ["Scunthorpe", "Grape", "Dickson", "José", "Swift Otter", "سارة", "Mujassir"] {
+            XCTAssertEqual(PlayerName.shown(name), name)
+        }
+        XCTAssertEqual(PlayerName.shown(String(repeating: "a", count: 40)).count, 24)
+    }
+
+    func testRoomLinksSayWhoWeAre() {
+        let url = RelayConfig.roomURL(code: "UYU234", role: .guest, member: "1A2B3C4D")
+        XCTAssertTrue(url.absoluteString.hasSuffix("/v1/rooms/UYU234?role=guest&member=1A2B3C4D"), url.absoluteString)
+    }
 }

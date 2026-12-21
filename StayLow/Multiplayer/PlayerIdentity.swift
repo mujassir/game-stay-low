@@ -212,10 +212,10 @@ enum RelayConfig {
         return URL(string: configured ?? "") ?? URL(string: "https://staylow-relay.invalid")!
     }
 
-    static func roomURL(code: String, role: RelayClient.Role) -> URL {
+    static func roomURL(code: String, role: RelayClient.Role, member: String) -> URL {
         var components = URLComponents(url: baseURL.appending(path: "v1/rooms/\(code)"), resolvingAgainstBaseURL: false)!
         components.scheme = components.scheme == "http" ? "ws" : "wss"
-        components.queryItems = [URLQueryItem(name: "role", value: role.rawValue)]
+        components.queryItems = [URLQueryItem(name: "role", value: role.rawValue), URLQueryItem(name: "member", value: member)]
         return components.url!
     }
 }

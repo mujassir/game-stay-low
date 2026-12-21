@@ -24,6 +24,40 @@ export async function recordPlayed(env: Env, pid: string, others: string[]): Pro
   ]);
 }
 
+/** Once a day: recently played and reports past their time, as the privacy policy says. */
+export async function forgetOld(env: Env, now = Date.now()): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM recent WHERE played < ?").bind(now - RECENT_DAYS * DAY_MS),
+    env.DB.prepare("DELETE FROM reports WHERE created < ?").bind(now - REPORT_DAYS * DAY_MS),
+  ]);
+}
+
+/** Suspended, on this phone or another with the same profile. */
+export async function isBanned(env: Env, pid: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 FROM bans WHERE pid = ?1
+       OR pid IN (SELECT pid FROM devices WHERE profile = (SELECT profile FROM devices WHERE pid = ?1))`,
+  )
+    .bind(pid)
+    .first();
+  return row !== null;
+}
+
+/** What a room asks before letting someone in. `blocks`: profiles blocked by them, or that blocked them. */
+export async function roomPlayer(env: Env, pid: string): Promise<{ profile: string | null; banned: boolean; blocks: Set<string> }> {
+  const [profile, banned, blocks] = await Promise.all([
+    env.DB.prepare("SELECT profile FROM devices WHERE pid = ?").bind(pid).first<string>("profile"),
+    isBanned(env, pid),
+    env.DB.prepare(
+      `SELECT b.blocked AS id FROM blocks b JOIN devices d ON d.profile = b.profile WHERE d.pid = ?1
+       UNION SELECT b.profile FROM blocks b JOIN devices d ON d.profile = b.blocked WHERE d.pid = ?1`,
+    )
+      .bind(pid)
+      .all<{ id: string }>(),
+  ]);
+  return { profile, banned, blocks: new Set(blocks.results.map((row) => row.id)) };
+}
+
 /** GET /v1/recent → {players: [{id, name, avatar, relation, played}]}, newest first, no blocked ones. */
 export async function listRecent(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(

@@ -43,13 +43,8 @@ enum WhatsNew {
                 ),
                 Item(
                     symbol: "person.crop.circle.fill",
-                    title: "Your Player Card",
+                    title: "Player Profile",
                     detail: "Pick a name and an avatar in Settings, and share your player ID."
-                ),
-                Item(
-                    symbol: "paintpalette.fill",
-                    title: "A Fresh Look",
-                    detail: "Zone scenes while you play, a new Arcade screen, and Back at the top left."
                 )
             ]
         ),

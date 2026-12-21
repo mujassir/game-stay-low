@@ -1,18 +1,34 @@
+import { applyD1Migrations } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { handleVoice, type VoiceAction } from "../src/index";
 import { Sfu } from "../src/sfu";
 
 const worker = () => (exports as unknown as { default: Fetcher }).default;
 const base = "https://relay.test";
+const relayEnv = env as unknown as Env & { TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
+beforeAll(() => applyD1Migrations(relayEnv.DB, relayEnv.TEST_MIGRATIONS));
+
+/** Rooms only take players with a profile. */
+async function makeProfile(token: string): Promise<string> {
+  const secret = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "").slice(0, 43);
+  const response = await (exports as unknown as { default: Fetcher }).default.fetch(`${base}/v1/profile`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ secret, name: "Player" }),
+  });
+  return ((await response.json()) as { id: string }).id;
+}
 
 async function devToken(): Promise<string> {
   const response = await worker().fetch(`${base}/v1/player/dev`, {
     method: "POST",
     body: JSON.stringify({ deviceId: crypto.randomUUID() }),
   });
-  return ((await response.json()) as { token: string }).token;
+  const { token } = (await response.json()) as { token: string };
+  await makeProfile(token);
+  return token;
 }
 
 class Client {

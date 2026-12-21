@@ -1,8 +1,23 @@
-import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { applyD1Migrations } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Env } from "../src/env";
 
 const worker = () => (exports as unknown as { default: Fetcher }).default;
 const base = "https://relay.test";
+const relayEnv = env as unknown as Env & { TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
+beforeAll(() => applyD1Migrations(relayEnv.DB, relayEnv.TEST_MIGRATIONS));
+
+/** Rooms only take players with a profile. */
+async function makeProfile(token: string): Promise<string> {
+  const secret = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "").slice(0, 43);
+  const response = await (exports as unknown as { default: Fetcher }).default.fetch(`${base}/v1/profile`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ secret, name: "Player" }),
+  });
+  return ((await response.json()) as { id: string }).id;
+}
 
 async function devToken(device = crypto.randomUUID()): Promise<string> {
   const response = await worker().fetch(`${base}/v1/player/dev`, {
@@ -10,7 +25,9 @@ async function devToken(device = crypto.randomUUID()): Promise<string> {
     body: JSON.stringify({ deviceId: device }),
   });
   expect(response.status).toBe(200);
-  return ((await response.json()) as { token: string }).token;
+  const { token } = (await response.json()) as { token: string };
+  await makeProfile(token);
+  return token;
 }
 
 /** A room socket that keeps what it hears. */
@@ -205,6 +222,77 @@ describe("rooms", () => {
     await host.event("hosting");
     host.ws.send("* " + "x".repeat(9000));
     expect(await host.closedWith()).toBe(4013);
+  });
+});
+
+describe("safety in rooms", () => {
+  /** A player with a profile, and calls as them. */
+  async function player() {
+    const token = await devToken();
+    const id = await makeProfile(token);
+    const call = (method: string, path: string, body?: unknown) =>
+      worker().fetch(base + path, { method, headers: { Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { token, id, call };
+  }
+  const openAs = async (code: string, role: "host" | "guest", token: string, member: string) => {
+    const response = await worker().fetch(`${base}/v1/rooms/${code}?role=${role}&member=${member}`, {
+      headers: { Upgrade: "websocket", Authorization: `Bearer ${token}` },
+    });
+    return new Client(response.webSocket!);
+  };
+
+  it("tells everyone whose player ID is whose, so they can report", async () => {
+    const code = newCode();
+    const [a, b] = [await player(), await player()];
+    const host = await openAs(code, "host", a.token, "AAAA");
+    await host.event("hosting");
+    const guest = await openAs(code, "guest", b.token, "BBBB");
+    const players = [{ member: "AAAA", id: a.id }, { member: "BBBB", id: b.id }];
+    expect(await host.event("players")).toEqual({ t: "players", players });
+    expect(await guest.event("players")).toEqual({ t: "players", players });
+    await expect.poll(async () => (await b.call("POST", `/v1/reports/${a.id}`, { reason: "voice" })).status).toBe(200);
+  });
+
+  it("keeps blocked players apart, whoever blocked, captain or guest", async () => {
+    const [a, b, c] = [await player(), await player(), await player()];
+    await a.call("POST", `/v1/blocks/${b.id}`);
+    for (const [captain, joining] of [[a, b], [b, a]]) {
+      const code = newCode();
+      await (await openAs(code, "host", captain.token, "HHHH")).event("hosting");
+      const guest = await openAs(code, "guest", joining.token, "GGGG");
+      expect(await guest.event("error")).toEqual({ t: "error", error: "unavailable" });
+      expect(await guest.closedWith()).toBe(4003);
+    }
+    const code = newCode();
+    await (await openAs(code, "host", c.token, "CCCC")).event("hosting");
+    await (await openAs(code, "guest", a.token, "AAAA")).event("welcome");
+    expect((await (await openAs(code, "guest", b.token, "BBBB")).event("error")).error).toBe("unavailable");
+    await a.call("DELETE", `/v1/blocks/${b.id}`);
+    await (await openAs(code, "guest", b.token, "BBBB")).event("welcome");
+  });
+
+  it("lets only the captain remove a guest", async () => {
+    const code = newCode();
+    const host = await open(code, "host");
+    await host.event("hosting");
+    const [one, two] = [await open(code, "guest"), await open(code, "guest")];
+    const peerOne = (await one.event("welcome")).peer;
+    const peerTwo = (await two.event("welcome")).peer;
+    two.ws.send(`!{"t":"kick","peer":"${peerOne}"}`);
+    host.ws.send(`!{"t":"kick","peer":"${peerTwo}"}`);
+    expect(await two.closedWith()).toBe(4001);
+    host.ws.send('* {"still":1}');
+    expect(await one.next((f) => !f.startsWith("!"))).toBe('{"still":1}');
+    expect(one.closed).toBeUndefined();
+  });
+
+  it("turns away suspended players and those without a profile", async () => {
+    const p = await player();
+    await relayEnv.DB.prepare("INSERT INTO bans (pid, since) SELECT pid, 0 FROM devices WHERE profile = ?").bind(p.id).run();
+    expect((await (await open(newCode(), "host", p.token)).event("error")).error).toBe("suspended");
+    const q = await player();
+    await q.call("DELETE", "/v1/profile");
+    expect((await (await open(newCode(), "host", q.token)).event("error")).error).toBe("noProfile");
   });
 });
 

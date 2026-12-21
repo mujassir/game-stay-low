@@ -8,6 +8,7 @@ struct PlayerProfileCard: View {
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var editing = false
+    @State private var makingProfile = false
 
     let onFriends: () -> Void
 
@@ -16,7 +17,7 @@ struct PlayerProfileCard: View {
             HStack {
                 FriendsLabel(text: "Player")
                 Spacer()
-                if profile.me != nil, !profile.isDeleted {
+                if profile.me != nil, !profile.needsProfile {
                     Button {
                         Haptics.ui()
                         editing = true
@@ -33,14 +34,16 @@ struct PlayerProfileCard: View {
             }
             .padding(.horizontal, 4)
 
-            if profile.isDeleted {
-                Text("You deleted your profile. Make a new one to have a player ID and friends.")
+            if profile.needsProfile {
+                Text(profile.isDeleted
+                    ? "You deleted your profile. Make a new one to have a player ID and friends."
+                    : "Make a profile to have a player ID, add friends and play online.")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.mutedText)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                 FriendsButton(title: "Make a Profile", icon: "person.crop.circle.badge.plus", primary: true) {
-                    Task { await profile.createAgain() }
+                    makingProfile = true
                 }
             } else {
                 PlayerIDPanel()
@@ -72,6 +75,9 @@ struct PlayerProfileCard: View {
         .task {
             await profile.load()
             await profile.loadFriends()
+        }
+        .sheet(isPresented: $makingProfile) {
+            MakeProfileView().environment(\.appTheme, theme)
         }
         .sheet(isPresented: $editing) {
             EditPlayerView()
@@ -207,17 +213,10 @@ struct FriendsView: View {
     @State private var renaming: PlayerProfile.Friend?
     @State private var nickname = ""
     @State private var removing: PlayerProfile.Friend?
-    @State private var reporting: Person?
-    /// The report is in: thanks, and an offer to block them too.
-    @State private var reported: Person?
-    @State private var blocking: Person?
+    @State private var reporting: SafetyPerson?
+    @State private var blocking: SafetyPerson?
+    @State private var makingProfile = false
     @FocusState private var searchFocused: Bool
-
-    /// Who a report or block is about, from any of the lists.
-    private struct Person: Equatable {
-        let id: String
-        let name: String
-    }
 
     private static let blockedRed = Color(red: 0.80, green: 0.16, blue: 0.24)
 
@@ -230,14 +229,15 @@ struct FriendsView: View {
                 if page == .friends { onBack() } else { page = .friends }
             }
             .overlay(alignment: .topTrailing) {
-                if page == .friends, !profile.isDeleted { pageMenu }
+                if page == .friends, !profile.needsProfile { pageMenu }
             }
 
             ScrollView {
                 VStack(spacing: 16) {
-                    if profile.isDeleted {
+                    if profile.needsProfile {
+                        emptyNote("Make a player profile to add friends and play online.")
                         FriendsButton(title: "Make a Profile", icon: "person.crop.circle.badge.plus", primary: true) {
-                            Task { await profile.createAgain() }
+                            makingProfile = true
                         }
                     } else {
                         sections
@@ -280,33 +280,15 @@ struct FriendsView: View {
         } message: { friend in
             Text("You and \(friend.shownName) won't be friends any more.")
         }
-        .alert("Report player", isPresented: isShowing($reporting), presenting: reporting) { person in
-            ForEach(PlayerProfile.ReportReason.allCases) { reason in
-                Button(reason.title) {
-                    act(on: person.id) {
-                        if await profile.report(person.id, for: reason) { reported = person }
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { person in
-            Text("What's wrong with \(person.name)? They won't know you reported them.")
-        }
-        .alert("Report sent", isPresented: isShowing($reported), presenting: reported) { person in
-            Button("Block Too", role: .destructive) {
-                act(on: person.id) { await profile.block(person.id) }
-            }
-            Button("Done", role: .cancel) {}
-        } message: { person in
-            Text("Thanks, we'll look into it. You can also block \(person.name).")
-        }
-        .alert("Block player?", isPresented: isShowing($blocking), presenting: blocking) { person in
-            Button("Block", role: .destructive) {
-                act(on: person.id) { await profile.block(person.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { person in
-            Text("\(person.name) won't be able to find you or send you friend requests. If you're friends, that ends too.")
+        .playerSafetyAlerts(
+            reporting: $reporting,
+            blocking: $blocking,
+            blockNote: "",
+            report: { person, reason in await profile.report(person.id, for: reason) },
+            block: { person in await profile.block(person.id) }
+        )
+        .sheet(isPresented: $makingProfile, onDismiss: { Task { await profile.loadAll() } }) {
+            MakeProfileView().environment(\.appTheme, theme)
         }
     }
 
@@ -447,7 +429,7 @@ struct FriendsView: View {
     /// A moment after the last letter, so typing a name is one search.
     private func search() async {
         searchProblem = nil
-        guard trimmed.count >= 2, !profile.isDeleted else {
+        guard trimmed.count >= 2, !profile.needsProfile else {
             found = nil
             searching = false
             return
@@ -491,7 +473,7 @@ struct FriendsView: View {
         if !profile.received.isEmpty {
             list("Friend requests", icon: "envelope.fill", color: theme.game.flame, profile.received) { friend in
                 pill("Accept", primary: true, id: friend.id) { await profile.add(friend.id) }
-                moreMenu(Person(id: friend.id, name: friend.name)) {
+                moreMenu(SafetyPerson(id: friend.id, name: friend.name)) {
                     Button("Decline", systemImage: "xmark") {
                         act(on: friend.id) { await profile.remove(friend.id) }
                     }
@@ -511,7 +493,7 @@ struct FriendsView: View {
                         .foregroundStyle(theme.mutedText)
                         .accessibilityLabel("Pinned")
                 }
-                moreMenu(Person(id: friend.id, name: friend.shownName)) { friendActions(friend) }
+                moreMenu(SafetyPerson(id: friend.id, name: friend.shownName)) { friendActions(friend) }
             }
         } else if profile.friendsLoaded {
             emptyNote("No friends yet. Find players by name, or swap player IDs with a friend.")
@@ -535,7 +517,7 @@ struct FriendsView: View {
             card("Recently played", icon: "clock.fill", color: theme.game.gold, profile.recent) { player in
                 row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id) {
                     relationButton(player.id, player.relation)
-                    moreMenu(Person(id: player.id, name: player.name)) {}
+                    moreMenu(SafetyPerson(id: player.id, name: player.name)) {}
                 }
             }
         }
@@ -568,7 +550,7 @@ struct FriendsView: View {
     }
 
     /// "…": what's special to the list, then Report and Block.
-    private func moreMenu(_ person: Person, @ViewBuilder first: () -> some View) -> some View {
+    private func moreMenu(_ person: SafetyPerson, @ViewBuilder first: () -> some View) -> some View {
         Menu {
             first()
             Button("Report", systemImage: "exclamationmark.bubble") { reporting = person }

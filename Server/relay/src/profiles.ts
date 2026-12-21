@@ -7,7 +7,7 @@ import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
 import { cleanName, isOffensive, nameKey } from "./names";
-import { block, listBlocks, listRecent, report, unblock } from "./safety";
+import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
 
 /** No look-alikes (I, L, O, 0, 1), like room codes. 31^8 is about 850 billion IDs. */
 const ID_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -29,6 +29,8 @@ interface Profile {
   avatar: string | null;
   gender: string | null;
 }
+
+const BANNED = "This player is suspended for breaking the rules. Contact support if you think that's a mistake.";
 
 /** What strangers may see of someone. */
 type Listed = Pick<Profile, "id" | "name" | "avatar">;
@@ -65,6 +67,8 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
   if (!one && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
+  // Suspended players can still delete their profile.
+  if (!(path === "/v1/profile" && request.method === "DELETE") && (await isBanned(env, player))) return problem(BANNED, 403);
 
   if (path === "/v1/profile" && request.method === "POST") return saveProfile(request, env, player);
 
@@ -98,7 +102,7 @@ function profileOf(env: Env, pid: string): Promise<Profile | null> {
 
 /**
  * POST /v1/profile {secret, name?, findable?, avatar?, gender?} → {id, name, findable, avatar, gender, nameRefused?}
- * avatar and gender: "" clears them.
+ * avatar and gender: "" clears them. A new profile can't be found by name unless it says so.
  * Makes this player's profile, or gets it back (by `pid`, else by `secret`), then saves
  * what was sent. The phone makes the secret and keeps it before calling, so a lost answer
  * is safe to retry.
@@ -127,8 +131,8 @@ async function saveProfile(request: Request, env: Env, pid: string): Promise<Res
       const first = name ?? "Player";
       await env.DB.batch([
         // Another request with the same secret may have made it just now: keep that one.
-        env.DB.prepare("INSERT INTO profiles (id, name, name_key, findable, secret_hash, created) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (secret_hash) DO NOTHING")
-          .bind(id, first, nameKey(first), hash, Date.now()),
+        env.DB.prepare("INSERT INTO profiles (id, name, name_key, findable, secret_hash, created) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (secret_hash) DO NOTHING")
+          .bind(id, first, nameKey(first), Number(body.findable ?? false), hash, Date.now()),
         link,
       ]);
     }
