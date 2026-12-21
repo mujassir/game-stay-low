@@ -181,6 +181,8 @@ struct FriendsView: View {
         let name: String
     }
 
+    private static let blockedRed = Color(red: 0.80, green: 0.16, blue: 0.24)
+
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -196,7 +198,7 @@ struct FriendsView: View {
                     } else {
                         PlayerIDPanel()
                             .padding(12)
-                            .background { GameCard() }
+                            .background { SectionCard(color: theme.game.gem) }
                         searchCard
                         requests
                         friendsList
@@ -294,7 +296,7 @@ struct FriendsView: View {
 
     private var searchCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FriendsLabel(text: "Find players")
+            FriendsLabel(text: "Find players", icon: "person.crop.circle.badge.plus", color: theme.game.sky)
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .bold))
@@ -341,7 +343,7 @@ struct FriendsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background { GameCard() }
+        .background { SectionCard(color: theme.game.sky) }
     }
 
     /// A moment after the last letter, so typing a name is one search.
@@ -389,7 +391,7 @@ struct FriendsView: View {
     @ViewBuilder
     private var requests: some View {
         if !profile.received.isEmpty {
-            list("Friend requests", profile.received) { friend in
+            list("Friend requests", icon: "envelope.fill", color: theme.game.flame, profile.received) { friend in
                 pill("Accept", primary: true, id: friend.id) { await profile.add(friend.id) }
                 moreMenu(Person(id: friend.id, name: friend.name)) {
                     Button("Decline", systemImage: "xmark") {
@@ -404,7 +406,7 @@ struct FriendsView: View {
     @ViewBuilder
     private var friendsList: some View {
         if !profile.friends.isEmpty {
-            list("Your friends", profile.friends) { friend in
+            list("Your friends", icon: "person.2.fill", color: theme.game.accentInk, profile.friends) { friend in
                 if friend.pinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 13, weight: .bold))
@@ -423,7 +425,7 @@ struct FriendsView: View {
     @ViewBuilder
     private var sentList: some View {
         if !profile.sent.isEmpty {
-            list("Waiting for an answer", profile.sent) { friend in
+            list("Waiting for an answer", icon: "hourglass", color: theme.game.softText, profile.sent) { friend in
                 pill("Cancel", primary: false, id: friend.id) { await profile.remove(friend.id) }
             }
         }
@@ -433,7 +435,7 @@ struct FriendsView: View {
     @ViewBuilder
     private var recentList: some View {
         if !profile.recent.isEmpty {
-            card("Recently played", profile.recent) { player in
+            card("Recently played", icon: "clock.fill", color: theme.game.gold, profile.recent) { player in
                 row(name: player.name, detail: player.date.formatted(.relative(presentation: .named)), id: player.id) {
                     relationButton(player.id, player.relation)
                     moreMenu(Person(id: player.id, name: player.name)) {}
@@ -445,7 +447,7 @@ struct FriendsView: View {
     @ViewBuilder
     private var blockedList: some View {
         if !profile.blocked.isEmpty {
-            card("Blocked players", profile.blocked) { player in
+            card("Blocked players", icon: "hand.raised.fill", color: Self.blockedRed, profile.blocked) { player in
                 row(name: player.name, id: player.id) {
                     pill("Unblock", primary: false, id: player.id) { await profile.unblock(player.id) }
                 }
@@ -485,15 +487,15 @@ struct FriendsView: View {
         .accessibilityLabel("More for \(person.name)")
     }
 
-    private func list(_ title: String, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
-        card(title, people) { friend in
+    private func list(_ title: String, icon: String, color: Color, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
+        card(title, icon: icon, color: color, people) { friend in
             row(name: friend.shownName, detail: friend.nickname == nil ? nil : friend.name, id: friend.id) { trailing(friend) }
         }
     }
 
-    private func card<Item: Identifiable>(_ title: String, _ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+    private func card<Item: Identifiable>(_ title: String, icon: String, color: Color, _ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            FriendsLabel(text: title)
+            FriendsLabel(text: title, icon: icon, color: color)
             ForEach(items) { item in
                 if item.id != items.first?.id { divider }
                 row(item)
@@ -502,7 +504,7 @@ struct FriendsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background { GameCard() }
+        .background { SectionCard(color: color) }
     }
 
     private func row(name: String, detail: String? = nil, id: String, @ViewBuilder trailing: () -> some View) -> some View {
@@ -595,13 +597,37 @@ private struct FriendsProblem: View {
 private struct FriendsLabel: View {
     @Environment(\.appTheme) private var theme
     let text: String
+    /// With an icon and its section's color on the Friends page.
+    var icon: String?
+    var color: Color?
 
     var body: some View {
-        Text(text)
-            .font(.gameLabel(13))
-            .tracking(0.3)
-            .textCase(.uppercase)
-            .foregroundStyle(theme.mutedText)
+        HStack(spacing: 6) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .font(.gameLabel(13))
+                .tracking(0.3)
+                .textCase(.uppercase)
+        }
+        .foregroundStyle(color ?? theme.mutedText)
+    }
+}
+
+/// A Friends page section: outlined in its color, with a hint of it behind.
+private struct SectionCard: View {
+    let color: Color
+
+    var body: some View {
+        GameCard(outline: color.opacity(0.55))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(color.opacity(0.06))
+                    .allowsHitTesting(false)
+            }
     }
 }
 
