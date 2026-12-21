@@ -21,29 +21,35 @@ enum WhatsNew {
     /// Newest first. Each entry lists what changed since the version before it.
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
+        // Lists everything since 1.5.2.
         Release(
             version: "1.5.3",
             headline: "New in Stay Low",
             items: [
                 Item(
                     symbol: "globe",
-                    title: "Play Friends Anywhere",
-                    detail: "Send an invite link on WhatsApp or Messages, or enter a friend's code. No Game Center sign-in needed."
+                    title: "Friends Anywhere",
+                    detail: "Send an invite link or enter a friend's code. No Game Center sign-in needed."
                 ),
                 Item(
                     symbol: "mic.fill",
                     title: "Voice Chat",
-                    detail: "Talk with your team in online games. It's on as soon as a friend joins: tap the mic to mute yourself."
+                    detail: "Talk with your team in online games. Set the volume in Settings."
                 ),
                 Item(
-                    symbol: "speaker.wave.2.fill",
-                    title: "Hear Each Other",
-                    detail: "The music goes quiet while a teammate talks. Tap the speaker next to a player to stop hearing them."
+                    symbol: "person.2.fill",
+                    title: "Add Friends",
+                    detail: "Find players by name or ID, or add someone you just played."
+                ),
+                Item(
+                    symbol: "person.crop.circle.fill",
+                    title: "Your Player Card",
+                    detail: "Pick a name and an avatar in Settings, and share your player ID."
                 ),
                 Item(
                     symbol: "paintpalette.fill",
                     title: "A Fresh Look",
-                    detail: "Each zone's scene now shows while you play, with a new gold finish line and easier-to-see bars."
+                    detail: "Zone scenes while you play, a new Arcade screen, and Back at the top left."
                 )
             ]
         ),

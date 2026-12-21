@@ -25,23 +25,27 @@ struct WhatsNewView: View {
                 .foregroundStyle(theme.softText)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(release.items) { item in
-                        row(item)
-                    }
-                }
-                .padding(.vertical, 2)
+            // Scrolls only when the items don't fit, so Continue always stays on screen.
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+                    .scrollIndicators(.visible)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .fixedSize(horizontal: false, vertical: true)
 
             MenuButton(title: "Continue", style: .primary) {
                 Haptics.ui()
                 onContinue()
             }
         }
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(release.items) { item in
+                row(item)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private func row(_ item: WhatsNew.Item) -> some View {
