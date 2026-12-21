@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Home → Arcade: the endless game, with friends first and alone below.
+/// Home → Arcade: the endless game, alone at the top, then with friends.
 struct ArcadeView: View {
     let best: Int
     let onMultiplayer: () -> Void
@@ -22,6 +22,7 @@ struct ArcadeView: View {
 
             ScrollView {
                 VStack(spacing: 16) {
+                    singlePlayerButton
                     togetherCard
                     FriendsRow(onOpen: onFriends)
                     gamesRow
@@ -31,8 +32,6 @@ struct ArcadeView: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
-
-            singlePlayerButton
         }
         .padding(.vertical, 16)
     }
@@ -47,13 +46,13 @@ struct ArcadeView: View {
                 Text("Play Together")
                     .font(.gameDisplay(24))
                     .textCase(.uppercase)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(game.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 Text("Up to \(MatchRules.maxPlayers) players, nearby or online.")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(game.softText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -89,10 +88,14 @@ struct ArcadeView: View {
         .background {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(LinearGradient(
-                    colors: [Color(red: 0.51, green: 0.18, blue: 0.86), Color(red: 0.27, green: 0.13, blue: 0.62)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    colors: [Color(red: 0.91, green: 0.88, blue: 0.99), Color(red: 0.85, green: 0.81, blue: 0.97)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 ))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(game.gem.opacity(0.25), lineWidth: 1.5)
+                }
         }
     }
 
@@ -101,7 +104,7 @@ struct ArcadeView: View {
         HStack(spacing: 12) {
             AvatarView(avatar: profile.me?.avatar, name: match.displayName, size: 56)
                 .padding(3)
-                .overlay { Circle().strokeBorder(.white, lineWidth: 3) }
+                .overlay { Circle().strokeBorder(game.gem.opacity(0.7), lineWidth: 3) }
             ForEach(1..<MatchRules.maxPlayers, id: \.self) { _ in
                 Button {
                     Haptics.ui()
@@ -109,11 +112,11 @@ struct ArcadeView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(game.softText)
                         .frame(width: 56, height: 56)
-                        .background(Circle().fill(.white.opacity(0.12)))
+                        .background(Circle().fill(.white.opacity(0.45)))
                         .overlay {
-                            Circle().strokeBorder(.white.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                            Circle().strokeBorder(game.softText.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
                         }
                         .contentShape(Circle())
                 }
