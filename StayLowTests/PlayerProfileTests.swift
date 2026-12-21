@@ -16,6 +16,14 @@ final class PlayerProfileTests: XCTestCase {
         }
     }
 
+    func testEveryAvatarHasAPictureAndANameTheRelayTakes() {
+        XCTAssertEqual(Set(PlayerAvatar.all.map(\.id)).count, PlayerAvatar.all.count)
+        for avatar in PlayerAvatar.all {
+            XCTAssertNotNil(UIImage(systemName: avatar.symbol), avatar.id)
+            XCTAssertNotNil(avatar.id.range(of: "^[a-z]{1,20}$", options: .regularExpression), avatar.id)
+        }
+    }
+
     func testFriendsShowTheirNicknameFirst() throws {
         let json = #"[{"id":"7KQ4M2XP","name":"Ann","nickname":null,"pinned":false,"state":"friends"},{"id":"8KQ4M2XP","name":"Bob","nickname":"Bobby","pinned":true,"state":"received"}]"#
         let friends = try JSONDecoder().decode([PlayerProfile.Friend].self, from: Data(json.utf8))

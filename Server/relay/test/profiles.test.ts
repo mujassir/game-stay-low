@@ -85,6 +85,20 @@ describe("profiles", () => {
     expect(cleanName("a\u202Eb\u200B\n c")).toBe("ab c");
   });
 
+  it("saves an avatar and gender, clears them, and shows gender to friends only", async () => {
+    const [a, b] = [await phone("Picky"), await phone("Viewer")];
+    expect((await a.save({ avatar: "cat", gender: "female" })).body).toMatchObject({ avatar: "cat", gender: "female" });
+    expect((await a.save({ name: "Picky2" })).body).toMatchObject({ name: "Picky2", avatar: "cat", gender: "female" });
+    expect((await a.save({ avatar: "<b>" })).status).toBe(400);
+    expect((await a.save({ gender: "x" })).status).toBe(400);
+    expect((await b.search(a.id)).body.players).toEqual([{ id: a.id, name: "Picky2", avatar: "cat", relation: "none" }]);
+    await a.call("POST", `/v1/friends/${b.id}`);
+    expect((await b.friends())[0]).toMatchObject({ avatar: "cat", gender: null });
+    await b.call("POST", `/v1/friends/${a.id}`);
+    expect((await b.friends())[0]).toMatchObject({ avatar: "cat", gender: "female" });
+    expect((await a.save({ avatar: "", gender: "" })).body).toMatchObject({ avatar: null, gender: null });
+  });
+
   it("needs a sign-in, a good secret and a profile", async () => {
     expect((await new Phone("nope").save()).status).toBe(401);
     expect((await new Phone(await devToken(), "short").save()).status).toBe(400);
@@ -106,7 +120,7 @@ describe("search", () => {
   it("finds one player by ID, however it's typed", async () => {
     const [a, b] = [await phone("Seeker"), await phone("Target")];
     for (const typed of [b.id, `${b.id.slice(0, 4)}-${b.id.slice(4)}`.toLowerCase(), ` ${b.id.slice(0, 4)} ${b.id.slice(4)} `]) {
-      expect((await a.search(typed)).body.players).toEqual([{ id: b.id, name: "Target", relation: "none" }]);
+      expect((await a.search(typed)).body.players).toEqual([{ id: b.id, name: "Target", avatar: null, relation: "none" }]);
     }
   });
 
@@ -117,7 +131,7 @@ describe("search", () => {
     await phone("X" + name);
     const found = (await me.search(name.toUpperCase().replace("Ë", "e"))).body.players;
     expect(found.map((p: any) => p.id).sort()).toEqual([one.id, two.id].sort());
-    expect(Object.keys(found[0]).sort()).toEqual(["id", "name", "relation"]);
+    expect(Object.keys(found[0]).sort()).toEqual(["avatar", "id", "name", "relation"]);
   });
 
   it("hides players who turned finding off, except by ID", async () => {
@@ -261,7 +275,7 @@ describe("recently played, block and report", () => {
       expect((await me.search(name)).body.players).toEqual([]);
       expect((await me.call("POST", `/v1/friends/${them.id}`)).status).toBe(404);
     }
-    expect((await a.call("GET", "/v1/blocks")).body.players).toEqual([{ id: b.id, name: name + "b" }]);
+    expect((await a.call("GET", "/v1/blocks")).body.players).toEqual([{ id: b.id, name: name + "b", avatar: null }]);
     expect((await b.call("GET", "/v1/blocks")).body.players).toEqual([]);
     // The blocked player can't lift it.
     await b.call("DELETE", `/v1/blocks/${a.id}`);

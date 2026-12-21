@@ -19,16 +19,23 @@ export const MAX_FRIENDS = 200;
 export const MAX_SENT = 50;
 export const MAX_RESULTS = 20;
 const MIN_NAME_QUERY = 2;
+const AVATAR = /^[a-z]{1,20}$/;
+const GENDERS = ["male", "female"];
 
 interface Profile {
   id: string;
   name: string;
   findable: number;
+  avatar: string | null;
+  gender: string | null;
 }
+
+/** What strangers may see of someone. */
+type Listed = Pick<Profile, "id" | "name" | "avatar">;
 
 export type Relation = "none" | "friends" | "sent" | "received";
 
-const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1 });
+const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1, avatar: p.avatar, gender: p.gender });
 export const problem = (error: string, status: number) => json({ error }, {}, status);
 
 export function makePlayerId(): string {
@@ -84,13 +91,14 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
 }
 
 function profileOf(env: Env, pid: string): Promise<Profile | null> {
-  return env.DB.prepare("SELECT p.id, p.name, p.findable FROM devices d JOIN profiles p ON p.id = d.profile WHERE d.pid = ?")
+  return env.DB.prepare("SELECT p.id, p.name, p.findable, p.avatar, p.gender FROM devices d JOIN profiles p ON p.id = d.profile WHERE d.pid = ?")
     .bind(pid)
     .first<Profile>();
 }
 
 /**
- * POST /v1/profile {secret, name?, findable?} → {id, name, findable, nameRefused?}
+ * POST /v1/profile {secret, name?, findable?, avatar?, gender?} → {id, name, findable, avatar, gender, nameRefused?}
+ * avatar and gender: "" clears them.
  * Makes this player's profile, or gets it back (by `pid`, else by `secret`), then saves
  * what was sent. The phone makes the secret and keeps it before calling, so a lost answer
  * is safe to retry.
@@ -100,6 +108,8 @@ async function saveProfile(request: Request, env: Env, pid: string): Promise<Res
   const secret = string(body, "secret", 43);
   if (!SECRET.test(secret)) throw new BadRequest("bad secret");
   if (body.findable !== undefined && typeof body.findable !== "boolean") throw new BadRequest("bad findable");
+  const avatar = choice(body, "avatar", (value) => AVATAR.test(value));
+  const gender = choice(body, "gender", (value) => GENDERS.includes(value));
   const hash = toBase64Url(await sha256(utf8(secret)));
 
   let name = body.name === undefined ? undefined : cleanName(string(body, "name", 200));
@@ -129,16 +139,28 @@ async function saveProfile(request: Request, env: Env, pid: string): Promise<Res
     await env.DB.prepare("UPDATE OR IGNORE profiles SET secret_hash = ?1 WHERE id = ?2 AND secret_hash != ?1").bind(hash, me.id).run();
   }
 
-  if (name !== undefined || body.findable !== undefined) {
-    const next = { ...me, name: name ?? me.name, findable: body.findable === undefined ? me.findable : Number(body.findable) };
-    if (next.name !== me.name || next.findable !== me.findable) {
-      await env.DB.prepare("UPDATE profiles SET name = ?, name_key = ?, findable = ? WHERE id = ?")
-        .bind(next.name, nameKey(next.name), next.findable, me.id)
-        .run();
-    }
-    me = next;
+  const next: Profile = {
+    id: me.id,
+    name: name ?? me.name,
+    findable: body.findable === undefined ? me.findable : Number(body.findable),
+    avatar: avatar === undefined ? me.avatar : avatar,
+    gender: gender === undefined ? me.gender : gender,
+  };
+  if (next.name !== me.name || next.findable !== me.findable || next.avatar !== me.avatar || next.gender !== me.gender) {
+    await env.DB.prepare("UPDATE profiles SET name = ?, name_key = ?, findable = ?, avatar = ?, gender = ? WHERE id = ?")
+      .bind(next.name, nameKey(next.name), next.findable, next.avatar, next.gender, me.id)
+      .run();
   }
-  return json({ ...publicProfile(me), ...(nameRefused ? { nameRefused } : {}) });
+  return json({ ...publicProfile(next), ...(nameRefused ? { nameRefused } : {}) });
+}
+
+/** undefined: not sent. null: cleared with "". */
+function choice(body: Record<string, unknown>, key: string, isValid: (value: string) => boolean): string | null | undefined {
+  const value = body[key];
+  if (value === undefined) return undefined;
+  if (value === "") return null;
+  if (typeof value !== "string" || !isValid(value)) throw new BadRequest(`bad ${key}`);
+  return value;
 }
 
 /** DELETE /v1/profile: all of it, except other players' reports about it. */
@@ -156,7 +178,7 @@ async function deleteProfile(env: Env, me: string): Promise<Response> {
 }
 
 /**
- * POST /v1/players/search {query} → {players: [{id, name, relation}]}
+ * POST /v1/players/search {query} → {players: [{id, name, avatar, relation}]}
  * An ID finds exactly that player; anything else finds names that start with it. A POST so
  * what people search for isn't in URLs and logs.
  */
@@ -164,20 +186,20 @@ async function search(request: Request, env: Env, me: string): Promise<Response>
   const query = string(await readJson(request), "query", 100);
   if (!(await env.SEARCH_LIMIT.limit({ key: me })).success) return problem("Too many searches. Try again in a minute.", 429);
 
-  const found: Profile[] = [];
+  const found: Listed[] = [];
   const id = cleanPlayerId(query);
   if (id) {
-    const exact = await env.DB.prepare(`SELECT id, name, findable FROM profiles p WHERE id = ?1 AND id != ?2 AND ${notBlocked("?2", "p.id")}`).bind(id, me).first<Profile>();
+    const exact = await env.DB.prepare(`SELECT id, name, avatar FROM profiles p WHERE id = ?1 AND id != ?2 AND ${notBlocked("?2", "p.id")}`).bind(id, me).first<Listed>();
     if (exact) found.push(exact);
   }
   const key = nameKey(query);
   if (Array.from(key).length >= MIN_NAME_QUERY) {
     const named = await env.DB.prepare(
-      `SELECT id, name, findable FROM profiles p WHERE findable = 1 AND name_key >= ?1 AND name_key < ?2 AND id != ?3
+      `SELECT id, name, avatar FROM profiles p WHERE findable = 1 AND name_key >= ?1 AND name_key < ?2 AND id != ?3
        AND ${notBlocked("?3", "p.id")} ORDER BY name_key, id LIMIT ?4`,
     )
       .bind(key, key + "\u{10FFFF}", me, MAX_RESULTS)
-      .all<Profile>();
+      .all<Listed>();
     found.push(...named.results.filter((p) => p.id !== id));
   }
 
@@ -190,17 +212,17 @@ async function search(request: Request, env: Env, me: string): Promise<Response>
       .all<{ friend: string; state: Relation }>();
     for (const row of rows.results) relations.set(row.friend, row.state);
   }
-  return json({ players: players.map((p) => ({ id: p.id, name: p.name, relation: relations.get(p.id) ?? "none" })) });
+  return json({ players: players.map((p) => ({ ...p, relation: relations.get(p.id) ?? "none" })) });
 }
 
-/** GET /v1/friends → {friends: [{id, name, nickname, pinned, state}]}, requests included. */
+/** GET /v1/friends → {friends: [{id, name, avatar, gender, nickname, pinned, state}]}, requests included. */
 async function listFriends(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.name, f.nickname, f.pinned, f.state FROM friends f JOIN profiles p ON p.id = f.friend
+    `SELECT p.id, p.name, p.avatar, CASE WHEN f.state = 'friends' THEN p.gender END AS gender, f.nickname, f.pinned, f.state FROM friends f JOIN profiles p ON p.id = f.friend
      WHERE f.profile = ? ORDER BY f.pinned DESC, p.name_key, p.id`,
   )
     .bind(me)
-    .all<{ id: string; name: string; nickname: string | null; pinned: number; state: Relation }>();
+    .all<Listed & { gender: string | null; nickname: string | null; pinned: number; state: Relation }>();
   return json({ friends: rows.results.map((row) => ({ ...row, pinned: row.pinned === 1 })) });
 }
 

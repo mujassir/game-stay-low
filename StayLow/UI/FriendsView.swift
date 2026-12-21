@@ -7,13 +7,31 @@ struct PlayerProfileCard: View {
     @Environment(\.appTheme) private var theme
     @State private var confirmingDelete = false
     @State private var deleting = false
+    @State private var editing = false
 
     let onFriends: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            FriendsLabel(text: "Player")
-                .padding(.horizontal, 4)
+            HStack {
+                FriendsLabel(text: "Player")
+                Spacer()
+                if profile.me != nil, !profile.isDeleted {
+                    Button {
+                        Haptics.ui()
+                        editing = true
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(theme.game.gem)
+                            .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit player card")
+                }
+            }
+            .padding(.horizontal, 4)
 
             if profile.isDeleted {
                 Text("You deleted your profile. Make a new one to have a player ID and friends.")
@@ -55,6 +73,10 @@ struct PlayerProfileCard: View {
             await profile.load()
             await profile.loadFriends()
         }
+        .sheet(isPresented: $editing) {
+            EditPlayerView()
+                .environment(\.appTheme, theme)
+        }
         .alert("Delete your profile?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
                 deleting = true
@@ -80,7 +102,8 @@ private struct PlayerIDPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             if let me = profile.me {
                 let id = PlayerProfile.formatted(me.id)
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    AvatarView(avatar: me.avatar, name: me.name, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(me.name)
                             .font(.system(size: 17, weight: .bold))
@@ -114,7 +137,7 @@ private struct PlayerIDPanel: View {
                 }
                 .buttonStyle(.plain)
                 if me.nameRefused == true {
-                    Text("That name isn't allowed, so other players see “\(me.name)”. Pick another on the Multiplayer page.")
+                    Text("That name isn't allowed, so other players see “\(me.name)”. Tap Edit in Settings to pick another.")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.mutedText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -444,7 +467,7 @@ struct FriendsView: View {
                 ForEach(found) { player in
                     divider
                     // The ID on every row: names aren't unique.
-                    row(name: player.name, id: player.id) { relationButton(player.id, player.relation) }
+                    row(name: player.name, avatar: player.avatar, id: player.id) { relationButton(player.id, player.relation) }
                 }
             }
         }
@@ -542,7 +565,7 @@ struct FriendsView: View {
     private var recentList: some View {
         if !profile.recent.isEmpty {
             card("Recently played", icon: "clock.fill", color: theme.game.gold, profile.recent) { player in
-                row(name: player.name, detail: player.date.formatted(.relative(presentation: .named)), id: player.id) {
+                row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id) {
                     relationButton(player.id, player.relation)
                     moreMenu(Person(id: player.id, name: player.name)) {}
                 }
@@ -554,7 +577,7 @@ struct FriendsView: View {
     private var blockedList: some View {
         if !profile.blocked.isEmpty {
             card("Blocked players", icon: "hand.raised.fill", color: Self.blockedRed, profile.blocked) { player in
-                row(name: player.name, id: player.id) {
+                row(name: player.name, avatar: player.avatar, id: player.id) {
                     pill("Unblock", primary: false, id: player.id) { await profile.unblock(player.id) }
                 }
             }
@@ -595,7 +618,7 @@ struct FriendsView: View {
 
     private func list(_ title: String, icon: String, color: Color, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
         card(title, icon: icon, color: color, people) { friend in
-            row(name: friend.shownName, detail: friend.nickname == nil ? nil : friend.name, id: friend.id) { trailing(friend) }
+            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? friend.gender?.title : friend.name, id: friend.id) { trailing(friend) }
         }
     }
 
@@ -613,8 +636,9 @@ struct FriendsView: View {
         .background { SectionCard(color: color) }
     }
 
-    private func row(name: String, detail: String? = nil, id: String, @ViewBuilder trailing: () -> some View) -> some View {
+    private func row(name: String, avatar: String?, detail: String? = nil, id: String, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 8) {
+            AvatarView(avatar: avatar, name: name, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(.system(size: 17, weight: .semibold))

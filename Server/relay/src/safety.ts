@@ -24,10 +24,10 @@ export async function recordPlayed(env: Env, pid: string, others: string[]): Pro
   ]);
 }
 
-/** GET /v1/recent → {players: [{id, name, relation, played}]}, newest first, no blocked ones. */
+/** GET /v1/recent → {players: [{id, name, avatar, relation, played}]}, newest first, no blocked ones. */
 export async function listRecent(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.name, coalesce(f.state, 'none') AS relation, max(r.played) AS played
+    `SELECT p.id, p.name, p.avatar, coalesce(f.state, 'none') AS relation, max(r.played) AS played
      FROM devices mine
      JOIN recent r ON r.pid = mine.pid
      JOIN devices theirs ON theirs.pid = r.other
@@ -38,15 +38,15 @@ export async function listRecent(env: Env, me: string): Promise<Response> {
      GROUP BY p.id ORDER BY played DESC LIMIT ?3`,
   )
     .bind(me, Date.now() - RECENT_DAYS * DAY_MS, MAX_RECENT)
-    .all<{ id: string; name: string; relation: Relation; played: number }>();
+    .all<{ id: string; name: string; avatar: string | null; relation: Relation; played: number }>();
   return json({ players: rows.results });
 }
 
-/** GET /v1/blocks → {players: [{id, name}]}, the ones we blocked. */
+/** GET /v1/blocks → {players: [{id, name, avatar}]}, the ones we blocked. */
 export async function listBlocks(env: Env, me: string): Promise<Response> {
-  const rows = await env.DB.prepare("SELECT p.id, p.name FROM blocks b JOIN profiles p ON p.id = b.blocked WHERE b.profile = ? ORDER BY b.since DESC")
+  const rows = await env.DB.prepare("SELECT p.id, p.name, p.avatar FROM blocks b JOIN profiles p ON p.id = b.blocked WHERE b.profile = ? ORDER BY b.since DESC")
     .bind(me)
-    .all<{ id: string; name: string }>();
+    .all<{ id: string; name: string; avatar: string | null }>();
   return json({ players: rows.results });
 }
 

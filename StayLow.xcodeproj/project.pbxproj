@@ -49,6 +49,7 @@
 		65E1C087038022B4C86A2164 /* RingEconomy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A17FD90F6338B660F344707 /* RingEconomy.swift */; };
 		66629785DE97E59D9E542B93 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 86F1F92AACBE0A00974FF9F7 /* PrivacyInfo.xcprivacy */; };
 		66C014DB6F96EC1B22EA2FDA /* PlaygroundBankTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF571FA5B297339A42E30F1 /* PlaygroundBankTests.swift */; };
+		69F5B47CC5A95B0A40EB6F56 /* PlayerCardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C203E81AF8388D6541ECF16 /* PlayerCardViews.swift */; };
 		6B5F2D16DF23046221548233 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD712142B2ADCF55A58BAFD8 /* SoundManager.swift */; };
 		7061BB0FEA74F817DC0B4E15 /* OnlineMatchmaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A6B06BABDB5658B7905D04 /* OnlineMatchmaker.swift */; };
 		718ECBE4C29D7AB840004F5D /* MatchRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA264BEDCC26BBBF5126657E /* MatchRules.swift */; };
@@ -133,6 +134,7 @@
 		2EC12584C393E7380E1650D7 /* PlayerProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerProfileTests.swift; sourceTree = "<group>"; };
 		33CC4359A8D79B99A7C66E7B /* GameSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSession.swift; sourceTree = "<group>"; };
 		36F09988E0AEC4ACE0E275B5 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
+		3C203E81AF8388D6541ECF16 /* PlayerCardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerCardViews.swift; sourceTree = "<group>"; };
 		43647FA351D7A445575DC155 /* HeartsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartsViews.swift; sourceTree = "<group>"; };
 		4922B385B9DD09F7DAB9E349 /* ForgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgeView.swift; sourceTree = "<group>"; };
 		4B1EF0F664FFE7C43D841084 /* ShopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopView.swift; sourceTree = "<group>"; };
@@ -250,6 +252,7 @@
 				D4B8E95FAC41E6A6D48511A5 /* MovePadView.swift */,
 				13448D85BE0E2A7529FD859A /* NearbyView.swift */,
 				7F8482675D7C31C02CD357A2 /* PlayControls.swift */,
+				3C203E81AF8388D6541ECF16 /* PlayerCardViews.swift */,
 				266BC8E605669CD49EE356FC /* PowerUpDemoView.swift */,
 				E02BBE5D5F363BE731DAC54D /* RewardFlight.swift */,
 				4B1EF0F664FFE7C43D841084 /* ShopView.swift */,
@@ -572,6 +575,7 @@
 				A94F70FA778C2E1F2FFABAC0 /* NewPlayerHelp.swift in Sources */,
 				7061BB0FEA74F817DC0B4E15 /* OnlineMatchmaker.swift in Sources */,
 				0054E7B0E1F34BC4479707B6 /* PlayControls.swift in Sources */,
+				69F5B47CC5A95B0A40EB6F56 /* PlayerCardViews.swift in Sources */,
 				B0934860A48ABCCCE3045906 /* PlayerIdentity.swift in Sources */,
 				44E0ADC23E4114FBE4F1B5F7 /* PlayerProfile.swift in Sources */,
 				E14FAA5AA79C888F072480C4 /* Playground.swift in Sources */,

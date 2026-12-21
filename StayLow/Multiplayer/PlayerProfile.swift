@@ -16,6 +16,16 @@ final class PlayerProfile: ObservableObject {
         let findable: Bool
         /// The name we sent isn't allowed; the relay kept `name`.
         var nameRefused: Bool?
+        var avatar: String?
+        var gender: Gender?
+    }
+
+    /// Optional. Only friends see it.
+    enum Gender: String, Codable, CaseIterable, Identifiable {
+        case male, female
+
+        var id: String { rawValue }
+        var title: String { self == .male ? "Male" : "Female" }
     }
 
     enum Relation: String, Codable {
@@ -30,6 +40,8 @@ final class PlayerProfile: ObservableObject {
     struct Friend: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
+        let avatar: String?
+        let gender: Gender?
         /// Ours for them; only we see it.
         let nickname: String?
         let pinned: Bool
@@ -41,6 +53,7 @@ final class PlayerProfile: ObservableObject {
     struct Found: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
+        let avatar: String?
         let relation: Relation
     }
 
@@ -48,6 +61,7 @@ final class PlayerProfile: ObservableObject {
     struct Recent: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
+        let avatar: String?
         let relation: Relation
         /// Milliseconds since 1970.
         let played: Double
@@ -58,6 +72,7 @@ final class PlayerProfile: ObservableObject {
     struct Blocked: Decodable, Equatable, Identifiable {
         let id: String
         let name: String
+        let avatar: String?
     }
 
     enum ReportReason: String, CaseIterable, Identifiable {
@@ -120,6 +135,9 @@ final class PlayerProfile: ObservableObject {
         let secret: String
         var name: String?
         var findable: Bool?
+        /// Empty clears it.
+        var avatar: String?
+        var gender: String?
     }
 
     private struct Empty: Decodable {}
@@ -127,7 +145,7 @@ final class PlayerProfile: ObservableObject {
     /// Makes the profile, or gets it back, with the name used in multiplayer.
     func load() async {
         guard !isDeleted else { return }
-        await perform { try await self.save(name: NearbyMatch.shared.displayName) }
+        await perform { _ = try await self.save(name: NearbyMatch.shared.displayName) }
     }
 
     /// After Delete Profile: start again, with a new ID.
@@ -143,7 +161,7 @@ final class PlayerProfile: ObservableObject {
     }
 
     func setFindable(_ findable: Bool) async {
-        await perform { try await self.save(findable: findable) }
+        await perform { _ = try await self.save(findable: findable) }
     }
 
     func delete() async {
@@ -159,11 +177,22 @@ final class PlayerProfile: ObservableObject {
         }
     }
 
-    private func save(name: String? = nil, findable: Bool? = nil) async throws {
-        let changes = Changes(secret: Self.secret(), name: name, findable: findable)
+    /// From the edit page. Throws for the page to show. A name that isn't allowed stays as it was.
+    func saveCard(name: String, avatar: String?, gender: Gender?) async throws {
+        let checked = try await save(name: name, avatar: avatar ?? "", gender: gender?.rawValue ?? "")
+        guard checked.nameRefused != true else { throw PlayerIdentity.Failure.refused("That name isn't allowed. Pick another.") }
+        // The same name in games, nearby ones too.
+        NearbyMatch.shared.playerName = checked.name
+        NearbyMatch.shared.refreshAdvertisement()
+        problem = nil
+    }
+
+    @discardableResult
+    private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil, gender: String? = nil) async throws -> Me {
+        let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar, gender: gender)
         let saved: Me = try await PlayerIdentity.shared.call("POST", "v1/profile", body: changes)
-        guard !isDeleted else { return }
-        keep(saved)
+        if !isDeleted { keep(saved) }
+        return saved
     }
 
     private func keep(_ me: Me?) {

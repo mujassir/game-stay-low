@@ -107,15 +107,15 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST /v1/profile` | `{secret, name?, findable?}` | `{id, name, findable, nameRefused?}`: makes, gets back or changes our profile |
+| `POST /v1/profile` | `{secret, name?, findable?, avatar?, gender?}` | `{id, name, findable, avatar, gender, nameRefused?}`: makes, gets back or changes our profile |
 | `DELETE /v1/profile` | | Deletes it, with friends, blocks, recent players and the reports it sent |
-| `POST /v1/players/search` | `{query}` | `{players: [{id, name, relation}]}`: exactly one by ID, or up to 20 whose name starts with it |
-| `GET /v1/friends` | | `{friends: [{id, name, nickname, pinned, state}]}`, `state`: `friends`, `sent` or `received` |
+| `POST /v1/players/search` | `{query}` | `{players: [{id, name, avatar, relation}]}`: exactly one by ID, or up to 20 whose name starts with it |
+| `GET /v1/friends` | | `{friends: [{id, name, avatar, gender, nickname, pinned, state}]}` (`gender` for friends only), `state`: `friends`, `sent` or `received` |
 | `POST /v1/friends/<ID>` | | `{state}`: asks, or accepts their request |
 | `PATCH /v1/friends/<ID>` | `{nickname?, pinned?}` | Only we see these |
 | `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
-| `GET /v1/recent` | | `{players: [{id, name, relation, played}]}`: shared an online room in the last 30 days |
-| `GET /v1/blocks` | | `{players: [{id, name}]}` |
+| `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played}]}`: shared an online room in the last 30 days |
+| `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
 | `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other |
 | `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days |
 
