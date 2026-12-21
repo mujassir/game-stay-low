@@ -5,7 +5,13 @@ import UIKit
 /// someone is the captain: they pick the game (Classic to begin with) and start it once
 /// the team members are Ready.
 struct NearbyView: View {
+    /// What to do as soon as the page is open.
+    enum Opening {
+        case invite, enterCode
+    }
+
     @ObservedObject var match: NearbyMatch
+    var opening: Binding<Opening?> = .constant(nil)
     /// Opens the friends page (#71). Nil where there's no way to it, like over a match.
     var onFriends: (() -> Void)?
     let onBack: () -> Void
@@ -48,7 +54,11 @@ struct NearbyView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeInOut(duration: 0.2), value: match.phase)
         .animation(.easeInOut(duration: 0.2), value: match.players)
-        .onAppear { restartIfIdle() }
+        .onAppear {
+            restartIfIdle()
+            runOpening()
+        }
+        .onChange(of: match.isLooking) { _, _ in runOpening() }
         // Online teammates can only list players who have a profile (#71).
         .task { await PlayerProfile.shared.load() }
         .onChange(of: match.phase) { _, phase in
@@ -62,6 +72,22 @@ struct NearbyView: View {
     private func restartIfIdle() {
         guard match.phase == .idle, match.problem != .permissionDenied else { return }
         match.startDiscovery()
+    }
+
+    /// Invite waits for the search for nearby players, so it goes on behind the new team.
+    /// With Local Network off there's no search, and the invite works without it.
+    private func runOpening() {
+        guard let wanted = opening.wrappedValue else { return }
+        switch wanted {
+        case .invite:
+            guard match.isLooking || match.phase != .discovering else { return }
+            opening.wrappedValue = nil
+            OnlineMatchmaker.shared.shareCode()
+        case .enterCode:
+            opening.wrappedValue = nil
+            typedCode = ""
+            enteringCode = true
+        }
     }
 
     private var showingPicker: Bool { pickingGame && match.canPickGame }

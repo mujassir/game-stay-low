@@ -45,6 +45,8 @@ struct GameOverlayView: View {
     @State private var forgeReturn: MenuScreen = .inventory
     /// Where Friends' Back goes: Multiplayer, or Settings when opened from there.
     @State private var friendsReturn: MenuScreen = .nearby
+    /// Invite or Enter Code tapped on Arcade: Multiplayer does it once open.
+    @State private var nearbyOpening: NearbyView.Opening?
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
     /// The Welcome Back popup was closed without choosing: wait until this time to offer it again.
@@ -992,7 +994,7 @@ struct GameOverlayView: View {
         case .playground:
             playgroundMenu
         case .nearby:
-            NearbyView(match: nearby, onFriends: {
+            NearbyView(match: nearby, opening: $nearbyOpening, onFriends: {
                 friendsReturn = .nearby
                 menuScreen = .friends
             }) {
@@ -1979,88 +1981,30 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Setup: pick what shows up more often, then play. Nothing counts or banks.
-    /// Arcade: the endless game, alone or with friends.
     private var arcadeMenu: some View {
-        VStack(spacing: 18) {
-            menuTitle("Arcade")
-
-            VStack(spacing: 14) {
-                Spacer(minLength: 0)
-                Image(systemName: "infinity")
-                    .font(.system(size: 84, weight: .black))
-                    .foregroundStyle(game.gold)
-                    .accessibilityHidden(true)
-                Text("The endless game. Stay down as long as you can.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(game.softText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                if leaderboard.bestScore > 0 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .accessibilityHidden(true)
-                        Text("BEST \(leaderboard.bestScore.formatted())")
-                            .font(.gameLabel(15))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(game.gold)
-                }
-                Spacer(minLength: 0)
+        ArcadeView(best: leaderboard.bestScore, onMultiplayer: {
+            menuScreen = .nearby
+        }, onInvite: {
+            nearbyOpening = .invite
+            menuScreen = .nearby
+        }, onEnterCode: {
+            nearbyOpening = .enterCode
+            menuScreen = .nearby
+        }, onFriends: {
+            friendsReturn = .arcade
+            menuScreen = .friends
+        }, onSinglePlayer: {
+            if settings.hasSeenTutorial {
+                session.requestStart()
+            } else {
+                presentTutorial(startsGame: true)
             }
-            .frame(maxHeight: .infinity)
-
-            VStack(spacing: 12) {
-                Button {
-                    Haptics.ui()
-                    if settings.hasSeenTutorial {
-                        session.requestStart()
-                    } else {
-                        presentTutorial(startsGame: true)
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 18, weight: .bold))
-                            .accessibilityHidden(true)
-                        Text("Single Player")
-                            .font(.gameDisplay(20))
-                            .textCase(.uppercase)
-                    }
-                    .foregroundStyle(game.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 62)
-                }
-                .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
-
-                Button {
-                    Haptics.ui()
-                    menuScreen = .nearby
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "person.2.fill")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(game.gem)
-                            .accessibilityHidden(true)
-                        Text("Multiplayer")
-                            .font(.gameDisplay(20))
-                            .textCase(.uppercase)
-                            .foregroundStyle(game.text)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 62)
-                }
-                .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 20, depth: 7))
-                .accessibilityHint("Play with friends")
-
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
-            }
-        }
-        .padding(.vertical, 16)
+        }, onBack: {
+            menuScreen = .root
+        })
     }
 
+    /// Setup: pick what shows up more often, then play. Nothing counts or banks.
     private var playgroundMenu: some View {
         VStack(spacing: 18) {
             menuTitle("Practice")

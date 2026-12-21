@@ -58,6 +58,7 @@
 		7CE0A0B77F57379764E26257 /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */; };
 		7D11CFE23216370AC3B714DE /* bgm_menu.m4a in Resources */ = {isa = PBXBuildFile; fileRef = A40142C3757F12A8278AAC8A /* bgm_menu.m4a */; };
 		7E5B208B930256EEF3F1264C /* GameCenterIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3D629BD2CC79998232825F /* GameCenterIDs.swift */; };
+		810E8A09E2F8E6243D075272 /* ArcadeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18053CB16EDFCFCEFF875F7B /* ArcadeView.swift */; };
 		8313B484F3A68264E0B63AE5 /* WinCelebration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8DDD3859E83A1491CB7E463 /* WinCelebration.swift */; };
 		893BC8F73603F8259F78B73A /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F09988E0AEC4ACE0E275B5 /* WhatsNewView.swift */; };
 		8D19ABCDD2834B7DC19F161B /* LevelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA2B3CE926A20A58C3ECA66 /* LevelMapView.swift */; };
@@ -121,6 +122,7 @@
 		0FAB41B210AA9FD118392CC9 /* InventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryView.swift; sourceTree = "<group>"; };
 		0FE9A7C6518177542E8B88EB /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameState.swift; sourceTree = "<group>"; };
 		13448D85BE0E2A7529FD859A /* NearbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyView.swift; sourceTree = "<group>"; };
+		18053CB16EDFCFCEFF875F7B /* ArcadeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcadeView.swift; sourceTree = "<group>"; };
 		18A4C0AD14E39B21BED4B357 /* TutorialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialView.swift; sourceTree = "<group>"; };
 		1B8F8C71678A6DAE7F454C11 /* CourseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseTests.swift; sourceTree = "<group>"; };
 		1EF712E64C6C6D119A46CAED /* NetworkName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkName.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 		2FA72B7D83013769F8F8FDE7 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				18053CB16EDFCFCEFF875F7B /* ArcadeView.swift */,
 				9C4D3B473815FF42F2E0D3B0 /* ChallengesView.swift */,
 				2D330359BB2EF90E636B1360 /* ConfettiBurst.swift */,
 				227C3EC8628FA751D1902EA8 /* ControlsPreview.swift */,
@@ -531,6 +534,7 @@
 				AFE7144B7849D097B1BFAC1A /* AchievementRules.swift in Sources */,
 				2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */,
 				30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */,
+				810E8A09E2F8E6243D075272 /* ArcadeView.swift in Sources */,
 				FE04A7CFE5EA89FEA0D54254 /* BallStyle.swift in Sources */,
 				7CE0A0B77F57379764E26257 /* ChallengeStore.swift in Sources */,
 				1228C9A0387A14C756DA76F8 /* Challenges.swift in Sources */,

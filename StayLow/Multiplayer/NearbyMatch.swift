@@ -120,6 +120,8 @@ final class NearbyMatch: ObservableObject {
     }
     @Published var problem: Problem?
     @Published private(set) var players: [NearbyPlayer] = []
+    /// The search for nearby players is running.
+    @Published private(set) var isLooking = false
     /// The Wi‑Fi or hotspot this phone is on; names the game. Nil when iOS won't say.
     @Published private(set) var networkName: String?
     @Published private(set) var isHost = false
@@ -242,7 +244,9 @@ final class NearbyMatch: ObservableObject {
     }
 
     private var listener: NWListener?
-    private var browser: NWBrowser?
+    private var browser: NWBrowser? {
+        didSet { isLooking = browser != nil }
+    }
     private var links: [Link] = []
     /// Over the relay: this phone's socket to the room, as captain or guest (#62).
     private var relay: RelayClient?
