@@ -14,7 +14,6 @@ xcuserdata/
 # CocoaPods / SPM
 Pods/
 .swiftpm/
-Package.resolved
 
 # macOS
 .DS_Store
