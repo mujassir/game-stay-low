@@ -239,6 +239,44 @@ struct GameTitle: View {
     }
 }
 
+/// Back at the top left of every menu page.
+struct BackButton: View {
+    @Environment(\.appTheme) private var theme
+
+    var label = "Back"
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(theme.controlLabel)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
+        .accessibilityLabel(label)
+    }
+}
+
+/// A menu page's title, with Back at the top left.
+struct PageHeader: View {
+    let title: String
+    var backLabel = "Back"
+    let onBack: () -> Void
+
+    var body: some View {
+        GameTitle(text: title)
+            .padding(.horizontal, 52)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay(alignment: .topLeading) {
+                BackButton(label: backLabel, action: onBack)
+            }
+    }
+}
+
 /// Tab or option chip.
 struct GameChip: View {
     @Environment(\.appTheme) private var theme

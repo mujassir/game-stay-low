@@ -12,7 +12,7 @@ struct InventoryView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Inventory")
+            PageHeader(title: "Inventory", onBack: onBack)
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
@@ -41,12 +41,7 @@ struct InventoryView: View {
                 }
                 .padding(.vertical, 2)
             }
-            .frame(maxHeight: 460)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                onBack()
-            }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.vertical, 16)
         .onAppear { leaderboard.refreshForge() }

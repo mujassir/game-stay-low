@@ -43,7 +43,7 @@ struct ChallengesView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Missions")
+            PageHeader(title: "Missions", onBack: onBack)
 
             BankPills(
                 rings: leaderboard.totalRings - inFlight(.rings),
@@ -97,12 +97,7 @@ struct ChallengesView: View {
                 .padding(.vertical, 2)
             }
             .id("\(period.rawValue)-\(overallCategory.rawValue)")
-            .frame(maxHeight: 520)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                onBack()
-            }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.vertical, 16)
         .coordinateSpace(name: Self.space)

@@ -225,16 +225,13 @@ struct FriendsView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            GameTitle(text: page.title)
-                .padding(.horizontal, 52)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .topTrailing) {
-                    if page == .friends, !profile.isDeleted { pageMenu }
-                }
-                .overlay(alignment: .topLeading) {
-                    // At the top: the keyboard covers the bottom while searching.
-                    if page != .friends { pageBack }
-                }
+            PageHeader(title: page.title, backLabel: page == .friends ? "Back" : "Back to Friends") {
+                searchFocused = false
+                if page == .friends { onBack() } else { page = .friends }
+            }
+            .overlay(alignment: .topTrailing) {
+                if page == .friends, !profile.isDeleted { pageMenu }
+            }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -254,13 +251,6 @@ struct FriendsView: View {
             .scrollDismissesKeyboard(.immediately)
             .refreshable { await profile.loadAll() }
             .frame(maxHeight: .infinity, alignment: .top)
-
-            if page == .friends {
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    onBack()
-                }
-            }
         }
         .padding(.vertical, 16)
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -340,21 +330,6 @@ struct FriendsView: View {
                 emptyNote("You haven't blocked anyone. To block a player, tap … next to their name.")
             }
         }
-    }
-
-    private var pageBack: some View {
-        Button {
-            Haptics.ui()
-            searchFocused = false
-            page = .friends
-        } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
-        .accessibilityLabel("Back to Friends")
     }
 
     /// "…" at the top right, with a red count while requests wait.

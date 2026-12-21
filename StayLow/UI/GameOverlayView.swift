@@ -1211,10 +1211,10 @@ struct GameOverlayView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Title and bank at the top, the board scrolls, Back stays at the bottom like the other pages.
+    /// Title and bank at the top, the board scrolls.
     private var leaderboardMenu: some View {
         VStack(spacing: 18) {
-            menuTitle("Leaderboard")
+            PageHeader(title: "Leaderboard") { menuScreen = .root }
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
@@ -1230,11 +1230,6 @@ struct GameOverlayView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                menuScreen = .root
-            }
         }
         .padding(.vertical, 16)
     }
@@ -1303,7 +1298,7 @@ struct GameOverlayView: View {
     /// don't make the page jump.
     private var settingsMenu: some View {
         VStack(spacing: 18) {
-            menuTitle("Settings")
+            PageHeader(title: "Settings") { menuScreen = .root }
 
             ScrollView {
                 settingsMenuContent
@@ -1312,11 +1307,6 @@ struct GameOverlayView: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                menuScreen = .root
-            }
         }
         .padding(.vertical, 16)
     }
@@ -2007,7 +1997,7 @@ struct GameOverlayView: View {
     /// Setup: pick what shows up more often, then play. Nothing counts or banks.
     private var playgroundMenu: some View {
         VStack(spacing: 18) {
-            menuTitle("Practice")
+            PageHeader(title: "Practice") { menuScreen = .root }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -2042,15 +2032,9 @@ struct GameOverlayView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
 
-            VStack(spacing: 12) {
-                MenuButton(title: "Start", style: .primary) {
-                    Haptics.ui()
-                    session.requestPlayground(playgroundOptions)
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
+            MenuButton(title: "Start", style: .primary) {
+                Haptics.ui()
+                session.requestPlayground(playgroundOptions)
             }
         }
         .padding(.vertical, 16)
@@ -2079,10 +2063,6 @@ struct GameOverlayView: View {
                     .opacity(0.55)
             }
         }
-    }
-
-    private func menuTitle(_ text: String) -> some View {
-        GameTitle(text: text)
     }
 
     private var pausePanelBackground: some View {

@@ -34,7 +34,7 @@ struct ShopView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Shop")
+            PageHeader(title: "Shop", onBack: onBack)
 
             BankPills(rings: leaderboard.totalRings, gems: gems)
 
@@ -68,12 +68,7 @@ struct ShopView: View {
                 }
                 .padding(.vertical, 2)
             }
-            .frame(maxHeight: 560)
-
-            MenuButton(title: "Back") {
-                Haptics.ui()
-                onBack()
-            }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.vertical, 16)
         .alert(

@@ -32,7 +32,7 @@ struct NearbyView: View {
                 networkLabel
             }
             .padding(.horizontal, showsTopBack ? 52 : 0)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .overlay(alignment: .topLeading) {
                 if showsTopBack { topBackButton }
             }
@@ -107,10 +107,12 @@ struct NearbyView: View {
         }
     }
 
-    /// In a team (or joining one) the way out is the back arrow at the top left.
-    private var showsTopBack: Bool {
+    /// Back at the top left, except on the list during a match: there, Exit is at the bottom.
+    private var showsTopBack: Bool { inMatchLobby || !match.isInMatch }
+
+    /// In a team or joining one, Back leaves it.
+    private var backLeavesTeam: Bool {
         if inMatchLobby { return true }
-        guard !match.isInMatch else { return false }
         switch match.phase {
         case .hostLobby, .guestLobby, .joining: return true
         default: return false
@@ -118,24 +120,23 @@ struct NearbyView: View {
     }
 
     private var topBackButton: some View {
-        Button {
-            Haptics.ui()
+        BackButton(label: backLeavesTeam && !showingPicker ? "Leave team" : "Back") {
+            nameFocused = false
             if showingPicker {
                 pickingGame = false
-            } else {
+            } else if backLeavesTeam {
                 match.leave()
+            } else if match.phase == .setup {
+                match.cancelSetup()
+            } else {
+                match.stopDiscovery()
+                match.problem = nil
+                onBack()
             }
-        } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
         }
-        .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
-        .accessibilityLabel(showingPicker ? "Back" : "Leave team")
     }
 
-    /// Start Game for the captain, Ready for the team, otherwise Back or Exit.
+    /// Start Game for the captain, Ready for the team, Exit on the list during a match.
     @ViewBuilder
     private var bottomButton: some View {
         if showingPicker {
@@ -156,51 +157,24 @@ struct NearbyView: View {
                     match.requestRematch()
                 }
             }
-        } else if showsTopBack && match.phase != .hostLobby && match.phase != .guestLobby {
-            EmptyView()
-        } else if showsTopBack && match.phase == .hostLobby {
+        } else if match.isInMatch {
+            MenuButton(title: "Exit") {
+                Haptics.ui()
+                nameFocused = false
+                // Out of the match, back to Home.
+                match.exitToHome()
+                onBack()
+            }
+        } else if match.phase == .hostLobby {
             MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStart) {
                 Haptics.ui()
                 match.startNow()
             }
-        } else if showsTopBack && match.phase == .guestLobby {
+        } else if match.phase == .guestLobby {
             MenuButton(title: match.isReady ? "Ready ✓" : "Ready", style: match.isReady ? .secondary : .primary) {
                 match.toggleReady()
             }
             .accessibilityHint(match.isReady ? "Tap again if you're not ready" : "Tells the captain you're ready")
-        } else {
-            MenuButton(title: bottomTitle) {
-                Haptics.ui()
-                nameFocused = false
-                bottomAction()
-            }
-        }
-    }
-
-    private var bottomTitle: String {
-        if match.isInMatch { return "Exit" }
-        switch match.phase {
-        case .hostLobby, .guestLobby, .joining: return "Leave"
-        default: return "Back"
-        }
-    }
-
-    private func bottomAction() {
-        if match.isInMatch {
-            // Out of the match, back to Home.
-            match.exitToHome()
-            onBack()
-            return
-        }
-        switch match.phase {
-        case .setup:
-            match.cancelSetup()
-        case .hostLobby, .guestLobby, .joining:
-            match.leave()
-        default:
-            match.stopDiscovery()
-            match.problem = nil
-            onBack()
         }
     }
 

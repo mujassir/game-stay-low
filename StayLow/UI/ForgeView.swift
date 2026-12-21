@@ -68,7 +68,7 @@ struct ForgeView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Forge")
+            PageHeader(title: "Forge", onBack: onBack)
 
             BankPills(rings: rings, gems: shownGems)
 
@@ -101,25 +101,20 @@ struct ForgeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 12) {
-                MenuButton(
-                    title: isAnimating ? "Skip" : "Forge",
-                    style: .primary,
-                    isEnabled: isAnimating || canForge
-                ) {
-                    if isAnimating {
-                        finishAnimation()
-                    } else {
-                        forge()
-                    }
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    onBack()
+            MenuButton(
+                title: isAnimating ? "Skip" : "Forge",
+                style: .primary,
+                isEnabled: isAnimating || canForge
+            ) {
+                if isAnimating {
+                    finishAnimation()
+                } else {
+                    forge()
                 }
             }
         }
         .padding(.vertical, 16)
+        .frame(maxHeight: .infinity, alignment: .top)
         .onAppear { leaderboard.refreshForge() }
         .onDisappear { animation?.cancel() }
     }

@@ -18,10 +18,7 @@ struct ArcadeView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            GameTitle(text: "Arcade")
-                .padding(.horizontal, 52)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .overlay(alignment: .topLeading) { backButton }
+            PageHeader(title: "Arcade", onBack: onBack)
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -38,20 +35,6 @@ struct ArcadeView: View {
             singlePlayerButton
         }
         .padding(.vertical, 16)
-    }
-
-    private var backButton: some View {
-        Button {
-            Haptics.ui()
-            onBack()
-        } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
-        .accessibilityLabel("Back")
     }
 
     // MARK: - With friends

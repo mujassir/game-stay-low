@@ -402,28 +402,16 @@ struct PowerUpDemoView: View {
 
             VStack(spacing: 14) {
                 HStack {
+                    BackButton(label: "Close demo", action: onClose)
+                    Spacer()
                     Text("Demo")
                         .font(.gameDisplay(13))
                         .textCase(.uppercase)
                         .foregroundStyle(theme.game.softText)
-                    Spacer()
-                    Button {
-                        Haptics.ui()
-                        onClose()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .black))
-                            .foregroundStyle(theme.game.text)
-                            .frame(width: 38, height: 38)
-                            .background { Circle().fill(theme.game.key) }
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close demo")
                 }
                 .overlay {
                     GameTitle(text: demo.title, size: 24)
+                        .padding(.horizontal, 56)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -458,18 +446,14 @@ struct PowerUpDemoView: View {
                     .frame(maxWidth: 460)
                     .padding(.horizontal, 20)
 
-                HStack(spacing: 12) {
-                    MenuButton(title: "Back") {
-                        Haptics.ui()
-                        onClose()
-                    }
-                    if finished {
-                        MenuButton(title: "Replay", style: .primary) {
-                            Haptics.ui()
-                            run += 1
-                        }
-                    }
+                // Its place is kept while the demo plays, so nothing moves when it ends.
+                MenuButton(title: "Replay", style: .primary) {
+                    Haptics.ui()
+                    run += 1
                 }
+                .opacity(finished ? 1 : 0)
+                .disabled(!finished)
+                .accessibilityHidden(!finished)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
