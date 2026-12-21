@@ -1,0 +1,25 @@
+import XCTest
+@testable import Stay_Low
+
+@MainActor
+final class PlayerProfileTests: XCTestCase {
+    func testPlayerIDsAreReadHoweverTheyAreTyped() {
+        for typed in ["7KQ4M2XP", "7KQ4-M2XP", " 7kq4 m2xp\n"] {
+            XCTAssertEqual(PlayerProfile.cleanID(typed), "7KQ4M2XP", typed)
+        }
+        XCTAssertEqual(PlayerProfile.formatted("7KQ4M2XP"), "7KQ4-M2XP")
+    }
+
+    func testOtherTextIsNotAPlayerID() {
+        for typed in ["", "7KQ4M2X", "7KQ4M2XPP", "7KQ4M2X0", "7KQ4M2XI", "Swift Otter"] {
+            XCTAssertNil(PlayerProfile.cleanID(typed), typed)
+        }
+    }
+
+    func testFriendsShowTheirNicknameFirst() throws {
+        let json = #"[{"id":"7KQ4M2XP","name":"Ann","nickname":null,"pinned":false,"state":"friends"},{"id":"8KQ4M2XP","name":"Bob","nickname":"Bobby","pinned":true,"state":"received"}]"#
+        let friends = try JSONDecoder().decode([PlayerProfile.Friend].self, from: Data(json.utf8))
+        XCTAssertEqual(friends.map(\.shownName), ["Ann", "Bobby"])
+        XCTAssertEqual(friends.map(\.state), [.friends, .received])
+    }
+}

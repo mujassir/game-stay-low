@@ -6,6 +6,8 @@ import UIKit
 /// the team members are Ready.
 struct NearbyView: View {
     @ObservedObject var match: NearbyMatch
+    /// Opens the friends page (#71). Nil where there's no way to it, like over a match.
+    var onFriends: (() -> Void)?
     let onBack: () -> Void
 
     @Environment(\.appTheme) private var theme
@@ -47,6 +49,8 @@ struct NearbyView: View {
         .animation(.easeInOut(duration: 0.2), value: match.phase)
         .animation(.easeInOut(duration: 0.2), value: match.players)
         .onAppear { restartIfIdle() }
+        // Online teammates can only list players who have a profile (#71).
+        .task { await PlayerProfile.shared.load() }
         .onChange(of: match.phase) { _, phase in
             if phase != .hostLobby { pickingGame = false }
             restartIfIdle()
@@ -238,6 +242,13 @@ struct NearbyView: View {
 
             nameCard
 
+            if let onFriends, !match.isInMatch {
+                FriendsRow {
+                    nameFocused = false
+                    onFriends()
+                }
+            }
+
             if match.isInMatch, !match.canStartNewGame {
                 hint("You're the captain: you can add players again once the others finish.")
             }
@@ -399,7 +410,9 @@ struct NearbyView: View {
             .focused($nameFocused)
             .onSubmit { match.refreshAdvertisement() }
             .onChange(of: nameFocused) { _, focused in
-                if !focused { match.refreshAdvertisement() }
+                guard !focused else { return }
+                match.refreshAdvertisement()
+                Task { await PlayerProfile.shared.nameChanged() }
             }
         }
         .padding(.horizontal, 16)

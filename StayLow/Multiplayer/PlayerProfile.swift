@@ -1,0 +1,297 @@
+import Foundation
+
+/// This player's Stay Low profile and friends (#71), kept by the relay: no Game Center. The
+/// profile outlives the App Attest key: a secret in the Keychain gets it back after a
+/// reinstall.
+@MainActor
+final class PlayerProfile: ObservableObject {
+    static let shared = PlayerProfile()
+
+    struct Me: Codable, Equatable {
+        /// The public, unique player ID, without the dash.
+        let id: String
+        /// As others see it.
+        let name: String
+        /// Others can find us by name. The ID always finds us.
+        let findable: Bool
+        /// The name we sent isn't allowed; the relay kept `name`.
+        var nameRefused: Bool?
+    }
+
+    enum Relation: String, Codable {
+        case none
+        case friends
+        /// We asked them.
+        case sent
+        /// They asked us.
+        case received
+    }
+
+    struct Friend: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        /// Ours for them; only we see it.
+        let nickname: String?
+        let pinned: Bool
+        let state: Relation
+
+        var shownName: String { nickname ?? name }
+    }
+
+    struct Found: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let relation: Relation
+    }
+
+    /// Someone we shared an online room with in the last 30 days.
+    struct Recent: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let relation: Relation
+        /// Milliseconds since 1970.
+        let played: Double
+
+        var date: Date { Date(timeIntervalSince1970: played / 1000) }
+    }
+
+    struct Blocked: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+    }
+
+    enum ReportReason: String, CaseIterable, Identifiable {
+        case name, voice, cheating, other
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .name: return "Offensive name"
+            case .voice: return "Abusive voice chat"
+            case .cheating: return "Cheating"
+            case .other: return "Something else"
+            }
+        }
+    }
+
+    @Published private(set) var me: Me?
+    /// Friends and requests both ways, pinned first, then by name.
+    @Published private(set) var people: [Friend] = []
+    @Published private(set) var friendsLoaded = false
+    /// Newest first. Friends too; never blocked players.
+    @Published private(set) var recent: [Recent] = []
+    @Published private(set) var blocked: [Blocked] = []
+    /// The player deleted their profile here: don't make another until they ask.
+    @Published private(set) var isDeleted = UserDefaults.standard.bool(forKey: PlayerProfile.deletedKey)
+    @Published var problem: String?
+
+    var friends: [Friend] { people.filter { $0.state == .friends } }
+    var received: [Friend] { people.filter { $0.state == .received } }
+    var sent: [Friend] { people.filter { $0.state == .sent } }
+
+    private static let deletedKey = "profile.deleted"
+    private static let savedKey = "profile.me"
+    private static let secretAccount = "profileSecret"
+
+    private init() {
+        // Shown at once, also offline; the relay's answer replaces it.
+        me = UserDefaults.standard.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
+    }
+
+    // MARK: - ID
+
+    private static let idCharacters = Set("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+
+    /// Shown and shared as 7KQ4-M2XP.
+    static func formatted(_ id: String) -> String {
+        id.count == 8 ? "\(id.prefix(4))-\(id.suffix(4))" : id
+    }
+
+    /// As typed or pasted, dash and spaces dropped; nil when it can't be an ID.
+    static func cleanID(_ text: String) -> String? {
+        let id = text.uppercased().filter { $0 != "-" && !$0.isWhitespace }
+        return id.count == 8 && id.allSatisfy(idCharacters.contains) ? id : nil
+    }
+
+    // MARK: - Profile
+
+    private struct Changes: Encodable {
+        let secret: String
+        var name: String?
+        var findable: Bool?
+    }
+
+    private struct Empty: Decodable {}
+
+    /// Makes the profile, or gets it back, with the name used in multiplayer.
+    func load() async {
+        guard !isDeleted else { return }
+        await perform { try await self.save(name: NearbyMatch.shared.displayName) }
+    }
+
+    /// After Delete Profile: start again, with a new ID.
+    func createAgain() async {
+        setDeleted(false)
+        await load()
+    }
+
+    /// The player edited their name on the Multiplayer page.
+    func nameChanged() async {
+        guard me != nil, me?.name != NearbyMatch.shared.displayName else { return }
+        await load()
+    }
+
+    func setFindable(_ findable: Bool) async {
+        await perform { try await self.save(findable: findable) }
+    }
+
+    func delete() async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/profile")
+            Keychain.delete(Self.secretAccount)
+            self.setDeleted(true)
+            self.keep(nil)
+            self.people = []
+            self.recent = []
+            self.blocked = []
+            self.friendsLoaded = false
+        }
+    }
+
+    private func save(name: String? = nil, findable: Bool? = nil) async throws {
+        let changes = Changes(secret: Self.secret(), name: name, findable: findable)
+        let saved: Me = try await PlayerIdentity.shared.call("POST", "v1/profile", body: changes)
+        guard !isDeleted else { return }
+        keep(saved)
+    }
+
+    private func keep(_ me: Me?) {
+        self.me = me
+        UserDefaults.standard.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
+    }
+
+    private func setDeleted(_ deleted: Bool) {
+        isDeleted = deleted
+        UserDefaults.standard.set(deleted, forKey: Self.deletedKey)
+    }
+
+    /// 32 random bytes, saved before the relay hears of them, so a lost answer loses nothing.
+    private static func secret() -> String {
+        if let secret = Keychain.read(secretAccount) { return secret }
+        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
+        let secret = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        Keychain.write(secret, account: secretAccount, movesToNewPhone: true)
+        return secret
+    }
+
+    // MARK: - Friends
+
+    func loadFriends() async {
+        guard me != nil, !isDeleted else { return }
+        await perform { try await self.fetchFriends() }
+    }
+
+    private func fetchFriends() async throws {
+        struct Reply: Decodable { let friends: [Friend] }
+        let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/friends")
+        people = reply.friends
+        friendsLoaded = true
+    }
+
+    /// Everything on the Friends page.
+    func loadAll() async {
+        guard me != nil, !isDeleted else { return }
+        await perform { try await self.fetchAll() }
+    }
+
+    private func fetchAll() async throws {
+        struct RecentReply: Decodable { let players: [Recent] }
+        struct BlockedReply: Decodable { let players: [Blocked] }
+        async let recentReply: RecentReply = PlayerIdentity.shared.call("GET", "v1/recent")
+        async let blockedReply: BlockedReply = PlayerIdentity.shared.call("GET", "v1/blocks")
+        try await fetchFriends()
+        recent = try await recentReply.players
+        blocked = try await blockedReply.players
+    }
+
+    /// Players with this ID, or whose name starts with it. Throws for the page to show.
+    func search(_ query: String) async throws -> [Found] {
+        struct Query: Encodable { let query: String }
+        struct Reply: Decodable { let players: [Found] }
+        let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/players/search", body: Query(query: query))
+        return reply.players
+    }
+
+    /// Sends a friend request, or accepts theirs. How things stand now, or nil on a problem.
+    @discardableResult
+    func add(_ id: String) async -> Relation? {
+        struct Reply: Decodable { let state: Relation }
+        var state: Relation?
+        await perform {
+            let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/friends/\(id)")
+            state = reply.state
+            try await self.fetchFriends()
+        }
+        return state
+    }
+
+    /// Removes a friend, declines their request, or takes ours back.
+    func remove(_ id: String) async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/friends/\(id)")
+            self.people.removeAll { $0.id == id }
+        }
+    }
+
+    /// An empty nickname goes back to their own name.
+    func edit(_ id: String, nickname: String? = nil, pinned: Bool? = nil) async {
+        struct Edit: Encodable {
+            let nickname: String?
+            let pinned: Bool?
+        }
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("PATCH", "v1/friends/\(id)", body: Edit(nickname: nickname, pinned: pinned))
+            try await self.fetchFriends()
+        }
+    }
+
+    /// They can't find us or ask to be friends any more, and are off every list here.
+    func block(_ id: String) async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/blocks/\(id)")
+            try await self.fetchAll()
+        }
+    }
+
+    func unblock(_ id: String) async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/blocks/\(id)")
+            try await self.fetchAll()
+        }
+    }
+
+    /// True once the relay has it.
+    func report(_ id: String, for reason: ReportReason) async -> Bool {
+        var sent = false
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/reports/\(id)", body: ["reason": reason.rawValue])
+            sent = true
+        }
+        return sent
+    }
+
+    private func perform(_ work: () async throws -> Void) async {
+        do {
+            try await work()
+            problem = nil
+        } catch is CancellationError {
+            // The page closed.
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}

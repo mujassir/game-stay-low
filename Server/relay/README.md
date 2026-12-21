@@ -95,3 +95,46 @@ who just joined. Leaving the room leaves voice. Without `REALTIME_APP_ID` and
 Setup: create an app in the dashboard (Realtime → Serverless SFU), put its App ID in
 `REALTIME_APP_ID` for the environment, and the secret with
 `npx wrangler secret put REALTIME_APP_SECRET --env staging` (or `production`).
+
+## Profiles, friends and safety (#71, #66)
+
+Kept in D1 (`DB`, schema in `migrations/`). A profile has a public, unique 8-character player
+ID (shown as `7KQ4-M2XP`) and a name that may repeat. It belongs to the player, not the App
+Attest key: the phone keeps a secret in its Keychain that gets the profile back after a
+reinstall. The relay's own player ids are never sent to other players.
+
+All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app can show.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /v1/profile` | `{secret, name?, findable?}` | `{id, name, findable, nameRefused?}`: makes, gets back or changes our profile |
+| `DELETE /v1/profile` | | Deletes it, with friends, blocks, recent players and the reports it sent |
+| `POST /v1/players/search` | `{query}` | `{players: [{id, name, relation}]}`: exactly one by ID, or up to 20 whose name starts with it |
+| `GET /v1/friends` | | `{friends: [{id, name, nickname, pinned, state}]}`, `state`: `friends`, `sent` or `received` |
+| `POST /v1/friends/<ID>` | | `{state}`: asks, or accepts their request |
+| `PATCH /v1/friends/<ID>` | `{nickname?, pinned?}` | Only we see these |
+| `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
+| `GET /v1/recent` | | `{players: [{id, name, relation, played}]}`: shared an online room in the last 30 days |
+| `GET /v1/blocks` | | `{players: [{id, name}]}` |
+| `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other |
+| `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days |
+
+Blocks don't yet keep players out of each other's rooms or Quick Match groups (#66).
+
+### Database
+
+Each environment has its own. Create it once, add the `database_id` it prints to
+`wrangler.jsonc`, then apply the migrations before deploying code that needs them:
+
+```bash
+npx wrangler d1 create staylow-staging
+npx wrangler d1 migrations apply DB --env staging --remote
+npx wrangler d1 migrations apply DB --local     # for npm run dev
+```
+
+### Reports
+
+```bash
+npx wrangler d1 execute DB --env staging --remote --command \
+  "SELECT reported, reported_name, reason, count(*) AS n, datetime(max(created)/1000, 'unixepoch') AS last FROM reports GROUP BY reported, reason ORDER BY n DESC"
+```

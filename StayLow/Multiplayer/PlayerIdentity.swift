@@ -16,12 +16,15 @@ final class PlayerIdentity {
         case offline
         case rejected(String)
         case server
+        /// The relay said no in words meant for the player.
+        case refused(String)
 
         var errorDescription: String? {
             switch self {
             case .offline: return "Couldn't reach the Stay Low server. Check your internet connection."
             case let .rejected(reason): return "The Stay Low server didn't accept this device (\(reason))."
             case .server: return "The Stay Low server had a problem. Try again in a moment."
+            case let .refused(reason): return reason
             }
         }
     }
@@ -132,6 +135,37 @@ final class PlayerIdentity {
         }
     }
 
+    /// A call to the relay as this player (#71). An old token gets one retry with a new one.
+    func call<Reply: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = String?.none) async throws -> Reply {
+        var request = URLRequest(url: RelayConfig.baseURL.appending(path: path))
+        request.httpMethod = method
+        request.timeoutInterval = 10
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        for attempt in 0..<2 {
+            request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+            guard let (data, response) = try? await URLSession.shared.data(for: request) else {
+                try Task.checkCancellation()
+                throw Failure.offline
+            }
+            switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+            case 200:
+                guard let value = try? JSONDecoder().decode(Reply.self, from: data) else { throw Failure.server }
+                return value
+            case 401 where attempt == 0:
+                tokenRejected()
+            case 400..<500:
+                guard let problem = try? JSONDecoder().decode(Problem.self, from: data) else { throw Failure.server }
+                throw Failure.refused(problem.error)
+            default:
+                throw Failure.server
+            }
+        }
+        throw Failure.server
+    }
+
     private struct Problem: Decodable { let error: String }
 
     /// What App Attest signs: SHA-256 of the challenge, as the relay checks it.
@@ -204,13 +238,14 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func write(_ value: String, account: String) {
+    /// `movesToNewPhone`: goes along when the player sets up a new iPhone from this one.
+    static func write(_ value: String, account: String, movesToNewPhone: Bool = false) {
         delete(account)
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrAccessible as String: movesToNewPhone ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             kSecValueData as String: Data(value.utf8)
         ]
         SecItemAdd(item as CFDictionary, nil)

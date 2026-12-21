@@ -6,6 +6,8 @@ import { AttestError, verifyAttestation, type AttestEnvironment } from "./appAtt
 import { fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
 import { pemToDer } from "./der";
 import type { Env } from "./env";
+import { BadRequest, json, readJson, string } from "./http";
+import { handleProfiles } from "./profiles";
 import { Sfu, SfuError, type SessionDescription } from "./sfu";
 import { checkChallenge, checkToken, makeChallenge, makeToken } from "./token";
 
@@ -16,7 +18,6 @@ import { QUICK_MODES } from "./matchmaker";
 
 /** Room codes as the app makes them: 3 letters then 3 digits, no look-alikes. */
 export const ROOM_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$/;
-const MAX_BODY = 32 * 1024;
 
 let appleRoot: Uint8Array | undefined;
 
@@ -39,7 +40,8 @@ export default {
       if (voice && request.method === "POST") {
         return await handleVoice(request, env, voice[1].toUpperCase(), voice[2] as VoiceAction, sfuFor(env));
       }
-      return json({ error: "not found" }, {}, 404);
+      const profiles = await handleProfiles(request, env, path, async () => (await player(request, env))?.pid ?? null);
+      return profiles ?? json({ error: "not found" }, {}, 404);
     } catch (error) {
       if (error instanceof BadRequest) return json({ error: error.message }, {}, 400);
       if (error instanceof SfuError) {
@@ -51,28 +53,6 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
-
-class BadRequest extends Error {}
-
-async function readJson(request: Request): Promise<Record<string, unknown>> {
-  const length = Number(request.headers.get("Content-Length") ?? 0);
-  if (length > MAX_BODY) throw new BadRequest("body too large");
-  const text = await request.text();
-  if (text.length > MAX_BODY) throw new BadRequest("body too large");
-  try {
-    const body = JSON.parse(text);
-    if (body && typeof body === "object") return body as Record<string, unknown>;
-  } catch {
-    // Falls through.
-  }
-  throw new BadRequest("expected a JSON object");
-}
-
-function string(body: Record<string, unknown>, key: string, max = MAX_BODY): string {
-  const value = body[key];
-  if (typeof value !== "string" || value.length === 0 || value.length > max) throw new BadRequest(`missing ${key}`);
-  return value;
-}
 
 function base64(body: Record<string, unknown>, key: string): Uint8Array {
   try {
@@ -254,11 +234,4 @@ function environments(env: Env): AttestEnvironment[] {
   return env.ATTEST_ENVIRONMENTS.split(",")
     .map((e) => e.trim())
     .filter((e): e is AttestEnvironment => e === "production" || e === "development");
-}
-
-function json(body: unknown, headers: Record<string, string> = {}, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
 }

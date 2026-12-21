@@ -11,6 +11,7 @@ private enum MenuScreen: Equatable {
     case shop
     case inventory
     case playground
+    case friends
     case nearby
     case map
     case arcade
@@ -42,6 +43,8 @@ struct GameOverlayView: View {
     @State private var menuScreen: MenuScreen = .root
     /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
     @State private var forgeReturn: MenuScreen = .inventory
+    /// Where Friends' Back goes: Multiplayer, or Settings when opened from there.
+    @State private var friendsReturn: MenuScreen = .nearby
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
     /// The Welcome Back popup was closed without choosing: wait until this time to offer it again.
@@ -989,8 +992,15 @@ struct GameOverlayView: View {
         case .playground:
             playgroundMenu
         case .nearby:
-            NearbyView(match: nearby) {
+            NearbyView(match: nearby, onFriends: {
+                friendsReturn = .nearby
+                menuScreen = .friends
+            }) {
                 menuScreen = .arcade
+            }
+        case .friends:
+            FriendsView {
+                menuScreen = friendsReturn
             }
         case .arcade:
             arcadeMenu
@@ -1351,6 +1361,11 @@ struct GameOverlayView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background { GameCard() }
+
+            PlayerProfileCard {
+                friendsReturn = .settings
+                menuScreen = .friends
+            }
 
             GameCenterCard {
                 session.openGameCenter()
@@ -2407,7 +2422,7 @@ struct MenuButton: View {
     }
 }
 
-private struct SettingsToggleRow: View {
+struct SettingsToggleRow: View {
     @Environment(\.appTheme) private var theme
 
     let title: String

@@ -12,6 +12,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { randomBytes, toBase64Url } from "./bytes";
 import type { Env } from "./env";
+import { recordPlayed } from "./safety";
 
 export const MAX_GUESTS = 3;
 export const MAX_FRAME = 8 * 1024;
@@ -107,6 +108,11 @@ export class Room extends DurableObject<Env> {
     event(host, { t: "join", peer });
     const voice = this.voice();
     if (voice.length > 0) event(ws, { t: "voice", peers: voice.map(({ member, session }) => ({ member, session })) });
+    const others = [host, ...guests].map((other) => attachment(other)!.pid);
+    // Only for the Recently Played list: the room never waits for it or fails with it.
+    this.ctx.waitUntil(
+      recordPlayed(this.env, pid, others).catch((error) => console.error("recent not saved", error instanceof Error ? error.message : "unknown")),
+    );
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {

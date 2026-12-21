@@ -1,0 +1,267 @@
+// Player profiles, friends and friend search (#71), in D1. A profile belongs to the player,
+// not the phone: the App Attest id in the token (`pid`) points to it, and a secret kept in
+// the phone's Keychain gets it back when a reinstall makes a new App Attest key.
+// Players only ever see each other's public ID and name, never a `pid`.
+
+import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
+import type { Env } from "./env";
+import { BadRequest, json, readJson, string } from "./http";
+import { cleanName, isOffensive, nameKey } from "./names";
+import { block, listBlocks, listRecent, report, unblock } from "./safety";
+
+/** No look-alikes (I, L, O, 0, 1), like room codes. 31^8 is about 850 billion IDs. */
+const ID_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const ID_LENGTH = 8;
+const PLAYER_ID = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/;
+const SECRET = /^[A-Za-z0-9_-]{43}$/;
+
+export const MAX_FRIENDS = 200;
+export const MAX_SENT = 50;
+export const MAX_RESULTS = 20;
+const MIN_NAME_QUERY = 2;
+
+interface Profile {
+  id: string;
+  name: string;
+  findable: number;
+}
+
+export type Relation = "none" | "friends" | "sent" | "received";
+
+const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1 });
+export const problem = (error: string, status: number) => json({ error }, {}, status);
+
+export function makePlayerId(): string {
+  let id = "";
+  while (id.length < ID_LENGTH) {
+    // Bytes past the last whole multiple would favour the first characters.
+    for (const byte of randomBytes(16)) {
+      if (byte < 248 && id.length < ID_LENGTH) id += ID_CHARS[byte % ID_CHARS.length];
+    }
+  }
+  return id;
+}
+
+/** "7kq4-m2xp" as typed → "7KQ4M2XP", or null when it can't be an ID. */
+export function cleanPlayerId(text: string): string | null {
+  const id = text.toUpperCase().replace(/[\s-]/g, "");
+  return PLAYER_ID.test(id) ? id : null;
+}
+
+/** Neither player `a` nor `b` (SQL) has blocked the other. */
+const notBlocked = (a: string, b: string) =>
+  `NOT EXISTS (SELECT 1 FROM blocks WHERE (profile = ${a} AND blocked = ${b}) OR (profile = ${b} AND blocked = ${a}))`;
+
+/** The routes about players and what they are to each other; null when it's another path. */
+export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
+  const one = /^\/v1\/(friends|blocks|reports)\/([^/]+)$/.exec(path);
+  if (!one && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks"].includes(path)) return null;
+  const player = await pid();
+  if (!player) return problem("sign in again", 401);
+
+  if (path === "/v1/profile" && request.method === "POST") return saveProfile(request, env, player);
+
+  const me = await profileOf(env, player);
+  if (!me) return problem("no profile", 404);
+  if (path === "/v1/profile" && request.method === "DELETE") return deleteProfile(env, me.id);
+  if (path === "/v1/players/search" && request.method === "POST") return search(request, env, me.id);
+  if (path === "/v1/friends" && request.method === "GET") return listFriends(env, me.id);
+  if (path === "/v1/recent" && request.method === "GET") return listRecent(env, me.id);
+  if (path === "/v1/blocks" && request.method === "GET") return listBlocks(env, me.id);
+  if (one) {
+    const id = cleanPlayerId(one[2]);
+    if (!id) return problem("That isn't a player ID.", 400);
+    switch (`${request.method} ${one[1]}`) {
+      case "POST friends": return addFriend(env, me.id, id);
+      case "PATCH friends": return editFriend(request, env, me.id, id);
+      case "DELETE friends": return removeFriend(env, me.id, id);
+      case "POST blocks": return block(env, me.id, id);
+      case "DELETE blocks": return unblock(env, me.id, id);
+      case "POST reports": return report(request, env, me.id, id);
+    }
+  }
+  return problem("not found", 404);
+}
+
+function profileOf(env: Env, pid: string): Promise<Profile | null> {
+  return env.DB.prepare("SELECT p.id, p.name, p.findable FROM devices d JOIN profiles p ON p.id = d.profile WHERE d.pid = ?")
+    .bind(pid)
+    .first<Profile>();
+}
+
+/**
+ * POST /v1/profile {secret, name?, findable?} → {id, name, findable, nameRefused?}
+ * Makes this player's profile, or gets it back (by `pid`, else by `secret`), then saves
+ * what was sent. The phone makes the secret and keeps it before calling, so a lost answer
+ * is safe to retry.
+ */
+async function saveProfile(request: Request, env: Env, pid: string): Promise<Response> {
+  const body = await readJson(request);
+  const secret = string(body, "secret", 43);
+  if (!SECRET.test(secret)) throw new BadRequest("bad secret");
+  if (body.findable !== undefined && typeof body.findable !== "boolean") throw new BadRequest("bad findable");
+  const hash = toBase64Url(await sha256(utf8(secret)));
+
+  let name = body.name === undefined ? undefined : cleanName(string(body, "name", 200));
+  const nameRefused = name !== undefined && (name === "" || isOffensive(name));
+  if (nameRefused) name = undefined;
+
+  let me = await profileOf(env, pid);
+  if (!me) {
+    const known = await env.DB.prepare("SELECT id FROM profiles WHERE secret_hash = ?").bind(hash).first<{ id: string }>();
+    const id = known?.id ?? makePlayerId();
+    const link = env.DB.prepare("INSERT INTO devices (pid, profile) SELECT ?, id FROM profiles WHERE secret_hash = ? ON CONFLICT (pid) DO NOTHING").bind(pid, hash);
+    if (known) {
+      await link.run();
+    } else {
+      const first = name ?? "Player";
+      await env.DB.batch([
+        // Another request with the same secret may have made it just now: keep that one.
+        env.DB.prepare("INSERT INTO profiles (id, name, name_key, findable, secret_hash, created) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (secret_hash) DO NOTHING")
+          .bind(id, first, nameKey(first), hash, Date.now()),
+        link,
+      ]);
+    }
+    me = await profileOf(env, pid);
+    if (!me) return problem("server error", 500);
+  } else {
+    // The phone lost its old secret and made a new one: that one gets the profile back now.
+    await env.DB.prepare("UPDATE OR IGNORE profiles SET secret_hash = ?1 WHERE id = ?2 AND secret_hash != ?1").bind(hash, me.id).run();
+  }
+
+  if (name !== undefined || body.findable !== undefined) {
+    const next = { ...me, name: name ?? me.name, findable: body.findable === undefined ? me.findable : Number(body.findable) };
+    if (next.name !== me.name || next.findable !== me.findable) {
+      await env.DB.prepare("UPDATE profiles SET name = ?, name_key = ?, findable = ? WHERE id = ?")
+        .bind(next.name, nameKey(next.name), next.findable, me.id)
+        .run();
+    }
+    me = next;
+  }
+  return json({ ...publicProfile(me), ...(nameRefused ? { nameRefused } : {}) });
+}
+
+/** DELETE /v1/profile: all of it, except other players' reports about it. */
+async function deleteProfile(env: Env, me: string): Promise<Response> {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM friends WHERE profile = ?1 OR friend = ?1").bind(me),
+    env.DB.prepare("DELETE FROM blocks WHERE profile = ?1 OR blocked = ?1").bind(me),
+    env.DB.prepare("DELETE FROM reports WHERE reporter = ?").bind(me),
+    // Before `devices`, which says which rows are theirs.
+    env.DB.prepare("DELETE FROM recent WHERE pid IN (SELECT pid FROM devices WHERE profile = ?1) OR other IN (SELECT pid FROM devices WHERE profile = ?1)").bind(me),
+    env.DB.prepare("DELETE FROM devices WHERE profile = ?").bind(me),
+    env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(me),
+  ]);
+  return json({});
+}
+
+/**
+ * POST /v1/players/search {query} → {players: [{id, name, relation}]}
+ * An ID finds exactly that player; anything else finds names that start with it. A POST so
+ * what people search for isn't in URLs and logs.
+ */
+async function search(request: Request, env: Env, me: string): Promise<Response> {
+  const query = string(await readJson(request), "query", 100);
+  if (!(await env.SEARCH_LIMIT.limit({ key: me })).success) return problem("Too many searches. Try again in a minute.", 429);
+
+  const found: Profile[] = [];
+  const id = cleanPlayerId(query);
+  if (id) {
+    const exact = await env.DB.prepare(`SELECT id, name, findable FROM profiles p WHERE id = ?1 AND id != ?2 AND ${notBlocked("?2", "p.id")}`).bind(id, me).first<Profile>();
+    if (exact) found.push(exact);
+  }
+  const key = nameKey(query);
+  if (Array.from(key).length >= MIN_NAME_QUERY) {
+    const named = await env.DB.prepare(
+      `SELECT id, name, findable FROM profiles p WHERE findable = 1 AND name_key >= ?1 AND name_key < ?2 AND id != ?3
+       AND ${notBlocked("?3", "p.id")} ORDER BY name_key, id LIMIT ?4`,
+    )
+      .bind(key, key + "\u{10FFFF}", me, MAX_RESULTS)
+      .all<Profile>();
+    found.push(...named.results.filter((p) => p.id !== id));
+  }
+
+  const players = found.slice(0, MAX_RESULTS);
+  const relations = new Map<string, Relation>();
+  if (players.length > 0) {
+    const marks = players.map(() => "?").join(",");
+    const rows = await env.DB.prepare(`SELECT friend, state FROM friends WHERE profile = ? AND friend IN (${marks})`)
+      .bind(me, ...players.map((p) => p.id))
+      .all<{ friend: string; state: Relation }>();
+    for (const row of rows.results) relations.set(row.friend, row.state);
+  }
+  return json({ players: players.map((p) => ({ id: p.id, name: p.name, relation: relations.get(p.id) ?? "none" })) });
+}
+
+/** GET /v1/friends → {friends: [{id, name, nickname, pinned, state}]}, requests included. */
+async function listFriends(env: Env, me: string): Promise<Response> {
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.name, f.nickname, f.pinned, f.state FROM friends f JOIN profiles p ON p.id = f.friend
+     WHERE f.profile = ? ORDER BY f.pinned DESC, p.name_key, p.id`,
+  )
+    .bind(me)
+    .all<{ id: string; name: string; nickname: string | null; pinned: number; state: Relation }>();
+  return json({ friends: rows.results.map((row) => ({ ...row, pinned: row.pinned === 1 })) });
+}
+
+/** POST /v1/friends/<ID> → {state}: asks them, or says yes when they asked first. */
+async function addFriend(env: Env, me: string, other: string): Promise<Response> {
+  if (other === me) return problem("That's your own ID.", 400);
+  if (!(await env.FRIEND_LIMIT.limit({ key: me })).success) return problem("Too many requests. Try again in a minute.", 429);
+
+  const relation = () => env.DB.prepare("SELECT state FROM friends WHERE profile = ? AND friend = ?").bind(me, other).first<Relation>("state");
+  const now = Date.now();
+  let state = await relation();
+  if (!state) {
+    const them = await env.DB.prepare(`SELECT id FROM profiles WHERE id = ?1 AND ${notBlocked("?1", "?2")}`).bind(other, me).first();
+    // The same answer when they blocked us.
+    if (!them) return problem("No player has that ID.", 404);
+    const sent = await env.DB.prepare("SELECT count(*) AS n FROM friends WHERE profile = ? AND state = 'sent'").bind(me).first<number>("n");
+    if (sent! >= MAX_SENT) return problem("You have too many requests waiting for an answer.", 409);
+    if (await isFull(env, me)) return problem("Your friends list is full.", 409);
+    // If they ask us at the same moment, only the first pair of rows goes in.
+    const insert = env.DB.prepare(`INSERT INTO friends (profile, friend, state, since) SELECT ?1, ?2, ?3, ?4 WHERE ${notBlocked("?1", "?2")} ON CONFLICT DO NOTHING`);
+    await env.DB.batch([insert.bind(me, other, "sent", now), insert.bind(other, me, "received", now)]);
+    state = await relation();
+  }
+  if (state === "received") {
+    if (await isFull(env, me)) return problem("Your friends list is full.", 409);
+    if (await isFull(env, other)) return problem("Their friends list is full.", 409);
+    // Only while the request still stands: they may be taking it back right now.
+    await env.DB.prepare(
+      `UPDATE friends SET state = 'friends', since = ?1
+       WHERE ((profile = ?2 AND friend = ?3) OR (profile = ?3 AND friend = ?2))
+         AND EXISTS (SELECT 1 FROM friends WHERE profile = ?2 AND friend = ?3 AND state = 'received')`,
+    )
+      .bind(now, me, other)
+      .run();
+    state = await relation();
+  }
+  return state ? json({ state }) : problem("That request was taken back.", 409);
+}
+
+async function isFull(env: Env, profile: string): Promise<boolean> {
+  const count = await env.DB.prepare("SELECT count(*) AS n FROM friends WHERE profile = ? AND state = 'friends'").bind(profile).first<number>("n");
+  return count! >= MAX_FRIENDS;
+}
+
+/** PATCH /v1/friends/<ID> {nickname?, pinned?}: only we see these. "" clears a nickname. */
+async function editFriend(request: Request, env: Env, me: string, other: string): Promise<Response> {
+  const body = await readJson(request);
+  if (body.nickname !== undefined && (typeof body.nickname !== "string" || body.nickname.length > 200)) throw new BadRequest("bad nickname");
+  if (body.pinned !== undefined && typeof body.pinned !== "boolean") throw new BadRequest("bad pinned");
+  const nickname = typeof body.nickname === "string" ? cleanName(body.nickname) || null : null;
+  const result = await env.DB.prepare(
+    `UPDATE friends SET nickname = CASE WHEN ?1 THEN ?2 ELSE nickname END, pinned = coalesce(?3, pinned)
+     WHERE profile = ?4 AND friend = ?5 AND state = 'friends'`,
+  )
+    .bind(body.nickname === undefined ? 0 : 1, nickname, body.pinned === undefined ? null : Number(body.pinned), me, other)
+    .run();
+  return result.meta.changes > 0 ? json({}) : problem("You aren't friends.", 404);
+}
+
+/** DELETE /v1/friends/<ID>: removes a friend, declines a request, or takes ours back. */
+async function removeFriend(env: Env, me: string, other: string): Promise<Response> {
+  await env.DB.prepare("DELETE FROM friends WHERE (profile = ?1 AND friend = ?2) OR (profile = ?2 AND friend = ?1)").bind(me, other).run();
+  return json({});
+}
