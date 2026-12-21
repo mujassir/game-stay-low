@@ -45,6 +45,8 @@ struct SettingsSnapshot: CloudMergeable {
     var musicEnabled: Bool
     var musicVolume: Double
     var pickupVolume: Double
+    /// nil from versions without voice volume.
+    var voiceVolume: Double?
     var hapticsEnabled: Bool
     var appearance: String
     var controlStyle: String
@@ -85,6 +87,15 @@ final class AppSettings: ObservableObject {
         didSet {
             UserDefaults.standard.set(pickupVolume, forKey: Keys.pickupVolume)
             settingsChanged()
+        }
+    }
+
+    /// 0…2, how loud other players are in voice chat; 1 as they sent it.
+    @Published var voiceVolume: Double {
+        didSet {
+            UserDefaults.standard.set(voiceVolume, forKey: Keys.voiceVolume)
+            settingsChanged()
+            VoiceChat.shared.applyVolume()
         }
     }
 
@@ -146,6 +157,7 @@ final class AppSettings: ObservableObject {
         static let music = "settings.musicEnabled.v2"
         static let musicVolume = "settings.musicVolume.v1"
         static let pickupVolume = "settings.pickupVolume.v1"
+        static let voiceVolume = "settings.voiceVolume.v1"
         static let haptics = "settings.hapticsEnabled"
         static let tutorialSeen = "onboarding.tutorialSeen.v1"
         static let controlStyle = "settings.controlStyle.v1"
@@ -166,6 +178,7 @@ final class AppSettings: ObservableObject {
         }
         musicVolume = defaults.object(forKey: Keys.musicVolume) as? Double ?? 0.5
         pickupVolume = defaults.object(forKey: Keys.pickupVolume) as? Double ?? 0.25
+        voiceVolume = defaults.object(forKey: Keys.voiceVolume) as? Double ?? 1
         if defaults.object(forKey: Keys.haptics) == nil {
             hapticsEnabled = true
         } else {
@@ -202,6 +215,7 @@ final class AppSettings: ObservableObject {
             musicEnabled: musicEnabled,
             musicVolume: musicVolume,
             pickupVolume: pickupVolume,
+            voiceVolume: voiceVolume,
             hapticsEnabled: hapticsEnabled,
             // The app is always light now; the field stays so older versions read synced settings.
             appearance: "light",
@@ -223,6 +237,7 @@ final class AppSettings: ObservableObject {
         if musicEnabled != merged.musicEnabled { musicEnabled = merged.musicEnabled }
         if musicVolume != merged.musicVolume { musicVolume = merged.musicVolume }
         if pickupVolume != merged.pickupVolume { pickupVolume = merged.pickupVolume }
+        if let volume = merged.voiceVolume, volume != voiceVolume { voiceVolume = volume }
         if hapticsEnabled != merged.hapticsEnabled { hapticsEnabled = merged.hapticsEnabled }
         if let style = ControlStyle(rawValue: merged.controlStyle), style != controlStyle { controlStyle = style }
         if let area = SlideArea(rawValue: merged.slideArea), area != slideArea { slideArea = area }

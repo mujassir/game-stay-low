@@ -114,6 +114,13 @@ final class VoiceChat: NSObject, ObservableObject {
         applySilenced()
     }
 
+    /// The voice volume from Settings, for everyone we hear.
+    func applyVolume() {
+        for transceiver in connection?.transceivers ?? [] {
+            (transceiver.receiver.track as? RTCAudioTrack)?.source.volume = AppSettings.shared.voiceVolume
+        }
+    }
+
     // MARK: - From the room
 
     func peersChanged(_ peers: [VoicePeer]) {
@@ -256,6 +263,7 @@ final class VoiceChat: NSObject, ObservableObject {
             let member = bySession[publisher]
             transceiver.receiver.track?.isEnabled = member.map { !silenced.contains($0) } ?? true
         }
+        applyVolume()
     }
 
     /// Candidates gathered (or a second and a half gone): the SFU gets them in the SDP.
@@ -316,6 +324,13 @@ final class VoiceChat: NSObject, ObservableObject {
             return
         }
         let silencedMids = silencedMids()
+        // Levels are read after our voice volume is applied.
+        let volume = AppSettings.shared.voiceVolume
+        guard volume > 0 else {
+            updateTalking(loud: false)
+            return
+        }
+        let talkLevel = Self.talkLevel * volume
         connection.statistics { [weak self] report in
             var loud = false
             for stat in report.statistics.values where stat.type == "inbound-rtp" {
@@ -323,7 +338,7 @@ final class VoiceChat: NSObject, ObservableObject {
                       let level = (stat.values["audioLevel"] as? NSNumber)?.doubleValue,
                       !silencedMids.contains(stat.values["mid"] as? String ?? "")
                 else { continue }
-                if level > Self.talkLevel { loud = true }
+                if level > talkLevel { loud = true }
             }
             Task { @MainActor in self?.updateTalking(loud: loud) }
         }

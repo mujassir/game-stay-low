@@ -1332,6 +1332,7 @@ struct GameOverlayView: View {
                         SoundManager.shared.playPickup()
                     }
                 }
+                SettingsVolumeRow(title: "Voice chat", volume: $settings.voiceVolume, range: 0...2)
                 SettingsToggleRow(
                     title: "Haptics",
                     isOn: $settings.hapticsEnabled
@@ -2458,6 +2459,8 @@ private struct SettingsVolumeRow: View {
 
     let title: String
     @Binding var volume: Double
+    /// Above 1 is louder than the original.
+    var range: ClosedRange<Double> = 0...1
     /// Called when the slider is let go, to play a sample.
     var onRelease: () -> Void = {}
 
@@ -2478,7 +2481,7 @@ private struct SettingsVolumeRow: View {
             .foregroundStyle(theme.controlLabel)
             .accessibilityHidden(true)
 
-            Slider(value: $volume, in: 0...1, step: 0.05) { editing in
+            Slider(value: $volume, in: range, step: 0.05) { editing in
                 if !editing { onRelease() }
             }
             .tint(theme.controlTint)
