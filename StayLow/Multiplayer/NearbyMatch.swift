@@ -270,6 +270,7 @@ final class NearbyMatch: ObservableObject {
     private var presenceWanted = false
     private var heartbeat: Timer?
     private var backgroundedAt: Date?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// iOS stopped local networking (often while in the background): start it again on return.
     private var needsNetworkRestart = false
     private let networkLookup = NetworkName()
@@ -280,7 +281,10 @@ final class NearbyMatch: ObservableObject {
         playerName = UserDefaults.standard.string(forKey: Self.nameKey) ?? ""
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.backgroundedAt = Date() }
+            MainActor.assumeIsolated {
+                self?.backgroundedAt = Date()
+                self?.keepTeamInBackground()
+            }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.returnedToForeground() }
@@ -1246,7 +1250,23 @@ final class NearbyMatch: ObservableObject {
         }
     }
 
+    /// Out to WhatsApp to send the link: iOS stops the app after a few seconds and the team
+    /// falls apart. This buys about half a minute, enough to share and come back.
+    private func keepTeamInBackground() {
+        guard !links.isEmpty || relay != nil, !isInMatch, backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "team") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
     private func returnedToForeground() {
+        endBackgroundTask()
         restartNetworking()
         defer {
             backgroundedAt = nil
@@ -1463,14 +1483,11 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var voiceRoom: String? {
         didSet { startVoiceIfTeamed() }
     }
-    /// Voice already started (or tried) in this room: not again after a failure.
-    private var voiceStartedIn: String?
 
     /// Voice is on by default online: once someone else is in the room, everyone hears
     /// everyone straight away. The mic button in play mutes.
     private func startVoiceIfTeamed() {
-        guard let room = voiceRoom, members.count > 1, voiceStartedIn != room else { return }
-        voiceStartedIn = room
+        guard let room = voiceRoom, members.count > 1 else { return }
         VoiceChat.shared.start(code: room, member: myID)
     }
 

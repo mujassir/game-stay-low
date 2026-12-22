@@ -17,6 +17,13 @@ private enum MenuScreen: Equatable {
     case arcade
 }
 
+/// Builds its content in its own update, not inside the parent's.
+private struct Deferred<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct GameOverlayView: View {
     @EnvironmentObject private var session: GameSession
     @EnvironmentObject private var gameCenter: GameCenterManager
@@ -964,7 +971,8 @@ struct GameOverlayView: View {
         case .root:
             mainMenuRoot
         case .settings:
-            settingsMenu
+            // In a view of its own: built inside this one, it could run out of stack and crash.
+            Deferred { settingsMenu }
         case .leaderboard:
             leaderboardMenu
         case .challenges:
