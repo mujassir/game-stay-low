@@ -15,4 +15,5 @@ dependencies {
     api(project(":engine"))
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    testImplementation(testFixtures(project(":engine")))
 }
