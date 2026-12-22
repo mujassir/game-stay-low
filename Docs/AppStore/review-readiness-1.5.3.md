@@ -2,7 +2,7 @@
 
 Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
 
-**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 5. Still open: publish the website pages (built, see `website-1.5.3.md`; check first that support@mujassir.com receives mail), upload build 5, and the "you" items below.
+**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 5. Still open: publish the website pages (built, see `website-1.5.3.md`), upload build 5, and the "you" items below.
 
 **Not checked:** App Store Connect (it asked for sign-in), and friends, profiles and voice on a real iPhone against production.
 
@@ -18,7 +18,7 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 | Reporting | 1.2 | **Fixed.** Report and Block in "…" next to each online player, in the lobby and the match lobby. |
 | Name filter | 1.2 | **Fixed.** The app filters names in rooms and nearby, coming and going. The word list covers some other languages, not all. |
 | Acting on reports | 1.2 | **To do (you).** The new pages promise a review within 24 hours. Someone has to read the reports daily; nobody is told of new ones. A player can now be suspended: see the relay README, "Reports". |
-| Contact details | 1.2, 1.5 | **To do (you).** The new pages give support@mujassir.com. Check that it receives mail before publishing. The live support page is public GitHub issues only. |
+| Contact details | 1.2, 1.5 | **Ready, live once the pages are published.** The new pages give support@mujassir.com, which works (owner confirmed, December 22). The live support page is public GitHub issues only. |
 | Terms of use | 1.2 | **Built, to publish (you).** The app links to /staylow/terms/, which is a 404 until then. |
 | Profile made without asking | 5.1.1(ii), 5.1.2 | **Fixed.** Nothing is sent until the player taps Make It; Find me by name starts off. |
 | Gender | 5.1.1(iii) | **Fixed.** Removed in build 5: not asked for, sent or shown. The relay still accepts the field from build 4, but production held no profiles on December 22. |
