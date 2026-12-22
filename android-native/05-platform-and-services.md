@@ -42,7 +42,7 @@ Load: about 12–20 bars, up to 4 rings each, under 20 saw blades, and up to a f
 | Package name | `com.mujassir.staylow` | Same as iOS. Permanent once published |
 | minSdk | 26 | Vibration amplitudes, adaptive icons; covers nearly all active phones |
 | targetSdk | 36 or 37 | Google Play has required 36 for new apps since August 31, 2026 |
-| compileSdk | 37 | Compose 1.12 needs it, with Android Gradle Plugin 9.1.1 or later |
+| compileSdk | 37.1 | Compose 1.13 needs it, with Android Gradle Plugin 9.1.1 or later |
 | Orientation | Portrait | Same as iOS |
 | `android:appCategory` | `game` | Android 17 ignores orientation locks on screens ≥ 600 dp for apps targeting 37, **except games** |
 | Theme | Always light | iOS is locked to light |

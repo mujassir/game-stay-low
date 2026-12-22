@@ -10,11 +10,11 @@ import sys
 
 FILLED = """
 play_arrow map all_inclusive directions_run target backpack shopping_bag trophy help settings home
-local_fire_department crown star favorite heart_broken lock lock_open chevron_left chevron_right
-arrow_forward arrow_back close check replay my_location flag sports_score fast_forward schedule
+local_fire_department crown star favorite heart_broken lock chevron_left chevron_right
+arrow_forward arrow_back close check replay my_location flag sports_score fast_forward 
 keyboard_tab_rtl ac_unit swap_vert swap_horiz broken_image water_drop visibility_off
 keyboard_double_arrow_right cloud sunny raven landscape local_florist eco bug_report air tornado
-account_balance construction park bubble_chart bedtime bolt set_meal waves pan_tool_alt public
+account_balance construction park bubble_chart bedtime bolt set_meal waves pan_tool_alt 
 """.split()
 OUTLINED = ["star"]
 

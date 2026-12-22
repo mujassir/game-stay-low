@@ -1,12 +1,88 @@
-# Stay Low for Android: build spec
+# Stay Low for Android
 
-Written December 22, 2026 from the iOS code at 1.5.3 (6), commit `4ca3f26`. **Status: documentation only. Development hasn't started.**
+**Status, December 22, 2026: phase 1 (single player and levels) is built. It isn't on Google Play yet, and phase 2 (multiplayer) hasn't started.** See [What's left](#whats-left-before-the-first-release).
+
+The spec below was written the same day from the iOS code at 1.5.3 (6), commit `4ca3f26`.
 
 Goal: a native Android version in **Kotlin and Jetpack Compose** that plays the same as the iPhone game, and can later play online against it (phase 2).
 
 The code was the source, not the older docs. Where they disagree, these files follow the code (see [Outdated docs](#outdated-docs)).
 
-## The files
+## Build and run
+
+Needs JDK 17 or later and the Android SDK with platform 37.1. Android Studio brings both. Run from this folder:
+
+```bash
+./gradlew :app:installDebug
+```
+
+Installs a debug build on the connected phone.
+
+```bash
+./gradlew test :app:lintDebug
+```
+
+Runs every test, then Android's own checks. To also save a picture of every screen in `app/build/outputs/roborazzi`:
+
+```bash
+./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true
+```
+
+### Where things are
+
+| Module | Holds | Tests |
+|---|---|---|
+| `:engine` | Rules of a run: physics, course, levels, scoring. Plain Kotlin, no Android | Every roll and level in `reference/course-reference.json`, the ported iOS tests, bot runs |
+| `:progression` | Everything kept between runs: bank, map, hearts, missions, shop, saved data, merging | Rules and whole sessions |
+| `:app` | Drawing, screens, touch, sound, haptics, Google Play services | Every screen drawn, real touches, app logic |
+
+In `:app`, `game/` draws the playfield, `ui/` holds the screens, `device/` talks to the phone, and `GameModel` ties them together. A screen's words are in its Kotlin file, because the game is English only; `strings.xml` holds just the app name. `tools/icons.py` makes the icons. Licences for the font, icons and sounds are in `app/src/main/assets/licenses` and show in Settings.
+
+### Release build
+
+Make an upload key once and keep it, and a copy, outside the repo:
+
+```bash
+keytool -genkeypair -v -keystore ~/staylow-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then create `android-native/keystore.properties` (git ignores it):
+
+```
+storeFile=/absolute/path/to/staylow-upload.jks
+storePassword=…
+keyAlias=upload
+keyPassword=…
+```
+
+```bash
+./gradlew :app:bundleRelease
+```
+
+The bundle to upload is `app/build/outputs/bundle/release/app-release.aab`. Raise `versionCode` in `app/build.gradle.kts` for every upload. Without `keystore.properties` the build still works but isn't signed.
+
+## What's left before the first release
+
+| # | Task | Who |
+|--:|---|---|
+| 1 | Play it on real phones, cheap ones too: feel of the controls, smoothness, haptics, sound, the back gesture | Anyone with a phone |
+| 2 | Google Play developer account, and the app created as `com.mujassir.staylow`. The package name is permanent once published | Owner |
+| 3 | Play Games Services set up in Play Console, and its IDs pasted into `app/src/main/res/values/play_games.xml`. Until then the game hides Play Games and keeps everything on the phone | Owner |
+| 4 | Upload key, store listing, data safety form, content rating | Owner |
+| 5 | Privacy policy page updated for Android: it describes the iPhone app today | Owner |
+| 6 | Closed test: 12 testers for 14 days if the account is a new personal one | Owner |
+| 7 | Baseline profile for a faster first start. It has to be recorded on a phone or a hardware-accelerated emulator | Optional |
+
+### Choices made while building
+
+The open suggestions in [Decisions](#decisions-needed-before-development) were followed: package `com.mujassir.staylow`, Android 8 or later, the Archivo font with Material Symbols, no progress moving between iPhone and Android. iOS quirks that change scores were copied. These differ from iOS on purpose:
+
+- Moving and blinking bars stop while the game is paused.
+- After a resume near the end of a map level, the finish bar stays reachable. On iPhone it can be lost ([issue 79](https://github.com/mujassir/game-stay-low/issues/79)).
+- On map levels, gems and rings are stacked, so big numbers don't run into the progress bar.
+
+## The spec
+
 
 | File | Covers |
 |---|---|
@@ -43,6 +119,8 @@ No ads, no purchases, no analytics. English only. Portrait, always light.
 5. **Apple's font and icons can't be used.** SF Pro Expanded and SF Symbols are limited to Apple platforms, so the look needs a new wide, heavy font and an icon set.
 
 ## Build order
+
+Steps 1.0 to 1.5 are built; the "done when" checks that need a phone or a Play Console account are still open.
 
 Decided December 22, 2026: **phase 1 is single player and the level system; phase 2 is multiplayer.** The steps inside each phase are a proposal.
 
@@ -82,6 +160,8 @@ Tablets and foldables get the scaled phone layout in phase 1; wider pages can co
 - a scripted run (fixed seed, fixed inputs, fixed 1/60 s steps) checked against numbers recorded from iOS. iOS has no such recording today, so one would have to be made.
 
 ## Decisions needed before development
+
+All still changeable, except the package name once the app is published.
 
 | # | Question | Suggestion |
 |--:|---|---|

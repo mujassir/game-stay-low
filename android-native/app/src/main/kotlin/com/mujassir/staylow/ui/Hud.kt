@@ -236,12 +236,12 @@ private fun LevelHud(game: GameModel, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Label(
-            if (level.isBoss) "Boss · ${level.number}" else "Level ${level.number}", Type.label(13),
+            if (level.isBoss) "Boss · ${level.number}" else "Level ${level.number}", halo(Type.label(13)),
             color = if (level.isBoss) Ink.flame else Ink.text, caps = true,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             GameProgressBar(hud.barsPassed / level.goalBars.toFloat(), if (level.isBoss) Ink.flame else Ink.controlTint, Modifier.width(80.dp), 8)
-            Label("${hud.barsPassed}/${level.goalBars}", Type.label(11))
+            Label("${hud.barsPassed}/${level.goalBars}", halo(Type.label(11)))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             HudChip {
