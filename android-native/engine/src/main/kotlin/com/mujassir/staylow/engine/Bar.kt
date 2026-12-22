@@ -79,6 +79,11 @@ class Bar internal constructor(
         prevX = x
         prevY = y
     }
+
+    companion object {
+        /** A plain bar outside any run, for pictures of the game. */
+        fun still(id: Int, x: Double, y: Double, w: Double) = Bar(id, x, y, w, courseIndex = null, hurdle = null, isFinish = false)
+    }
 }
 
 /** The numbers the game is tuned with. Points, seconds and points per second. */

@@ -1,0 +1,237 @@
+package com.mujassir.staylow.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.mujassir.staylow.BuildConfig
+import com.mujassir.staylow.GameModel
+import com.mujassir.staylow.Screen
+import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.RunState
+import kotlin.math.min
+import kotlinx.coroutines.delay
+
+/** Space the cutout and the gesture bar take, in dp. */
+data class SafeArea(val top: Float, val bottom: Float)
+
+/** The playfield with every menu, the HUD and every panel on top. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GameRoot(game: GameModel) = CompositionLocalProvider(LocalGame provides game) {
+    val density = LocalDensity.current
+    // The game draws its own sizes; menus follow the phone's text size up to a point.
+    val fixed = Density(density.density, density.fontScale.coerceIn(1f, 1.15f))
+    val cutout = WindowInsets.displayCutout
+    // The bar is hidden, but swipes up from it still belong to the phone.
+    val bar = WindowInsets.navigationBarsIgnoringVisibility
+    val safe = with(density) {
+        SafeArea(cutout.getTop(this).toDp().value, maxOf(cutout.getBottom(this), bar.getBottom(this)).toDp().value.coerceAtMost(34f))
+    }
+    CompositionLocalProvider(LocalDensity provides fixed) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Ink.field)) {
+            val size = remember(maxWidth, maxHeight, safe) { ScreenSize(maxWidth.value, maxHeight.value, safe.bottom) }
+            game.size = size
+
+            FrameLoop(game)
+            val zone = game.hud.mapLevel?.let(LevelMap::zoneNumber)
+            if (zone != null && game.runState != RunState.TITLE) ZoneBackdrop(zone)
+            PlayfieldView(game)
+            Overlay(game, size, safe)
+        }
+    }
+}
+
+@Composable
+private fun FrameLoop(game: GameModel) {
+    LaunchedEffect(game.runState) {
+        var last = 0L
+        while (game.isMoving) {
+            withFrameNanos { now ->
+                if (last != 0L) game.advance((now - last) / 1e9)
+                last = now
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayfieldView(game: GameModel) = Box(
+    Modifier.fillMaxSize().drawBehind {
+        game.frame
+        if (game.runState == RunState.TITLE) return@drawBehind
+        drawIntoCanvas {
+            val canvas = it.nativeCanvas
+            val field = game.engine.field
+            // Fixed for a run; if the window changes under it, the whole field still fits.
+            val scale = min(size.width / field.width, size.height / field.height).toFloat()
+            canvas.save()
+            canvas.translate((size.width - field.width.toFloat() * scale) / 2, (size.height - field.height.toFloat() * scale) / 2)
+            canvas.scale(scale, scale)
+            game.playfield.draw(canvas, game.part)
+            canvas.restore()
+        }
+    },
+)
+
+/** Everything inside is drawn [scale] times larger, touch areas and text too. */
+@Composable
+fun Scaled(scale: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    if (scale == 1f) content() else CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale), content)
+}
+
+@Composable
+private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) {
+    val state = game.runState
+    val inRun = state != RunState.TITLE
+    BackActions(game)
+
+    if (inRun) {
+        if (state == RunState.PLAY && game.hud.inDanger) {
+            Box(
+                Modifier.fillMaxWidth().height(48.dp).drawWithCache {
+                    val brush = Brush.verticalGradient(listOf(Ink.danger, Color.Transparent))
+                    onDrawBehind { drawRect(brush) }
+                },
+            )
+        }
+        val hudSafe = SafeArea(safe.top / size.hudScale, safe.bottom / size.hudScale)
+        if (game.hud.hasThumbStrip) ThumbStrip(size, Modifier.align(Alignment.BottomCenter))
+        if (state == RunState.PLAY) TouchPad(game, Modifier.fillMaxSize())
+        Scaled(size.hudScale) {
+            // The HUD keeps its size whatever the phone's text size is, so nothing in it moves in a run.
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+                Hud(game, hudSafe, stripHeight = size.stripHeight / size.hudScale)
+            }
+        }
+    }
+
+    Scaled(size.menuScale) {
+        val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
+        if (inRun) RunPanels(game, menuSafe) else Menu(game, menuSafe)
+
+        val release = game.whatsNew
+        AppearingPanel(game.showsGift && !inRun && game.tutorial == null && release == null) { DailyGiftPanel() }
+        AppearingPanel(release != null && !inRun && game.tutorial == null) {
+            // Kept while the panel fades out.
+            val shown = remember { release }
+            if (shown != null) WhatsNewPanel(shown, game::closeWhatsNew)
+        }
+        AnimatedVisibility(game.tutorial != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            val first = remember { game.tutorial == true }
+            Tutorial(menuSafe, first, game::closeTutorial)
+        }
+    }
+}
+
+@Composable
+private fun AppearingPanel(visible: Boolean, content: @Composable () -> Unit) = AnimatedVisibility(
+    visible,
+    enter = fadeIn(tween(220, easing = EaseOut)) + scaleIn(tween(220, easing = EaseOut), 0.96f),
+    exit = fadeOut(tween(180)) + scaleOut(tween(180), 0.96f),
+) { content() }
+
+/** Where the phone's Back goes when no panel or sheet has its own answer. */
+@Composable
+private fun BackActions(game: GameModel) {
+    val target: (() -> Unit)? = when (game.runState) {
+        RunState.TITLE -> when (game.screen) {
+            Screen.HOME -> null
+            Screen.FORGE -> ({ game.open(game.forgeReturn) })
+            else -> ({ game.open(Screen.HOME) })
+        }
+        RunState.PLAY, RunState.COUNTDOWN -> game::pause
+        RunState.PAUSED -> game::unpause
+        // The panels answer once their buttons are unlocked.
+        RunState.DEAD, RunState.CLEARED -> ({})
+    }
+    BackHandler(target != null) { target?.invoke() }
+}
+
+@Composable
+private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().backdrop()) {
+    when (game.screen) {
+        Screen.HOME -> Home(safe)
+        Screen.MAP -> MapScreen(safe)
+        Screen.ARCADE -> ArcadePage(safe)
+        Screen.PRACTICE -> PracticePage(safe)
+        Screen.MISSIONS -> MissionsPage(safe)
+        Screen.INVENTORY -> InventoryPage(safe)
+        Screen.SHOP -> ShopPage(safe)
+        Screen.FORGE -> ForgePage(safe)
+        Screen.LEADERBOARD -> LeaderboardPage(safe)
+        Screen.SETTINGS -> SettingsPage(safe)
+    }
+    val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
+    val activity = LocalActivity.current
+    LaunchedEffect(quiet) {
+        if (!quiet || activity == null) return@LaunchedEffect
+        delay(1_200)
+        if (game.profile.shouldAskForReview(BuildConfig.VERSION_NAME)) {
+            game.profile.markReviewAsked(BuildConfig.VERSION_NAME)
+            game.store.askForReview(activity)
+        }
+    }
+}
+
+@Composable
+private fun RunPanels(game: GameModel, safe: SafeArea) {
+    Box(Modifier.fillMaxSize().padding(top = safe.top.dp, bottom = safe.bottom.dp), contentAlignment = Alignment.Center) {
+        val width = Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp)
+        when (game.runState) {
+            RunState.COUNTDOWN -> Countdown(game)
+            RunState.PAUSED -> if (game.suggestsSliding) SlidingPanel(game, width) else PausePanel(game, width)
+            RunState.DEAD -> when {
+                game.hud.isPractice -> PracticeDeath(game, width)
+                game.hud.mapLevel != null -> LevelDeath(game, width)
+                else -> GameOver(game, width)
+            }
+            RunState.CLEARED -> LevelComplete(game, width)
+            RunState.PLAY, RunState.TITLE -> Unit
+        }
+    }
+}
+
+/** Behind a run's panels. */
+@Composable
+fun Scrim(shown: Boolean = true) = AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(120))) {
+    Box(Modifier.fillMaxSize().background(Ink.canvas.copy(alpha = 0.88f)))
+}
+
+fun Offset.lerpTo(other: Offset, t: Float) = Offset(x + (other.x - x) * t, y + (other.y - y) * t)

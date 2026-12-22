@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "StayLow"
-include(":engine", ":progression")
+include(":engine", ":progression", ":app")
