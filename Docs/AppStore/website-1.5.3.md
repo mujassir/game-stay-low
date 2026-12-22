@@ -8,7 +8,7 @@ The pages are in the `mujassir/mujassir` repo (`docs/staylow/`, live from `main`
 | `staylow-1.5.3-home` (on top of it) | Home page: online play by link or code instead of Game Center | When 1.5.3 is live. Until then the App Store version still uses Game Center. |
 
 **Before publishing**
-- Replace every `CONTACT-EMAIL-HERE` with a real address that is read (privacy, terms and support pages).
+- Check that support@mujassir.com receives mail and that someone reads it: send it a test message from another account. It is the contact on the privacy, terms and support pages.
 - Confirm the working choices: minimum age 13 for online play, and reports reviewed within 24 hours. The owner hasn't decided either yet.
 - Set "Last updated" to the day it goes live. Read it through; it is not legal advice.
 
