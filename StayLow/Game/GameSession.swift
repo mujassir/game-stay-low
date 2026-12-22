@@ -184,6 +184,11 @@ final class GameSession: ObservableObject {
         scene?.returnToTitle()
     }
 
+    /// Sets a value only if it's new: @Published redraws even when nothing changed.
+    func publish<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<GameSession, Value>, _ value: Value) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
+    }
+
     func setMove(left: Bool, right: Bool) {
         scene?.setMove(left: left, right: right)
     }

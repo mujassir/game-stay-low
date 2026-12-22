@@ -3228,45 +3228,47 @@ final class GameScene: SKScene {
         let publishedUsedBurst = levelUsedBurst
         let publishedFeats = levelFeats
         Task { @MainActor in
-            session.mapLevel = publishedMapLevel
-            session.levelGoal = publishedLevelGoal
-            session.levelBarsPassed = publishedLevelPassed
-            session.levelRingsAppeared = publishedRingsAppeared
-            session.levelRingsCollected = publishedRingsCollected
-            session.levelRingsSkipped = publishedRingsSkipped
-            session.levelUsedResume = publishedUsedResume
-            session.levelUsedBurst = publishedUsedBurst
-            if session.levelFeats != publishedFeats { session.levelFeats = publishedFeats }
+            // Only what changed: this runs every frame, and each write redraws every menu
+            // (an open "…" menu was rebuilt so often that its buttons missed taps).
+            session.publish(\.mapLevel, publishedMapLevel)
+            session.publish(\.levelGoal, publishedLevelGoal)
+            session.publish(\.levelBarsPassed, publishedLevelPassed)
+            session.publish(\.levelRingsAppeared, publishedRingsAppeared)
+            session.publish(\.levelRingsCollected, publishedRingsCollected)
+            session.publish(\.levelRingsSkipped, publishedRingsSkipped)
+            session.publish(\.levelUsedResume, publishedUsedResume)
+            session.publish(\.levelUsedBurst, publishedUsedBurst)
+            session.publish(\.levelFeats, publishedFeats)
             session.diedAtBottom = publishedDiedAtBottom
-            session.state = publishedState
-            session.elapsed = publishedElapsed
-            session.score = publishedScore
-            session.finalScore = publishedScore
-            session.level = publishedLevel
-            session.barsCleared = publishedBars
-            session.rings = publishedRings
-            session.blastCharge = publishedBlast
-            session.blastCapacity = publishedBlastCapacity
-            session.magnetRemaining = publishedMagnet
-            session.magnetDuration = Constants.magnetDuration
-            session.slowdownRemaining = publishedSlowdown
-            session.slowdownDuration = Constants.slowdownDuration
-            session.doubleSpeedMode = publishedDoubleMode
-            session.canContinueFromDeath = publishedCanContinue
-            session.resumePrice = publishedResumePrice
-            session.freeResume = publishedFreeResume
-            session.isPlayground = publishedPlayground
-            session.playgroundDeaths = publishedDeaths
-            session.playgroundGems = publishedGems
-            session.practiceAutoBurst = publishedAutoBurst
-            session.matchMode = publishedMatchMode
-            session.matchProgress = publishedMatchProgress
-            session.lowGroundTime = publishedHighTime
-            session.incomingAttack = publishedAttack
-            session.helpTip = publishedTip
-            session.dangerHot = danger
-            session.showControlsHint = hint
-            session.countdownRemaining = publishedCountdown
+            session.publish(\.state, publishedState)
+            session.publish(\.elapsed, publishedElapsed)
+            session.publish(\.score, publishedScore)
+            session.publish(\.finalScore, publishedScore)
+            session.publish(\.level, publishedLevel)
+            session.publish(\.barsCleared, publishedBars)
+            session.publish(\.rings, publishedRings)
+            session.publish(\.blastCharge, publishedBlast)
+            session.publish(\.blastCapacity, publishedBlastCapacity)
+            session.publish(\.magnetRemaining, publishedMagnet)
+            session.publish(\.magnetDuration, Constants.magnetDuration)
+            session.publish(\.slowdownRemaining, publishedSlowdown)
+            session.publish(\.slowdownDuration, Constants.slowdownDuration)
+            session.publish(\.doubleSpeedMode, publishedDoubleMode)
+            session.publish(\.canContinueFromDeath, publishedCanContinue)
+            session.publish(\.resumePrice, publishedResumePrice)
+            session.publish(\.freeResume, publishedFreeResume)
+            session.publish(\.isPlayground, publishedPlayground)
+            session.publish(\.playgroundDeaths, publishedDeaths)
+            session.publish(\.playgroundGems, publishedGems)
+            session.publish(\.practiceAutoBurst, publishedAutoBurst)
+            session.publish(\.matchMode, publishedMatchMode)
+            session.publish(\.matchProgress, publishedMatchProgress)
+            session.publish(\.lowGroundTime, publishedHighTime)
+            session.publish(\.incomingAttack, publishedAttack)
+            session.publish(\.helpTip, publishedTip)
+            session.publish(\.dangerHot, danger)
+            session.publish(\.showControlsHint, hint)
+            session.publish(\.countdownRemaining, publishedCountdown)
         }
     }
 
