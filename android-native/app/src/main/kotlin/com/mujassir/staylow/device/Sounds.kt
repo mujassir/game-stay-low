@@ -144,7 +144,15 @@ class Sounds(context: Context) {
         if (volume > 0) pool.play(effects.getValue(cue), volume, volume, 1, 0, 1f)
     }
 
-    private val musicVolume get() = 0.9f * settings.musicVolume
+    private val musicVolume get() = 0.9f * settings.musicVolume * if (ducked) DUCKED else 1f
+    private var ducked = false
+
+    /** Quieter music while someone talks in voice chat. */
+    fun duck(value: Boolean) {
+        if (ducked == value) return
+        ducked = value
+        if (player != null && inForeground && !held && settings.music) fadeTo(musicVolume, if (value) 250 else 800)
+    }
 
     private fun fadeTo(volume: Float, ms: Long) {
         if (target == volume && this.volume == volume) return
@@ -179,6 +187,7 @@ class Sounds(context: Context) {
 
     private companion object {
         const val TICK = 30L
+        const val DUCKED = 0.2f
 
         /** From a death to the music coming back. */
         const val DEATH_PAUSE = 5_000L

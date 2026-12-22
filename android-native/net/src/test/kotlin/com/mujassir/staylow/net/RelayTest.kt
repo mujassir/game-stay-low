@@ -209,6 +209,69 @@ class RelayTest {
         assertTrue(failure { identity.call("GET", "v1/friends", kotlinx.serialization.json.JsonObject.serializer()) } is RelayFailure.Offline)
     }
 
+    private class TestKey : PhoneKey {
+        private var pair: java.security.KeyPair? = null
+        var made = 0
+        override val exists get() = pair != null
+        override fun create() {
+            made++
+            pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        }
+        override val publicKey: ByteArray get() = pair!!.public.encoded
+        override fun sign(text: ByteArray): ByteArray =
+            java.security.Signature.getInstance("SHA256withECDSA").run { initSign(pair!!.private); update(text); sign() }
+
+        fun checks(text: String, signature: String): Boolean = java.security.Signature.getInstance("SHA256withECDSA").run {
+            initVerify(pair!!.public)
+            update(text.toByteArray())
+            verify(java.util.Base64.getUrlDecoder().decode(signature))
+        }
+    }
+
+    @Test
+    fun playVouchesOnceThenTheKeyIsEnough() {
+        val key = TestKey()
+        val asked = ArrayList<String>()
+        val method = PlaySignIn(key, vault) { hash -> "vouched".also { asked += hash } }
+        val base64 = java.util.Base64.getUrlEncoder().withoutPadding()
+        fun hash(bytes: ByteArray) = base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+        var refusal: Pair<String, Int>? = null
+        answer = { request, body ->
+            val sent = runCatching { RelayApi.json.decodeFromString<Map<String, String>>(body) }.getOrDefault(emptyMap())
+            val path = request.url.encodedPath
+            val refused = refusal?.takeIf { it.first == path }?.second
+            if (refused != null) refusal = null
+            when {
+                path == "/v1/challenge" -> reply("""{"challenge":"c1.2.3"}""")
+                refused != null -> reply("""{"error":"no"}""", refused)
+                path == "/v1/player/android" -> {
+                    assertTrue(key.checks("staylow-register-v1\nc1.2.3", sent.getValue("signature")))
+                    assertEquals(hash("staylow-register-v1\nc1.2.3\n${sent["publicKey"]}".toByteArray()), asked.last())
+                    assertEquals("vouched", sent["integrityToken"])
+                    reply("""{"playerId":"p","token":"first","expiresAt":4000000000}""")
+                }
+                else -> {
+                    assertTrue(key.checks("staylow-token-v1\nc1.2.3", sent.getValue("signature")))
+                    assertEquals(hash(key.publicKey), sent["keyId"])
+                    reply("""{"playerId":"p","token":"renewed","expiresAt":4000000000}""")
+                }
+            }
+        }
+        assertEquals("first", onMain { method.signIn(api) }.token)
+        assertEquals("renewed", onMain { method.signIn(api) }.token)
+        assertEquals(1, asked.size)
+        // The relay forgot the key: Google vouches again.
+        refusal = "/v1/token/android" to 404
+        assertEquals("first", onMain { method.signIn(api) }.token)
+        assertEquals(2, asked.size)
+        // It has the key, but the phone never heard.
+        vault.delete("playRegistered")
+        refusal = "/v1/player/android" to 409
+        assertEquals("renewed", onMain { method.signIn(api) }.token)
+        assertEquals(1, key.made)
+        assertTrue(failure { PlaySignIn(TestKey(), MemoryVault()) { null }.signIn(api) } is RelayFailure.Rejected)
+    }
+
     // MARK: Rooms
 
     private class ServerSide : WebSocketListener() {

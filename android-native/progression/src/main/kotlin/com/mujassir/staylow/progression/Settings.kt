@@ -28,6 +28,8 @@ data class Settings(
     val musicVolume: Float = 0.5f,
     val pickupVolume: Float = 0.25f,
     val haptics: Boolean = true,
+    /** 0 to 2: how loud the others are in voice chat. */
+    val voiceVolume: Float = 1f,
     val controls: ControlStyle = ControlStyle.TWO_THUMBS,
     /** Used with One thumb. Read when a run starts. */
     val slideArea: SlideArea = SlideArea.THUMB_STRIP,
@@ -144,6 +146,23 @@ data class DeviceState(
     val review: ReviewState = ReviewState(),
     /** What's New version last seen. */
     val seenVersion: String? = null,
+    val together: TogetherState = TogetherState(),
+)
+
+/** What this phone keeps for games with others. */
+@Serializable
+data class TogetherState(
+    /** The name other players see; empty until the player has one. */
+    val name: String = "",
+    /** Multiplayer was opened before: from then on, phones nearby can ask this one to play. */
+    val used: Boolean = false,
+    /** Codes this phone shared as captain. */
+    val ownCodes: List<String> = emptyList(),
+    /** The player profile as the relay last sent it. */
+    val profile: String? = null,
+    val profileDeleted: Boolean = false,
+    /** Voice chat asked for the microphone. The answer is Android's to keep. */
+    val micAsked: Boolean = false,
 )
 
 /** When to ask for a rating: after real play and a happy moment, at most once per version. */

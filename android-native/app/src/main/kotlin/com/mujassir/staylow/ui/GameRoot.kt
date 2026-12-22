@@ -43,6 +43,7 @@ import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.Screen
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.net.MatchPhase
 import kotlin.math.min
 import kotlinx.coroutines.delay
 
@@ -144,7 +145,11 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
 
     Scaled(size.menuScale) {
         val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
-        if (inRun) RunPanels(game, menuSafe) else Menu(game, menuSafe)
+        when {
+            !inRun -> Menu(game, menuSafe)
+            game.together.match.lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTouches()) { MultiplayerPage(menuSafe) }
+            else -> RunPanels(game, menuSafe)
+        }
 
         val release = game.whatsNew
         AppearingPanel(game.showsGift && !inRun && game.tutorial == null && release == null) { DailyGiftPanel() }
@@ -157,6 +162,8 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
             val first = remember { game.tutorial == true }
             Tutorial(menuSafe, first, game::closeTutorial)
         }
+        if (!inRun && game.tutorial == null) InviteBanner(game, menuSafe)
+        Sheets(game.together, menuSafe)
     }
 }
 
@@ -174,6 +181,8 @@ private fun BackActions(game: GameModel) {
         RunState.TITLE -> when (game.screen) {
             Screen.HOME -> null
             Screen.FORGE -> ({ game.open(game.forgeReturn) })
+            Screen.FRIENDS -> ({ game.open(game.friendsReturn) })
+            Screen.MULTIPLAYER -> ({ game.open(Screen.ARCADE) })
             else -> ({ game.open(Screen.HOME) })
         }
         RunState.PLAY, RunState.COUNTDOWN -> game::pause
@@ -181,7 +190,16 @@ private fun BackActions(game: GameModel) {
         // The panels answer once their buttons are unlocked.
         RunState.DEAD, RunState.CLEARED -> ({})
     }
-    BackHandler(target != null) { target?.invoke() }
+    val match = game.together.match
+    val inMatch = game.hud.match != null && game.runState != RunState.TITLE
+    val answer = when {
+        !inMatch -> target
+        match.watching -> game.together.center::stopWatching
+        match.phase == MatchPhase.RESULTS -> game::exitMatch
+        // Leaving a match by accident would lose it.
+        else -> ({})
+    }
+    BackHandler(answer != null) { answer?.invoke() }
 }
 
 @Composable
@@ -197,6 +215,8 @@ private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().b
         Screen.FORGE -> ForgePage(safe)
         Screen.LEADERBOARD -> LeaderboardPage(safe)
         Screen.SETTINGS -> SettingsPage(safe)
+        Screen.MULTIPLAYER -> MultiplayerPage(safe)
+        Screen.FRIENDS -> FriendsPage(safe)
     }
     val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     val activity = LocalActivity.current
@@ -218,6 +238,7 @@ private fun RunPanels(game: GameModel, safe: SafeArea) {
             RunState.COUNTDOWN -> Countdown(game)
             RunState.PAUSED -> if (game.suggestsSliding) SlidingPanel(game, width) else PausePanel(game, width)
             RunState.DEAD -> when {
+                game.hud.match != null -> MatchEnd(game, width)
                 game.hud.isPractice -> PracticeDeath(game, width)
                 game.hud.mapLevel != null -> LevelDeath(game, width)
                 else -> GameOver(game, width)

@@ -68,18 +68,10 @@ fun ArcadePage(safe: SafeArea) {
                 }
             }
         }
-        GameCard(spacing = 12) {
-            Fact(R.drawable.ic_all_inclusive, "Endless, and faster with every level.")
-            Fact(R.drawable.ic_trophy, "Your ten best runs are on the Leaderboard.")
-            Fact(R.drawable.ic_target, "Rings, gems and missions all count.")
-        }
+        TogetherCard(game)
+        FriendsRow(game)
+        GamesCard()
     }
-}
-
-@Composable
-private fun Fact(icon: Int, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Glyph(icon, 22, Ink.accentInk)
-    Label(text, Type.text(14, FontWeight.SemiBold), Modifier.weight(1f), Ink.softText, TextAlign.Start)
 }
 
 @Composable
@@ -166,6 +158,7 @@ fun SettingsPage(safe: SafeArea) {
     fun set(change: Settings.() -> Settings) = game.profile.changeSettings(change)
     if (licences) return LicencesPage(safe) { licences = false }
     Page("Settings", safe) {
+        PlayerCard(game)
         SettingsCard("Sound") {
             ToggleRow("Music", settings.music, { set { copy(music = it) } })
             Reveal(settings.music) {
@@ -174,6 +167,7 @@ fun SettingsPage(safe: SafeArea) {
                     game.sounds?.play(com.mujassir.staylow.engine.SoundCue.PICKUP)
                 }
             }
+            VolumeRow("Voice chat", settings.voiceVolume, { set { copy(voiceVolume = it) } }, max = 2f)
             ToggleRow("Haptics", settings.haptics, { set { copy(haptics = it) } })
         }
         SettingsCard("Controls") {

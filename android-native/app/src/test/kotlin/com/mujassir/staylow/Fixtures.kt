@@ -2,6 +2,7 @@ package com.mujassir.staylow
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelMap
@@ -34,7 +35,7 @@ class MemoryStorage : Storage {
 }
 
 /** A player who has seen the tutorial, with whatever [setUp] adds. */
-fun testGame(clock: TestClock = TestClock(), giftReady: Boolean = false, setUp: Profile.() -> Unit = {}): GameModel {
+fun testGame(clock: TestClock = TestClock(), giftReady: Boolean = false, parts: PhoneParts = testParts(), setUp: Profile.() -> Unit = {}): GameModel {
     val storage = MemoryStorage()
     Profile(storage, clock).apply {
         finishTutorial(claimsBonus = true)
@@ -42,7 +43,7 @@ fun testGame(clock: TestClock = TestClock(), giftReady: Boolean = false, setUp: 
         setUp()
     }
     if (giftReady) clock.now = clock.now.plusSeconds(86_400)
-    return GameModel(ApplicationProvider.getApplicationContext<Context>(), storage, clock, sounds = null)
+    return GameModel(ApplicationProvider.getApplicationContext<Context>(), storage, clock, sounds = null, parts = parts)
 }
 
 /** [levels] passed, with 3 and 2 stars in turn. */

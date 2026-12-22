@@ -12,9 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.res.ResourcesCompat
 import com.mujassir.staylow.device.Haptics
+import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PlayGamesLink
 import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.device.Sounds
+import com.mujassir.staylow.device.phoneParts
 import com.mujassir.staylow.engine.Board
 import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.Effect
@@ -22,6 +24,9 @@ import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.MatchAttack
+import com.mujassir.staylow.engine.MatchMode
+import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MoveInput
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.engine.RunState
@@ -46,7 +51,7 @@ import java.time.Clock
 import kotlin.math.ceil
 import kotlin.math.min
 
-enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS }
+enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS }
 
 /** What the screens read during a run. Each value changes on its own, so a new score doesn't redraw the buttons. */
 @Stable
@@ -81,6 +86,19 @@ class Hud {
 
     /** Fixed for the run, whatever Settings says by now. */
     var hasThumbStrip by mutableStateOf(false)
+
+    /** The kind of match being played. */
+    var match by mutableStateOf<MatchMode?>(null)
+
+    /** Timed Sprints: whole seconds to go. */
+    var timeLeft by mutableIntStateOf(0)
+
+    /** Races: rings, bars or points so far. */
+    var matchProgress by mutableIntStateOf(0)
+    var attack by mutableStateOf<MatchAttack?>(null)
+
+    /** Low Ground: tenths of a second until out, while too high. */
+    var highTenths by mutableStateOf<Int?>(null)
 }
 
 /** A map level just passed: what the map plays next. */
@@ -94,6 +112,7 @@ class GameModel(
     clock: Clock = Clock.systemDefaultZone(),
     val haptics: Haptics = Haptics(context),
     val sounds: Sounds? = Sounds(context),
+    parts: PhoneParts = phoneParts(context),
 ) {
     val profile = Profile(storage, clock)
     var progress by mutableStateOf(profile.progress)
@@ -120,6 +139,7 @@ class GameModel(
     val artist = Artist(fieldText)
     val hud = Hud()
     val steering = Steering(this)
+    val together = Together(this, context, parts)
 
     var runState by mutableStateOf(RunState.TITLE)
         private set
@@ -131,6 +151,10 @@ class GameModel(
         private set
 
     var screen by mutableStateOf(Screen.HOME)
+
+    /** Where Friends goes back to. */
+    var friendsReturn = Screen.ARCADE
+        private set
 
     /** Where the Forge goes back to. */
     var forgeReturn = Screen.HOME
@@ -163,8 +187,10 @@ class GameModel(
             if (before.settings != progress.settings) applySettings()
             if (before != progress) playGames.saveLater()
         }
+        session.matchRun = together
         applySettings()
         readMotionSetting()
+        together.showPresence(onMenus = true)
         val version = BuildConfig.VERSION_NAME
         if (tutorial == true && profile.device.seenVersion == null) profile.markVersionSeen(version)
         if (tutorial == null) whatsNew = WhatsNew.unseen(version, profile.device.seenVersion)
@@ -174,6 +200,7 @@ class GameModel(
     private fun applySettings() {
         haptics.enabled = progress.settings.haptics
         sounds?.apply(progress.settings)
+        together.voice.volume = progress.settings.voiceVolume.toDouble()
     }
 
     private fun readMotionSetting() {
@@ -187,8 +214,11 @@ class GameModel(
 
     fun open(screen: Screen) {
         if (screen == Screen.FORGE) forgeReturn = this.screen
+        if (screen == Screen.FRIENDS) friendsReturn = this.screen
         if (screen == Screen.MISSIONS || screen == Screen.HOME) profile.refreshMissions()
+        if (this.screen == Screen.MULTIPLAYER && screen != Screen.MULTIPLAYER) together.center.closePage()
         this.screen = screen
+        if (screen == Screen.MULTIPLAYER) together.openPage()
         if (screen == Screen.HOME) checkGift()
     }
 
@@ -207,7 +237,12 @@ class GameModel(
         val first = tutorial == true
         tutorial = null
         profile.finishTutorial(claimsBonus = first)
-        if (first) startArcade() else checkGift()
+        when {
+            // Opened from an invite link: that comes first.
+            screen == Screen.MULTIPLAYER -> Unit
+            first -> startArcade()
+            else -> checkGift()
+        }
     }
 
     fun closeWhatsNew() {
@@ -220,7 +255,8 @@ class GameModel(
 
     /** Offers today's gift on a menu with nothing over it. */
     fun checkGift() {
-        if (showsGift || runState != RunState.TITLE || tutorial != null || whatsNew != null || screen == Screen.FORGE) return
+        if (showsGift || runState != RunState.TITLE || tutorial != null || whatsNew != null) return
+        if (screen == Screen.FORGE || screen == Screen.MULTIPLAYER) return
         if (SystemClock.elapsedRealtime() < giftLaterUntil) return
         showsGift = profile.nextGift != null
     }
@@ -260,6 +296,43 @@ class GameModel(
             return
         }
         begin { session.startLevel(number, field()) }
+    }
+
+    // MARK: - Matches
+
+    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+        showsGift = false
+        begin { session.startMatch(seed, mode, countdown, field()) }
+    }
+
+    /** Out of the match, to the page it was started from. */
+    fun leaveMatch() {
+        session.quit()
+        effects.clear()
+        publish()
+        playGames.sendScores()
+    }
+
+    /** Exit after a match. */
+    fun exitMatch() {
+        together.center.exitToHome()
+        screen = Screen.HOME
+        checkGift()
+    }
+
+    /** Multiplayer, from wherever the player is. A match goes on until it's over. */
+    fun showMultiplayer() {
+        if (runState != RunState.TITLE) {
+            if (engine.match != null) return
+            leaveRun(Screen.HOME)
+        }
+        showsGift = false
+        open(Screen.MULTIPLAYER)
+    }
+
+    fun acceptInvite() {
+        showMultiplayer()
+        together.center.acceptInvite()
     }
 
     fun startPractice(options: PracticeOptions) = begin { session.startPractice(options, field()) }
@@ -323,7 +396,7 @@ class GameModel(
         get() = when (runState) {
             RunState.TITLE, RunState.PAUSED -> false
             RunState.CLEARED -> effects.isActive
-            RunState.DEAD -> effects.isActive || engine.ballY < engine.field.height + 60
+            RunState.DEAD -> engine.isSpectating || effects.isActive || engine.ballY < engine.field.height + 60
             RunState.COUNTDOWN, RunState.PLAY -> true
         }
 
@@ -331,6 +404,7 @@ class GameModel(
     fun advance(seconds: Double) {
         val dt = min(seconds, MAX_FRAME)
         spare += dt
+        if (engine.match != null) engine.updateGhosts(together.clock())
         while (spare >= STEP) {
             spare -= STEP
             engine.step(STEP)
@@ -369,8 +443,22 @@ class GameModel(
         h.practiceDeaths = e.practiceDeaths
         h.seconds = e.elapsed.toInt()
         h.autoBurstBadge = session.autoBurstBadge
+        publishMatch()
+        if (runState != e.state) together.showPresence(onMenus = e.state == RunState.TITLE)
         updateMusic(e.level)
         frame++
+    }
+
+    private fun publishMatch() {
+        val e = engine
+        val h = hud
+        val match = e.match
+        h.match = match
+        if (match == null) return
+        h.timeLeft = ceil((match.timeLimit ?: 0.0) - e.elapsed).toInt().coerceAtLeast(0)
+        h.matchProgress = e.matchProgress
+        h.attack = e.incomingAttack
+        h.highTenths = if (e.highTime > 0) ceil((MatchRules.LOW_GROUND_LIMIT - e.highTime) * 10).toInt().coerceAtLeast(0) else null
     }
 
     private var musicLevel = 1
@@ -399,12 +487,14 @@ class GameModel(
         readMotionSetting()
         profile.refreshMissions()
         sounds?.setForeground(true)
+        together.enterForeground()
         checkGift()
     }
 
     fun enterBackground() {
         pause()
         sounds?.setForeground(false)
+        together.enterBackground()
         playGames.saveNow()
         (storage as? FileStorage)?.flush()
     }

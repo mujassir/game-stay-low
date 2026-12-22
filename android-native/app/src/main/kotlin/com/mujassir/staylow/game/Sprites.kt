@@ -121,6 +121,11 @@ object Sprites {
     val blade by lazy { picture(PIXELS) { drawBlade(it) } }
     private val bases = HashMap<Int, Bitmap>()
 
+    /** Other players' balls, by place in the game: pink, blue, purple and cyan. None is the player's own orange. */
+    val playerColors = intArrayOf(rgb(1.0, 0.30, 0.66), rgb(0.16, 0.42, 0.98), rgb(0.58, 0.26, 0.92), rgb(0.0, 0.76, 0.86))
+    private val players by lazy { playerColors.map { color -> picture(PIXELS) { drawBall(it, color) } } }
+    fun playerBall(place: Int): Bitmap = players[place.mod(players.size)]
+
     const val BLADE_SIDE = 46f
     const val BLADE_SPACING = 30f
     const val BASE_HEIGHT = 14f

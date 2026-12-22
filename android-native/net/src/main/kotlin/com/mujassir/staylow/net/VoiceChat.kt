@@ -196,9 +196,8 @@ class VoiceChat(
             needsSync = true
             return
         }
-        val call = call ?: return
         if (now.status != VoiceState.Status.ON) return
-        syncing = scope.launch(call) {
+        syncing = scope.launch {
             do {
                 needsSync = false
                 hearNew()
@@ -288,6 +287,7 @@ class VoiceChat(
         retry = null
         val ending = call
         call = null
+        syncing?.cancel()
         syncing = null
         session = null
         receiving.clear()

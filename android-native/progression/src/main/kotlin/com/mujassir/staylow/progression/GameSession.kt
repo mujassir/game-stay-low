@@ -7,6 +7,9 @@ import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.MatchAssist
+import com.mujassir.staylow.engine.MatchMode
+import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.NewPlayerHelp
 import com.mujassir.staylow.engine.PlayDelta
 import com.mujassir.staylow.engine.PracticeOptions
@@ -22,9 +25,21 @@ interface RunOutput {
     fun effect(effect: Effect) {}
 }
 
+/** What a match needs to hear from this phone's run. */
+interface MatchRun {
+    fun onStep()
+
+    /** Tag Team: down. True when a partner can still come to the rescue. */
+    fun onDown(result: MatchRunResult): Boolean
+    fun onEnded(result: MatchRunResult, bars: Int)
+    fun onBurst()
+    fun onAssist(assist: MatchAssist, seconds: Double)
+}
+
 /** One player's runs: starts and stops the engine, and banks, charges and records what each run is worth. */
 class GameSession(val profile: Profile, private val output: RunOutput = object : RunOutput {}) : RunHost {
     val engine = GameEngine(this)
+    var matchRun: MatchRun? = null
 
     /** Looks worn in this run. Read as it starts, so one that ends mid-run lasts until the run does. */
     var looks: Map<LookKind, Look> = emptyMap()
@@ -110,6 +125,13 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         begin(RunMode.Practice(options), field, Course.newSeed())
     }
 
+    /** A match: rings and missions count, but its score stays off the leaderboard. */
+    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, field: FieldSize) {
+        settleRun()
+        chargedLevel = null
+        begin(RunMode.Match(seed, mode, countdown), field, seed)
+    }
+
     /** Pauses a run in play. The app may be closed while paused, so rings and the result are kept now. */
     fun pause(): Boolean {
         if (!engine.pause()) return false
@@ -140,7 +162,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
 
     /** Leaves the run. Quitting halfway records it like a Game Over does. */
     fun quit() {
-        if (engine.isInRun && !engine.isPractice) needsRecording = true
+        if (engine.match != null) bankRings() else if (engine.isInRun && !engine.isPractice) needsRecording = true
         val wasPractice = engine.isPractice
         val hadRun = engine.state != RunState.TITLE
         settleRun()
@@ -174,7 +196,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         get() {
             engine.practice?.let { return if (it.autoBurst) "∞" else null }
             val shop = profile.progress.shop
-            if (engine.mapLevel != null || !shop.choices.autoBurst) return null
+            if (engine.mapLevel != null || engine.match != null || !shop.choices.autoBurst) return null
             if (AutoBurstPass.UNLIMITED in passes) return "∞"
             val ready = shop.autoBurstSaves + if (passReady) 1 else 0
             return if (ready > 0) "×$ready" else null
@@ -231,6 +253,28 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
             feats = engine.levelFeats,
         )
         titleEarned = profile.progress.map.title?.takeIf { it != titleBefore }
+    }
+
+    override fun onMatchStep() {
+        matchRun?.onStep()
+    }
+
+    override fun onMatchDown(result: MatchRunResult): Boolean {
+        bankRings()
+        return matchRun?.onDown(result) ?: false
+    }
+
+    override fun onMatchRunEnded(result: MatchRunResult, bars: Int) {
+        bankRings()
+        matchRun?.onEnded(result, bars)
+    }
+
+    override fun onMatchBurst() {
+        matchRun?.onBurst()
+    }
+
+    override fun onMatchAssist(assist: MatchAssist, seconds: Double) {
+        matchRun?.onAssist(assist, seconds)
     }
 
     override fun haptic(cue: HapticCue) = output.haptic(cue)

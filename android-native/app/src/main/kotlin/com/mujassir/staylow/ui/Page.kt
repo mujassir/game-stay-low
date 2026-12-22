@@ -24,6 +24,9 @@ fun Page(
     title: String,
     safe: SafeArea,
     onBack: () -> Unit = LocalGame.current.let { { it.open(Screen.HOME) } },
+    backLabel: String = "Back",
+    /** At the top right. */
+    corner: (@Composable () -> Unit)? = null,
     pinned: (@Composable ColumnScope.() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -32,7 +35,7 @@ fun Page(
         Modifier.fillMaxSize().widthIn(max = 460.dp).padding(horizontal = 20.dp).padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        PageHeader(title, onBack)
+        PageHeader(title, onBack, backLabel = backLabel, corner = corner)
         pinned?.invoke(this)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp, bottom = (if (footer == null) 24 + safe.bottom else 12f).dp),

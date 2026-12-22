@@ -42,6 +42,13 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         for (i in bars.indices) drawPickups(canvas, bars[i], part)
         effects.draw(canvas, 0..9)
 
+        val ghosts = engine.ghosts
+        for (i in ghosts.indices) {
+            val ghost = ghosts[i]
+            if (!ghost.isShown) continue
+            brush.draw(canvas, Sprites.playerBall(ghost.colorIndex), engine.ghostX(ghost).toFloat(), engine.ghostY(ghost, part).toFloat(), Tuning.BALL_RADIUS.toFloat() * 2)
+        }
+
         val x = mix(engine.prevBallX, engine.ballX, part)
         val y = mix(engine.prevBallY, engine.ballY, part)
         val ball = if (engine.magnetRemaining > 0) Sprites.magnetBall else Sprites.ball

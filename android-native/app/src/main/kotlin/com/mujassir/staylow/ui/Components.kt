@@ -17,6 +17,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -167,6 +169,7 @@ fun RaisedKey(
     /** How visible it is while disabled. */
     dimmed: Float = 0.38f,
     outline: Color? = null,
+    outlineWidth: Float = 3f,
     label: String? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -185,7 +188,7 @@ fun RaisedKey(
                 drawRoundRect(edge, Offset(0f, lip), face, corner)
                 drawRoundRect(fill, Offset(0f, lip * sunk), face, corner)
                 if (outline != null) {
-                    val line = 3.dp.toPx()
+                    val line = outlineWidth.dp.toPx()
                     drawRoundRect(
                         outline, Offset(line / 2, lip * sunk + line / 2), Size(face.width - line, face.height - line), corner,
                         style = Stroke(line),
@@ -320,10 +323,11 @@ fun IconKey(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier
     RaisedKey(onClick, modifier.size(width.dp, height.dp), radius = 12, depth = 4, label = label) { Glyph(icon, 24, Ink.text) }
 
 @Composable
-fun PageHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) =
+fun PageHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, backLabel: String = "Back", corner: (@Composable () -> Unit)? = null) =
     Box(modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         GameTitle(title, Modifier.padding(horizontal = 56.dp))
-        IconKey(R.drawable.ic_chevron_left, "Back", onBack, Modifier.align(Alignment.TopStart))
+        IconKey(R.drawable.ic_chevron_left, backLabel, onBack, Modifier.align(Alignment.TopStart))
+        if (corner != null) Box(Modifier.align(Alignment.TopEnd)) { corner() }
     }
 
 /** A tab or option. */
@@ -461,19 +465,19 @@ fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, modifier:
     }
 }
 
-/** A volume slider in steps of 5%. [onRelease] plays a sample. */
+/** A volume slider in 20 steps up to [max]. [onRelease] plays a sample. */
 @Composable
-fun VolumeRow(title: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onRelease: () -> Unit = {}) {
+fun VolumeRow(title: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, max: Float = 1f, onRelease: () -> Unit = {}) {
     val change by rememberUpdatedState(onChange)
     val released by rememberUpdatedState(onRelease)
-    fun stepped(share: Float) = (share.coerceIn(0f, 1f) * 20).roundToInt() / 20f
+    fun stepped(share: Float) = (share.coerceIn(0f, 1f) * 20).roundToInt() / 20f * max
     Column(
         modifier.fillMaxWidth().padding(horizontal = 4.dp).clearAndSetSemantics {
             contentDescription = title
             stateDescription = "${(value * 100).roundToInt()}%"
-            progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f, 19)
+            progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..max, 19)
             setProgress {
-                change(stepped(it))
+                change(stepped(it / max))
                 released()
                 true
             }
@@ -505,7 +509,7 @@ fun VolumeRow(title: String, value: Float, onChange: (Float) -> Unit, modifier: 
                     val knob = 14.dp.toPx()
                     val line = 6.dp.toPx()
                     val y = size.height / 2
-                    val x = knob + (size.width - 2 * knob) * value.coerceIn(0f, 1f)
+                    val x = knob + (size.width - 2 * knob) * (value / max).coerceIn(0f, 1f)
                     drawRoundRect(Ink.divider, Offset(0f, y - line / 2), Size(size.width, line), CornerRadius(line))
                     drawRoundRect(Ink.controlTint, Offset(0f, y - line / 2), Size(x, line), CornerRadius(line))
                     drawCircle(Ink.keyEdge, knob, Offset(x, y + 1.dp.toPx()))
@@ -567,6 +571,7 @@ fun Panel(
     stroke: Color = Ink.keyEdge,
     padding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 28.dp),
     spacing: Int = 16,
+    scrolls: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) = Column(
     modifier
@@ -574,6 +579,7 @@ fun Panel(
         .shadow(20.dp, RoundedCornerShape(24.dp), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
         .background(Ink.canvas, RoundedCornerShape(24.dp))
         .border(2.dp, stroke, RoundedCornerShape(24.dp))
+        .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         .padding(padding),
     verticalArrangement = Arrangement.spacedBy(spacing.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -633,3 +639,6 @@ fun Question(title: String, text: String, confirm: String, onConfirm: () -> Unit
 fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
 }
+
+/** Keeps taps from reaching what's underneath, while everything inside still scrolls and works. */
+fun Modifier.blockTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }

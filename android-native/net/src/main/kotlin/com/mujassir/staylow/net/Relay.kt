@@ -5,7 +5,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -48,7 +48,7 @@ interface Vault {
 data class SignIn(val token: String, val playerId: String, val expiresAt: Double)
 
 /** How this phone proves itself to the relay. */
-interface SignInMethod {
+fun interface SignInMethod {
     suspend fun signIn(api: RelayApi): SignIn
 }
 
@@ -138,7 +138,7 @@ class PlayerIdentity(
     suspend fun token(): String {
         saved()?.let { if (it.expiresAt > time() + RENEW_BEFORE) return it.token }
         // One sign-in, however many callers wait for it, even if the first gives up.
-        val waiting = signingIn ?: scope.async(NonCancellable) {
+        val waiting = signingIn ?: CoroutineScope(scope.coroutineContext.minusKey(Job)).async {
             try {
                 val signIn = method.signIn(api)
                 vault.write(TOKEN, RelayApi.json.encodeToString(SignIn.serializer(), signIn))

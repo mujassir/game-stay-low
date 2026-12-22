@@ -23,6 +23,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // Online play and friends: see Server/relay.
+        buildConfigField("String", "RELAY_URL", "\"https://relay.mujassir.com\"")
     }
 
     signingConfigs {
@@ -37,6 +39,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Staging takes test phones without Google Play. -Prelay=http://10.0.2.2:8787 for one on your computer.
+            val relay = providers.gradleProperty("relay").orNull ?: "https://relay-staging.mujassir.com"
+            buildConfigField("String", "RELAY_URL", "\"$relay\"")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -73,6 +80,7 @@ android {
 
 dependencies {
     implementation(project(":progression"))
+    implementation(project(":net"))
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity.compose)
@@ -80,14 +88,19 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.media3.exoplayer)
+    implementation(libs.webrtc)
+    implementation(libs.play.blockstore)
     implementation(libs.play.games)
+    implementation(libs.play.integrity)
     implementation(libs.play.review)
     implementation(libs.play.update)
 
     testImplementation(testFixtures(project(":engine")))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

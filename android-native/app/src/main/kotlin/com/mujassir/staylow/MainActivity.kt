@@ -1,5 +1,6 @@
 package com.mujassir.staylow
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
@@ -12,6 +13,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.ui.GameRoot
 
 class MainActivity : ComponentActivity() {
@@ -24,15 +26,29 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         hideSystemBars()
+        if (savedInstanceState == null) openLink(intent)
         setContent {
             GameRoot(game)
             // Two thumbs held still, or a long ride without a touch, must not let the screen sleep.
-            val running = game.runState == RunState.PLAY || game.runState == RunState.COUNTDOWN
+            // Nor may it in a team: the captain could start any moment.
+            val phase = game.together.match.phase
+            val running = game.runState == RunState.PLAY || game.runState == RunState.COUNTDOWN ||
+                phase != MatchPhase.IDLE && phase != MatchPhase.DISCOVERING
             LaunchedEffect(running) {
                 if (running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+    }
+
+    /** An invite link, with the game already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    private fun openLink(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(game.together::openLink)
     }
 
     override fun onStart() {

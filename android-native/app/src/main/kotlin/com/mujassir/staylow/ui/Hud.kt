@@ -84,7 +84,10 @@ private const val BUTTON = 52
 /** Everything over the playfield in a run. Paused or counting down, only the bank counts stay. */
 @Composable
 fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
-    val playing = game.runState == RunState.PLAY
+    val match = game.together.match
+    // Down but not out, or watching the others.
+    val watching = game.hud.match != null && game.runState == RunState.DEAD && (match.watching || match.myRescue != null) && !match.lobbyOpen
+    val playing = game.runState == RunState.PLAY || watching
     val quiet = game.runState == RunState.PAUSED || game.runState == RunState.COUNTDOWN
     if (!playing && !quiet) return
     Box(Modifier.fillMaxSize().padding(top = safe.top.dp)) {
@@ -94,14 +97,16 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
         }
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PauseKey(game::pause)
+                // Nobody can pause a match: the microphone has the place.
+                if (game.hud.match != null) MicKey(game.together) else PauseKey(game::pause)
                 Counts(game)
             }
-            Timers(game)
+            if (!watching) Timers(game)
         }
+        if (game.hud.match != null) MatchHud(game, playing = !watching)
         if (game.hud.mapLevel != null) LevelHud(game, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         Score(game, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp))
-        if (game.hud.mapLevel == null) PowerButtons(game, safe, stripHeight)
+        if (game.hud.mapLevel == null && !watching) PowerButtons(game, safe, stripHeight)
     }
 }
 

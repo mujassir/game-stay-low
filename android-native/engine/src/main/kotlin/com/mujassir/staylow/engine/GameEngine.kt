@@ -155,6 +155,7 @@ class GameEngine(private val host: RunHost) {
 
     /** How far the course has risen since the start: bars sit at the same depth on every phone. */
     private var courseScroll = 0.0
+    private var prevCourseScroll = 0.0
 
     /** Out of a match with others still in: seconds since GO, as the course keeps rising at the shared pace. */
     private var spectateClock: Double? = null
@@ -278,6 +279,7 @@ class GameEngine(private val host: RunHost) {
         lastGapRoll = 0.5
         moveInput = MoveInput.NONE
         courseScroll = 0.0
+        prevCourseScroll = 0.0
         spectateClock = null
         teamBonus = false
         highTime = 0.0
@@ -498,6 +500,7 @@ class GameEngine(private val host: RunHost) {
         prevBallX = ballX
         prevBallY = ballY
         prevSawRaise = sawRaise
+        prevCourseScroll = courseScroll
         for (bar in barList) bar.remember()
         if (state != RunState.PAUSED) animTime += dt
         when (state) {
@@ -1210,7 +1213,10 @@ class GameEngine(private val host: RunHost) {
     }
 
     fun ghostX(ghost: Ghost): Double = Tuning.BAR_MARGIN + ghost.trackX * track
-    fun ghostY(ghost: Ghost): Double = ghost.courseY + startY - courseScroll
+
+    /** [part]: how far between the last two steps, as for the bars. */
+    fun ghostY(ghost: Ghost, part: Double = 1.0): Double =
+        ghost.courseY + startY - prevCourseScroll - (courseScroll - prevCourseScroll) * part
 
     /** The ball by the bar it is on, or the next one below: every phone has that bar, whatever its size. */
     fun matchBall(): MatchBall {

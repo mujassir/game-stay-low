@@ -1,10 +1,10 @@
 # Stay Low for Android
 
-**Status, December 22, 2026: phase 1 (single player and levels) is built. It isn't on Google Play yet, and phase 2 (multiplayer) hasn't started.** See [What's left](#whats-left-before-the-first-release).
+**Status, December 22, 2026: phase 1 (single player and levels) and phase 2 (multiplayer, friends, voice chat) are written and pass their automated tests. Nothing has run on a real phone yet, and nothing is on Google Play.** See [What's left](#whats-left-before-the-first-release).
 
 The spec below was written the same day from the iOS code at 1.5.3 (6), commit `4ca3f26`.
 
-Goal: a native Android version in **Kotlin and Jetpack Compose** that plays the same as the iPhone game, and can later play online against it (phase 2).
+Goal: a native Android version in **Kotlin and Jetpack Compose** that plays the same as the iPhone game, and plays with it, nearby and online (phase 2).
 
 The code was the source, not the older docs. Where they disagree, these files follow the code (see [Outdated docs](#outdated-docs)).
 
@@ -34,9 +34,10 @@ Runs every test, then Android's own checks. To also save a picture of every scre
 |---|---|---|
 | `:engine` | Rules of a run: physics, course, levels, scoring. Plain Kotlin, no Android | Every roll and level in `reference/course-reference.json`, the ported iOS tests, bot runs |
 | `:progression` | Everything kept between runs: bank, map, hearts, missions, shop, saved data, merging | Rules and whole sessions |
+| `:net` | Playing together: messages, match flow, nearby Wi‑Fi, the relay, profiles and friends, voice chat's rules. Plain Kotlin, no Android | Messages recorded from iOS, whole matches, real sockets and Bonjour on this computer, a stand-in relay |
 | `:app` | Drawing, screens, touch, sound, haptics, Google Play services | Every screen drawn, real touches, app logic |
 
-In `:app`, `game/` draws the playfield, `ui/` holds the screens, `device/` talks to the phone, and `GameModel` ties them together. A screen's words are in its Kotlin file, because the game is English only; `strings.xml` holds just the app name. `tools/icons.py` makes the icons. Licences for the font, icons and sounds are in `app/src/main/assets/licenses` and show in Settings.
+In `:app`, `game/` draws the playfield, `ui/` holds the screens, `device/` talks to the phone, and `GameModel` ties them together, with `Together` for everything with other players. A screen's words are in its Kotlin file, because the game is English only; `strings.xml` holds just the app name. `tools/icons.py` makes the icons. Licences for the font, icons and sounds are in `app/src/main/assets/licenses` and show in Settings.
 
 ### Release build
 
@@ -61,6 +62,20 @@ keyPassword=…
 
 The bundle to upload is `app/build/outputs/bundle/release/app-release.aab`. Raise `versionCode` in `app/build.gradle.kts` for every upload. Without `keystore.properties` the build still works but isn't signed.
 
+### Playing together while developing
+
+Debug builds talk to the staging relay with its dev sign-in, so they need no Play setup. For a relay on your computer, run `npm run dev` in `Server/relay`, then, with the phone on USB:
+
+```bash
+adb reverse tcp:8787 tcp:8787
+```
+
+```bash
+./gradlew :app:installDebug -Prelay=http://127.0.0.1:8787
+```
+
+Voice chat needs a relay with the Cloudflare Realtime app set up, so it works against staging, not a plain local one.
+
 ## What's left before the first release
 
 | # | Task | Who |
@@ -71,7 +86,12 @@ The bundle to upload is `app/build/outputs/bundle/release/app-release.aab`. Rais
 | 4 | Upload key, store listing, data safety form, content rating | Owner |
 | 5 | Privacy policy page updated for Android: it describes the iPhone app today | Owner |
 | 6 | Closed test: 12 testers for 14 days if the account is a new personal one | Owner |
-| 7 | Baseline profile for a faster first start. It has to be recorded on a phone or a hardware-accelerated emulator | Optional |
+| 7 | Multiplayer on real phones: Android with Android, and with iPhone, nearby and online, every mode, with voice ([test plan](04-multiplayer-and-server.md#15-test-plan-for-cross-play)). Voice has never carried real sound yet | Anyone with two phones |
+| 8 | Android sign-in on the server: the certificate digest and service account key, then a deploy ([how](../Server/relay/README.md#android-sign-in-play-integrity)). Until then release builds can't play online or have friends | Owner |
+| 9 | The Google Cloud project number in `app/src/main/res/values/online.xml` | Owner |
+| 10 | `https://mujassir.com/.well-known/assetlinks.json` for `com.mujassir.staylow` with Play's signing certificate, so invite links open the game, and a Google Play button on the join page | Owner |
+| 11 | A web page where players can ask for their profile to be deleted (Google Play requires one), and profiles and voice in the data safety form | Owner |
+| 12 | Baseline profile for a faster first start. It has to be recorded on a phone or a hardware-accelerated emulator | Optional |
 
 ### Choices made while building
 
@@ -79,6 +99,9 @@ The open suggestions in [Decisions](#decisions-needed-before-development) were f
 
 - Moving and blinking bars stop while the game is paused.
 - After a resume near the end of a map level, the finish bar stays reachable. On iPhone it can be lost ([issue 79](https://github.com/mujassir/game-stay-low/issues/79)).
+- Friends has Refresh in its "…" menu instead of pulling down.
+- Before Android asks for the microphone, the game says why. Android's own question has no room for it.
+- Six avatars Material Symbols lacks (cat, dog, bear, tortoise, fish, lizard) were drawn for this app.
 - On map levels, gems and rings are stacked, so big numbers don't run into the progress bar.
 
 ## The spec
@@ -120,7 +143,7 @@ No ads, no purchases, no analytics. English only. Portrait, always light.
 
 ## Build order
 
-Steps 1.0 to 1.5 are built; the "done when" checks that need a phone or a Play Console account are still open.
+Steps 1.0 to 1.5 and 2.1 to 2.5 are built; the "done when" checks that need phones, a Play Console account or the live server are still open.
 
 Decided December 22, 2026: **phase 1 is single player and the level system; phase 2 is multiplayer.** The steps inside each phase are a proposal.
 
@@ -144,7 +167,7 @@ Decided December 22, 2026: **phase 1 is single player and the level system; phas
 
 | Step | Build | Done when |
 |---|---|---|
-| 2.1 | Server sign-in for Android ([04, section 13](04-multiplayer-and-server.md#13-server-changes-needed-proposals)) | An Android phone signs in to the live server |
+| 2.1 | Server sign-in for Android ([04, section 13](04-multiplayer-and-server.md#13-server-changes)) | An Android phone signs in to the live server |
 | 2.2 | Profiles, friends, block, report, account deletion page | Same behaviour as iOS |
 | 2.3 | Online matches, all 10 modes, invite links | An Android and an iPhone finish every mode with the same result |
 | 2.4 | Nearby play | Works between both platforms on one Wi‑Fi |

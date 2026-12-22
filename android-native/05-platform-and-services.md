@@ -2,7 +2,7 @@
 
 What each iOS service becomes on Android. The iOS column is fact, from the code of 1.5.3 (6). The Android column is a proposal. Store and SDK rules were checked on December 22, 2026; check them again when development starts.
 
-**Phase 2 only** (see the [README](README.md#build-order)): App Attest, Keychain, Bonjour, WebRTC and invite links below; the microphone and local network permissions; and the account deletion, user content and 16 KB items in the Google Play list.
+**As built:** Play Integrity with a hardware key for App Attest, Block Store for Keychain, JmDNS for Bonjour, WebRTC for voice. **Phase 2 only** (see the [README](README.md#build-order)): App Attest, Keychain, Bonjour, WebRTC and invite links below; the microphone and local network permissions; and the account deletion, user content and 16 KB items in the Google Play list.
 
 ## 1. Replacements
 
