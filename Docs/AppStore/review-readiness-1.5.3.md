@@ -2,7 +2,7 @@
 
 Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender, and build 6, which fixes the "…" menus (Friends and lobby) missing taps on Report and Block. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
 
-**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 6. Still open: upload build 6, and the "you" items below.
+**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 6. Build 6 was uploaded on December 22. Still open: the "you" items below.
 
 **Not checked:** App Store Connect (it asked for sign-in), and friends, profiles and voice on a real iPhone against production.
 
@@ -31,10 +31,10 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 | Local network, location | 5.1.1 | OK. Unchanged since 1.4.5. |
 | Purchases | 3.1.1 | OK. None; rings and gems are earned. |
 | Encryption | — | **To check (you).** `ITSAppUsesNonExemptEncryption = NO`, but WebRTC brings its own encryption (BoringSSL) rather than Apple's. Check the export answers, and whether France needs a declaration. |
-| Two devices needed | 2.1 | **To do (you).** Reviewers have one device, so record a video on two real iPhones (shot list below). |
+| Two devices needed | 2.1 | **Nearly done.** Recorded on a real iPhone (staging server, other players on simulators): invite, voice mute, a match, Report, Block, Blocked Players, Add. Missing: Delete Profile. |
 | Production tested | 2.1 | **To do (you).** App Attest, friends and voice from the TestFlight build. |
 | Support, privacy, join pages | 1.5 | HTTP 200, invite links file is right. The live support page covers online play. |
-| 1.5.2 | — | **To check (you).** Submitted December 19; the US store lookup still shows 1.4.6. 1.5.3 can't be submitted while 1.5.2 is in review. |
+| 1.5.2 | — | **Done.** Live on the App Store since December 22, so 1.5.3 can be submitted. |
 | Screenshots | 2.3.3 | **To check.** The ones in the repo are from 1.5.2; the Arcade screen has changed. |
 
 ## Suggested App Privacy answers
