@@ -8,6 +8,15 @@ import { fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
 import { pemToDer } from "./der";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
+import {
+  IntegrityError,
+  IntegrityUnavailable,
+  playIntegrityFor,
+  registerText,
+  requestHash,
+  verifyPhoneSignature,
+  type PlayIntegrity,
+} from "./playIntegrity";
 import { handleProfiles } from "./profiles";
 import { Sfu, SfuError, type SessionDescription } from "./sfu";
 import { checkChallenge, checkToken, makeChallenge, makeToken } from "./token";
@@ -37,6 +46,8 @@ export default {
       }
       if (path === "/v1/player" && request.method === "POST") return await registerPlayer(request, env);
       if (path === "/v1/token" && request.method === "POST") return await refreshToken(request, env);
+      if (path === "/v1/player/android" && request.method === "POST") return await registerAndroid(request, env, playIntegrityFor(env));
+      if (path === "/v1/token/android" && request.method === "POST") return await refreshAndroid(request, env);
       if (path === "/v1/player/dev" && request.method === "POST") return await devPlayer(request, env);
       const room = /^\/v1\/rooms\/([A-Za-z0-9]+)$/.exec(path);
       if (room && request.method === "GET") return await openRoom(request, env, room[1].toUpperCase(), url);
@@ -109,6 +120,56 @@ async function refreshToken(request: Request, env: Env): Promise<Response> {
   const result = await keys.assert(assertion, challenge);
   if (!result.ok) return json({ error: result.reason }, {}, result.reason === "unknown key" ? 404 : 401);
   return json({ playerId: result.pid, ...(await makeToken(env.TOKEN_SECRET, result.pid, "attest")) });
+}
+
+/** An Android key's object: apart from App Attest's, which are named by the key id alone. */
+function androidKey(env: Env, keyId: Uint8Array) {
+  return env.PLAYER_KEYS.get(env.PLAYER_KEYS.idFromName(`android:${toBase64Url(keyId)}`));
+}
+
+/**
+ * POST /v1/player/android {publicKey, integrityToken, challenge, signature}: registers an Android
+ * phone's key. Play Integrity vouches for the app and phone, for this challenge and this key only.
+ */
+export async function registerAndroid(request: Request, env: Env, play: PlayIntegrity | null): Promise<Response> {
+  if (!play) return json({ error: "not available" }, {}, 503);
+  const body = await readJson(request);
+  const challenge = string(body, "challenge", 200);
+  const spki = base64(body, "publicKey");
+  const signature = base64(body, "signature");
+  const integrityToken = string(body, "integrityToken", 16 * 1024);
+  // A P-256 public key, as SubjectPublicKeyInfo.
+  if (spki.length !== 91) throw new BadRequest("publicKey must be a P-256 key");
+  if (!(await checkChallenge(env.TOKEN_SECRET, challenge))) return json({ error: "challenge expired" }, {}, 401);
+  if (!(await verifyPhoneSignature(spki, signature, registerText(challenge)))) {
+    return json({ error: "signature check failed" }, {}, 401);
+  }
+  try {
+    await play.verify(integrityToken, await requestHash(challenge, spki));
+  } catch (error) {
+    if (error instanceof IntegrityError) return json({ error: error.message }, {}, 401);
+    if (error instanceof IntegrityUnavailable) {
+      console.error("play integrity", error.message);
+      return json({ error: "try again in a moment" }, {}, 503);
+    }
+    throw error;
+  }
+  const result = await androidKey(env, await sha256(spki)).register(spki, "play");
+  if (!result.ok) return json({ error: result.reason }, {}, 409);
+  return json({ playerId: result.pid, ...(await makeToken(env.TOKEN_SECRET, result.pid, "play")) });
+}
+
+/** POST /v1/token/android {keyId, challenge, signature}: a new token for a registered phone. */
+async function refreshAndroid(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  const challenge = string(body, "challenge", 200);
+  const keyId = base64(body, "keyId");
+  const signature = base64(body, "signature");
+  if (keyId.length !== 32) throw new BadRequest("keyId must be 32 bytes");
+  if (!(await checkChallenge(env.TOKEN_SECRET, challenge))) return json({ error: "challenge expired" }, {}, 401);
+  const result = await androidKey(env, keyId).renew(signature, challenge);
+  if (!result.ok) return json({ error: result.reason }, {}, result.reason === "unknown key" ? 404 : 401);
+  return json({ playerId: result.pid, ...(await makeToken(env.TOKEN_SECRET, result.pid, "play")) });
 }
 
 /** POST /v1/player/dev {deviceId}: simulators, on staging and local dev only. */

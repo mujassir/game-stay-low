@@ -56,6 +56,17 @@ interface RunHost {
     fun onPlay(delta: PlayDelta) {}
     fun onDeath() {}
     fun onLevelCleared() {}
+
+    /** After each step of a match run: the moment to tell the others where the ball is. */
+    fun onMatchStep() {}
+
+    /** Tag Team: this player died. True when they are down and can still be rescued. */
+    fun onMatchDown(result: MatchRunResult): Boolean = false
+    fun onMatchRunEnded(result: MatchRunResult, bars: Int) {}
+    fun onMatchBurst() {}
+
+    /** Tag Team: a pickup the partner gets a share of. */
+    fun onMatchAssist(assist: MatchAssist, seconds: Double) {}
     fun haptic(cue: HapticCue) {}
     fun sound(cue: SoundCue) {}
     fun effect(effect: Effect) {}
@@ -78,4 +89,7 @@ sealed interface RunMode {
     data class Arcade(val gentle: Boolean = false, val headStartLevel: Int? = null) : RunMode
     data class Practice(val options: PracticeOptions) : RunMode
     data class Level(val level: MapLevel) : RunMode
+
+    /** A shared course: everyone has the same bars. [countdown] is how long until GO. */
+    data class Match(val seed: ULong, val match: MatchMode, val countdown: Double) : RunMode
 }

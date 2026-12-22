@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -49,6 +50,7 @@ class GameEngine(private val host: RunHost) {
     val mapLevel: MapLevel? get() = (mode as? RunMode.Level)?.level
     val practice: PracticeOptions? get() = (mode as? RunMode.Practice)?.options
     val isPractice: Boolean get() = mode is RunMode.Practice
+    val match: MatchMode? get() = (mode as? RunMode.Match)?.match
 
     /** Speed level. It never shows during play; it drives music, pickups, missions and records. */
     val level: Int
@@ -144,6 +146,45 @@ class GameEngine(private val host: RunHost) {
     var practiceDeaths = 0
         private set
 
+    // MARK: Match
+
+    private val ghostList = ArrayList<Ghost>()
+
+    /** The other players' balls. */
+    val ghosts: List<Ghost> get() = ghostList
+
+    /** How far the course has risen since the start: bars sit at the same depth on every phone. */
+    private var courseScroll = 0.0
+
+    /** Out of a match with others still in: seconds since GO, as the course keeps rising at the shared pace. */
+    private var spectateClock: Double? = null
+
+    /** Tag Team: the partner is in the run too, so points count ×1.2. */
+    var teamBonus = false
+
+    /** An attack on its way: its warning is showing. */
+    var incomingAttack: MatchAttack? = null
+        private set
+    private var attackWarning = 0.0
+    private var speedSpikeLeft = 0.0
+
+    /** Low Ground: seconds in a row in the top third. */
+    var highTime = 0.0
+        private set
+    private var suddenDeathSteps = 0
+    private var matchRunOver = false
+
+    /** Rings, bars or points toward a race's target; rings in Tag Team. */
+    val matchProgress: Int
+        get() = when (match) {
+            MatchMode.RINGS_100, MatchMode.TAG_DUO, MatchMode.TAG_TEAM -> ringsCollected
+            MatchMode.BARS_100 -> barsCleared
+            MatchMode.SCORE_10K -> score
+            else -> 0
+        }
+
+    val isSpectating: Boolean get() = state == RunState.DEAD && spectateClock != null
+
     // MARK: Input
 
     var moveInput = MoveInput.NONE
@@ -167,19 +208,27 @@ class GameEngine(private val host: RunHost) {
     val inDanger: Boolean
         get() = state == RunState.PLAY && ballY - Tuning.BALL_RADIUS < playHeight * 0.28
 
-    private fun points(base: Int) = if (doubleSpeedActive) base * 2 else base
+    private fun points(base: Int): Int {
+        val doubled = if (doubleSpeedActive) base * 2 else base
+        // Halves round up, as on iPhone.
+        return if (teamBonus && match?.isTeam == true) (doubled * MatchRules.BOTH_IN_BONUS).roundToInt() else doubled
+    }
 
     // MARK: - Starting and stopping
 
     fun start(mode: RunMode, field: FieldSize, seed: ULong = Course.newSeed()) {
         this.mode = mode
         this.field = field
-        courseSeed = mapLevel?.seed ?: seed
+        courseSeed = mapLevel?.seed ?: (mode as? RunMode.Match)?.seed ?: seed
         practiceDeaths = 0
         reset()
         applyStart()
         state = RunState.PLAY
         pending = if (isPractice) PlayDelta() else PlayDelta(rounds = 1)
+        if (mode is RunMode.Match) {
+            beginCountdown(mode.countdown)
+            return
+        }
         host.haptic(HapticCue.START)
         mapLevel?.let {
             popup(
@@ -228,6 +277,14 @@ class GameEngine(private val host: RunHost) {
         courseBarIndex = 0
         lastGapRoll = 0.5
         moveInput = MoveInput.NONE
+        courseScroll = 0.0
+        spectateClock = null
+        teamBonus = false
+        highTime = 0.0
+        suddenDeathSteps = 0
+        matchRunOver = false
+        clearAttacks()
+        for (ghost in ghostList) ghost.hide()
 
         // A quarter of the way up, so the first bars below the ball are on screen from the start.
         startY = min(playHeight - 110, playHeight * 0.75)
@@ -247,7 +304,8 @@ class GameEngine(private val host: RunHost) {
 
     private fun applyStart() {
         when (val mode = mode) {
-            is RunMode.Level -> Unit
+            // Matches start level, with nothing from the Shop, so everyone races the same.
+            is RunMode.Level, is RunMode.Match -> Unit
             is RunMode.Practice -> {
                 startAtLevel(max(1, mode.options.startLevel))
                 if (mode.options.burstAlwaysFull) burstCharge = burstCost
@@ -270,7 +328,8 @@ class GameEngine(private val host: RunHost) {
 
     /** Pauses a run in play. The caller banks rings and saves the unfinished run. */
     fun pause(): Boolean {
-        if (state != RunState.PLAY) return false
+        // No pause in a match: the others keep playing.
+        if (state != RunState.PLAY || match != null) return false
         moveInput = MoveInput.NONE
         state = RunState.PAUSED
         flushPlay()
@@ -287,7 +346,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Continues after a death. The caller has taken the payment. */
     fun resumeAfterDeath(): Boolean {
-        if (state != RunState.DEAD) return false
+        if (state != RunState.DEAD || match != null) return false
         if (mapLevel != null) levelUsedResume = true
         host.haptic(HapticCue.START)
         placeOnRescueBar()
@@ -306,6 +365,9 @@ class GameEngine(private val host: RunHost) {
         moveInput = MoveInput.NONE
         countdownRemaining = 0.0
         clearBars()
+        ghostList.clear()
+        spectateClock = null
+        clearAttacks()
         lowerSaw()
         score = 0
         elapsed = 0.0
@@ -323,9 +385,9 @@ class GameEngine(private val host: RunHost) {
         return rings
     }
 
-    private fun beginCountdown() {
+    private fun beginCountdown(seconds: Double = Tuning.RESUME_DELAY) {
         moveInput = MoveInput.NONE
-        countdownRemaining = Tuning.RESUME_DELAY
+        countdownRemaining = seconds
         state = RunState.COUNTDOWN
     }
 
@@ -454,6 +516,7 @@ class GameEngine(private val host: RunHost) {
                     ballVY += Tuning.DEAD_GRAVITY * dt
                     ballY += ballVY * dt
                 }
+                spectate(dt)
             }
             RunState.PLAY -> play(dt)
         }
@@ -462,6 +525,8 @@ class GameEngine(private val host: RunHost) {
     private fun play(dt: Double) {
         elapsed += dt
         hurdleTime += dt
+        val match = match
+        if (match != null && !playMatch(match, dt)) return
         if (mapLevel?.sawWaves == true) updateSawWaves(dt)
         stats.noteTime(elapsed, score)
         pending = pending.copy(seconds = pending.seconds + dt)
@@ -476,6 +541,7 @@ class GameEngine(private val host: RunHost) {
         riseSpeed = currentRiseSpeed()
         for (bar in barList) bar.y -= riseSpeed * dt
         nextBarY -= riseSpeed * dt
+        courseScroll += riseSpeed * dt
         if (mapLevel != null) updateHurdles(dt)
 
         moveSideways(dt)
@@ -505,9 +571,10 @@ class GameEngine(private val host: RunHost) {
             return
         }
         ensureBars()
+        if (match != null) host.onMatchStep()
     }
 
-    private fun currentRiseSpeed(): Double {
+    internal fun currentRiseSpeed(): Double {
         val map = mapLevel
         var base = if (map != null) {
             min(map.maxSpeed, map.startSpeed + elapsed * map.speedRamp)
@@ -521,7 +588,9 @@ class GameEngine(private val host: RunHost) {
             base
         }
         // 2× only makes the bars rise faster; the ball moves and falls as usual.
-        return if (doubleSpeedActive) speed * 2 else speed
+        val doubled = if (doubleSpeedActive) speed * 2 else speed
+        val match = match ?: return doubled
+        return doubled * match.riseFactor(elapsed) * if (speedSpikeLeft > 0) MatchAttack.SPEED_FACTOR else 1.0
     }
 
     private fun moveSideways(dt: Double) {
@@ -656,6 +725,10 @@ class GameEngine(private val host: RunHost) {
             popup("Saw rising!", 20, PopupTone.DANGER, field.width / 2, playHeight * 0.7)
             host.haptic(HapticCue.LEAVE_BAR)
         }
+        moveSaw(dt)
+    }
+
+    private fun moveSaw(dt: Double) {
         sawWaveLeft = max(0.0, sawWaveLeft - dt)
         val target = if (sawWaveLeft > 0) Tuning.SAW_WAVE_RISE else 0.0
         val step = dt * Tuning.SAW_WAVE_RISE * 2
@@ -835,6 +908,7 @@ class GameEngine(private val host: RunHost) {
             if (!bar.hasMagnet || !touches(x, y, MAGNET_REACH)) continue
             bar.hasMagnet = false
             magnetRemaining = Tuning.PICKUP_DURATION
+            if (match?.isTeam == true) host.onMatchAssist(MatchAssist.MAGNET, Tuning.PICKUP_DURATION)
             pending = pending.copy(magnets = pending.magnets + 1)
             picked(PickupKind.MAGNET, x, y)
         }
@@ -849,6 +923,7 @@ class GameEngine(private val host: RunHost) {
             if (bar !== onBar && !touches(x, y, SLOWDOWN_REACH)) continue
             bar.hasSlowdown = false
             slowdownRemaining = Tuning.PICKUP_DURATION
+            if (match?.isTeam == true) host.onMatchAssist(MatchAssist.SLOWDOWN, Tuning.PICKUP_DURATION)
             picked(PickupKind.SLOWDOWN, x, y)
         }
     }
@@ -895,6 +970,7 @@ class GameEngine(private val host: RunHost) {
         host.sound(SoundCue.BURST)
         host.effect(Effect.Burst(x, y, blown, points, note))
         seatOnBurstBar()
+        if (match != null) host.onMatchBurst()
         return true
     }
 
@@ -1040,7 +1116,7 @@ class GameEngine(private val host: RunHost) {
                 }
                 makeBar(nextBarY, map.minBarWidth, map.maxBarWidth)
             } else {
-                val difficulty = min(1.0, elapsed / 60)
+                val difficulty = if (match != null) Course.matchDifficulty(courseBarIndex) else min(1.0, elapsed / 60)
                 makeBar(nextBarY, 110 - difficulty * 25, 200 - difficulty * 40)
             }
             nextBarY += Tuning.BAR_GAP + lerp(-6.0, 10.0, lastGapRoll)
@@ -1071,7 +1147,7 @@ class GameEngine(private val host: RunHost) {
 
     private fun die(atBottom: Boolean) {
         // A full Auto Burst fires instead of either death. Practice has its own, free.
-        if (burstReady && mapLevel == null) {
+        if (burstReady && mapLevel == null && match == null) {
             val note = if (isPractice) "Practice".takeIf { practice?.autoBurst == true } else host.useAutoBurst()
             if (note != null) {
                 fireBurst(note)
@@ -1093,7 +1169,242 @@ class GameEngine(private val host: RunHost) {
         host.haptic(HapticCue.DEATH)
         host.sound(if (atBottom) SoundCue.DEATH_BOTTOM else SoundCue.DEATH_TOP)
         host.effect(Effect.Death(ballX, ballY))
-        host.onDeath()
+        if (match != null) dieInMatch(forfeit = false) else host.onDeath()
+    }
+
+    // MARK: - Match
+
+    /** The other players in the coming match, by id, each with a colour. */
+    fun prepareGhosts(players: List<Pair<String, Int>>) {
+        ghostList.clear()
+        players.mapTo(ghostList) { (id, color) -> Ghost(id, color) }
+    }
+
+    private val track get() = max(1.0, field.width - 2 * Tuning.BAR_MARGIN)
+
+    fun receiveGhost(id: String, ball: MatchBall, now: Double) {
+        if (match == null) return
+        val ghost = ghostList.firstOrNull { it.id == id } ?: return
+        val anchor = ball.bar?.let { index -> barList.firstOrNull { it.courseIndex == index } }
+        val screenX = ball.screenX
+        val screenY = ball.screenY
+        val hasScreen = screenX != null && screenY != null
+        fun onScreen(y: Double) = y > -Tuning.BALL_RADIUS && y < playHeight
+        when {
+            // On this phone's copy of the same bar.
+            anchor != null && (!hasScreen || onScreen(anchor.y + ball.y)) ->
+                ghost.add(now, (anchor.x + ball.x * anchor.w - Tuning.BAR_MARGIN) / track, anchor.y + ball.y + courseScroll - startY)
+            // Not on this screen, e.g. after a Burst moved one phone ahead: show it where it is on theirs.
+            screenX != null && screenY != null && (ball.bar != null || !onScreen(ball.y + startY - courseScroll)) ->
+                ghost.add(now, screenX, screenY * playHeight + courseScroll - startY)
+            else -> ghost.add(now, ball.x, ball.y)
+        }
+    }
+
+    fun hideGhost(id: String) {
+        ghostList.firstOrNull { it.id == id }?.hide()
+    }
+
+    fun updateGhosts(now: Double) {
+        for (i in ghostList.indices) ghostList[i].update(now)
+    }
+
+    fun ghostX(ghost: Ghost): Double = Tuning.BAR_MARGIN + ghost.trackX * track
+    fun ghostY(ghost: Ghost): Double = ghost.courseY + startY - courseScroll
+
+    /** The ball by the bar it is on, or the next one below: every phone has that bar, whatever its size. */
+    fun matchBall(): MatchBall {
+        val anchor = onBar?.takeIf { it.courseIndex != null }
+            ?: barList.filter { it.courseIndex != null && it.y >= ballY }.minByOrNull { it.y }
+        val screenX = (ballX - Tuning.BAR_MARGIN) / track
+        val screenY = ballY / max(1.0, playHeight)
+        return if (anchor != null) {
+            MatchBall((ballX - anchor.x) / anchor.w, ballY - anchor.y, anchor.courseIndex, screenX, screenY)
+        } else {
+            MatchBall(screenX, ballY + courseScroll - startY, null, screenX, screenY)
+        }
+    }
+
+    /** The mode's own rules. False once they ended the run. */
+    private fun playMatch(match: MatchMode, dt: Double): Boolean {
+        val limit = match.timeLimit
+        if (limit != null && elapsed >= limit) {
+            elapsed = limit
+            endMatchRun(finished = false)
+            return false
+        }
+        val target = match.target
+        if (target != null && matchProgress >= target) {
+            endMatchRun(finished = true)
+            return false
+        }
+        if (match == MatchMode.SUDDEN_DEATH) {
+            val steps = (elapsed / MatchRules.SUDDEN_DEATH_STEP).toInt()
+            if (steps > suddenDeathSteps) {
+                suddenDeathSteps = steps
+                popup("Faster!", 26, PopupTone.DANGER, field.width / 2, field.height * 0.4)
+                host.haptic(HapticCue.UI)
+            }
+        }
+        if (match == MatchMode.LOW_GROUND) {
+            highTime = if (ballY < playHeight * MatchRules.LOW_GROUND_ZONE) highTime + dt else 0.0
+            if (highTime >= MatchRules.LOW_GROUND_LIMIT) {
+                highTime = 0.0
+                die(atBottom = false)
+                return false
+            }
+        }
+        updateAttacks(dt)
+        return true
+    }
+
+    private fun updateAttacks(dt: Double) {
+        incomingAttack?.let {
+            attackWarning -= dt
+            if (attackWarning <= 0) {
+                incomingAttack = null
+                apply(it)
+            }
+        }
+        speedSpikeLeft = max(0.0, speedSpikeLeft - dt)
+        moveSaw(dt)
+    }
+
+    private fun apply(attack: MatchAttack) {
+        host.haptic(HapticCue.LEAVE_BAR)
+        when (attack) {
+            MatchAttack.SPEED_SPIKE -> speedSpikeLeft = MatchAttack.SECONDS
+            MatchAttack.SAW_CREEP -> sawWaveLeft = MatchAttack.SECONDS
+            MatchAttack.COLD_BARS ->
+                barList.filter { it.y > ballY && it.rings.isNotEmpty() }.sortedBy { it.y }.take(MatchAttack.COLD_BAR_COUNT).forEach {
+                    it.rings.clear()
+                    it.sweepable = false
+                }
+        }
+    }
+
+    private fun clearAttacks() {
+        incomingAttack = null
+        attackWarning = 0.0
+        speedSpikeLeft = 0.0
+        lowerSaw()
+    }
+
+    private val inMatchRun get() = match != null && (state == RunState.PLAY || state == RunState.COUNTDOWN)
+
+    fun receiveAttack(attack: MatchAttack) {
+        if (!inMatchRun) return
+        incomingAttack = attack
+        attackWarning = MatchAttack.WARNING
+        host.haptic(HapticCue.UI)
+    }
+
+    fun receiveAssist(assist: MatchAssist, seconds: Double, from: String?) {
+        if (!inMatchRun || match?.isTeam != true) return
+        when (assist) {
+            MatchAssist.MAGNET -> magnetRemaining = max(magnetRemaining, seconds)
+            MatchAssist.SLOWDOWN -> slowdownRemaining = max(slowdownRemaining, seconds)
+        }
+        noteInMatch("${assist.title} from ${from ?: "your partner"}!", PopupTone.GREEN)
+    }
+
+    /** A line about the match over the playfield, while playing. */
+    fun noteInMatch(text: String, tone: PopupTone, size: Int = 20) {
+        if (!inMatchRun) return
+        popup(text, size, tone, field.width / 2, field.height * 0.38)
+        host.haptic(HapticCue.UI)
+    }
+
+    /** Someone else reached a race's target, so this run is over too. */
+    fun endRace() {
+        if (inMatchRun) endMatchRun(finished = false)
+    }
+
+    /** Everyone else is out: the run ends here as the winner. */
+    fun endLastStanding() {
+        if (!inMatchRun) return
+        popup("Last one standing!", 24, PopupTone.DANGER, field.width / 2, field.height * 0.4)
+        endMatchRun(finished = true)
+    }
+
+    /** Away from the match for too long. */
+    fun forfeitMatch() {
+        if (!inMatchRun) return
+        stopMatchRun()
+        stats.noteDeath(score)
+        flushPlay()
+        dieInMatch(forfeit = true)
+    }
+
+    /** Time is up, or the race is over: like a death, without the crash. */
+    private fun endMatchRun(finished: Boolean) {
+        stopMatchRun()
+        diedAtBottom = false
+        flushPlay()
+        host.haptic(HapticCue.UI)
+        finishMatchRun(forfeit = false, finished = finished)
+    }
+
+    private fun stopMatchRun() {
+        state = RunState.DEAD
+        onBar = null
+        moveInput = MoveInput.NONE
+        countdownRemaining = 0.0
+        discardPendingSkips()
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        doubleSpeed = DoubleSpeedMode.OFF
+        clearAttacks()
+    }
+
+    /** Tag Team: down first, while a partner can still come to the rescue. */
+    private fun dieInMatch(forfeit: Boolean) {
+        clearAttacks()
+        spectateClock = elapsed
+        if (!forfeit && match?.isTeam == true && host.onMatchDown(matchResult(forfeit = false, finished = false))) return
+        finishMatchRun(forfeit, finished = false)
+    }
+
+    private fun matchResult(forfeit: Boolean, finished: Boolean) =
+        MatchRunResult(score, elapsed, diedAtBottom, forfeit, matchProgress, finished)
+
+    private fun finishMatchRun(forfeit: Boolean, finished: Boolean) {
+        if (matchRunOver) return
+        matchRunOver = true
+        if (spectateClock == null) spectateClock = elapsed
+        host.onMatchRunEnded(matchResult(forfeit, finished), barsCleared)
+    }
+
+    /** Tag Team: nobody is left to rescue this player. */
+    fun endDownedRun() {
+        if (match != null && state == RunState.DEAD) finishMatchRun(forfeit = false, finished = false)
+    }
+
+    /** Tag Team: the partner collected the rings. Back on a safe bar, at the shared pace. */
+    fun reviveInMatch() {
+        if (match == null || state != RunState.DEAD || matchRunOver) return
+        spectateClock?.let { elapsed = it }
+        spectateClock = null
+        highTime = 0.0
+        host.haptic(HapticCue.START)
+        placeOnRescueBar()
+        beginCountdown()
+    }
+
+    /** The match is over: the course stops. */
+    fun stopSpectating() {
+        spectateClock = null
+    }
+
+    /** The plain rise every phone has at this time; no one's 2× or slowdown. */
+    private fun spectate(dt: Double) {
+        val now = (spectateClock ?: return) + dt
+        spectateClock = now
+        val speed = min(Tuning.MAX_RISE, Tuning.BASE_RISE + now * Tuning.RISE_PER_SECOND) * (match?.riseFactor(now) ?: 1.0)
+        for (bar in barList) bar.y -= speed * dt
+        nextBarY -= speed * dt
+        courseScroll += speed * dt
+        ensureBars()
     }
 
     private fun flushPlay() {
