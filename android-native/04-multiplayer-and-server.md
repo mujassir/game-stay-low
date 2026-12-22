@@ -1,6 +1,6 @@
 # Stay Low for Android: multiplayer and server
 
-Written December 22, 2026 from iOS 1.5.3 (6), commit `4ca3f26`, multiplayer protocol **11**. Documentation only: nothing here has been built or tested on Android.
+Written December 22, 2026 from iOS 1.5.3 (6), commit `4ca3f26`, multiplayer protocol **11**. The Android side is now built in `:net` and `:app`, and the sign-in in `Server/relay`. It is tested on a computer, not yet between real phones or with an iPhone.
 
 **All of this is phase 2** ([README](README.md#build-order)). Phase 1 needs only section 4, which map levels share.
 
@@ -8,7 +8,7 @@ How to read it:
 
 - Plain statements are **facts** read from the code. Paths are given per section.
 - **Verified** means it was also run for this document: the test vectors, the JSON samples and the decoding table come from the app's own Swift files compiled on their own.
-- **Proposal** marks anything that doesn't exist yet. All server work is collected in [section 13](#13-server-changes-needed-proposals).
+- **Proposal** marks anything that doesn't exist yet. All server work is collected in [section 13](#13-server-changes).
 
 ## 1. Can Android play against iOS?
 
@@ -414,7 +414,9 @@ Two ways in:
 
 A listener accepts connections only when hosting an open lobby, or when free (list or menus) with no other invite waiting. Otherwise it closes them. iOS shows itself on the menus only if the player has opened Play Nearby before.
 
-### Android notes (proposals unless stated)
+### Android notes
+
+Built with JmDNS instead of `NsdManager`, for reliable TXT updates on every Android version, and a multicast lock while looking. The app targets SDK 36, so it doesn't need `ACCESS_LOCAL_NETWORK` yet. The notes below are from before it was built.
 
 - `NsdManager` can register, browse and resolve this service. Use plain sockets for TCP. Listen on both IPv4 and IPv6 and try every resolved address.
 - Android's documentation says apps targeting Android 17 (SDK 37) or later need the `ACCESS_LOCAL_NETWORK` runtime permission for local traffic, NSD included. There is a permission-free system picker, but it doesn't suit a live list of games. Below SDK 37, `INTERNET` is enough.
@@ -625,7 +627,9 @@ Flow:
 
 Muting disables the local track. "Stop hearing" a player disables their receiving track on this phone only. Voice volume is 0–2 (default 1). While someone talks, music is lowered: check levels every 0.2 s, `inbound-rtp` `audioLevel` above 0.02 × volume, held for 0.9 s.
 
-### Android notes (proposals)
+### Android notes
+
+Built with `io.github.webrtc-sdk:android`, in `WebRtcVoice.kt`. It hasn't carried real sound yet. The notes below are from before it was built.
 
 - Needs a prebuilt WebRTC library. Google no longer publishes one for Android, so pick a maintained build and check its licence, ABI sizes and 16 KB page support before choosing. iOS uses WebRTC 159.
 - Permissions: `RECORD_AUDIO` at runtime, `MODIFY_AUDIO_SETTINGS`, and Bluetooth routing permission where the audio API needs it. Ask when voice starts, with a short reason, not at launch.
@@ -658,9 +662,9 @@ For Android App Links (proposal):
 - Unknown cases are dropped silently, so a new message without a version change would fail quietly.
 - Proposal: keep the vectors in section 4.2 and the JSON samples in 5.1 as one shared fixture file, tested by iOS, Android and the relay.
 
-## 13. Server changes needed (proposals)
+## 13. Server changes
 
-Nothing here is built. The relay stays compatible with iOS in all of them.
+13.1 is built as described, in `playIntegrity.ts`, `playerKey.ts` and `index.ts`, but not deployed or tried with Google. 13.2 isn't built. The relay stays compatible with iOS in all of them.
 
 ### 13.1 Android sign-in: required for production
 

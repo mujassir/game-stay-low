@@ -1,4 +1,4 @@
-// One Durable Object per App Attest key (named by its key id): the key's public key, its
+// One Durable Object per App Attest key (named by its key id), or per Android phone's key: the key's public key, its
 // assertion counter and the player id it was given. A few rows; written on register and
 // on each token refresh (about once a month per player).
 
@@ -6,6 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 import { AttestError, verifyAssertion } from "./appAttest";
 import { fromBase64, randomBytes, toBase64Url } from "./bytes";
 import type { Env } from "./env";
+import { renewText, verifyPhoneSignature } from "./playIntegrity";
+import { CHALLENGE_TTL_SECONDS } from "./token";
 
 interface KeyRecord {
   spki: string;
@@ -53,5 +55,22 @@ export class PlayerKey extends DurableObject<Env> {
     if (counter <= latest.counter) return { ok: false, reason: "replayed assertion" };
     this.ctx.storage.kv.put("key", { ...latest, counter });
     return { ok: true, pid: latest.pid };
+  }
+
+  /** Android: this phone's key signed `challenge`. Keystore keys have no counter, so used challenges are kept. */
+  async renew(signature: Uint8Array, challenge: string): Promise<AssertResult> {
+    const record = this.ctx.storage.kv.get<KeyRecord>("key");
+    if (!record) return { ok: false, reason: "unknown key" };
+    if (!(await verifyPhoneSignature(fromBase64(record.spki), signature, renewText(challenge)))) {
+      return { ok: false, reason: "signature check failed" };
+    }
+    // From here on synchronous: two of the same can't both get through.
+    const now = Date.now();
+    const used = Object.entries(this.ctx.storage.kv.get<Record<string, number>>("used") ?? {}).filter(([, until]) => until > now);
+    if (used.some(([text]) => text === challenge)) return { ok: false, reason: "replayed challenge" };
+    // A little longer than a challenge lives.
+    used.push([challenge, now + (CHALLENGE_TTL_SECONDS + 60) * 1000]);
+    this.ctx.storage.kv.put("used", Object.fromEntries(used));
+    return { ok: true, pid: record.pid };
   }
 }

@@ -20,6 +20,12 @@ export interface Env {
   ATTEST_ENVIRONMENTS: string;
   /** "true" on staging and local dev only: simulators get a token without App Attest. */
   ALLOW_DEV_PLAYERS: string;
+  /** Android sign-in (Play Integrity). It is off while any of the three is missing. */
+  ANDROID_PACKAGE?: string;
+  /** SHA-256 of Play's app signing certificate, base64url; more than one with commas. */
+  ANDROID_CERTIFICATES?: string;
+  /** A Google Cloud service account's JSON key. A secret: `wrangler secret put PLAY_SERVICE_ACCOUNT`. */
+  PLAY_SERVICE_ACCOUNT?: string;
   /** Realtime SFU app for voice chat (#63). Voice is off while either is missing. */
   REALTIME_APP_ID?: string;
   /** A secret: `wrangler secret put REALTIME_APP_SECRET`. */

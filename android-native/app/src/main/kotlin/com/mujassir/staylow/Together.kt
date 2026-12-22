@@ -1,0 +1,266 @@
+package com.mujassir.staylow
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mujassir.staylow.device.PhoneParts
+import com.mujassir.staylow.engine.HapticCue
+import com.mujassir.staylow.engine.MatchAssist
+import com.mujassir.staylow.engine.MatchMode
+import com.mujassir.staylow.engine.MatchRunResult
+import com.mujassir.staylow.net.Friend
+import com.mujassir.staylow.net.MatchCenter
+import com.mujassir.staylow.net.MatchStage
+import com.mujassir.staylow.net.OwnCodes
+import com.mujassir.staylow.net.PlayerIdentity
+import com.mujassir.staylow.net.PlayerName
+import com.mujassir.staylow.net.PlayerProfile
+import com.mujassir.staylow.net.ProfileState
+import com.mujassir.staylow.net.ProfileStore
+import com.mujassir.staylow.net.RelayRooms
+import com.mujassir.staylow.net.ReportReason
+import com.mujassir.staylow.net.VoiceChat
+import com.mujassir.staylow.net.VoiceEngine
+import com.mujassir.staylow.progression.MatchRun
+import com.mujassir.staylow.progression.TogetherState
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+
+/** Who a report or a block is about, by public player ID. */
+data class SafetyPerson(val id: String, val name: String)
+
+/** A page or question over everything else, one at a time. */
+sealed interface Sheet {
+    /** [next]: what the player wanted to do that needs a profile. */
+    class MakeProfile(val next: (() -> Unit)? = null) : Sheet
+    data object EditPlayer : Sheet
+    data object EnterCode : Sheet
+
+    /** Why the game wants the microphone, before Android asks. */
+    class Mic(val answer: CompletableDeferred<Boolean>) : Sheet
+    class Menu(val title: String, val choices: List<Choice>) : Sheet
+    data class Report(val person: SafetyPerson) : Sheet
+    data class ReportSent(val person: SafetyPerson) : Sheet
+    data class Block(val person: SafetyPerson) : Sheet
+    data class Nickname(val friend: Friend) : Sheet
+    data class RemoveFriend(val friend: Friend) : Sheet
+    data object DeleteProfile : Sheet
+    data class DidntWork(val text: String) : Sheet
+}
+
+class Choice(val text: String, val icon: Int, val isDanger: Boolean = false, val action: () -> Unit)
+
+/** Games with others: the match, the player's profile and friends, and voice chat, joined to the rest of the game. */
+@Stable
+class Together(private val game: GameModel, private val context: Context, parts: PhoneParts) : MatchStage, MatchRun, ProfileStore, OwnCodes {
+    /** Work here ends with the app. One failure doesn't stop the rest. */
+    val scope = MainScope()
+    val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 }
+
+    private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
+    val profile = PlayerProfile(identity, parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
+    private val phoneVoice by lazy { parts.voice { voice.connectionLost() } }
+    val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice }, identity, scope, ::askForMic, clock)
+    val center = MatchCenter(
+        scope, parts.nearby, parts.rooms ?: RelayRooms(parts.api, identity, scope), voice, this,
+        BuildConfig.VERSION_NAME, clock, UUID.randomUUID().toString().take(8).uppercase(),
+    ).also { it.stage = this }
+
+    var match by mutableStateOf(center.state.value)
+        private set
+    var player by mutableStateOf(profile.state.value)
+        private set
+    var talk by mutableStateOf(voice.state.value)
+        private set
+    var sheet by mutableStateOf<Sheet?>(null)
+
+    /** Friends being added, answered or removed: their buttons wait. */
+    var busy by mutableStateOf(emptySet<String>())
+        private set
+
+    private val saved get() = game.profile.device.together
+    private fun change(edit: TogetherState.() -> TogetherState) =
+        game.profile.changeTogether(edit)
+
+    init {
+        scope.launch { center.state.collect { match = it } }
+        scope.launch { profile.state.collect { player = it } }
+        scope.launch {
+            voice.state.collect {
+                talk = it
+                game.sounds?.duck(it.someoneTalking)
+            }
+        }
+    }
+
+    // MARK: - Kept on the phone
+
+    override var savedProfile: String?
+        get() = saved.profile
+        set(value) = change { copy(profile = value) }
+    override var deleted: Boolean
+        get() = saved.profileDeleted
+        set(value) = change { copy(profileDeleted = value) }
+
+    override fun load(): List<String> = saved.ownCodes
+    override fun save(codes: List<String>) = change { copy(ownCodes = codes) }
+
+    /** As typed on the Multiplayer page. */
+    val typedName: String get() = saved.name
+    fun typeName(name: String) = change { copy(name = PlayerName.cut(name)) }
+
+    /** The player stopped typing. */
+    fun nameTyped() {
+        center.nameChanged()
+        scope.launch { profile.nameChanged() }
+    }
+
+    // MARK: - MatchStage
+
+    override val engine get() = game.engine
+    override val playerName: String
+        get() {
+            val mine = saved.name.trim()
+            val me = profile.state.value.me
+            // Our own word list, then the relay's word on it.
+            return PlayerName.shown(if (mine.isNotEmpty() && me?.nameRefused != true) mine else me?.name.orEmpty())
+        }
+
+    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+        // No question may cover a run. Voice then starts by listening only.
+        (sheet as? Sheet.Mic)?.answer?.complete(false)
+        sheet = null
+        game.startMatch(seed, mode, countdown)
+    }
+
+    override fun leaveMatch() = game.leaveMatch()
+    override fun earnGems(count: Int) = game.profile.earn(gems = count)
+    override fun buzz() = game.haptics.play(HapticCue.UI)
+    override fun shareInvite(text: String) = share(text)
+    override fun showMultiplayer() = game.showMultiplayer()
+
+    fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // MARK: - MatchRun
+
+    override fun onStep() = center.localStep()
+    override fun onDown(result: MatchRunResult): Boolean = center.localDown()
+    override fun onEnded(result: MatchRunResult, bars: Int) = center.localRunEnded(result, bars)
+    override fun onBurst() = center.localBurst()
+    override fun onAssist(assist: MatchAssist, seconds: Double) = center.localAssist(assist, seconds)
+
+    // MARK: - The Multiplayer page
+
+    fun openPage() {
+        if (!saved.used) change { copy(used = true) }
+        showPresence(onMenus = true)
+        center.openPage()
+    }
+
+    /** On the menus, phones nearby can ask this one to play, once the player has seen Multiplayer. */
+    fun showPresence(onMenus: Boolean) = center.setPresence(onMenus && saved.used)
+
+    /** Online play needs a profile, so everyone in a room can be reported and blocked. */
+    fun online(action: () -> Unit) {
+        if (profile.state.value.needsProfile) sheet = Sheet.MakeProfile(action) else action()
+    }
+
+    fun shareCode() = online(center::shareCode)
+    fun enterCode() = online { sheet = Sheet.EnterCode }
+
+    fun join(code: String) {
+        sheet = null
+        center.joinCode(code)
+    }
+
+    /** False when it isn't one of ours. */
+    fun openLink(link: String): Boolean = center.openLink(link)
+
+    // MARK: - Friends
+
+    fun act(id: String, work: suspend () -> Unit) {
+        if (id in busy) return
+        busy = busy + id
+        scope.launch {
+            try {
+                work()
+            } finally {
+                busy = busy - id
+            }
+        }
+    }
+
+    fun report(person: SafetyPerson, reason: ReportReason) {
+        sheet = null
+        scope.launch { sheet = if (profile.report(person.id, reason)) Sheet.ReportSent(person) else didntWork() }
+    }
+
+    fun block(person: SafetyPerson) {
+        sheet = null
+        scope.launch { if (profile.block(person.id)) center.partWays(person.id) else sheet = didntWork() }
+    }
+
+    private fun didntWork() = Sheet.DidntWork(profile.state.value.problem ?: "Try again in a moment.")
+
+    // MARK: - Voice
+
+    /** Said "Not Now": don't ask again until the game is next opened. */
+    private var micNotNow = false
+
+    private suspend fun askForMic(): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        // Once. After a no, the player can only allow it in Android's settings.
+        if (saved.micAsked || micNotNow) return false
+        val answer = CompletableDeferred<Boolean>()
+        val asking = Sheet.Mic(answer)
+        sheet = asking
+        try {
+            return answer.await()
+        } finally {
+            if (sheet === asking) sheet = null
+        }
+    }
+
+    fun micNotNow(asking: Sheet.Mic) {
+        micNotNow = true
+        asking.answer.complete(false)
+    }
+
+    /** Android's own answer. */
+    fun micAnswered(asking: Sheet.Mic, allowed: Boolean) {
+        change { copy(micAsked = true) }
+        asking.answer.complete(allowed)
+    }
+
+    fun enterForeground() {
+        center.enterForeground()
+        if (voice.state.value.isActive) phoneVoice.setInBackground(false)
+    }
+
+    fun enterBackground() {
+        center.enterBackground()
+        if (voice.state.value.isActive) phoneVoice.setInBackground(true)
+    }
+}
+
+/** WebRTC takes a while to load: not before someone uses voice. */
+private class LateVoice(private val phone: () -> VoiceEngine) : VoiceEngine {
+    override suspend fun start(sendMic: Boolean) = phone().start(sendMic)
+    override suspend fun accept(answer: String) = phone().accept(answer)
+    override suspend fun answer(offer: String) = phone().answer(offer)
+    override fun setMicOn(on: Boolean) = phone().setMicOn(on)
+    override fun setVolume(mid: String, volume: Double) = phone().setVolume(mid, volume)
+    override suspend fun levels() = phone().levels()
+    override fun stop() = phone().stop()
+}
