@@ -56,7 +56,7 @@ struct AvatarView: View {
     }
 }
 
-/// Settings → Edit: the player's name, avatar and gender. Nothing changes until Save.
+/// Settings → Edit: the player's name and avatar. Nothing changes until Save.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
@@ -65,7 +65,6 @@ struct EditPlayerView: View {
 
     @State private var name = PlayerProfile.shared.me?.name ?? ""
     @State private var avatar = PlayerProfile.shared.me?.avatar
-    @State private var gender = PlayerProfile.shared.me?.gender
     @State private var saving = false
     @State private var problem: String?
 
@@ -81,7 +80,6 @@ struct EditPlayerView: View {
                     AvatarView(avatar: avatar, name: trimmed, size: 88)
                     nameCard
                     avatarCard
-                    genderCard
                 }
                 .padding(.vertical, 2)
             }
@@ -119,7 +117,7 @@ struct EditPlayerView: View {
         saving = true
         Task {
             do {
-                try await profile.saveCard(name: trimmed, avatar: avatar, gender: gender)
+                try await profile.saveCard(name: trimmed, avatar: avatar)
                 dismiss()
             } catch {
                 problem = error.localizedDescription
@@ -166,36 +164,6 @@ struct EditPlayerView: View {
                 }
             }
         }
-    }
-
-    private var genderCard: some View {
-        card("Gender", note: "Optional. Only your friends see it.") {
-            HStack(spacing: 8) {
-                genderChip("Not set", nil)
-                ForEach(PlayerProfile.Gender.allCases) { genderChip($0.title, $0) }
-            }
-        }
-    }
-
-    private func genderChip(_ title: String, _ value: PlayerProfile.Gender?) -> some View {
-        let isPicked = gender == value
-        return Button {
-            Haptics.ui()
-            gender = value
-        } label: {
-            Text(title)
-                .font(.gameLabel(13))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(isPicked ? theme.appearanceSelectedText : theme.appearanceIdleText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isPicked ? theme.appearanceSelectedFill : theme.appearanceIdleFill)
-                }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 
     private func card(_ title: String, note: String?, @ViewBuilder content: () -> some View) -> some View {

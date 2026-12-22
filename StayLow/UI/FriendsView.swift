@@ -568,7 +568,7 @@ struct FriendsView: View {
 
     private func list(_ title: String, icon: String, color: Color, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
         card(title, icon: icon, color: color, people) { friend in
-            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? friend.gender?.title : friend.name, id: friend.id) { trailing(friend) }
+            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? nil : friend.name, id: friend.id) { trailing(friend) }
         }
     }
 

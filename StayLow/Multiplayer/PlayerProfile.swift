@@ -17,15 +17,6 @@ final class PlayerProfile: ObservableObject {
         /// The name we sent isn't allowed; the relay kept `name`.
         var nameRefused: Bool?
         var avatar: String?
-        var gender: Gender?
-    }
-
-    /// Optional. Only friends see it.
-    enum Gender: String, Codable, CaseIterable, Identifiable {
-        case male, female
-
-        var id: String { rawValue }
-        var title: String { self == .male ? "Male" : "Female" }
     }
 
     enum Relation: String, Codable {
@@ -41,7 +32,6 @@ final class PlayerProfile: ObservableObject {
         let id: String
         let name: String
         let avatar: String?
-        let gender: Gender?
         /// Ours for them; only we see it.
         let nickname: String?
         let pinned: Bool
@@ -145,7 +135,6 @@ final class PlayerProfile: ObservableObject {
         var findable: Bool?
         /// Empty clears it.
         var avatar: String?
-        var gender: String?
     }
 
     private struct Empty: Decodable {}
@@ -202,16 +191,16 @@ final class PlayerProfile: ObservableObject {
     }
 
     /// From the edit page. Throws for the page to show. A name that isn't allowed stays as it was.
-    func saveCard(name: String, avatar: String?, gender: Gender?) async throws {
-        let checked = try await save(name: name, avatar: avatar ?? "", gender: gender?.rawValue ?? "")
+    func saveCard(name: String, avatar: String?) async throws {
+        let checked = try await save(name: name, avatar: avatar ?? "")
         guard checked.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
         useName(checked.name)
         problem = nil
     }
 
     @discardableResult
-    private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil, gender: String? = nil) async throws -> Me {
-        let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar, gender: gender)
+    private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil) async throws -> Me {
+        let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar)
         let saved: Me = try await PlayerIdentity.shared.call("POST", "v1/profile", body: changes)
         if !isDeleted { keep(saved) }
         return saved
