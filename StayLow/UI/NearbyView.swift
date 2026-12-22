@@ -29,8 +29,7 @@ struct NearbyView: View {
     @State private var madeProfile = false
     @State private var reporting: SafetyPerson?
     @State private var blocking: SafetyPerson?
-    /// What came of Add Friend in a player's "…" menu.
-    @State private var addNote: String?
+    @State private var adding: SafetyPerson?
 
     private var game: GamePalette { theme.game }
 
@@ -70,13 +69,8 @@ struct NearbyView: View {
         .onChange(of: match.isLooking) { _, _ in runOpening() }
         .task { await profile.load() }
         // Who's a friend already, for the "…" menus: again when someone joins.
-        .task(id: match.playerIDs) {
-            if !match.playerIDs.isEmpty { await profile.loadFriends() }
-        }
-        .alert("Add Friend", isPresented: Binding(get: { addNote != nil }, set: { if !$0 { addNote = nil } }), presenting: addNote) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { note in
-            Text(note)
+        .task(id: match.profileIDs) {
+            if !match.profileIDs.isEmpty { await profile.loadFriends() }
         }
         .sheet(isPresented: $makingProfile, onDismiss: {
             let next = afterProfile
@@ -87,6 +81,7 @@ struct NearbyView: View {
                 .environment(\.appTheme, theme)
         }
         .playerSafetyAlerts(
+            adding: $adding,
             reporting: $reporting,
             blocking: $blocking,
             blockNote: match.isHost ? "They'll be taken off your team." : "You'll leave this team.",
@@ -1001,25 +996,15 @@ struct NearbyView: View {
         .background { GameCard(outline: game.accent) }
     }
 
-    /// Asks a teammate to be friends, or accepts when they asked first.
-    private func addFriend(_ person: SafetyPerson) {
-        Task {
-            switch await profile.add(person.id) {
-            case .friends: addNote = "You and \(person.name) are friends now."
-            case .sent: addNote = "Request sent. You'll be friends once \(person.name) accepts."
-            default: addNote = profile.problem ?? "That didn't work. Try again in a moment."
-            }
-        }
-    }
-
-    /// Add, report or block a teammate. Online only: nearby players are in the room with you.
+    /// Add a teammate as a friend; online, report or block them too.
     @ViewBuilder
     private func safetyMenu(_ member: MatchPlayer) -> some View {
-        if member.id != match.myID, let id = match.playerIDs[member.id] {
+        if member.id != match.myID, let id = match.profileID(of: member.id) {
             PlayerSafetyMenu(
                 person: SafetyPerson(id: id, name: member.name),
                 relation: profile.relation(with: id),
-                onAdd: addFriend,
+                isOnline: match.playerIDs[member.id] != nil,
+                onAdd: { adding = $0 },
                 onReport: { reporting = $0 },
                 onBlock: { blocking = $0 }
             )

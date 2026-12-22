@@ -160,6 +160,8 @@ final class MatchRulesTests: XCTestCase {
         let players = [MatchPlayer(id: "a1", name: "Ana"), MatchPlayer(id: "b2", name: "Bo")]
         let messages: [NetMsg] = [
             .hello(id: "b2", name: "Bo", appVersion: "1.4.0", protocolVersion: NetMsg.protocolVersion),
+            .hello(id: "b2", name: "Bo", appVersion: "1.5.4", protocolVersion: NetMsg.protocolVersion, profile: "7KQ4M2XP"),
+            .lobby(mode: .survive, players: [MatchPlayer(id: "a1", name: "Ana", profile: "7KQ4M2XP")], ready: []),
             .refused("Game is full."),
             .invite(hostID: "a1", hostName: "Ana", mode: .survive),
             .decline,
@@ -186,5 +188,13 @@ final class MatchRulesTests: XCTestCase {
             line.removeLast()
             XCTAssertEqual(try NetMsg.decode(line: line), message)
         }
+    }
+
+    /// 1.5.3 and older don't send the player ID; they still join.
+    func testOlderVersionsWithoutAPlayerIDAreUnderstood() throws {
+        let hello = #"{"hello":{"id":"b2","name":"Bo","appVersion":"1.5.3","protocolVersion":11}}"#
+        XCTAssertEqual(try NetMsg.decode(line: Data(hello.utf8)), .hello(id: "b2", name: "Bo", appVersion: "1.5.3", protocolVersion: 11))
+        let player = #"{"id":"a1","name":"Ana"}"#
+        XCTAssertEqual(try JSONDecoder().decode(MatchPlayer.self, from: Data(player.utf8)), MatchPlayer(id: "a1", name: "Ana"))
     }
 }

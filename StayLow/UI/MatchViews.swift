@@ -327,6 +327,10 @@ struct MatchPanel: View {
     let onExit: () -> Void
 
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var profile = PlayerProfile.shared
+    @State private var adding: SafetyPerson?
+    @State private var reporting: SafetyPerson?
+    @State private var blocking: SafetyPerson?
 
     private var game: GamePalette { theme.game }
 
@@ -363,6 +367,25 @@ struct MatchPanel: View {
                 }
                 .shadow(color: theme.panelShadow, radius: 24, y: 10)
         }
+        // Who's a friend already, for the "…" menus.
+        .task(id: match.profileIDs) {
+            if !match.profileIDs.isEmpty { await profile.loadFriends() }
+        }
+        .playerSafetyAlerts(
+            adding: $adding,
+            reporting: $reporting,
+            blocking: $blocking,
+            blockNote: match.isHost ? "They'll be taken off your team." : "You'll leave this team.",
+            report: { person, reason in await profile.report(person.id, for: reason) },
+            block: { person in
+                guard await profile.block(person.id) else { return false }
+                let leaves = !match.isHost && match.members.contains { match.playerIDs[$0.id] == person.id }
+                match.partWays(with: person.id)
+                // Off the team, so there's no match to go back to.
+                if leaves { onExit() }
+                return true
+            }
+        )
     }
 
     // MARK: - Waiting
@@ -642,32 +665,50 @@ struct MatchPanel: View {
                 if index > 0 {
                     Rectangle().fill(theme.divider).frame(height: 1)
                 }
-                HStack(spacing: 10) {
-                    // Best first: a trophy for the top three, then a player icon; before
-                    // the places are known, just the player's ball.
-                    let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
-                    if let place = row.place {
-                        PlaceBadge(place: place)
-                    } else if let colorIndex {
-                        NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
+                HStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        // Best first: a trophy for the top three, then a player icon; before
+                        // the places are known, just the player's ball.
+                        let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
+                        if let place = row.place {
+                            PlaceBadge(place: place)
+                        } else if let colorIndex {
+                            NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
+                        }
+                        Text(row.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.controlLabel)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(row.detail)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.mutedText)
+                            .monospacedDigit()
+                        Text(row.value)
+                            .font(.gameLabel(16))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.controlLabel)
                     }
-                    Text(row.name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(theme.controlLabel)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(row.detail)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.mutedText)
-                        .monospacedDigit()
-                    Text(row.value)
-                        .font(.gameLabel(16))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.controlLabel)
+                    .accessibilityElement(children: .combine)
+                    if row.id != "me", let id = match.profileID(of: row.id) {
+                        PlayerSafetyMenu(
+                            person: SafetyPerson(id: id, name: row.name),
+                            relation: profile.relation(with: id),
+                            isOnline: match.playerIDs[row.id] != nil,
+                            onAdd: { adding = $0 },
+                            onReport: { reporting = $0 },
+                            onBlock: { blocking = $0 }
+                        )
+                        .equatable()
+                        // The row stays as tall as one without it.
+                        .padding(.vertical, -8)
+                    } else if rows.contains(where: { $0.id != "me" && match.profileID(of: $0.id) != nil }) {
+                        // Keeps the scores in one column.
+                        Color.clear.frame(width: 36, height: 1)
+                    }
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, 12)
-                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 12)

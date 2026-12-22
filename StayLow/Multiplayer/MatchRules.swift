@@ -204,6 +204,9 @@ enum MatchOutcome: Equatable {
 struct MatchPlayer: Codable, Equatable, Identifiable {
     let id: String
     let name: String
+    /// Their public player ID, when they have a profile, to add them as a friend. Older
+    /// versions don't send it.
+    var profile: String? = nil
 }
 
 enum MatchRules {
@@ -351,7 +354,7 @@ enum MatchRules {
 /// which passes their news on to the others.
 enum NetMsg: Codable, Equatable {
     /// Guest → host, first thing after connecting.
-    case hello(id: String, name: String, appVersion: String, protocolVersion: Int)
+    case hello(id: String, name: String, appVersion: String, protocolVersion: Int, profile: String? = nil)
     /// Host → guest: can't join (full, started or another version).
     case refused(String)
     /// Host → a nearby player: asks them to join. Their answer is hello (Join) or decline.

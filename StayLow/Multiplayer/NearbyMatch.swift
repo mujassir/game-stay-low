@@ -551,7 +551,7 @@ final class NearbyMatch: ObservableObject {
             isHost = true
             hostID = myID
             readyIDs = []
-            members = [MatchPlayer(id: myID, name: displayName)]
+            members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
             phase = .hostLobby
             startHeartbeat()
         }
@@ -563,7 +563,7 @@ final class NearbyMatch: ObservableObject {
         guard phase == .setup else { return }
         isHost = true
         hostID = myID
-        members = [MatchPlayer(id: myID, name: displayName)]
+        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
         phase = .hostLobby
         startHeartbeat()
     }
@@ -643,7 +643,7 @@ final class NearbyMatch: ObservableObject {
         phase = .joining(name: invite.hostName)
         link.peerID = hostID
         link.lastHeard = ProcessInfo.processInfo.systemUptime
-        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID), on: link)
         send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
         startHeartbeat()
     }
@@ -993,7 +993,7 @@ final class NearbyMatch: ObservableObject {
 
     private func handle(_ message: NetMsg, from link: Link) {
         switch message {
-        case let .hello(id, name, _, version):
+        case let .hello(id, name, _, version, profile):
             guard isHost else { return }
             Self.log.notice("Captain: hello from \(name, privacy: .public) via \(Self.route(link), privacy: .public)")
             if version != NetMsg.protocolVersion {
@@ -1008,7 +1008,7 @@ final class NearbyMatch: ObservableObject {
                 link.peerID = id
                 link.invitedID = nil
                 invites[id] = nil
-                members.append(MatchPlayer(id: id, name: PlayerName.shown(name)))
+                members.append(MatchPlayer(id: id, name: PlayerName.shown(name), profile: profile.flatMap(PlayerProfile.cleanID)))
                 if invited {
                     readyIDs.insert(id)
                 }
@@ -1298,7 +1298,7 @@ final class NearbyMatch: ObservableObject {
         isHost = true
         hostID = myID
         readyIDs = []
-        members = [MatchPlayer(id: myID, name: displayName)]
+        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
         hostCode = code
         phase = .hostLobby
         startHeartbeat()
@@ -1412,8 +1412,23 @@ final class NearbyMatch: ObservableObject {
     /// Online: public player IDs by id in the game, everyone met in this room.
     @Published private(set) var playerIDs: [String: String] = [:]
 
+    /// Ours, for the others to add us as a friend; nil without a profile.
+    private var myProfileID: String? {
+        PlayerProfile.shared.needsProfile ? nil : PlayerProfile.shared.me?.id
+    }
+
+    /// A player's public ID: from the relay online, from their own phone over Wi‑Fi.
+    func profileID(of member: String) -> String? {
+        playerIDs[member] ?? members.first { $0.id == member }?.profile
+    }
+
+    /// Everyone here who can be a friend.
+    var profileIDs: Set<String> {
+        Set(playerIDs.values).union(members.filter { $0.id != myID }.compactMap(\.profile))
+    }
+
     private static func checked(_ players: [MatchPlayer]) -> [MatchPlayer] {
-        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name)) }
+        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name), profile: $0.profile.flatMap(PlayerProfile.cleanID)) }
     }
 
     /// We blocked someone here: the captain takes them off the team; anyone else leaves it.
@@ -1755,7 +1770,7 @@ final class NearbyMatch: ObservableObject {
                 send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
             } else if !isHost, link.outgoing, phase.isJoining {
                 link.peerID = hostID
-                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID), on: link)
                 // A first round trip before the start, for the countdown.
                 send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
             }
