@@ -2,7 +2,7 @@
 
 Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender, and build 6, which fixes the "…" menus (Friends and lobby) missing taps on Report and Block. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
 
-**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 6. Build 6 was uploaded on December 22. Still open: the "you" items below.
+**Status: submitted.** 1.5.3 (6) went to App Review on December 22, 2026 at 3:25 PM and is waiting for review. It releases automatically once approved. The production relay needs no change for build 6.
 
 **Not checked:** friends, profiles and voice on a real iPhone against production.
 
@@ -30,7 +30,7 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 | Camera text | 5.1.1 | OK. Needed only because WebRTC contains camera code; never asked for. Explain it in the notes. |
 | Local network, location | 5.1.1 | OK. Unchanged since 1.4.5. |
 | Purchases | 3.1.1 | OK. None; rings and gems are earned. |
-| Encryption | — | **To check (you).** `ITSAppUsesNonExemptEncryption = NO`, but WebRTC brings its own encryption (BoringSSL) rather than Apple's. Check the export answers, and whether France needs a declaration. |
+| Encryption | — | **Accepted by the owner** at submission: `ITSAppUsesNonExemptEncryption = NO`. WebRTC brings its own standard encryption (BoringSSL); whether France needs a declaration was not checked. |
 | Two devices needed | 2.1 | **Nearly done.** Recorded on a real iPhone (staging server, other players on simulators): invite, voice mute, a match, Report, Block, Blocked Players, Add. Attached to 1.5.3. Missing: Delete Profile. |
 | Production tested | 2.1 | **To do (you).** App Attest, friends and voice from the TestFlight build. |
 | Support, privacy, join pages | 1.5 | HTTP 200, invite links file is right. The live support page covers online play. |
