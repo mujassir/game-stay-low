@@ -1,0 +1,1150 @@
+package com.mujassir.staylow.engine
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * The whole game, without drawing, sound or storage. A port of the iPhone game's `GameScene`:
+ * the order of the steps in [step] decides scoring and collisions, so keep it.
+ *
+ * Not thread safe: call everything from one thread.
+ */
+class GameEngine(private val host: RunHost) {
+    // MARK: Run
+
+    var state = RunState.TITLE
+        private set
+    var mode: RunMode = RunMode.Arcade()
+        private set
+    var field = FieldSize(393.0, 852.0)
+        private set
+    var elapsed = 0.0
+        private set
+    var score = 0
+        private set
+    var barsCleared = 0
+        private set
+    var countdownRemaining = 0.0
+        private set
+    var diedAtBottom = false
+        private set
+    var riseSpeed = Tuning.BASE_RISE
+        private set
+    var stats = RunStats()
+        private set
+    var courseSeed = 0uL
+        private set
+
+    /** Time since the run began, counting pauses: only for things that move on the spot. */
+    var animTime = 0.0
+        private set
+
+    private var gentle = false
+    private var headStartSpeed = 0.0
+    private var pending = PlayDelta()
+
+    val mapLevel: MapLevel? get() = (mode as? RunMode.Level)?.level
+    val practice: PracticeOptions? get() = (mode as? RunMode.Practice)?.options
+    val isPractice: Boolean get() = mode is RunMode.Practice
+
+    /** Speed level. It never shows during play; it drives music, pickups, missions and records. */
+    val level: Int
+        get() = (barsCleared + if (gentle) NewPlayerHelp.GENTLE_LEVEL_BONUS_BARS else 0) / Tuning.BARS_PER_LEVEL + 1
+
+    val isInRun: Boolean
+        get() = state == RunState.PLAY || state == RunState.PAUSED || state == RunState.COUNTDOWN
+
+    val result: RunResult get() = RunResult(elapsed.toInt(), score, ringsCollected, stats)
+
+    // MARK: Ball and bars
+
+    var ballX = 0.0
+        private set
+    var ballY = 0.0
+        private set
+    var prevBallX = 0.0
+        private set
+    var prevBallY = 0.0
+        private set
+    private var ballVX = 0.0
+    private var ballVY = 0.0
+    private var onBar: Bar? = null
+
+    private val barList = ArrayList<Bar>(24)
+    val bars: List<Bar> get() = barList
+    private var nextBarId = 0
+    private var nextBarY = 0.0
+    private var courseBarIndex = 0
+    private var lastGapRoll = 0.5
+
+    /** Where the start bar began, for the opening pop-up. */
+    private var startY = 0.0
+
+    // MARK: Pickups and power-ups
+
+    var ringsCollected = 0
+        private set
+    private var bonusRings = 0
+
+    /** Rings this run adds to the bank: collected plus the doubler's. */
+    val ringsEarned: Int get() = ringsCollected + bonusRings
+    private var ringsBanked = 0
+
+    var gemsFound = 0
+        private set
+    var burstCharge = 0
+        private set
+    private var burstUses = 0
+    val burstCost: Int get() = Tuning.BURST_COSTS[min(burstUses, Tuning.BURST_COSTS.lastIndex)]
+    val burstReady: Boolean get() = burstCharge >= burstCost
+    var magnetRemaining = 0.0
+        private set
+    var slowdownRemaining = 0.0
+        private set
+    private var slowdownWait = 0.0
+    var doubleSpeed = DoubleSpeedMode.OFF
+        private set
+
+    /** Bars skipped in the current drop, and their points until a safe landing banks them. */
+    var skipStreak = 0
+        private set
+    private var pendingSkipScore = 0
+    private var dropStartedLow = false
+
+    // MARK: Map levels
+
+    /** Runs only during play, so a moving or blinking bar carries on where it was after a pause. */
+    private var hurdleTime = 0.0
+    var levelUsedResume = false
+        private set
+    var levelRingsAppeared = 0
+        private set
+    var levelRingsSkipped = 0
+        private set
+    var levelFeats = LevelFeats()
+        private set
+    private var barsPassed = 0
+    private var finishSpawned = false
+    private var sawWaveWait = 0.0
+    private var sawWaveLeft = 0.0
+
+    /** How far the saw has risen, eased in and out. */
+    var sawRaise = 0.0
+        private set
+    var prevSawRaise = 0.0
+        private set
+
+    val levelBarsPassed: Int get() = min(barsPassed, mapLevel?.goalBars ?: 0)
+    val levelRingShare: Double
+        get() = StarRating.share(ringsCollected, levelRingsAppeared, levelRingsSkipped)
+
+    var practiceDeaths = 0
+        private set
+
+    // MARK: Input
+
+    var moveInput = MoveInput.NONE
+        private set
+    private var slideTargetX = 0.0
+    private var slideReverse = 0.0
+
+    private val playHeight get() = field.playHeight
+    private val ballMinX get() = Tuning.BALL_RADIUS + 4
+    private val ballMaxX get() = field.width - Tuning.BALL_RADIUS - 4
+    private val sawTop get() = playHeight - Tuning.SAW_HEIGHT - sawRaise
+
+    /** The bottom half pays more for landings and drops. */
+    private val inLowerHalf get() = ballY > playHeight * 0.5
+
+    /** 2× works in the lower 75% of the playfield. */
+    private val inDoubleSpeedZone get() = ballY > playHeight * 0.25
+    val doubleSpeedActive: Boolean get() = doubleSpeed != DoubleSpeedMode.OFF && inDoubleSpeedZone
+
+    /** The ball is close to the top line. */
+    val inDanger: Boolean
+        get() = state == RunState.PLAY && ballY - Tuning.BALL_RADIUS < playHeight * 0.28
+
+    private fun points(base: Int) = if (doubleSpeedActive) base * 2 else base
+
+    // MARK: - Starting and stopping
+
+    fun start(mode: RunMode, field: FieldSize, seed: ULong = Course.newSeed()) {
+        this.mode = mode
+        this.field = field
+        courseSeed = mapLevel?.seed ?: seed
+        practiceDeaths = 0
+        reset()
+        applyStart()
+        state = RunState.PLAY
+        pending = if (isPractice) PlayDelta() else PlayDelta(rounds = 1)
+        host.haptic(HapticCue.START)
+        mapLevel?.let {
+            popup(
+                if (it.isBoss) "BOSS · LEVEL ${it.number}" else "LEVEL ${it.number}",
+                size = 28,
+                tone = if (it.isBoss) PopupTone.DANGER else PopupTone.INK,
+                x = field.width / 2,
+                y = startY - 90,
+            )
+        }
+    }
+
+    private fun reset() {
+        clearBars()
+        elapsed = 0.0
+        score = 0
+        barsCleared = 0
+        countdownRemaining = 0.0
+        diedAtBottom = false
+        riseSpeed = Tuning.BASE_RISE
+        stats = RunStats()
+        animTime = 0.0
+        gentle = false
+        headStartSpeed = 0.0
+        ringsCollected = 0
+        bonusRings = 0
+        ringsBanked = 0
+        gemsFound = 0
+        burstCharge = 0
+        burstUses = 0
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        slowdownWait = 0.0
+        doubleSpeed = DoubleSpeedMode.OFF
+        discardPendingSkips()
+        dropStartedLow = false
+        hurdleTime = 0.0
+        levelUsedResume = false
+        levelRingsAppeared = 0
+        levelRingsSkipped = 0
+        levelFeats = LevelFeats()
+        barsPassed = 0
+        finishSpawned = false
+        sawWaveWait = Tuning.SAW_WAVE_INTERVAL
+        lowerSaw()
+        courseBarIndex = 0
+        lastGapRoll = 0.5
+        moveInput = MoveInput.NONE
+
+        // A quarter of the way up, so the first bars below the ball are on screen from the start.
+        startY = min(playHeight - 110, playHeight * 0.75)
+        val startBar = addBar(
+            x = field.width / 2 - Tuning.START_BAR_WIDTH / 2,
+            y = startY,
+            w = Tuning.START_BAR_WIDTH,
+            scored = true,
+            courseIndex = -1,
+        )
+        // Only bars below the ball at the start; they fill the playfield as they rise.
+        for (i in 1..Course.START_BARS) makeBar(startY + i * Tuning.BAR_GAP, 100.0, 190.0)
+        nextBarY = startY + (Course.START_BARS + 1) * Tuning.BAR_GAP
+        placeBall(field.width / 2, startY - Tuning.BALL_RADIUS)
+        onBar = startBar
+    }
+
+    private fun applyStart() {
+        when (val mode = mode) {
+            is RunMode.Level -> Unit
+            is RunMode.Practice -> {
+                startAtLevel(max(1, mode.options.startLevel))
+                if (mode.options.burstAlwaysFull) burstCharge = burstCost
+            }
+            is RunMode.Arcade -> {
+                val headStart = mode.headStartLevel
+                gentle = mode.gentle && headStart == null
+                if (headStart != null) {
+                    startAtLevel(headStart)
+                    popup("Head start: Level $headStart", 24, PopupTone.GREEN, field.width / 2, startY - 80)
+                }
+            }
+        }
+    }
+
+    private fun startAtLevel(level: Int) {
+        barsCleared = (level - 1) * Tuning.BARS_PER_LEVEL
+        headStartSpeed = (level - 1) * Tuning.SPEED_PER_LEVEL
+    }
+
+    /** Pauses a run in play. The caller banks rings and saves the unfinished run. */
+    fun pause(): Boolean {
+        if (state != RunState.PLAY) return false
+        moveInput = MoveInput.NONE
+        state = RunState.PAUSED
+        flushPlay()
+        host.haptic(HapticCue.UI)
+        return true
+    }
+
+    /** Leaves Pause through a 3 s countdown. */
+    fun unpause() {
+        if (state != RunState.PAUSED) return
+        host.haptic(HapticCue.UI)
+        beginCountdown()
+    }
+
+    /** Continues after a death. The caller has taken the payment. */
+    fun resumeAfterDeath(): Boolean {
+        if (state != RunState.DEAD) return false
+        if (mapLevel != null) levelUsedResume = true
+        host.haptic(HapticCue.START)
+        placeOnRescueBar()
+        doubleSpeed = DoubleSpeedMode.OFF
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        discardPendingSkips()
+        beginCountdown()
+        return true
+    }
+
+    fun returnToTitle() {
+        if (isInRun) flushPlay()
+        state = RunState.TITLE
+        mode = RunMode.Arcade()
+        moveInput = MoveInput.NONE
+        countdownRemaining = 0.0
+        clearBars()
+        lowerSaw()
+        score = 0
+        elapsed = 0.0
+        barsCleared = 0
+        ringsCollected = 0
+        bonusRings = 0
+        ringsBanked = 0
+    }
+
+    /** Rings earned since the last call. */
+    fun takeUnbankedRings(): Int {
+        if (isPractice) return 0
+        val rings = max(0, ringsEarned - ringsBanked)
+        ringsBanked = ringsEarned
+        return rings
+    }
+
+    private fun beginCountdown() {
+        moveInput = MoveInput.NONE
+        countdownRemaining = Tuning.RESUME_DELAY
+        state = RunState.COUNTDOWN
+    }
+
+    /** Puts the ball on a fresh bar in the safe lower band, in the nearest bar's slot. */
+    private fun placeOnRescueBar() {
+        val targetY = playHeight * 0.72
+        // A finish bar the rescue bar would replace or sit under comes again after it.
+        barList.firstOrNull { it.isFinish }?.let {
+            if (it.y <= targetY + Tuning.BAR_GAP) {
+                barList.remove(it)
+                finishSpawned = false
+            }
+        }
+        var rescueY = targetY
+        val nearest = barList.minByOrNull { abs(it.y - targetY) }
+        if (nearest != null && abs(nearest.y - targetY) <= Tuning.BAR_GAP) {
+            rescueY = nearest.y
+            barList.remove(nearest)
+        }
+        // The ball moves below these bars without dropping past them: no points for them.
+        for (bar in barList) if (bar.y < rescueY) bar.scored = true
+        val rescue = addBar(
+            x = field.width / 2 - Tuning.START_BAR_WIDTH / 2,
+            y = rescueY,
+            w = Tuning.START_BAR_WIDTH,
+            scored = true,
+        )
+        placeBall(field.width / 2, rescueY - Tuning.BALL_RADIUS)
+        onBar = rescue
+        // A finish bar taken away above must come back below the ball. The iPhone game (1.5.3) puts it
+        // one gap under its old place, which can be above the ball, and the level can't be finished.
+        nextBarY = max(nextBarY, barList.maxOf { it.y } + Tuning.BAR_GAP)
+        ensureBars()
+    }
+
+    private fun placeBall(x: Double, y: Double) {
+        ballX = x
+        ballY = y
+        prevBallX = x
+        prevBallY = y
+        ballVX = 0.0
+        ballVY = 0.0
+        slideTargetX = x
+    }
+
+    // MARK: - Input
+
+    /** Two thumbs: which halves of the pad are held. */
+    fun setMove(input: MoveInput) {
+        moveInput = input
+    }
+
+    /** One thumb: a thumb took over steering. The target starts at the ball, so it doesn't jump. */
+    fun beginSlide() {
+        slideTargetX = ballX
+        slideReverse = 0.0
+        moveInput = MoveInput.SLIDE
+    }
+
+    /** One thumb: the steering thumb moved [dx] points sideways. */
+    fun slide(dx: Double) {
+        // Burst stops the ball; the thumb takes over again from where the ball is.
+        if (moveInput != MoveInput.SLIDE) beginSlide()
+        // Turning back: start again from the ball, so it changes direction at once instead of
+        // first chasing the target ahead of it. A few points of turn ignore touch jitter.
+        if ((slideTargetX - ballX) * dx < 0) {
+            slideReverse += abs(dx)
+            if (slideReverse >= Tuning.SLIDE_REVERSE_DISTANCE) {
+                slideTargetX = ballX
+                slideReverse = 0.0
+            }
+        } else {
+            slideReverse = 0.0
+        }
+        slideTargetX = (slideTargetX + dx * Tuning.SLIDE_GAIN).coerceIn(ballMinX, ballMaxX)
+    }
+
+    /** Single tap: off → manual (needs the lower 75%); manual or auto → off. */
+    fun tapDoubleSpeed() {
+        if (state != RunState.PLAY || mapLevel != null) return
+        if (doubleSpeed != DoubleSpeedMode.OFF || !inDoubleSpeedZone) {
+            doubleSpeed = DoubleSpeedMode.OFF
+            host.haptic(HapticCue.UI)
+        } else {
+            doubleSpeed = DoubleSpeedMode.MANUAL
+            host.haptic(HapticCue.START)
+        }
+    }
+
+    /** Double tap or long press: arms auto, or turns it off. */
+    fun armDoubleSpeed() {
+        if (state != RunState.PLAY || mapLevel != null) return
+        if (doubleSpeed == DoubleSpeedMode.AUTO) {
+            doubleSpeed = DoubleSpeedMode.OFF
+            host.haptic(HapticCue.UI)
+        } else {
+            doubleSpeed = DoubleSpeedMode.AUTO
+            host.haptic(HapticCue.START)
+        }
+    }
+
+    fun burst() = fireBurst(note = null)
+
+    // MARK: - Step
+
+    /** Moves the game on by [dt] seconds; the app calls it with a fixed 1/60. */
+    fun step(dt: Double) {
+        prevBallX = ballX
+        prevBallY = ballY
+        prevSawRaise = sawRaise
+        for (bar in barList) bar.remember()
+        if (state != RunState.PAUSED) animTime += dt
+        when (state) {
+            RunState.TITLE, RunState.PAUSED, RunState.CLEARED -> Unit
+            RunState.COUNTDOWN -> {
+                onBar?.let { ballY = it.y - Tuning.BALL_RADIUS }
+                countdownRemaining = max(0.0, countdownRemaining - dt)
+                if (countdownRemaining <= 0) {
+                    state = RunState.PLAY
+                    host.haptic(HapticCue.START)
+                }
+            }
+            RunState.DEAD -> {
+                // The ball falls on, out of the screen.
+                if (ballY < field.height * 2) {
+                    ballVY += Tuning.DEAD_GRAVITY * dt
+                    ballY += ballVY * dt
+                }
+            }
+            RunState.PLAY -> play(dt)
+        }
+    }
+
+    private fun play(dt: Double) {
+        elapsed += dt
+        hurdleTime += dt
+        if (mapLevel?.sawWaves == true) updateSawWaves(dt)
+        stats.noteTime(elapsed, score)
+        pending = pending.copy(seconds = pending.seconds + dt)
+        if (pending.seconds >= 2) flushPlay()
+
+        // Manual 2×: leaving the lower 75% turns it off. Auto stays armed.
+        if (doubleSpeed == DoubleSpeedMode.MANUAL && !inDoubleSpeedZone) doubleSpeed = DoubleSpeedMode.OFF
+        if (mapLevel != null && !levelFeats.wentHigh && !inDoubleSpeedZone) {
+            levelFeats = levelFeats.copy(wentHigh = true)
+        }
+
+        riseSpeed = currentRiseSpeed()
+        for (bar in barList) bar.y -= riseSpeed * dt
+        nextBarY -= riseSpeed * dt
+        if (mapLevel != null) updateHurdles(dt)
+
+        moveSideways(dt)
+        moveVertically(dt)
+        if (state != RunState.PLAY) return
+
+        // Pickup timers tick in real time: 2× doesn't speed them up.
+        magnetRemaining = max(0.0, magnetRemaining - dt)
+        slowdownRemaining = max(0.0, slowdownRemaining - dt)
+        slowdownWait = max(0.0, slowdownWait - dt)
+
+        scoreBarsPassedAbove()
+        // Safe on a bar: lock in any pending skip points.
+        if (onBar != null) bankPendingSkips()
+        collectRings()
+        collectMagnets()
+        if (magnetRemaining > 0) pullRingsAboveBall()
+        collectSlowdowns()
+        collectGems()
+
+        if (ballY + Tuning.BALL_RADIUS >= sawTop) {
+            die(atBottom = true)
+            return
+        }
+        if (ballY - Tuning.BALL_RADIUS <= Tuning.TOP_DEATH_LINE) {
+            die(atBottom = false)
+            return
+        }
+        ensureBars()
+    }
+
+    private fun currentRiseSpeed(): Double {
+        val map = mapLevel
+        var base = if (map != null) {
+            min(map.maxSpeed, map.startSpeed + elapsed * map.speedRamp)
+        } else {
+            min(Tuning.MAX_RISE, Tuning.BASE_RISE + headStartSpeed + elapsed * Tuning.RISE_PER_SECOND)
+        }
+        if (gentle) base *= NewPlayerHelp.GENTLE_RISE_FACTOR
+        val speed = if (slowdownRemaining > 0) {
+            max(min(Tuning.BASE_RISE, base), base - Tuning.SLOWDOWN_REDUCTION)
+        } else {
+            base
+        }
+        // 2× only makes the bars rise faster; the ball moves and falls as usual.
+        return if (doubleSpeedActive) speed * 2 else speed
+    }
+
+    private fun moveSideways(dt: Double) {
+        val riding = onBar
+        val top = if (riding?.hurdle == Hurdle.STICKY) Tuning.MOVE_SPEED * 0.5 else Tuning.MOVE_SPEED
+        val wanted = when (moveInput) {
+            MoveInput.LEFT -> -top
+            MoveInput.RIGHT -> top
+            MoveInput.SLIDE -> if (dt > 0) ((slideTargetX - ballX) / dt).coerceIn(-top, top) else 0.0
+            MoveInput.NONE -> 0.0
+        }
+        if (riding?.hurdle == Hurdle.ICY) {
+            // Ice: slow to start and stop; with no thumb the ball keeps sliding.
+            if (moveInput == MoveInput.NONE) {
+                ballVX *= max(0.0, 1 - Tuning.ICE_FRICTION * dt)
+            } else {
+                val step = Tuning.ICE_ACCELERATION * dt
+                ballVX += (wanted - ballVX).coerceIn(-step, step)
+            }
+        } else {
+            ballVX = wanted
+        }
+        ballX += ballVX * dt
+        if (riding?.hurdle == Hurdle.CONVEYOR) ballX += riding.direction * Tuning.CONVEYOR_SPEED * dt
+        if (ballX < ballMinX) {
+            ballX = ballMinX
+            ballVX = 0.0
+        } else if (ballX > ballMaxX) {
+            ballX = ballMaxX
+            ballVX = 0.0
+        }
+    }
+
+    private fun moveVertically(dt: Double) {
+        val riding = onBar
+        if (riding != null) {
+            ballY = riding.y - Tuning.BALL_RADIUS
+            if (ballX < riding.x - 1 || ballX > riding.x + riding.w + 1) dropOffBar()
+            return
+        }
+        val prevBottom = ballY + Tuning.BALL_RADIUS
+        ballVY = min(Tuning.MAX_FALL, ballVY + Tuning.GRAVITY * dt)
+        ballY += ballVY * dt
+        val bottom = ballY + Tuning.BALL_RADIUS
+        val landed = tryLand(prevBottom)
+        // Skips go into pending first, then the landing banks them.
+        scoreSkippedBars(prevBottom, bottom, landed)
+        if (landed != null) commitLanding(landed)
+    }
+
+    private fun leaveBar() {
+        dropStartedLow = inLowerHalf
+        onBar = null
+    }
+
+    private fun dropOffBar() {
+        leaveBar()
+        ballVY = Tuning.LEAVE_SPEED
+        host.haptic(HapticCue.LEAVE_BAR)
+    }
+
+    private fun tryLand(prevBottom: Double): Bar? {
+        if (ballVY < 0) return null
+        val bottom = ballY + Tuning.BALL_RADIUS
+        val bar = barList.firstOrNull {
+            ballX > it.x - 2 && ballX < it.x + it.w + 2 &&
+                it.solid &&
+                // A bar already behind the saw can't save the ball.
+                it.y < sawTop &&
+                prevBottom <= it.y + 4 && bottom >= it.y && bottom <= it.y + 24
+        } ?: return null
+        ballY = bar.y - Tuning.BALL_RADIUS
+        if (bar.hurdle == Hurdle.BOUNCY) {
+            // Thrown back up instead of riding it.
+            ballVY = Tuning.BOUNCE_SPEED
+            dropStartedLow = inLowerHalf
+        } else {
+            ballVY = 0.0
+            if (bar.hurdle == Hurdle.CRUMBLING && bar.crumbleLeft == null) bar.crumbleLeft = Tuning.CRUMBLE_SECONDS
+            onBar = bar
+        }
+        host.haptic(HapticCue.LAND)
+        host.effect(Effect.Landing(ballX, bar.y))
+        return bar
+    }
+
+    // MARK: - Hurdles
+
+    private fun updateHurdles(dt: Double) {
+        var broken = false
+        for (bar in barList) {
+            when (bar.hurdle) {
+                Hurdle.MOVING -> {
+                    val x = bar.baseX + bar.moveAmp * sin(hurdleTime * 1.6 + bar.phase)
+                    val dx = x - bar.x
+                    bar.x = x
+                    if (bar === onBar) {
+                        ballX += dx
+                        slideTargetX += dx
+                    }
+                }
+                Hurdle.BLINKING -> {
+                    val beat = (hurdleTime + bar.phase / (2 * PI) * Tuning.BLINK_CYCLE) % Tuning.BLINK_CYCLE
+                    val solid = beat < Tuning.BLINK_SOLID
+                    if (!solid && bar.solid && bar === onBar) dropOffBar()
+                    bar.solid = solid
+                    bar.returning = beat > Tuning.BLINK_WARNING
+                }
+                Hurdle.CRUMBLING -> bar.crumbleLeft?.let {
+                    bar.crumbleLeft = it - dt
+                    if (it - dt <= 0) broken = true
+                }
+                else -> Unit
+            }
+        }
+        if (!broken) return
+        for (i in barList.indices.reversed()) {
+            val bar = barList[i]
+            if ((bar.crumbleLeft ?: continue) > 0) continue
+            if (bar === onBar) dropOffBar()
+            barList.removeAt(i)
+            host.effect(Effect.BarBroke(bar))
+        }
+    }
+
+    /** Bosses: the saw rises for a few seconds, then sinks back, over and over. */
+    private fun updateSawWaves(dt: Double) {
+        sawWaveWait -= dt
+        if (sawWaveWait <= 0) {
+            sawWaveWait = Tuning.SAW_WAVE_INTERVAL
+            sawWaveLeft = Tuning.SAW_WAVE_SECONDS
+            popup("Saw rising!", 20, PopupTone.DANGER, field.width / 2, playHeight * 0.7)
+            host.haptic(HapticCue.LEAVE_BAR)
+        }
+        sawWaveLeft = max(0.0, sawWaveLeft - dt)
+        val target = if (sawWaveLeft > 0) Tuning.SAW_WAVE_RISE else 0.0
+        val step = dt * Tuning.SAW_WAVE_RISE * 2
+        sawRaise = if (target > sawRaise) min(target, sawRaise + step) else max(target, sawRaise - step)
+    }
+
+    private fun lowerSaw() {
+        sawWaveLeft = 0.0
+        sawRaise = 0.0
+        prevSawRaise = 0.0
+    }
+
+    // MARK: - Scoring
+
+    private fun commitLanding(bar: Bar) {
+        if (mapLevel != null) {
+            if (skipStreak > 1) {
+                levelFeats = levelFeats.copy(
+                    combos = levelFeats.combos + skipStreak,
+                    lowCombos = if (dropStartedLow) levelFeats.lowCombos + skipStreak else levelFeats.lowCombos,
+                )
+            }
+            val hurdle = bar.hurdle
+            if (hurdle != null && !bar.landingCounted) {
+                bar.landingCounted = true
+                levelFeats = levelFeats.copy(
+                    landings = levelFeats.landings + (hurdle to levelFeats.landedOn(hurdle) + 1),
+                )
+            }
+        }
+        if (bar.isFinish) {
+            completeLevel()
+            return
+        }
+        bankPendingSkips()
+        if (skipStreak > 1) {
+            // Green when the drop paid double.
+            popup(
+                "${skipStreak}x Combo",
+                size = 22 + min(skipStreak, 6),
+                tone = if (dropStartedLow) PopupTone.GREEN else PopupTone.INK,
+                x = ballX,
+                y = bar.y - Tuning.RING_HOVER,
+            )
+        }
+        skipStreak = 0
+        if (!bar.scored) {
+            markCleared(bar)
+            score += points(if (inLowerHalf) Tuning.LAND_POINTS * 2 else Tuning.LAND_POINTS)
+        }
+    }
+
+    private fun bankPendingSkips() {
+        if (pendingSkipScore <= 0) return
+        // Pending already includes any 2× that was on when each skip was earned.
+        stats.noteBankedDrop(pendingSkipScore, skipStreak)
+        score += pendingSkipScore
+        pendingSkipScore = 0
+    }
+
+    private fun discardPendingSkips() {
+        pendingSkipScore = 0
+        skipStreak = 0
+    }
+
+    /** Bars whose top the ball fell through this step without landing. */
+    private fun scoreSkippedBars(prevBottom: Double, bottom: Double, landed: Bar?) {
+        if (ballVY < 0) return
+        for (i in barList.indices) {
+            val bar = barList[i]
+            if (!bar.scored && bar !== landed && prevBottom <= bar.y + 4 && bottom > bar.y) skip(bar)
+        }
+    }
+
+    /** Bars that rose fully above the ball without being used. */
+    private fun scoreBarsPassedAbove() {
+        val ballTop = ballY - Tuning.BALL_RADIUS
+        for (i in barList.indices) {
+            val bar = barList[i]
+            if (!bar.scored && bar.bottom < ballTop) skip(bar)
+        }
+    }
+
+    private fun skip(bar: Bar) {
+        markCleared(bar)
+        if (mapLevel != null && !bar.skipCounted) {
+            // Rings left on a skipped bar count at half toward the stars.
+            bar.skipCounted = true
+            levelRingsSkipped += bar.rings.size
+        }
+        val base = Tuning.SKIP_POINTS[min(skipStreak, Tuning.SKIP_POINTS.lastIndex)]
+        skipStreak += 1
+        pendingSkipScore += points(if (dropStartedLow) base * 2 else base)
+    }
+
+    private fun markCleared(bar: Bar) {
+        val previousLevel = level
+        bar.scored = true
+        barsCleared += 1
+        bar.courseIndex?.let { if (it >= 0) barsPassed = max(barsPassed, it + 1) }
+        if (mapLevel == null && level > previousLevel) {
+            host.haptic(HapticCue.START)
+            // A sure magnet on every second level-up (levels 3, 5, 7…).
+            if ((level - 1) % Tuning.LEVEL_UPS_PER_MAGNET == 0) spawnLevelUpMagnet()
+        }
+    }
+
+    private fun spawnLevelUpMagnet() {
+        val bar = barList.maxByOrNull { it.y } ?: return
+        for (other in barList) other.hasMagnet = false
+        bar.hasMagnet = true
+        bar.magnetLocalX = giftSlot(bar.w, bar.rings, avoid = if (bar.hasGem) bar.gemLocalX else null)
+        dropCoveredRings(bar, bar.magnetLocalX)
+        bar.sweepable = bar.rings.size >= Tuning.SWEEP_MIN_RINGS
+    }
+
+    // MARK: - Pickups
+
+    private fun touches(x: Double, y: Double, distance: Double): Boolean {
+        val dx = ballX - x
+        val dy = ballY - y
+        return dx * dx + dy * dy <= distance * distance
+    }
+
+    private fun collectRings() {
+        for (i in barList.indices) {
+            val bar = barList[i]
+            val y = bar.y - Tuning.RING_HOVER
+            for (r in bar.rings.indices.reversed()) {
+                val x = bar.x + bar.rings[r].localX
+                if (!touches(x, y, RING_REACH)) continue
+                bar.rings.removeAt(r)
+                if (bar.skipCounted) levelRingsSkipped = max(0, levelRingsSkipped - 1)
+                score += points(Tuning.RING_POINTS)
+                countRing()
+                host.haptic(HapticCue.RING)
+                if (bar.sweepable && bar.rings.isEmpty()) {
+                    bar.sweepable = false
+                    score += points(Tuning.SWEEP_POINTS)
+                    if (mapLevel != null) levelFeats = levelFeats.copy(fullBars = levelFeats.fullBars + 1)
+                }
+                host.effect(Effect.RingPop(x, y))
+            }
+        }
+    }
+
+    /** Counts the ring itself; points are only for touching it. */
+    private fun countRing() {
+        ringsCollected += 1
+        if (!isPractice && host.ringDoublerActive) bonusRings += 1
+        // Missions and Burst count the ring itself, not the doubler's extra.
+        pending = pending.copy(rings = pending.rings + 1)
+        if (burstCharge < burstCost) burstCharge += 1
+        host.sound(SoundCue.PICKUP)
+    }
+
+    /** The magnet empties every bar on screen above the ball. These rings pay no points. */
+    private fun pullRingsAboveBall() {
+        val ballTop = ballY - Tuning.BALL_RADIUS
+        for (bar in barList) {
+            if (bar.rings.isEmpty() || bar.y <= 0 || bar.bottom >= ballTop) continue
+            val points = bar.rings.map { bar.x + it.localX to bar.y - Tuning.RING_HOVER }
+            bar.rings.clear()
+            bar.sweepable = false
+            // Counted at half when the bar was skipped; now they count in full.
+            if (bar.skipCounted) levelRingsSkipped = max(0, levelRingsSkipped - points.size)
+            repeat(points.size) { countRing() }
+            host.haptic(HapticCue.RING)
+            host.effect(Effect.RingsPulled(points))
+        }
+    }
+
+    private fun collectMagnets() {
+        for (bar in barList) {
+            val x = bar.x + bar.magnetLocalX
+            val y = bar.y - Tuning.RING_HOVER
+            if (!bar.hasMagnet || !touches(x, y, MAGNET_REACH)) continue
+            bar.hasMagnet = false
+            magnetRemaining = Tuning.PICKUP_DURATION
+            pending = pending.copy(magnets = pending.magnets + 1)
+            picked(PickupKind.MAGNET, x, y)
+        }
+    }
+
+    private fun collectSlowdowns() {
+        for (bar in barList) {
+            if (!bar.hasSlowdown) continue
+            val x = bar.x + bar.slowdownLocalX
+            val y = bar.y - bar.slowdownHover
+            // Simply riding its bar is enough.
+            if (bar !== onBar && !touches(x, y, SLOWDOWN_REACH)) continue
+            bar.hasSlowdown = false
+            slowdownRemaining = Tuning.PICKUP_DURATION
+            picked(PickupKind.SLOWDOWN, x, y)
+        }
+    }
+
+    private fun collectGems() {
+        for (bar in barList) {
+            val x = bar.x + bar.gemLocalX
+            val y = bar.y - Tuning.RING_HOVER
+            if (!bar.hasGem || !touches(x, y, GEM_REACH)) continue
+            bar.hasGem = false
+            pending = pending.copy(gems = pending.gems + 1)
+            val found = if (!isPractice && host.gemDoublerActive) 2 else 1
+            gemsFound += found
+            if (!isPractice) host.onGems(found)
+            picked(PickupKind.GEM, x, y)
+        }
+    }
+
+    private fun picked(kind: PickupKind, x: Double, y: Double) {
+        host.sound(SoundCue.PICKUP)
+        host.haptic(HapticCue.START)
+        host.effect(Effect.PickupPop(kind, x, y))
+    }
+
+    // MARK: - Burst
+
+    private fun fireBurst(note: String?): Boolean {
+        // Map levels have no Burst.
+        if (state != RunState.PLAY || mapLevel != null || !burstReady) return false
+        burstCharge = 0
+        burstUses = min(burstUses + 1, Tuning.BURST_COSTS.lastIndex)
+        if (practice?.burstAlwaysFull == true) burstCharge = burstCost
+        discardPendingSkips()
+        moveInput = MoveInput.NONE
+
+        // Double land points for every bar, including those below the screen. They don't count toward levels.
+        val blown = barList.toList()
+        val points = points(blown.size * Tuning.LAND_POINTS * 2)
+        score += points
+        val x = ballX
+        val y = ballY
+        clearBars()
+        host.haptic(HapticCue.BURST)
+        host.sound(SoundCue.BURST)
+        host.effect(Effect.Burst(x, y, blown, points, note))
+        seatOnBurstBar()
+        return true
+    }
+
+    /** The next bar comes in at the bottom, under the ball, and the ball sits on it. */
+    private fun seatOnBurstBar() {
+        val barY = playHeight - Tuning.BURST_BAR_INSET
+        val w = Tuning.BURST_BAR_WIDTH
+        val x = min(max(ballX - w / 2, Tuning.BAR_MARGIN), field.width - Tuning.BAR_MARGIN - w)
+        val bar = addBar(x = x, y = barY, w = w)
+        placeBall(ballX.coerceIn(x, x + w), barY - Tuning.BALL_RADIUS)
+        onBar = bar
+        nextBarY = barY + Tuning.BAR_GAP
+        commitLanding(bar)
+        ensureBars()
+    }
+
+    // MARK: - Course
+
+    private fun clearBars() {
+        barList.clear()
+        onBar = null
+    }
+
+    /** The course's next bar. Its place is a share of the free width, so every screen gets the same layout, scaled. */
+    private fun makeBar(y: Double, minW: Double, maxW: Double): Bar {
+        val index = courseBarIndex++
+        val rolls = Course.rolls(courseSeed, index)
+        lastGapRoll = rolls.gap
+        val map = mapLevel
+        val hurdle = map?.let { LevelMap.pick(it.hurdles, rolls.hurdle) }
+        if (hurdle == Hurdle.SIDE) {
+            // Stuck to a wall, leaving one open lane.
+            val w = lerp(field.width * 0.52, field.width * 0.66, rolls.width)
+            return addBar(if (rolls.side < 0.5) 0.0 else field.width - w, y, w, rolls = rolls, courseIndex = index, hurdle = hurdle)
+        }
+        val w = lerp(map?.minBarWidth ?: minW, map?.maxBarWidth ?: maxW, rolls.width)
+        val margin = Tuning.BAR_MARGIN
+        val x = lerp(margin, max(margin + 1, field.width - w - margin), rolls.x)
+        return addBar(x, y, w, rolls = rolls, courseIndex = index, hurdle = hurdle)
+    }
+
+    private fun addBar(
+        x: Double,
+        y: Double,
+        w: Double,
+        scored: Boolean = false,
+        rolls: BarRolls = BarRolls.NONE,
+        courseIndex: Int? = null,
+        hurdle: Hurdle? = null,
+        isFinish: Boolean = false,
+    ): Bar {
+        val bar = Bar(nextBarId++, x, y, w, courseIndex, hurdle, isFinish)
+        bar.scored = scored
+        if (!scored && !isFinish) addRings(bar, rolls.rings)
+        if (!scored) addGift(bar, rolls)
+        bar.sweepable = bar.rings.size >= Tuning.SWEEP_MIN_RINGS
+        bar.phase = rolls.side * 2 * PI
+        bar.direction = if (rolls.side < 0.5) -1.0 else 1.0
+        if (hurdle == Hurdle.MOVING) {
+            val margin = Tuning.BAR_MARGIN
+            bar.moveAmp = ((field.width - w - 2 * margin) / 2).coerceIn(0.0, 64.0)
+            bar.baseX = min(max(x, margin + bar.moveAmp), field.width - w - margin - bar.moveAmp)
+            bar.x = bar.baseX + bar.moveAmp * sin(bar.phase)
+        }
+        if (mapLevel != null) levelRingsAppeared += bar.rings.size
+        bar.remember()
+        barList.add(bar)
+        return bar
+    }
+
+    private fun addRings(bar: Bar, roll: Double) {
+        val most = if (bar.w >= 120) Tuning.MAX_RINGS_PER_BAR else 3
+        val count = when {
+            practice?.manyRings == true -> most
+            roll < 0.10 -> 0
+            roll < 0.32 -> 1
+            roll < 0.60 -> 2
+            roll < 0.82 -> 3
+            else -> most
+        }
+        // A tight group in the middle of the bar, whatever its width.
+        val first = bar.w * 0.5 - (count - 1) * Tuning.RING_SPACING * 0.5
+        for (i in 0 until count) {
+            bar.rings.add(Ring(min(bar.w - 8, max(8.0, first + i * Tuning.RING_SPACING)), i))
+        }
+    }
+
+    /** At most one of magnet, slowdown and gem, checked in that order. */
+    private fun addGift(bar: Bar, rolls: BarRolls) {
+        when {
+            magnetComes(rolls.magnet) -> {
+                bar.hasMagnet = true
+                bar.magnetLocalX = giftSlot(bar.w, bar.rings)
+                dropCoveredRings(bar, bar.magnetLocalX)
+            }
+            slowdownComes(rolls.slowdown) -> {
+                slowdownWait = Tuning.SLOWDOWN_INTERVAL
+                bar.hasSlowdown = true
+                bar.slowdownLocalX = giftSlot(bar.w, bar.rings)
+            }
+            gemComes(rolls.gem) -> {
+                bar.hasGem = true
+                bar.gemLocalX = giftSlot(bar.w, bar.rings)
+                dropCoveredRings(bar, bar.gemLocalX)
+            }
+        }
+    }
+
+    private fun magnetComes(roll: Double): Boolean {
+        val often = practice?.magnetOften == true
+        val allowed = often || mapLevel?.magnets ?: (level >= Tuning.MAGNET_MIN_LEVEL)
+        return allowed && magnetRemaining <= 0 && barList.none { it.hasMagnet } &&
+            roll < if (often) PracticeOptions.OFTEN_CHANCE else Tuning.MAGNET_CHANCE
+    }
+
+    private fun slowdownComes(roll: Double): Boolean {
+        val often = practice?.slowdownOften == true
+        val allowed = often || mapLevel?.slowdowns ?: (level >= Tuning.SLOWDOWN_MIN_LEVEL)
+        return allowed && slowdownRemaining <= 0 && barList.none { it.hasSlowdown } &&
+            (often || slowdownWait <= 0) &&
+            roll < if (often) PracticeOptions.OFTEN_CHANCE else Tuning.SLOWDOWN_CHANCE
+    }
+
+    private fun gemComes(roll: Double): Boolean =
+        mapLevel?.gems != false && barList.none { it.hasGem } &&
+            roll < if (practice?.gemsOften == true) PracticeOptions.OFTEN_CHANCE else Tuning.GEM_CHANCE
+
+    private fun dropCoveredRings(bar: Bar, x: Double) {
+        bar.rings.removeAll { abs(it.localX - x) < Tuning.COVER_DISTANCE }
+    }
+
+    private fun ensureBars() {
+        val map = mapLevel
+        while (nextBarY < field.height + 200) {
+            if (map != null) {
+                if (finishSpawned) break
+                if (courseBarIndex >= map.goalBars) {
+                    // The whole width, so the ball can't miss it.
+                    finishSpawned = true
+                    addBar(x = 0.0, y = nextBarY, w = field.width, isFinish = true)
+                    nextBarY += Tuning.BAR_GAP
+                    break
+                }
+                makeBar(nextBarY, map.minBarWidth, map.maxBarWidth)
+            } else {
+                val difficulty = min(1.0, elapsed / 60)
+                makeBar(nextBarY, 110 - difficulty * 25, 200 - difficulty * 40)
+            }
+            nextBarY += Tuning.BAR_GAP + lerp(-6.0, 10.0, lastGapRoll)
+        }
+        for (i in barList.indices.reversed()) {
+            if (barList[i].y >= -80) continue
+            if (barList[i] === onBar) leaveBar()
+            barList.removeAt(i)
+        }
+        val lowest = barList.maxOfOrNull { it.y } ?: return
+        nextBarY = max(nextBarY, lowest + Tuning.BAR_GAP)
+    }
+
+    // MARK: - Ends
+
+    private fun completeLevel() {
+        state = RunState.CLEARED
+        moveInput = MoveInput.NONE
+        bankPendingSkips()
+        flushPlay()
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        lowerSaw()
+        host.haptic(HapticCue.CELEBRATE)
+        host.effect(Effect.Cleared(ballX, ballY))
+        host.onLevelCleared()
+    }
+
+    private fun die(atBottom: Boolean) {
+        // A full Auto Burst fires instead of either death. Practice has its own, free.
+        if (burstReady && mapLevel == null) {
+            val note = if (isPractice) "Practice".takeIf { practice?.autoBurst == true } else host.useAutoBurst()
+            if (note != null) {
+                fireBurst(note)
+                return
+            }
+        }
+        diedAtBottom = atBottom
+        state = RunState.DEAD
+        onBar = null
+        moveInput = MoveInput.NONE
+        // Skips that never landed safely don't count.
+        discardPendingSkips()
+        stats.noteDeath(score)
+        flushPlay()
+        if (isPractice) practiceDeaths += 1
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        doubleSpeed = DoubleSpeedMode.OFF
+        host.haptic(HapticCue.DEATH)
+        host.sound(if (atBottom) SoundCue.DEATH_BOTTOM else SoundCue.DEATH_TOP)
+        host.effect(Effect.Death(ballX, ballY))
+        host.onDeath()
+    }
+
+    private fun flushPlay() {
+        val delta = pending
+        pending = PlayDelta()
+        // Practice counts toward nothing.
+        if (isPractice || (delta.seconds <= 0 && delta.rounds <= 0)) return
+        val arcade = mapLevel == null
+        // Best score and level stay Arcade's.
+        host.onPlay(delta.copy(score = if (arcade) score else 0, level = if (arcade) level else 0, gameRings = ringsCollected))
+    }
+
+    private fun popup(text: String, size: Int, tone: PopupTone, x: Double, y: Double) =
+        host.effect(Effect.Popup(text, size, tone, x, y))
+
+    companion object {
+        private const val RING_REACH = Tuning.BALL_RADIUS + Tuning.RING_SIZE * 0.5 + 4
+        private const val MAGNET_REACH = Tuning.BALL_RADIUS + Tuning.MAGNET_SIZE * 0.5 + 4
+        private const val GEM_REACH = Tuning.BALL_RADIUS + Tuning.GEM_SIZE * 0.5 + 4
+        private const val SLOWDOWN_REACH = Tuning.BALL_RADIUS + Tuning.SLOWDOWN_SIZE + 14
+
+        internal fun lerp(a: Double, b: Double, roll: Double) = a + roll * (b - a)
+
+        /** The spot on a bar that stays clearest of its rings and of [avoid]. */
+        internal fun giftSlot(w: Double, rings: List<Ring>, avoid: Double? = null): Double {
+            if (rings.isEmpty() && avoid == null) return w * 0.5
+            val margin = max(12.0, w * 0.14)
+            val minX = margin
+            val maxX = max(minX + 1, w - margin)
+            val sorted = rings.map { it.localX }.sorted()
+
+            fun room(x: Double): Double {
+                val nearest = sorted.minOfOrNull { abs(it - x) } ?: Double.MAX_VALUE
+                return if (avoid == null) nearest else min(nearest, abs(avoid - x))
+            }
+
+            // Both ends, the middle, between rings, and just outside the outer rings.
+            val candidates = buildList {
+                add(minX)
+                add(maxX)
+                add(w * 0.5)
+                sorted.zipWithNext { a, b -> add((a + b) * 0.5) }
+                if (sorted.isNotEmpty()) {
+                    add(sorted.first() - Tuning.GIFT_CLEARANCE)
+                    add(sorted.last() + Tuning.GIFT_CLEARANCE)
+                }
+            }.map { min(maxX, max(minX, it)) }
+            val best = candidates.maxBy(::room)
+            if (room(best) >= Tuning.GIFT_CLEARANCE) return best
+            // Still too close: the freer end.
+            return if (room(minX) >= room(maxX)) minX else maxX
+        }
+    }
+}
