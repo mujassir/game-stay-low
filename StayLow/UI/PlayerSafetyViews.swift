@@ -194,3 +194,30 @@ struct MakeProfileView: View {
         .foregroundStyle(theme.softText)
     }
 }
+
+/// "…" with Report and Block, for the lobby. Equal while the player is the same, so scores
+/// and other lobby updates don't rebuild it while it's open: a rebuilt menu misses taps.
+struct PlayerSafetyMenu: View, Equatable {
+    let person: SafetyPerson
+    let onReport: (SafetyPerson) -> Void
+    let onBlock: (SafetyPerson) -> Void
+    @Environment(\.appTheme) private var theme
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.person.id == b.person.id && a.person.name == b.person.name
+    }
+
+    var body: some View {
+        Menu {
+            Button("Report", systemImage: "exclamationmark.bubble") { onReport(person) }
+            Button("Block", systemImage: "hand.raised", role: .destructive) { onBlock(person) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(theme.controlLabel)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More for \(person.name)")
+    }
+}

@@ -994,17 +994,12 @@ struct NearbyView: View {
     @ViewBuilder
     private func safetyMenu(_ member: MatchPlayer) -> some View {
         if member.id != match.myID, let id = match.playerIDs[member.id] {
-            Menu {
-                Button("Report", systemImage: "exclamationmark.bubble") { reporting = SafetyPerson(id: id, name: member.name) }
-                Button("Block", systemImage: "hand.raised", role: .destructive) { blocking = SafetyPerson(id: id, name: member.name) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(theme.controlLabel)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("More for \(member.name)")
+            PlayerSafetyMenu(
+                person: SafetyPerson(id: id, name: member.name),
+                onReport: { reporting = $0 },
+                onBlock: { blocking = $0 }
+            )
+            .equatable()
         }
     }
 

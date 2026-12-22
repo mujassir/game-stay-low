@@ -1877,7 +1877,8 @@ final class NearbyMatch: ObservableObject {
                 linkLost(link)
             }
         }
-        reconnecting = late
+        // Four times a second: writing the same value would redraw the lobby each time.
+        if reconnecting != late { reconnecting = late }
     }
 
     private func closeLinks() {
