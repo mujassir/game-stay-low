@@ -4,7 +4,7 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 
 **Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 6. Build 6 was uploaded on December 22. Still open: the "you" items below.
 
-**Not checked:** App Store Connect (it asked for sign-in), and friends, profiles and voice on a real iPhone against production.
+**Not checked:** friends, profiles and voice on a real iPhone against production.
 
 ## Checklist
 
@@ -12,7 +12,7 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 |---|---|---|
 | Privacy policy | 5.1.1(i) | **Done.** Live since December 22, 2026. |
 | Privacy policy link in the app | 5.1.1(i) | **Fixed.** Settings, and on the Make a Profile page. |
-| App Privacy answers | 5.1.1, 5.1.2 | **Blocker, to do (you).** Last known answer: Data Not Collected. Suggested answers below. |
+| App Privacy answers | 5.1.1, 5.1.2 | **Done.** Published December 22: Contacts, Other User Content and User ID; App Functionality, linked, no tracking. |
 | Privacy manifest | 5.1.1 | **Fixed.** User ID, Contacts and Other User Content, linked, not tracking (Other Data went with gender in build 5); system boot time 35F9.1. |
 | Blocking | 1.2 | **Fixed.** Blocked players can't join a room the other is in. Blocking in a room removes them (captain) or leaves the team (guest). |
 | Reporting | 1.2 | **Fixed.** Report and Block in "…" next to each online player, in the lobby and the match lobby. |
@@ -23,7 +23,7 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 | Profile made without asking | 5.1.1(ii), 5.1.2 | **Fixed.** Nothing is sent until the player taps Make It; Find me by name starts off. |
 | Gender | 5.1.1(iii) | **Fixed.** Removed in build 5: not asked for, sent or shown. The relay still accepts the field from build 4, but production held no profiles on December 22. |
 | Minimum age | 1.2, 5.1.1 | **Decided.** 13 for online play, on the terms, privacy and support pages. The app never asks for an age or mentions one. |
-| Age rating | 2.3.6 | **To do (you).** Now 4+. Answer the questions about user content and chat again for voice chat and finding players. The rating may go up. |
+| Age rating | 2.3.6 | **Done.** 13+ in most regions (12+ in Vietnam and Korea, 14+ in Brazil). |
 | Account deletion | 5.1.1(v) | OK. Settings > Delete Profile, removes it from the server. |
 | Sign in with Apple | 4.8 | Not applicable. No third-party sign-in. |
 | Microphone text | 5.1.1 | OK. Specific, asked when a teammate joins; the game works without it. |
@@ -31,11 +31,11 @@ Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated 
 | Local network, location | 5.1.1 | OK. Unchanged since 1.4.5. |
 | Purchases | 3.1.1 | OK. None; rings and gems are earned. |
 | Encryption | — | **To check (you).** `ITSAppUsesNonExemptEncryption = NO`, but WebRTC brings its own encryption (BoringSSL) rather than Apple's. Check the export answers, and whether France needs a declaration. |
-| Two devices needed | 2.1 | **Nearly done.** Recorded on a real iPhone (staging server, other players on simulators): invite, voice mute, a match, Report, Block, Blocked Players, Add. Missing: Delete Profile. |
+| Two devices needed | 2.1 | **Nearly done.** Recorded on a real iPhone (staging server, other players on simulators): invite, voice mute, a match, Report, Block, Blocked Players, Add. Attached to 1.5.3. Missing: Delete Profile. |
 | Production tested | 2.1 | **To do (you).** App Attest, friends and voice from the TestFlight build. |
 | Support, privacy, join pages | 1.5 | HTTP 200, invite links file is right. The live support page covers online play. |
 | 1.5.2 | — | **Done.** Live on the App Store since December 22, so 1.5.3 can be submitted. |
-| Screenshots | 2.3.3 | **To check.** The ones in the repo are from 1.5.2; the Arcade screen has changed. |
+| Screenshots | 2.3.3 | OK. 10 iPhone screenshots, from older versions; none seen of online play. iPad set not opened. |
 
 ## Suggested App Privacy answers
 
