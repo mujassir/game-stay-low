@@ -1608,6 +1608,11 @@ final class GameScene: SKScene {
         onBar = rescue
         onVirtualFloor = false
         slideTargetX = ballX
+        // A finish bar taken out above can leave the next place higher than the ball, and no bar
+        // comes after the finish: it must go below the lowest bar (#79).
+        if let lowest = bars.map(\.y).max() {
+            nextBarY = max(nextBarY, lowest + Constants.barGap)
+        }
         ensureBars()
         syncBallNode()
         worldNode.position = .zero
@@ -3324,5 +3329,21 @@ extension GameScene {
     var debugRunRings: Int { ringsEarned }
     var debugPlaygroundGems: Int { playgroundGems }
     var debugState: GameState { gameState }
+    /// The next resume costs nothing, so a test never spends the bank.
+    func debugOfferFreeResume() { freeResumeOffered = true }
+    /// Scrolls the course up, as play does, until the finish bar is at `share` of the play height.
+    func debugScrollFinish(to share: CGFloat) {
+        func scroll(_ dy: CGFloat) {
+            for i in bars.indices { bars[i].y -= dy }
+            nextBarY -= dy
+            ensureBars()
+        }
+        while !finishSpawned { scroll(Constants.barGap) }
+        if let finish = debugFinishY { scroll(finish - playHeight * share) }
+    }
+    /// Places count down from the top of the screen, so a larger y is lower.
+    var debugFinishY: CGFloat? { bars.first(where: \.isFinish)?.y }
+    var debugBallY: CGFloat { ballY }
+    var debugBarYs: [CGFloat] { bars.map(\.y).sorted() }
 }
 #endif
