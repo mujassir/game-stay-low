@@ -43,10 +43,33 @@ npm run deploy:production
 | `GET /v1/challenge` | | `{challenge}`, good for 5 minutes, signed and not stored |
 | `POST /v1/player` | `{keyId, attestation, challenge}` (base64) | `{playerId, token, expiresAt}`: registers a new App Attest key |
 | `POST /v1/token` | `{keyId, assertion, challenge}` (base64) | A new token for a registered key; the assertion counter must go up |
+| `POST /v1/player/android` | `{publicKey, integrityToken, challenge, signature}` (base64) | Registers an Android phone's key, vouched for by Play Integrity. 503 until it's set up (below) |
+| `POST /v1/token/android` | `{keyId, challenge, signature}` (base64) | A new token for a registered Android key; each challenge works once |
 | `POST /v1/player/dev` | `{deviceId}` | A token without App Attest. Only where `ALLOW_DEV_PLAYERS` is `"true"` (local and staging) |
 | `GET /v1/rooms/<CODE>?role=host\|guest&member=<id>` | WebSocket upgrade, `Authorization: Bearer <token>` (or `?token=`) | The room socket |
 
 Codes match `^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$`, as `OnlineMatchmaker.makeCode()` makes them. Tokens last 30 days. The app attests over SHA-256 of the challenge's UTF-8 bytes. The server checks the attestation as Apple's "Validating apps that connect to your server" describes: chain to Apple's App Attestation root, nonce, key ID, app ID `KMW97A6XG2.com.mujassir.staylow`, counter 0, environment and credential ID.
+
+### Android sign-in (Play Integrity)
+
+Android's stand-in for App Attest: a key that can't leave the phone, and Google's word that the app
+came from Google Play and the phone is genuine. It is off, and answers 503, until all three are set:
+
+| Setting | Where |
+|---|---|
+| `ANDROID_PACKAGE` | `wrangler.jsonc`, already `com.mujassir.staylow` |
+| `ANDROID_CERTIFICATES` | `wrangler.jsonc`: SHA-256 of Play's app signing certificate (Play Console, App integrity) as base64url without `=`. Several with commas |
+| `PLAY_SERVICE_ACCOUNT` | Secret: the JSON key of a service account in the Google Cloud project linked to the app, with the Play Integrity API turned on |
+
+```bash
+npx wrangler secret put PLAY_SERVICE_ACCOUNT --env production
+```
+
+Play Console shows the certificate as hex with colons. This turns it into what goes in `ANDROID_CERTIFICATES`:
+
+```bash
+echo "AA:BB:…" | tr -d ':' | xxd -r -p | base64 | tr '+/' '-_' | tr -d '='
+```
 
 ## Room wire protocol
 
@@ -76,7 +99,7 @@ See issue #62. A live match never hibernates (ball updates every 67 ms), so time
 ## Voice chat (#63)
 
 Voice goes through a Cloudflare Realtime SFU app. The relay keeps the app secret and makes
-every SFU call; clients (iOS now, Android later: plain HTTPS and WebRTC) do WebRTC with
+every SFU call; clients (iOS and Android, over plain HTTPS and WebRTC) do WebRTC with
 `rtc.live.cloudflare.com` and use `stun:stun.cloudflare.com:3478`. One PeerConnection per
 player: it publishes a `mic` track and receives the others'.
 

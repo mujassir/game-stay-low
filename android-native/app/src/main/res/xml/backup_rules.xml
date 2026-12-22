@@ -1,0 +1,4 @@
+<!-- Android 11 and older. device.json holds this install's id, so it must never be restored. -->
+<full-backup-content>
+    <include domain="file" path="save/progress.json" />
+</full-backup-content>

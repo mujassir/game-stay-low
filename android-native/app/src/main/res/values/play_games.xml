@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    IDs from Play Console > Play Games Services > Setup. They are not secret.
+    While play_games_app_id is empty, the game runs without Play Games: scores and progress stay on the phone,
+    and the Play Games buttons are hidden. A board or achievement left empty is skipped.
+-->
+<resources>
+    <string name="play_games_app_id" translatable="false" />
+
+    <!-- Survival is a number board in seconds, not a time board (those take milliseconds). -->
+    <string name="board_survival" translatable="false" />
+    <string name="board_high_score" translatable="false" />
+    <string name="board_rings_run" translatable="false" />
+    <string name="board_games_played" translatable="false" />
+    <string name="board_sprint_60" translatable="false" />
+    <string name="board_chain_leap" translatable="false" />
+    <string name="board_one_life" translatable="false" />
+    <string name="board_biggest_drop" translatable="false" />
+
+    <!-- The three games_* achievements must be incremental, with 10, 100 and 1000 steps. -->
+    <string name="achievement_survive_30" translatable="false" />
+    <string name="achievement_survive_60" translatable="false" />
+    <string name="achievement_survive_120" translatable="false" />
+    <string name="achievement_games_10" translatable="false" />
+    <string name="achievement_games_100" translatable="false" />
+    <string name="achievement_games_1000" translatable="false" />
+    <string name="achievement_score_100k" translatable="false" />
+    <string name="achievement_score_1m" translatable="false" />
+    <string name="achievement_rings_500" translatable="false" />
+    <string name="achievement_rings_1000" translatable="false" />
+    <string name="achievement_sprint_25k" translatable="false" />
+    <string name="achievement_chain_5" translatable="false" />
+    <string name="achievement_chain_10" translatable="false" />
+    <string name="achievement_onelife_250k" translatable="false" />
+    <string name="achievement_drop_3000" translatable="false" />
+    <string name="achievement_drop_10000" translatable="false" />
+</resources>

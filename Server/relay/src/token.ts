@@ -6,7 +6,8 @@ import { bytesEqual, fromBase64, randomBytes, toBase64Url, utf8 } from "./bytes"
 export const CHALLENGE_TTL_SECONDS = 300;
 export const TOKEN_TTL_SECONDS = 30 * 24 * 3600;
 
-export type TokenKind = "attest" | "dev";
+/** "attest": App Attest (iOS). "play": Play Integrity (Android). */
+export type TokenKind = "attest" | "play" | "dev";
 
 export interface PlayerToken {
   /** Player id: random, made when the key was registered. Not tied to Game Center. */

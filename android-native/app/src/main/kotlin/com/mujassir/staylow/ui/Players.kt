@@ -1,0 +1,226 @@
+package com.mujassir.staylow.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.mujassir.staylow.R
+import com.mujassir.staylow.game.Sprites
+
+/** A picture players choose for their profile. The ids are shared with the relay and iPhones. */
+class Avatar(val id: String, @DrawableRes val icon: Int, val color: Color) {
+    companion object {
+        val all = listOf(
+            Avatar("cat", R.drawable.ic_avatar_cat, Color(.93f, .45f, .13f)),
+            Avatar("dog", R.drawable.ic_avatar_dog, Color(.55f, .36f, .20f)),
+            Avatar("hare", R.drawable.ic_cruelty_free, Color(.85f, .27f, .55f)),
+            Avatar("tortoise", R.drawable.ic_avatar_tortoise, Color(.16f, .56f, .29f)),
+            Avatar("bird", R.drawable.ic_raven, Color(.10f, .51f, .86f)),
+            Avatar("fish", R.drawable.ic_avatar_fish, Color(.04f, .55f, .60f)),
+            Avatar("lizard", R.drawable.ic_avatar_lizard, Color(.37f, .55f, .06f)),
+            Avatar("ladybug", R.drawable.ic_bug_report, Color(.84f, .16f, .20f)),
+            Avatar("bear", R.drawable.ic_avatar_bear, Color(.68f, .42f, .10f)),
+            Avatar("paw", R.drawable.ic_pets, Color(.40f, .33f, .78f)),
+            Avatar("bolt", R.drawable.ic_bolt, Color(.80f, .53f, 0f)),
+            Avatar("flame", R.drawable.ic_local_fire_department, Color(.90f, .30f, .08f)),
+            Avatar("star", R.drawable.ic_star, Color(.55f, .20f, .85f)),
+            Avatar("crown", R.drawable.ic_crown, Color(.72f, .47f, 0f)),
+            Avatar("moon", R.drawable.ic_bedtime, Color(.20f, .22f, .55f)),
+            Avatar("leaf", R.drawable.ic_eco, Color(.13f, .60f, .43f)),
+        )
+    }
+}
+
+/** The chosen picture, or the name's first letter. */
+@Composable
+fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Modifier) {
+    val found = Avatar.all.firstOrNull { it.id == avatar }
+    Box(
+        modifier.size(size.dp).background(found?.color ?: Ink.gem, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
+    ) {
+        if (found != null) {
+            Glyph(found.icon, (size * 0.58f).toInt(), Color.White)
+        } else {
+            val letter = name.trim().let { if (it.isEmpty()) "?" else it.substring(0, it.offsetByCodePoints(0, 1)) }
+            Label(letter, Type.label((size * 0.44f).toInt()), color = Color.White, caps = true)
+        }
+    }
+}
+
+private val ownBall = Color(1f, .55f, .12f)
+
+/** A player's ball in the match's colours. [place] counts from 0, the captain; the player's own ball is orange. */
+@Composable
+fun PlayerBall(place: Int, isMe: Boolean = false, size: Int = 12, number: Int? = null) {
+    val color = if (isMe) ownBall else Color(Sprites.playerColors[place.mod(Sprites.playerColors.size)])
+    Box(
+        Modifier.size(size.dp).clearAndSetSemantics {}.drawBehind {
+            drawCircle(color)
+            if (number != null || size > 20) {
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent), Offset(this.size.width * .32f, this.size.height * .28f), this.size.width * .55f))
+                drawCircle(Color.Black.copy(alpha = 0.18f), (this.size.width - 1.dp.toPx()) / 2, style = Stroke(1.dp.toPx()))
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) { if (number != null) Label("$number", Type.label(size / 2), color = Color.White) }
+}
+
+@Composable
+fun Spinner(modifier: Modifier = Modifier, size: Int = 20) {
+    val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spinner")
+    Box(
+        modifier.size(size.dp).drawBehind {
+            val line = 2.5.dp.toPx()
+            drawArc(
+                Ink.mutedText, turn, 260f, false, Offset(line / 2, line / 2), androidx.compose.ui.geometry.Size(this.size.width - line, this.size.height - line),
+                style = Stroke(line, cap = StrokeCap.Round),
+            )
+        },
+    )
+}
+
+/** A smaller key with an icon. */
+@Composable
+fun SmallKey(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, primary: Boolean = false, enabled: Boolean = true) =
+    RaisedKey(
+        onClick, modifier.heightIn(min = 48.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
+        radius = 12, depth = 4, enabled = enabled, outline = if (primary) null else Ink.keyEdge, outlineWidth = 1.5f,
+    ) {
+        val color = if (primary) Ink.onAccent else Ink.text
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Glyph(icon, 20, color)
+            Label(text, Type.label(14), Modifier.weight(1f, fill = false), color, shrinkTo = 0.7f, caps = true)
+        }
+    }
+
+/** A button inside a row. */
+@Composable
+fun Pill(text: String, onClick: () -> Unit, primary: Boolean = true, enabled: Boolean = true, label: String? = null) {
+    val source = remember { MutableInteractionSource() }
+    // Taller than it looks, so a thumb finds it.
+    Box(
+        Modifier.heightIn(min = 44.dp).alpha(if (enabled) 1f else 0.5f).press(source, enabled, action = onClick)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Label(
+            text, Type.label(13),
+            Modifier.background(if (primary) Ink.accent else Ink.divider, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            if (primary) Ink.onAccent else Ink.text, lines = 1, caps = true,
+        )
+    }
+}
+
+/** An icon that acts, with no key around it. */
+@Composable
+fun IconTap(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ink.text, enabled: Boolean = true) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier.size(40.dp, 44.dp).alpha(if (enabled) 1f else 0.4f).press(source, enabled, action = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Glyph(icon, 22, tint) }
+}
+
+/** How things stand, at the end of a row. */
+@Composable
+fun Tag(text: String, color: Color = Ink.mutedText, modifier: Modifier = Modifier) = Label(text, Type.label(12), modifier, color, TextAlign.End, lines = 1, caps = true)
+
+@Composable
+fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(Ink.divider))
+
+/** One line of typing. */
+@Composable
+fun GameField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    hint: String = "",
+    capitals: KeyboardCapitalization = KeyboardCapitalization.Words,
+    action: ImeAction = ImeAction.Done,
+    onAction: () -> Unit = {},
+) {
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        value, onChange,
+        modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
+        textStyle = Type.text(17, FontWeight.SemiBold).copy(color = Ink.text),
+        singleLine = true,
+        cursorBrush = SolidColor(Ink.accentInk),
+        keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, imeAction = action),
+        keyboardActions = KeyboardActions(onAny = {
+            focus.clearFocus()
+            onAction()
+        }),
+        decorationBox = { field ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Label(hint, Type.text(17, FontWeight.SemiBold), Modifier.clearAndSetSemantics {}, Ink.mutedText, TextAlign.Start, lines = 1)
+                field()
+            }
+        },
+    )
+}
+
+/** The field on its own white card, inside a sheet. */
+@Composable
+fun BoxedField(value: String, onChange: (String) -> Unit, label: String, hint: String = "", capitals: KeyboardCapitalization = KeyboardCapitalization.Words, onAction: () -> Unit = {}) =
+    Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Ink.key).padding(horizontal = 14.dp)) {
+        GameField(value, onChange, label, hint = hint, capitals = capitals, onAction = onAction)
+    }
+
+/** "Ana", "Ana and Bo", "Ana, Bo, and Cy". */
+fun listed(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    2 -> "${names[0]} and ${names[1]}"
+    else -> names.dropLast(1).joinToString(", ") + ", and " + names.last()
+}
+
+/** "2nd". */
+fun ordinal(place: Int): String = "$place" + when {
+    place % 100 in 11..13 -> "th"
+    place % 10 == 1 -> "st"
+    place % 10 == 2 -> "nd"
+    place % 10 == 3 -> "rd"
+    else -> "th"
+}
