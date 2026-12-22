@@ -13,7 +13,9 @@ val signing = Properties().apply {
 
 android {
     namespace = "com.mujassir.staylow"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.mujassir.staylow"
@@ -59,6 +61,7 @@ android {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.maxHeapSize = "2g"
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
         }
     }
 

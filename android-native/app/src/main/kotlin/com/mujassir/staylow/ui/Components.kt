@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -112,7 +114,8 @@ fun Label(
     caps: Boolean = false,
 ) = BasicText(
     text = if (caps) text.uppercase() else text,
-    modifier = modifier,
+    // Read aloud as written: some screen readers spell out capitals.
+    modifier = if (caps) modifier.clearAndSetSemantics { this.text = AnnotatedString(text) } else modifier,
     style = style.copy(color = color, textAlign = align),
     maxLines = if (shrinkTo != null) 1 else lines,
     softWrap = shrinkTo == null && lines > 1,

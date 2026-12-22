@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -113,13 +115,20 @@ private fun PauseKey(onClick: () -> Unit) = Box(Modifier.size(48.dp), contentAli
     }
 }
 
+/** Bars pass behind the HUD: a light halo keeps dark text readable on them. */
+private fun halo(style: TextStyle) = style.copy(shadow = Shadow(Ink.field, Offset.Zero, 10f))
+
 @Composable
-private fun Counts(game: GameModel, modifier: Modifier = Modifier) = Row(
-    modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-) {
+private fun Counts(game: GameModel, modifier: Modifier = Modifier) {
     val gems = if (game.hud.isPractice) game.hud.practiceGems else game.progress.gems
-    Count(Token.GEM, gems, Ink.gem, "Gems")
-    Count(Token.RING, game.hud.rings, Ink.gold, "Rings")
+    val both: @Composable () -> Unit = {
+        Count(Token.GEM, gems, Ink.gem, "Gems")
+        Count(Token.RING, game.hud.rings, Ink.gold, "Rings")
+    }
+    // On map levels the progress bar is right beside them, so they stack.
+    if (game.hud.mapLevel != null) Column(modifier) { both() } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { both() }
+    }
 }
 
 @Composable
@@ -129,15 +138,15 @@ private fun Count(token: Token, amount: Int, color: Color, name: String) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Picture(token, 14)
-    Label(number(amount), Type.label(15), color = color)
+    Label(number(amount), halo(Type.label(15)), color = color)
 }
 
 @Composable
 private fun Score(game: GameModel, modifier: Modifier) =
-    if (game.hud.isPractice) Label("Practice", Type.label(14), modifier, caps = true) else {
+    if (game.hud.isPractice) Label("Practice", halo(Type.label(14)), modifier, caps = true) else {
         val score = number(game.hud.score)
         Label(
-            score, Type.display(20), modifier.widthIn(max = 130.dp).clearAndSetSemantics { contentDescription = "Score $score" },
+            score, halo(Type.display(20)), modifier.widthIn(max = 130.dp).clearAndSetSemantics { contentDescription = "Score $score" },
             align = TextAlign.End, shrinkTo = 0.6f,
         )
     }
