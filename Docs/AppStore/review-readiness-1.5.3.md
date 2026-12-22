@@ -1,8 +1,8 @@
-# App Review readiness: Stay Low 1.5.3 (5)
+# App Review readiness: Stay Low 1.5.3 (6)
 
-Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
+Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender, and build 6, which fixes the "…" menus (Friends and lobby) missing taps on Report and Block. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
 
-**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 5. Still open: upload build 5, and the "you" items below.
+**Verdict: the app and relay are ready; the submission isn't yet.** The production relay is deployed and needs no change for build 6. Still open: upload build 6, and the "you" items below.
 
 **Not checked:** App Store Connect (it asked for sign-in), and friends, profiles and voice on a real iPhone against production.
 
