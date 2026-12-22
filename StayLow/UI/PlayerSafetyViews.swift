@@ -195,20 +195,25 @@ struct MakeProfileView: View {
     }
 }
 
-/// "…" with Report and Block, for the lobby. Equal while the player is the same, so scores
-/// and other lobby updates don't rebuild it while it's open: a rebuilt menu misses taps.
+/// "…" with Add Friend, Report and Block, for the lobby. Equal while the player and the
+/// friendship are the same, so scores and other lobby updates don't rebuild it while it's
+/// open: a rebuilt menu misses taps.
 struct PlayerSafetyMenu: View, Equatable {
     let person: SafetyPerson
+    let relation: PlayerProfile.Relation
+    let onAdd: (SafetyPerson) -> Void
     let onReport: (SafetyPerson) -> Void
     let onBlock: (SafetyPerson) -> Void
     @Environment(\.appTheme) private var theme
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.person.id == b.person.id && a.person.name == b.person.name
+        a.person == b.person && a.relation == b.relation
     }
 
     var body: some View {
         Menu {
+            friendButton
+            Divider()
             Button("Report", systemImage: "exclamationmark.bubble") { onReport(person) }
             Button("Block", systemImage: "hand.raised", role: .destructive) { onBlock(person) }
         } label: {
@@ -219,5 +224,19 @@ struct PlayerSafetyMenu: View, Equatable {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("More for \(person.name)")
+    }
+
+    @ViewBuilder
+    private var friendButton: some View {
+        switch relation {
+        case .none:
+            Button("Add Friend", systemImage: "person.badge.plus") { onAdd(person) }
+        case .received:
+            Button("Accept Friend Request", systemImage: "person.badge.plus") { onAdd(person) }
+        case .sent:
+            Button("Friend Request Sent", systemImage: "hourglass") {}.disabled(true)
+        case .friends:
+            Button("Friends", systemImage: "person.fill.checkmark") {}.disabled(true)
+        }
     }
 }

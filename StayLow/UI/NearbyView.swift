@@ -29,6 +29,8 @@ struct NearbyView: View {
     @State private var madeProfile = false
     @State private var reporting: SafetyPerson?
     @State private var blocking: SafetyPerson?
+    /// What came of Add Friend in a player's "…" menu.
+    @State private var addNote: String?
 
     private var game: GamePalette { theme.game }
 
@@ -67,6 +69,15 @@ struct NearbyView: View {
         }
         .onChange(of: match.isLooking) { _, _ in runOpening() }
         .task { await profile.load() }
+        // Who's a friend already, for the "…" menus: again when someone joins.
+        .task(id: match.playerIDs) {
+            if !match.playerIDs.isEmpty { await profile.loadFriends() }
+        }
+        .alert("Add Friend", isPresented: Binding(get: { addNote != nil }, set: { if !$0 { addNote = nil } }), presenting: addNote) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { note in
+            Text(note)
+        }
         .sheet(isPresented: $makingProfile, onDismiss: {
             let next = afterProfile
             afterProfile = nil
@@ -990,12 +1001,25 @@ struct NearbyView: View {
         .background { GameCard(outline: game.accent) }
     }
 
-    /// Report or block a teammate. Online only: nearby players are in the room with you.
+    /// Asks a teammate to be friends, or accepts when they asked first.
+    private func addFriend(_ person: SafetyPerson) {
+        Task {
+            switch await profile.add(person.id) {
+            case .friends: addNote = "You and \(person.name) are friends now."
+            case .sent: addNote = "Request sent. You'll be friends once \(person.name) accepts."
+            default: addNote = profile.problem ?? "That didn't work. Try again in a moment."
+            }
+        }
+    }
+
+    /// Add, report or block a teammate. Online only: nearby players are in the room with you.
     @ViewBuilder
     private func safetyMenu(_ member: MatchPlayer) -> some View {
         if member.id != match.myID, let id = match.playerIDs[member.id] {
             PlayerSafetyMenu(
                 person: SafetyPerson(id: id, name: member.name),
+                relation: profile.relation(with: id),
+                onAdd: addFriend,
                 onReport: { reporting = $0 },
                 onBlock: { blocking = $0 }
             )

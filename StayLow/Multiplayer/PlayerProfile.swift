@@ -101,6 +101,11 @@ final class PlayerProfile: ObservableObject {
     var received: [Friend] { people.filter { $0.state == .received } }
     var sent: [Friend] { people.filter { $0.state == .sent } }
 
+    /// How things stand with a player, as far as the friends list knows.
+    func relation(with id: String) -> Relation {
+        people.first { $0.id == id }?.state ?? .none
+    }
+
     private static let deletedKey = "profile.deleted"
     private static let savedKey = "profile.me"
     private static let secretAccount = "profileSecret"
