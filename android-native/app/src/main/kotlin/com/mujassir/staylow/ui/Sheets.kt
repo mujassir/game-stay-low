@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -273,17 +274,20 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         }
         GameCard(spacing = 12) {
             Tag("Avatar")
-            for (row in Avatar.all.chunked(4)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                for (choice in row) {
-                    val source = remember { MutableInteractionSource() }
-                    val chosen = choice.id == avatar
-                    Box(
-                        // Again clears it, back to the name's first letter.
-                        Modifier.size(64.dp).press(source) { avatar = if (chosen) null else choice.id }
-                            .semantics { contentDescription = choice.id; selected = chosen }
-                            .then(if (chosen) Modifier.border(3.dp, Ink.accentEdge, CircleShape) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) { AvatarView(choice.id, "", 52) }
+            for (group in Avatar.groups) {
+                Label(group.title, Type.label(16), Modifier.padding(top = 4.dp).semantics { heading() })
+                for (row in group.avatars.chunked(4)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    for (choice in row) {
+                        val source = remember { MutableInteractionSource() }
+                        val chosen = choice.id == avatar
+                        Box(
+                            // Again clears it, back to the name's first letter.
+                            Modifier.size(64.dp).press(source) { avatar = if (chosen) null else choice.id }
+                                .semantics { contentDescription = choice.name; selected = chosen }
+                                .then(if (chosen) Modifier.border(3.dp, Ink.accentEdge, CircleShape) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) { AvatarView(choice.id, "", 52) }
+                    }
                 }
             }
         }

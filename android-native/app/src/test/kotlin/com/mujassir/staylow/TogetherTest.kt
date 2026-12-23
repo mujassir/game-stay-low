@@ -513,8 +513,11 @@ class TogetherTest : Shots() {
         assertTrue(shadowOf(rule.activity.application).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!.contains("7KQ4-M2XP"))
         tap("Edit player")
         shot("edit-player")
+        play(500)
+        shot("edit-player-avatars")
+        tap("Skull boss", part = true)
         tap("Find me by name")
-        val hidden = { synchronized(relay.calls) { relay.calls.any { it.startsWith("POST /v1/profile") && "\"findable\":false" in it && "\"avatar\":\"cat\"" in it } } }
+        val hidden = { synchronized(relay.calls) { relay.calls.any { it.startsWith("POST /v1/profile") && "\"findable\":false" in it && "\"avatar\":\"toyskull\"" in it } } }
         assertFalse("nothing before Save", hidden())
         tap("Delete Profile")
         shot("delete-profile")
@@ -559,6 +562,20 @@ class TogetherTest : Shots() {
         tap("Play Together")
         assertEquals(Screen.ARCADE, ana.screen)
         wait("the invite") { called("POST /v1/invites/BBBBBBB2") }
+    }
+
+    @Test
+    fun invitesAreLookedForOftenUntilTheServerHasEnough() {
+        val ana = friendly()
+        val looks = { synchronized(relay.calls) { relay.calls.count { it == "GET /v1/invites" } } }
+        val before = looks()
+        // At most 4.8 seconds.
+        wait("a look every second") { looks() >= before + 3 }
+        relay.waiting = """{"slow":true}"""
+        val quick = looks()
+        wait("told to slow down") { ana.together.profile.invitesSlow }
+        play(4_000)
+        assertTrue("${looks() - quick}", looks() - quick <= 2)
     }
 
     /** Nearby players have profiles too: friends can be made, but there's nobody to report to. */

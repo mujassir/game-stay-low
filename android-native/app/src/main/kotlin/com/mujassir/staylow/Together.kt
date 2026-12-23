@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchAssist
@@ -16,6 +17,7 @@ import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.GameInvites
+import com.mujassir.staylow.net.InvitePlace
 import com.mujassir.staylow.net.MatchCenter
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchStage
@@ -31,6 +33,7 @@ import com.mujassir.staylow.net.ReportReason
 import com.mujassir.staylow.net.VoiceChat
 import com.mujassir.staylow.net.VoiceEngine
 import com.mujassir.staylow.net.invitee
+import com.mujassir.staylow.net.inviteWait
 import com.mujassir.staylow.progression.MatchRun
 import com.mujassir.staylow.progression.TogetherState
 import java.util.UUID
@@ -38,6 +41,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Who a report or a block is about, by public player ID. */
@@ -193,6 +197,13 @@ class Together(private val game: GameModel, private val context: Context, parts:
         lookForWaiting()
     }
 
+    private val invitePlace: InvitePlace
+        get() = when (game.runState) {
+            RunState.COUNTDOWN, RunState.PLAY, RunState.PAUSED -> InvitePlace.RUN
+            // Also between matches, with the team still together.
+            else -> if (match.phase != MatchPhase.IDLE || game.runState == RunState.TITLE && game.screen in PLAYER_SCREENS) InvitePlace.MULTIPLAYER else InvitePlace.MENUS
+        }
+
     private var inForeground = true
     private var looking: Job? = null
 
@@ -203,9 +214,11 @@ class Together(private val game: GameModel, private val context: Context, parts:
             looking = null
         } else if (looking == null) {
             looking = scope.launch {
-                while (true) {
-                    profile.checkWaiting()
-                    delay(LOOK_MS)
+                snapshotFlow { invitePlace }.collectLatest { place ->
+                    while (true) {
+                        val answered = profile.checkWaiting()
+                        delay(inviteWait(place, answered, profile.invitesSlow) * 1000L)
+                    }
                 }
             }
         }
@@ -355,7 +368,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
     }
 
     private companion object {
-        const val LOOK_MS = 5_000L
+        val PLAYER_SCREENS = setOf(Screen.ARCADE, Screen.MULTIPLAYER, Screen.FRIENDS)
     }
 }
 

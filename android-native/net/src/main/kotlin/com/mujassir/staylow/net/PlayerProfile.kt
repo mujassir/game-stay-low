@@ -43,6 +43,19 @@ enum class Relation {
 }
 
 /** Another player, as the lists show them. */
+/** Where the player is, for how often to look for invites. */
+enum class InvitePlace { MULTIPLAYER, MENUS, RUN }
+
+/**
+ * Seconds until the next look: quickest where players wait for each other. Slower everywhere once
+ * the server has had enough for today, or when it doesn't answer.
+ */
+fun inviteWait(place: InvitePlace, answered: Boolean, slow: Boolean): Int = when {
+    !answered || slow || place == InvitePlace.RUN -> 5
+    place == InvitePlace.MULTIPLAYER -> 1
+    else -> 2
+}
+
 interface Person {
     val id: String
     val shownName: String
@@ -201,7 +214,15 @@ class PlayerProfile(
     private class Code(val code: String)
 
     @Serializable
-    private class WaitingReply(val invites: List<GameInvite> = emptyList(), val requests: List<FriendRequest> = emptyList())
+    private class WaitingReply(
+        val invites: List<GameInvite> = emptyList(),
+        val requests: List<FriendRequest> = emptyList(),
+        val slow: Boolean = false,
+    )
+
+    /** The server asks for fewer looks for invites, until tomorrow. */
+    var invitesSlow = false
+        private set
 
     /** Codes answered here: the relay may still list them for a moment. */
     private val answeredCodes = HashSet<String>()
@@ -349,15 +370,19 @@ class PlayerProfile(
         }
     }
 
-    /** Friends' games and friend requests. Quiet: the next look may work. */
-    suspend fun checkWaiting() {
-        if (now.me == null || now.needsProfile || invitesUnknown) return
+    /**
+     * Friends' games and friend requests. Quiet: the next look may work. False when there was
+     * nobody to ask or no answer.
+     */
+    suspend fun checkWaiting(): Boolean {
+        if (now.me == null || now.needsProfile || invitesUnknown) return false
         val reply = try {
             identity.call("GET", "v1/invites", WaitingReply.serializer())
         } catch (e: RelayFailure) {
             invitesUnknown = e.isUnknownRoute
-            return
+            return false
         }
+        invitesSlow = reply.slow
         // Answered and gone: a new request from them asks again.
         quietRequests.retainAll(reply.requests.map { it.id }.toSet())
         val before = now.newRequests
@@ -369,6 +394,7 @@ class PlayerProfile(
         }
         // The count on Friends.
         if (now.newRequests != before) loadFriends()
+        return true
     }
 
     /** Yes or no: it goes away here at once, then on the relay. */

@@ -546,9 +546,10 @@ All calls need the bearer token. Bodies are JSON up to 32 KB. Errors are `{"erro
 
 Details that affect the client:
 
+- `GET /v1/invites` (invites and requests, in `Server/relay/README.md`): ask every second on Arcade, Multiplayer, Friends and with a team, every 2 on other menus, every 5 in a run. Every 5 everywhere after `slow: true` or no answer (`inviteWait`).
 - `POST /v1/profile` creates, recovers or updates; it is safe to repeat. An offensive name isn't an error: the old name (or "Player") stays and `nameRefused: true` comes back.
 - New profiles are not findable by name unless `findable: true` is sent. The ID always finds them.
-- `avatar`: `""` clears it. Values: `cat dog hare tortoise bird fish lizard ladybug bear paw bolt flame star crown moon leaf`. Show the first letter of the name for one you don't know.
+- `avatar`: `""` clears it. At most 20 letters, a to z. Values: the IDs of `Avatar` in `Players.kt`, the same as `PlayerAvatar` on iPhone. Show the first letter of the name for one you don't know.
 - `gender` (`male`, `female`, or `""`) exists on the server and is shown to friends only. **The iOS app neither sends nor shows it.**
 - Search by name needs at least 2 characters and matches the start of the name, ignoring case and accents.
 - Blocking ends a friendship, hides both players from each other's search and recent list, and keeps them out of the same room. On iOS, a captain who blocks a member also kicks them; a guest who blocks leaves.
