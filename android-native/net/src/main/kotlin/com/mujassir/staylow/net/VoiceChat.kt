@@ -146,6 +146,13 @@ class VoiceChat(
         _state.update { it.copy(status = VoiceState.Status.OFF, inVoice = emptySet(), silenced = emptySet()) }
     }
 
+    /** Only listening so far: connects again, now with our microphone. The relay swaps the old session for the new one. */
+    fun micAllowed() {
+        if (!now.micDenied || !now.isActive) return
+        disconnect()
+        connect()
+    }
+
     fun enterBackground() {
         inBackground = true
     }

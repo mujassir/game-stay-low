@@ -148,7 +148,7 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         val lobbyOpen = game.matchPart { it.lobbyOpen }
         when {
             !inRun -> Menu(game, menuSafe)
-            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTouches()) { MultiplayerPage(menuSafe) }
+            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTaps()) { MultiplayerPage(menuSafe) }
             else -> RunPanels(game, menuSafe)
         }
 

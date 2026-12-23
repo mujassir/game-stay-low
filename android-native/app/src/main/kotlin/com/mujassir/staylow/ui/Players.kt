@@ -73,22 +73,48 @@ class Avatar(val id: String, val name: String, @DrawableRes val art: Int, val co
 
     companion object {
         private val toys = listOf(
+            // Boys
             Avatar("toyhero", "Hero", R.drawable.toyhero),
-            Avatar("toywarrior", "Warrior girl", R.drawable.toywarrior),
             Avatar("toycapboy", "Cap boy", R.drawable.toycapboy),
+            Avatar("toycasualboy", "Casual boy", R.drawable.toycasualboy),
+            Avatar("toytieboy", "Boy with a tie", R.drawable.toytieboy),
+            // Girls
             Avatar("toygamergirl", "Gamer girl", R.drawable.toygamergirl),
-            Avatar("toyviking", "Viking", R.drawable.toyviking),
-            Avatar("toyninja", "Ninja", R.drawable.toyninja),
-            Avatar("toyking", "King", R.drawable.toyking),
-            Avatar("toypirate", "Pirate", R.drawable.toypirate),
-            Avatar("toyrobot", "Robot", R.drawable.toyrobot),
-            Avatar("toydemon", "Demon boss", R.drawable.toydemon),
-            Avatar("toyskull", "Skull boss", R.drawable.toyskull),
-            Avatar("toyalien", "Alien", R.drawable.toyalien),
+            Avatar("toycasualgirl", "Casual girl", R.drawable.toycasualgirl),
+            Avatar("toyschoolgirl", "School girl", R.drawable.toyschoolgirl),
+            Avatar("toyastronaut", "Astronaut girl", R.drawable.toyastronaut),
             Avatar("toyprincess", "Princess", R.drawable.toyprincess),
-            Avatar("toywitch", "Witch", R.drawable.toywitch),
+            // Men
+            Avatar("toysuitman", "Man in a suit", R.drawable.toysuitman),
+            Avatar("toycoolguy", "Cool guy", R.drawable.toycoolguy),
+            Avatar("toyghutra", "Man in a ghutra", R.drawable.toyghutra),
+            Avatar("toychef", "Chef", R.drawable.toychef),
+            Avatar("toyfootballer", "Footballer", R.drawable.toyfootballer),
+            Avatar("toygrandpa", "Grandpa", R.drawable.toygrandpa),
+            // Women
+            Avatar("toysuitwoman", "Woman in a suit", R.drawable.toysuitwoman),
+            Avatar("toyhijab", "Woman in hijab", R.drawable.toyhijab),
+            Avatar("toydoctor", "Doctor", R.drawable.toydoctor),
+            Avatar("toygrandma", "Grandma", R.drawable.toygrandma),
+            // Heroes and legends
+            Avatar("toysuperhero", "Superhero", R.drawable.toysuperhero),
+            Avatar("toyninja", "Ninja", R.drawable.toyninja),
             Avatar("toyknight", "Knight", R.drawable.toyknight),
+            Avatar("toyviking", "Viking", R.drawable.toyviking),
+            Avatar("toypirate", "Pirate", R.drawable.toypirate),
+            Avatar("toyking", "King", R.drawable.toyking),
+            Avatar("toywitch", "Witch", R.drawable.toywitch),
+            // Robots, aliens and bosses
+            Avatar("toyrobot", "Robot", R.drawable.toyrobot),
+            Avatar("toyalien", "Alien", R.drawable.toyalien),
+            Avatar("toyskull", "Skull boss", R.drawable.toyskull),
             Avatar("toyicequeen", "Ice queen boss", R.drawable.toyicequeen),
+        )
+
+        /** Out of the picker, still drawn for players who have them. */
+        private val retired = listOf(
+            Avatar("toywarrior", "Warrior girl", R.drawable.toywarrior),
+            Avatar("toydemon", "Demon boss", R.drawable.toydemon),
         )
 
         private val flat = listOf(
@@ -147,7 +173,7 @@ class Avatar(val id: String, val name: String, @DrawableRes val art: Int, val co
 
         /** As the picker shows them, top to bottom. */
         val groups = listOf(Group("3D", toys), Group("2D", flat), Group("Objects", objects))
-        val all = groups.flatMap { it.avatars }
+        val all = groups.flatMap { it.avatars } + retired
         private val byId = all.associateBy { it.id }
 
         /** Null when there is none, or this version of the app doesn't know it. */
@@ -158,7 +184,7 @@ class Avatar(val id: String, val name: String, @DrawableRes val art: Int, val co
 /** The last pictures shown, so a list doesn't load them again. */
 private val loaded = LruCache<Int, ImageBitmap>(24)
 
-/** Null until it's there: the picker shows 48, too many to read at once on the main thread. */
+/** Null until it's there: the picker shows 62, too many to read at once on the main thread. */
 @Composable
 private fun picture(@DrawableRes id: Int): ImageBitmap? {
     val resources = LocalResources.current

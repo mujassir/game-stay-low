@@ -314,7 +314,7 @@ private fun MemberStatus(together: Together, match: MatchState, member: MatchPla
     val ready = when {
         place == 0 || member.id == match.hostId -> true
         !lobby -> member.id in match.readyIds
-        isMe -> match.meWantsRematch
+        isMe -> match.meWantsRematch && !match.captainLeft
         else -> them?.wantsRematch == true
     }
     val gone = lobby && !isMe && (them == null || them.gone)
@@ -331,8 +331,9 @@ fun VoiceKey(together: Together, member: String, isMe: Boolean) {
     if (isMe) {
         val off = talk.isMuted || talk.micDenied
         IconTap(
-            if (off) R.drawable.ic_mic_off else R.drawable.ic_mic, micLabel(talk), { together.voice.setMuted(!talk.isMuted) },
-            tint = if (off) Ink.mutedText else Ink.accentInk, enabled = !talk.micDenied,
+            if (off) R.drawable.ic_mic_off else R.drawable.ic_mic, if (talk.micDenied) "Turn on microphone" else micLabel(talk),
+            { if (talk.micDenied) together.turnOnMic() else together.voice.setMuted(!talk.isMuted) },
+            tint = if (off) Ink.mutedText else Ink.accentInk,
         )
     } else {
         val off = member in talk.silenced

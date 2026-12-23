@@ -636,6 +636,7 @@ fun Question(title: String, text: String, confirm: String, onConfirm: () -> Unit
     }
 
 /** Swallows every touch, so nothing underneath feels it. */
+/** Takes every touch. Only for a cover on top: a button inside would lose its tap as soon as the finger moved. */
 fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
 }

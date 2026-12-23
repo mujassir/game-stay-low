@@ -3,9 +3,12 @@ package com.mujassir.staylow
 import android.Manifest
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchMode
@@ -236,6 +240,88 @@ class TogetherTest : Shots() {
         tap("Leave team")
         assertEquals(RunState.TITLE to Screen.MULTIPLAYER, ana.runState to ana.screen)
         assertTrue(others.all { it.together.match.cancelled })
+    }
+
+    /** A finger always moves a little, unlike a test's click: buttons must still work (the lobby once ignored every tap). */
+    private fun touch(name: String) {
+        rule.onAllNodes(hasClickAction() and (hasText(name) or hasContentDescription(name))).onFirst().performTouchInput {
+            down(center)
+            advanceEventTime(30)
+            moveBy(Offset(2f, 1f))
+            advanceEventTime(30)
+            up()
+        }
+        play(300)
+    }
+
+    @Test
+    fun aFingerWorksInTheLobbyAfterARematch() {
+        val ana = team("Bo")
+        go(ana)
+        play(16_000)
+        assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
+        play(4_000)
+        others[0].together.center.requestRematch()
+        play(300)
+        touch("Rematch")
+        assertEquals(RunState.COUNTDOWN, ana.runState)
+        play(16_000)
+        assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
+        play(4_000)
+        touch("Lobby")
+        assertTrue(ana.together.match.lobbyOpen)
+        others[0].together.center.requestRematch()
+        play(300)
+        touch("Start Game")
+        assertEquals(RunState.COUNTDOWN, ana.runState)
+    }
+
+    @Test
+    fun aFingerCanTapReadyInTheLobbyAsATeamPlayer() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val zed = player("Zed").also { others += it }
+        zed.together.center.createGame()
+        play(200)
+        val ana = friendly()
+        ana.together.join(zed.together.match.hostCode!!)
+        play(400)
+        assertEquals(MatchPhase.GUEST_LOBBY, ana.together.match.phase)
+        assertNull("a question covers the team", ana.together.sheet)
+        touch("Ready")
+        assertTrue(zed.together.match.canStart)
+        zed.together.center.startGame()
+        play(17_000)
+        assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
+        play(4_000)
+        touch("Lobby")
+        assertTrue(ana.together.match.lobbyOpen)
+        touch("Ready")
+        assertTrue(ana.together.match.meWantsRematch)
+        zed.together.center.requestRematch()
+        play(400)
+        assertEquals(RunState.COUNTDOWN, ana.runState)
+    }
+
+    @Test
+    fun theLobbyShowsWhenTheCaptainLeft() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val zed = player("Zed").also { others += it }
+        zed.together.center.createGame()
+        play(200)
+        val ana = friendly()
+        ana.together.join(zed.together.match.hostCode!!)
+        play(400)
+        touch("Ready")
+        zed.together.center.startGame()
+        play(21_000)
+        touch("Lobby")
+        touch("Ready")
+        zed.together.center.leave()
+        play(400)
+        assertTrue(ana.together.match.lobbyOpen)
+        rule.onNode(hasText("Left", ignoreCase = true)).assertExists()
+        rule.onNode(hasText("Not ready", ignoreCase = true)).assertExists()
+        rule.onNode(hasText("Zed left the team.")).assertExists()
     }
 
     @Test
@@ -462,6 +548,33 @@ class TogetherTest : Shots() {
         shot("match-voice")
         tap("Mute")
         assertTrue(ana.together.talk.isMuted)
+    }
+
+    @Test
+    fun theMicrophoneCanBeAllowedLater() {
+        val phone = shadowOf(rule.activity.application)
+        phone.denyPermissions(Manifest.permission.RECORD_AUDIO)
+        val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true}""", micAsked = true) } }
+        ana.open(Screen.ARCADE)
+        ana.together.shareCode()
+        wait("a room") { ana.together.match.roomOpen }
+        val bo = other("Bo")
+        bo.together.center.joinCode(ana.together.match.hostCode!!)
+        play(600)
+        wait("voice, listening only") { ana.together.talk.status == VoiceState.Status.ON }
+        assertTrue(ana.together.talk.micDenied)
+        touch("Turn on microphone")
+        assertEquals(Sheet.MicOff, ana.together.sheet)
+        shot("mic-off")
+        while (phone.nextStartedActivity != null) continue
+        touch("Open Settings")
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, phone.nextStartedActivity.action)
+        assertNull(ana.together.sheet)
+
+        phone.grantPermissions(Manifest.permission.RECORD_AUDIO)
+        ana.enterForeground()
+        wait("voice with the microphone") { ana.together.talk.status == VoiceState.Status.ON && !ana.together.talk.micDenied }
+        assertFalse(ana.together.talk.isMuted)
     }
 
     @Test

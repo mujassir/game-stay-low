@@ -931,6 +931,14 @@ final class NearbyMatch: ObservableObject {
         opponents.filter { !$0.gone }.allSatisfy(\.wantsRematch)
     }
 
+    /// A player's tag in the lobby after a match: Ready, Joined or Left.
+    func lobbyTag(for member: MatchPlayer) -> String {
+        if member.id == myID { return isHost || (meWantsRematch && !captainLeft) ? "Ready" : "Joined" }
+        guard let opponent = opponents.first(where: { $0.id == member.id }), !opponent.gone else { return "Left" }
+        // The captain is always ready: they start the game.
+        return member.id == hostID || opponent.wantsRematch ? "Ready" : "Joined"
+    }
+
     /// Someone is left to play, and the host is still here.
     var canRematch: Bool {
         guard !cancelled, opponents.contains(where: { !$0.gone }) else { return false }

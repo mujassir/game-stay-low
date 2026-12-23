@@ -394,6 +394,21 @@ final class MultiplayerMatchTests: XCTestCase {
         XCTAssertEqual(team.dropLast().map(\.match.canRematch), [false, false, false])
     }
 
+    func testA3_TheLobbyShowsWhenTheCaptainLeft() {
+        let team = playing(["Ana", "Bo"])
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        let bo = team[1].match!
+        let tags = { bo.members.map { bo.lobbyTag(for: $0) } }
+        bo.openLobby()
+        XCTAssertEqual(tags(), ["Ready", "Joined"], "the captain is always ready")
+        bo.requestRematch()
+        XCTAssertEqual(tags(), ["Ready", "Ready"])
+        team[0].match.leave()
+        lab.settle()
+        XCTAssertTrue(bo.lobbyOpen)
+        XCTAssertEqual(tags(), ["Left", "Joined"], "nothing to be ready for")
+    }
+
     func testA4_BetweenMatchesTheCaptainChangesTheGameAndRemovesPlayers() {
         let team = playing(["Ana", "Bo", "Cy"])
         team[0].match.setMode(.sprint60)
