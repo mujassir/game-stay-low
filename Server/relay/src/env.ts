@@ -1,3 +1,4 @@
+import type { Inbox } from "./inbox";
 import type { Matchmaker } from "./matchmaker";
 import type { PlayerKey } from "./playerKey";
 import type { Room } from "./room";
@@ -7,6 +8,8 @@ export interface Env {
   PLAYER_KEYS: DurableObjectNamespace<PlayerKey>;
   /** Quick Match queues (#64), one per mode and protocol version. */
   MATCHMAKER: DurableObjectNamespace<Matchmaker>;
+  /** Live lines for invites, one per profile. */
+  INBOXES: DurableObjectNamespace<Inbox>;
   /** Player profiles and friends (#71). Schema in migrations/. */
   DB: D1Database;
   /** Per player: searches, and friend requests. */

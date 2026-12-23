@@ -6,6 +6,7 @@
 import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
+import { openInbox, ring } from "./inbox";
 import { clearInvite, invite, listInvites, takeBackInvite } from "./invites";
 import { cleanName, isOffensive, nameKey } from "./names";
 import { isOnline } from "./online";
@@ -67,7 +68,7 @@ const notBlocked = (a: string, b: string) =>
 export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
   const sent = /^\/v1\/invites\/([^/]+)\/sent$/.exec(path);
   const one = /^\/v1\/(friends|blocks|reports|invites)\/([^/]+)$/.exec(path);
-  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites"].includes(path)) return null;
+  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/inbox"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
   // Suspended players can still delete their profile.
@@ -83,25 +84,43 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
   if (path === "/v1/recent" && request.method === "GET") return listRecent(env, me.id);
   if (path === "/v1/blocks" && request.method === "GET") return listBlocks(env, me.id);
   if (path === "/v1/invites" && request.method === "GET") return listInvites(env, me.id);
+  if (path === "/v1/inbox" && request.method === "GET") {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return problem("expected a WebSocket", 426);
+    return openInbox(request, env, player, me.id);
+  }
   if (sent && request.method === "DELETE") {
     const id = cleanPlayerId(sent[1]);
-    return id ? takeBackInvite(env, me.id, id) : problem("That isn't a player ID.", 400);
+    if (!id) return problem("That isn't a player ID.", 400);
+    const response = await takeBackInvite(env, me.id, id);
+    ring(env, id);
+    return response;
   }
   if (one) {
     const id = cleanPlayerId(one[2]);
     if (!id) return problem("That isn't a player ID.", 400);
-    switch (`${request.method} ${one[1]}`) {
-      case "POST friends": return addFriend(env, me.id, id);
-      case "PATCH friends": return editFriend(request, env, me.id, id);
-      case "DELETE friends": return removeFriend(env, me.id, id);
-      case "POST blocks": return block(env, me.id, id);
-      case "DELETE blocks": return unblock(env, me.id, id);
-      case "POST invites": return invite(request, env, me.id, id);
-      case "DELETE invites": return clearInvite(env, me.id, id);
-      case "POST reports": return report(request, env, me.id, id);
-    }
+    const call = `${request.method} ${one[1]}`;
+    const response = await about(call, request, env, me.id, id);
+    // What waits for them may have changed; an answered invite goes from our other phones.
+    if (response?.ok && ["POST friends", "DELETE friends", "POST blocks", "POST invites"].includes(call)) ring(env, id);
+    if (response?.ok && call === "DELETE invites") ring(env, me.id);
+    if (response) return response;
   }
   return problem("not found", 404);
+}
+
+/** A call about one other player; null when there's no such call. */
+async function about(call: string, request: Request, env: Env, me: string, id: string): Promise<Response | null> {
+  switch (call) {
+    case "POST friends": return addFriend(env, me, id);
+    case "PATCH friends": return editFriend(request, env, me, id);
+    case "DELETE friends": return removeFriend(env, me, id);
+    case "POST blocks": return block(env, me, id);
+    case "DELETE blocks": return unblock(env, me, id);
+    case "POST invites": return invite(request, env, me, id);
+    case "DELETE invites": return clearInvite(env, me, id);
+    case "POST reports": return report(request, env, me, id);
+    default: return null;
+  }
 }
 
 function profileOf(env: Env, pid: string): Promise<Profile | null> {

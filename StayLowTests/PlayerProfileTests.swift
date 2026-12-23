@@ -59,8 +59,8 @@ final class PlayerProfileTests: XCTestCase {
     }
 
     func testHowOftenInvitesAreLookedFor() {
-        func wait(_ place: PlayerProfile.InvitePlace, answered: Bool = true, slow: Bool = false) -> Duration {
-            PlayerProfile.inviteWait(place, answered: answered, slow: slow)
+        func wait(_ place: PlayerProfile.InvitePlace, answered: Bool = true, slow: Bool = false, live: Bool = false) -> Duration {
+            PlayerProfile.inviteWait(place, answered: answered, slow: slow, live: live)
         }
         XCTAssertEqual(wait(.multiplayer), .seconds(1))
         XCTAssertEqual(wait(.menus), .seconds(2))
@@ -68,7 +68,29 @@ final class PlayerProfileTests: XCTestCase {
         for place in [PlayerProfile.InvitePlace.multiplayer, .menus, .run] {
             XCTAssertEqual(wait(place, slow: true), .seconds(5), "past the day's limit")
             XCTAssertEqual(wait(place, answered: false), .seconds(5), "offline or a busy server")
+            XCTAssertEqual(wait(place, live: true), .seconds(30), "told on the live line")
+            XCTAssertEqual(wait(place, slow: true, live: true), .seconds(30))
+            XCTAssertEqual(wait(place, answered: false, live: true), .seconds(5))
         }
+    }
+
+    func testTheInviteLineComesBack() {
+        func wait(_ end: InviteLine.End, _ misses: Int = 1) -> ClosedRange<Double> {
+            InviteLine.retryWait(after: end, misses: misses, chance: 0)...InviteLine.retryWait(after: end, misses: misses, chance: 1)
+        }
+        XCTAssertEqual(wait(.dropped, 0), 0.5...4.5, "soon, but not every phone at once")
+        XCTAssertEqual(wait(.refused(nil), 1), 1...2)
+        XCTAssertEqual(wait(.refused(500), 20), 15...30, "never longer")
+        XCTAssertEqual(wait(.refused(401), 1), 1...2, "with a new token")
+        XCTAssertEqual(wait(.refused(404), 1), 60...90, "an older relay")
+    }
+
+    func testWhatTheInviteLineSays() throws {
+        let said = #"{"invites":[{"id":"7KQ4M2XP","name":"Ann","avatar":null,"code":"ABC234","friend":true}],"requests":[{"id":"8KQ4M2XP","name":"Bob","avatar":"fox"}]}"#
+        let waiting = try JSONDecoder().decode(PlayerProfile.Waiting.self, from: Data(said.utf8))
+        XCTAssertEqual(waiting.invites.map(\.code), ["ABC234"])
+        XCTAssertEqual(waiting.requests.map(\.name), ["Bob"])
+        XCTAssertNil(waiting.slow)
     }
 
     func testRoomLinksSayWhoWeAre() {

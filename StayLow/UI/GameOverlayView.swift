@@ -403,12 +403,14 @@ struct GameOverlayView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.pendingInvite)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.gameInvites)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
-        // Friends' games and friend requests, in a run too. This also shows us online to
-        // friends. iOS stops it in the background.
-        .task(id: invitePlace) {
+        // Friends' games and friend requests, in a run too: told on the live line, and looked for.
+        // Looking also shows us online to friends. iOS stops both in the background.
+        .task { await profile.keepInviteLine() }
+        // The line came or went: look at once, for what was missed. With it the place doesn't matter.
+        .task(id: profile.invitesLive ? nil : invitePlace) {
             while !Task.isCancelled {
                 let answered = await profile.checkInvites()
-                try? await Task.sleep(for: PlayerProfile.inviteWait(invitePlace, answered: answered, slow: profile.invitesSlow))
+                try? await Task.sleep(for: PlayerProfile.inviteWait(invitePlace, answered: answered, slow: profile.invitesSlow, live: profile.invitesLive))
             }
         }
         .onChange(of: session.state, initial: true) { _, state in
