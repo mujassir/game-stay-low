@@ -52,8 +52,8 @@ class PhoneParts(
     val rooms: Rooms? = null,
     /** Seconds; only ever goes forward. */
     val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
-    /** Given what to call when the connection is lost. */
-    val voice: (lost: () -> Unit) -> PhoneVoice,
+    /** Given what to tell about its connection. */
+    val voice: (onEvent: (VoiceEngine.Event) -> Unit) -> PhoneVoice,
 )
 
 /** Voice that can go quiet both ways while the game is in the background. */
@@ -72,7 +72,7 @@ fun phoneParts(context: Context): PhoneParts {
         signIn = if (BuildConfig.DEBUG) DevSignIn(vault) else playSignIn(app, vault),
         vault = vault,
         secrets = BlockStoreSecrets(app, vault),
-        voice = { lost -> WebRtcVoice(app, main, lost) },
+        voice = { onEvent -> WebRtcVoice(app, main, onEvent) },
     )
 }
 

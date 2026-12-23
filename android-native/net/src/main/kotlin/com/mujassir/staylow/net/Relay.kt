@@ -31,10 +31,11 @@ sealed class RelayFailure(message: String) : Exception(message) {
 
     /** It doesn't accept this phone. */
     class Rejected(val reason: String, val status: Int) : RelayFailure("The Stay Low server didn’t accept this device ($reason).")
-    class Server : RelayFailure("The Stay Low server had a problem. Try again in a moment.")
+    /** [status]: the HTTP status, when there was one. */
+    class Server(val status: Int? = null) : RelayFailure("The Stay Low server had a problem. Try again in a moment.")
 
     /** It said no in words meant for the player. */
-    class Refused(reason: String) : RelayFailure(reason)
+    class Refused(reason: String, val status: Int? = null) : RelayFailure(reason)
 
     /** A relay older than the app: it has no such call. */
     val isUnknownRoute: Boolean get() = this is Refused && message == "not found"
@@ -166,8 +167,8 @@ class PlayerIdentity(
             when {
                 status == 200 -> return api.read(reply, text)
                 status == 401 && attempt == 0 -> rejected(token)
-                status in 400..499 -> throw RelayFailure.Refused(api.problem(text) ?: throw RelayFailure.Server())
-                else -> throw RelayFailure.Server()
+                status in 400..499 -> throw RelayFailure.Refused(api.problem(text) ?: throw RelayFailure.Server(status), status)
+                else -> throw RelayFailure.Server(status)
             }
         }
         throw RelayFailure.Server()

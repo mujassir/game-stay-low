@@ -319,13 +319,11 @@ Sent at most every 1/15 s, only while this player's run is on (not in the countd
 
 `courseScroll` is how far the course has risen since the start; `courseStartY` is `startY`.
 
-**Drawing a ghost** (`receiveGhost`, `updateGhosts`). With `track = W − 40`:
+**Drawing a ghost** (`receiveGhost`, `updateGhosts`). The same as `GhostTrack.swift` and `evenOut` in `GameScene.swift` on iPhone:
 
-1. If the named bar exists here and the ball would be on this screen (or there is no `sx`/`sy`), use this phone's copy of the bar: `trackX = (bar.x + x × bar.w − 20) / track`, `courseY = bar.y + y + courseScroll − courseStartY`.
-2. Else, if `sx`/`sy` exist and either `bar` was given or the course position is off this screen, use `trackX = sx`, `courseY = sy × playHeight + courseScroll − courseStartY`.
-3. Else use `x` and `y` as they are.
-4. Clamp `trackX` to −0.2…1.2. Keep the last 12 samples, stamped with local arrival time.
-5. Draw 0.1 s behind now, interpolating linearly between the two samples around that time. If there is no later sample, use the newest. Hide the ghost when the newest sample is more than 1.5 s older than the draw time.
+1. Place it on this phone's copy of the named bar. After a Burst that bar may not be here: a ball sitting on one then sits on the bar about as high on this screen. Otherwise it isn't drawn.
+2. Between two bars, go bit by bit from one screen's position to the other's (`Ghosts.kt`), as screens of different widths have their bars a little apart.
+3. Play it back by the sender's clock, 0.1–0.4 s behind depending on the connection, moving only as a ball can: along its bar, over the edge, then down (`GhostTrack.kt`). When that isn't possible it goes out of sight for a moment, never flying or passing through a bar.
 
 Ghost colours by place in `players` (`BallStyle.playerColors`): pink (1.0, 0.30, 0.66), blue (0.16, 0.42, 0.98), purple (0.58, 0.26, 0.92), cyan (0.0, 0.76, 0.86). Your own ball is always orange.
 
@@ -618,12 +616,13 @@ SDP values are plain strings, up to 24 KB. Errors: 400 bad request or the SFU re
 
 Flow:
 
-1. Start once you're in the room and the team has a second member. Voice is **on by default**. Try once per room.
+1. Start once you're in the room and the team has a second member. Voice is **on by default**. Once per stay in a room: joining the same room again counts as new. In the background, wait until the player is back.
 2. Ask for the microphone. If refused, still connect, muted, and only listen.
 3. Add a send-only audio transceiver, set the local offer, and wait for ICE gathering, at most 1.5 s. Send `publish` and apply the answer.
 4. On each `voice` event, `subscribe` to sessions you don't hear yet, leaving out your own. If an `offer` comes back, apply it, answer, wait for candidates again, and send `answer`. Run one such exchange at a time.
-5. A publisher missing from `tracks` isn't ready yet. Retry after 0.5 s × attempts, at most 3 s apart and 12 times.
-6. Leaving the room leaves voice.
+5. A publisher missing from `tracks` isn't ready yet. Retry after 0.5 s × attempts, at most 5 s apart, while they're in voice.
+6. When connecting fails, the connection is lost, an exchange breaks after its `offer`, or `subscribe` answers 403: close and connect anew after 1, 2, 4, 8, then 15 s. Give up after 8 failures in a row, or at once on a 503.
+7. Leaving the room leaves voice.
 
 Muting disables the local track. "Stop hearing" a player disables their receiving track on this phone only. Voice volume is 0–2 (default 1). While someone talks, music is lowered: check levels every 0.2 s, `inbound-rtp` `audioLevel` above 0.02 × volume, held for 0.9 s.
 

@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.RawResourceDataSource
@@ -57,6 +58,7 @@ class Sounds(context: Context) {
     /** Volume change per millisecond of the current fade. */
     private var fadeRate = 0f
 
+    private val again = Runnable { update() }
     private val resumeAfterDeath = Runnable { held = false; update() }
     private val fade = object : Runnable {
         private var last = 0L
@@ -169,6 +171,8 @@ class Sounds(context: Context) {
         }
         val player = player ?: makePlayer().also { this.player = it }
         if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+        // The phone stopped it, such as for a call.
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
         if (!player.playWhenReady) player.play()
         if (target != musicVolume) fadeTo(musicVolume, 600)
     }
@@ -182,12 +186,20 @@ class Sounds(context: Context) {
         setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.bgm_menu)))
         repeatMode = Player.REPEAT_MODE_ONE
         volume = 0f
+        addListener(object : Player.Listener {
+            // A call or another app took the sound: again in a moment.
+            override fun onPlayerError(error: PlaybackException) {
+                handler.removeCallbacks(again)
+                handler.postDelayed(again, RETRY)
+            }
+        })
         prepare()
     }
 
     private companion object {
         const val TICK = 30L
         const val DUCKED = 0.2f
+        const val RETRY = 3_000L
 
         /** From a death to the music coming back. */
         const val DEATH_PAUSE = 5_000L

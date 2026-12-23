@@ -384,7 +384,7 @@ class RelayTest {
             voice.peersChanged(listOf(VoicePeer("m1", "me"), VoicePeer("m2", "bo")))
         }
         waitFor("heard Bo") { "answer to o" in phone.log && phone.volumes["1"] == 1.0 }
-        assertEquals(listOf("start true", "mic true", "accept theirs", "answer to o"), phone.log)
+        assertEquals(listOf("start true", "mic true", "accept theirs", "mic true", "answer to o"), phone.log)
         assertTrue("""POST /v1/rooms/UYU234/voice/publish {"offer":"offer","mid":"0","member":"m1"}""" in calls)
         assertTrue("""POST /v1/rooms/UYU234/voice/answer {"session":"me","answer":"answer to o"}""" in calls)
 
@@ -406,7 +406,7 @@ class RelayTest {
     }
 
     @Test
-    fun withoutTheMicrophoneWeListenAndVoiceBeingOffIsSaid() {
+    fun withoutTheMicrophoneWeListenAndVoiceBeingOffIsNotTriedAgain() {
         val phone = FakeVoice()
         answer = { _, _ -> reply("""{"error":"voice is off"}""", 503) }
         val voice = VoiceChat(phone, identity, scope, { false }) { 0.0 }
@@ -415,7 +415,104 @@ class RelayTest {
         assertTrue(voice.state.value.micDenied && voice.state.value.isMuted)
         assertEquals("start false", phone.log.first())
         assertEquals("stop", phone.log.last())
-        assertEquals("Voice chat couldn’t connect.", voice.state.value.problem)
+        assertEquals(VoiceState.Status.FAILED, voice.state.value.status)
+        Thread.sleep(1_300)
+        assertEquals("no voice there: asked once", 1, phone.starts)
+    }
+
+    private val FakeVoice.starts get() = log.count { it.startsWith("start") }
+
+    private fun until(what: String, done: () -> Boolean) {
+        repeat(200) {
+            if (onMain { done() }) return
+            Thread.sleep(25)
+        }
+        fail("never: $what")
+    }
+
+    private fun voiceAnswers(subscribe: () -> MockResponse = { reply("""{"tracks":[]}""") }, answered: () -> MockResponse = { reply("{}") }, publish: () -> MockResponse = { reply("""{"session":"me","answer":"theirs"}""") }) {
+        answer = { request, _ ->
+            when (request.url.encodedPath.substringAfterLast('/')) {
+                "publish" -> publish()
+                "subscribe" -> subscribe()
+                else -> answered()
+            }
+        }
+    }
+
+    @Test
+    fun voiceTriesAgainAfterAProblemAndWhenLost() {
+        val phone = FakeVoice()
+        var publishes = 0
+        voiceAnswers { if (++publishes == 1) reply("""{"error":"voice unavailable"}""", 502) else reply("""{"session":"me","answer":"theirs"}""") }
+        val voice = VoiceChat(phone, identity, scope, { true }) { 0.0 }
+        onMain { voice.start("UYU234", "m1") }
+        until("the first try over") { phone.log.lastOrNull() == "stop" }
+        assertEquals("still trying", VoiceState.Status.CONNECTING, voice.state.value.status)
+        until("on") { voice.state.value.status == VoiceState.Status.ON }
+        assertEquals(2, phone.starts)
+        onMain {
+            // Someone else joins: nothing starts again.
+            voice.start("UYU234", "m1")
+            voice.engineEvent(VoiceEngine.Event.CONNECTED)
+            voice.engineEvent(VoiceEngine.Event.FAILED)
+        }
+        assertEquals(VoiceState.Status.CONNECTING, voice.state.value.status)
+        until("on again") { voice.state.value.status == VoiceState.Status.ON }
+        assertEquals(3, phone.starts)
+        onMain { voice.roomClosed() }
+    }
+
+    @Test
+    fun anExchangeThatBreaksHalfWayOrALostSessionConnectsAnew() {
+        for (lost in listOf(true, false)) {
+            val phone = FakeVoice()
+            var broken = true
+            val offer = """{"offer":"o","tracks":[{"session":"bo","mid":"1"},{"session":"gone","mid":"2"}]}"""
+            voiceAnswers(
+                subscribe = { if (lost && broken) { broken = false; reply("""{"error":"not in this room"}""", 403) } else reply(offer) },
+                answered = { if (!lost && broken) { broken = false; reply("""{"error":"voice unavailable"}""", 502) } else reply("{}") },
+            )
+            val voice = VoiceChat(phone, identity, scope, { true }) { 0.0 }
+            onMain {
+                voice.start("UYU234", "m1")
+                voice.peersChanged(listOf(VoicePeer("m1", "me"), VoicePeer("m2", "bo")))
+            }
+            until("heard Bo on the second connection") { phone.starts == 2 && phone.volumes["1"] == 1.0 }
+            assertNull("not in voice", phone.volumes["2"])
+            onMain { voice.roomClosed() }
+        }
+    }
+
+    @Test
+    fun rejoiningTheSameRoomHasVoiceAgain() {
+        val phone = FakeVoice()
+        voiceAnswers()
+        val voice = VoiceChat(phone, identity, scope, { true }) { 0.0 }
+        repeat(2) {
+            onMain { voice.start("UYU234", "m1") }
+            until("on") { voice.state.value.status == VoiceState.Status.ON }
+            onMain { voice.roomClosed() }
+        }
+        assertEquals(2, phone.starts)
+    }
+
+    @Test
+    fun voiceStartedInTheBackgroundWaitsForThePlayer() {
+        val phone = FakeVoice()
+        voiceAnswers()
+        val voice = VoiceChat(phone, identity, scope, { true }) { 0.0 }
+        onMain {
+            voice.enterBackground()
+            voice.start("UYU234", "m1")
+        }
+        Thread.sleep(200)
+        assertEquals(0 to VoiceState.Status.CONNECTING, phone.starts to voice.state.value.status)
+        onMain { voice.enterForeground() }
+        until("on") { voice.state.value.status == VoiceState.Status.ON }
+        onMain { voice.enterForeground() }
+        assertEquals(1, phone.starts)
+        onMain { voice.roomClosed() }
     }
 
     private companion object {

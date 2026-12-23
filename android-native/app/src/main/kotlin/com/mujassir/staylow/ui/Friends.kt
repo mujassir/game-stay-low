@@ -1,20 +1,21 @@
 package com.mujassir.staylow.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -31,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -57,7 +57,7 @@ import com.mujassir.staylow.net.RelayFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val blockedRed = Color(.80f, .16f, .24f)
+internal val blockedRed = Color(.80f, .16f, .24f)
 
 /** Friends and recent players. "…" at the top right opens the rest. */
 @Composable
@@ -70,6 +70,11 @@ fun FriendsPage(safe: SafeArea) {
     LaunchedEffect(player.me?.id, reload) {
         if (together.profile.state.value.me == null) together.profile.load()
         together.profile.loadAll()
+        // Keeps the green dots right.
+        while (true) {
+            delay(ONLINE_MS)
+            together.profile.refresh()
+        }
     }
     fun back() {
         if (part == game.friendsPart) game.open(game.friendsReturn) else part = FriendsPart.FRIENDS
@@ -129,7 +134,8 @@ private fun FriendsList(together: Together, onFind: () -> Unit) {
             if (friend.pinned) Glyph(R.drawable.ic_keep, 18, Ink.mutedText, label = "Pinned")
             SafetyMenu(
                 together, SafetyPerson(friend.id, friend.shownName), friend.id !in together.busy,
-                listOf(
+                first = listOf(
+                    Choice("Play Together", R.drawable.ic_play_arrow) { together.playWith(friend) },
                     Choice(if (friend.pinned) "Unpin" else "Pin to Top", if (friend.pinned) R.drawable.ic_keep_off else R.drawable.ic_keep) {
                         together.act(friend.id) { together.profile.edit(friend.id, pinned = !friend.pinned) }
                     },
@@ -258,8 +264,9 @@ private fun TintedCard(color: Color, content: @Composable () -> Unit) {
 private fun PersonRow(person: Person, detail: String?, trailing: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    AvatarView(person.avatar, person.shownName, 36)
-    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+    val isOnline = person.online == true
+    AvatarView(person.avatar, person.shownName, 36, isOnline = isOnline)
+    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}.online(isOnline)) {
         Label(person.shownName, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
         Label(listOfNotNull(detail, PlayerProfile.formatted(person.id)).joinToString(" · "), Type.text(13), color = Ink.mutedText, align = TextAlign.Start, lines = 1)
     }
@@ -301,13 +308,12 @@ fun ago(played: Double): String {
 fun PlayerCard(game: GameModel) {
     val together = game.together
     val player = together.player
-    LaunchedEffect(Unit) { together.profile.load() }
-    GameCard(spacing = 12) {
+    LaunchedEffect(Unit) {
+        together.profile.load()
+        together.profile.loadFriends()
+    }
+    GameCard(spacing = 14, padding = PaddingValues(16.dp)) {
         val me = player.me
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Label("Player", Type.display(15), Modifier.weight(1f).padding(start = 4.dp), align = TextAlign.Start, caps = true)
-            if (me != null && !player.needsProfile) TextLink("Edit", { together.sheet = Sheet.EditPlayer }, color = Ink.accentInk, icon = R.drawable.ic_edit)
-        }
         if (player.needsProfile) {
             CardText(
                 if (player.isDeleted) "You deleted your profile. Make a new one to have a player ID and friends."
@@ -317,10 +323,19 @@ fun PlayerCard(game: GameModel) {
             return@GameCard
         }
         if (me != null) MyCard(together, me) else if (player.problem == null) Spinner(Modifier.align(Alignment.CenterHorizontally))
-        FriendsRow(game, primary = true)
-        if (me != null) {
-            ToggleRow("Find me by name", me.findable, { on -> together.act(me.id) { together.profile.setFindable(on) } })
-            TextLink("Delete Profile", { together.sheet = Sheet.DeleteProfile }, Modifier.align(Alignment.CenterHorizontally), blockedRed)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val waiting = player.received.size
+            Box(Modifier.weight(1f)) {
+                SmallKey(
+                    "Friends", { game.openFriends() }, Modifier.fillMaxWidth(), R.drawable.ic_group, primary = true,
+                    label = if (waiting > 0) "Friends, ${count(waiting, "request")} waiting" else "Friends",
+                )
+                Badge(waiting, Modifier.align(Alignment.TopEnd).offset(4.dp, (-6).dp))
+            }
+            // The share sheet has Copy too.
+            if (me != null) SmallKey("Share ID", {
+                together.share("Add me on Stay Low! My player ID is ${PlayerProfile.formatted(me.id)}. In the game, open Arcade, tap … and Find Players.")
+            }, Modifier.weight(1f), R.drawable.ic_share, label = "Share player ID")
         }
         ProfileProblem(together)
     }
@@ -328,27 +343,20 @@ fun PlayerCard(game: GameModel) {
 
 @Composable
 private fun MyCard(together: Together, me: MyProfile) {
-    val context = LocalContext.current
-    val id = PlayerProfile.formatted(me.id)
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        delay(2_000)
-        copied = false
-    }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        AvatarView(me.avatar, me.name, 48)
+        AvatarView(me.avatar, me.name, 50)
         Column(Modifier.weight(1f)) {
-            Label(me.name, Type.text(17, FontWeight.Bold), align = TextAlign.Start, lines = 1)
-            Label("Player ID", Type.text(12), color = Ink.mutedText)
-            SelectionContainer { Label(id, Type.label(20), Modifier.semantics { contentDescription = me.id.toList().joinToString(" ") }) }
+            Label(me.name, Type.text(19, FontWeight.Bold), align = TextAlign.Start, lines = 1)
+            SelectionContainer {
+                Label(PlayerProfile.formatted(me.id), Type.text(15, FontWeight.SemiBold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, Ink.mutedText)
+            }
         }
-        IconTap(if (copied) R.drawable.ic_check else R.drawable.ic_content_copy, if (copied) "Copied" else "Copy player ID", {
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Player ID", id))
-            copied = true
-        }, tint = if (copied) Ink.accentInk else Ink.text)
-        IconTap(R.drawable.ic_share, "Share player ID", {
-            together.share("Add me on Stay Low! My player ID is $id. In the game, open Multiplayer, then Friends, tap … and Find Players.")
-        })
+        val source = remember { MutableInteractionSource() }
+        Box(
+            Modifier.size(48.dp).press(source) { together.sheet = Sheet.EditPlayer }.semantics { contentDescription = "Edit player" }.padding(2.dp)
+                .background(Ink.gem.copy(alpha = 0.12f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Glyph(R.drawable.ic_edit, 22, Ink.gem) }
     }
-    if (me.nameRefused) CardText("That name isn’t allowed, so other players see “${me.name}”. Tap Edit to pick another.")
+    if (me.nameRefused) CardText("That name isn’t allowed, so other players see “${me.name}”. Tap the pencil to pick another.")
 }
