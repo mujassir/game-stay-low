@@ -1207,7 +1207,9 @@ Can't be dismissed while saving.
 
 ### 12.3 Edit Player (sheet)
 
-`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name."; Avatar grid, 4 per row; **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
+`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name."; Avatars in three groups, **3D** (16), **2D** (32) and **Objects** (16), 4 per row; **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
+
+3D and 2D are square pictures cut to a circle, in `drawable-nodpi`, copied from the iPhone's `Avatars` in `Assets.xcassets`. `Avatar` in `Players.kt` lists their IDs and names. Objects:
 
 | Avatar | Colour | Avatar | Colour |
 |---|---|---|---|

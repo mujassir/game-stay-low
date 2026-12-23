@@ -208,10 +208,10 @@ class FakeRelay {
             profile
         }
         path == "/v1/friends" -> """{"friends":[
-            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"crown","pinned":true,"state":"friends","online":true},
+            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"flathijab","pinned":true,"state":"friends","online":true},
             {"id":"DDDDDDD2","name":"Dee","state":"friends"},{"id":"EEEEEEE2","name":"Esra","avatar":"moon","state":"sent"}
             ${if (received.isEmpty()) "" else ",$received"}]}"""
-        path == "/v1/recent" -> """{"players":[{"id":"FFFFFFF2","name":"Farid","avatar":"tortoise","relation":"none","played":${System.currentTimeMillis() - 7_300_000},"online":true},
+        path == "/v1/recent" -> """{"players":[{"id":"FFFFFFF2","name":"Farid","avatar":"toyviking","relation":"none","played":${System.currentTimeMillis() - 7_300_000},"online":true},
             {"id":"CCCCCCC2","name":"Chidi","avatar":"dog","relation":"received","played":${System.currentTimeMillis() - 100_000_000}}]}"""
         path == "/v1/invites" -> waiting
         path == "/v1/blocks" -> """{"players":[{"id":"GGGGGGG2","name":"Rude One"}]}"""

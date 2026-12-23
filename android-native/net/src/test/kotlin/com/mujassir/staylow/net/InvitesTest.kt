@@ -16,6 +16,16 @@ import org.junit.Test
 /** Asking players into an online game with +, from the captain's phone and from the team's. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class InvitesTest {
+    @Test
+    fun howOftenInvitesAreLookedFor() {
+        fun wait(place: InvitePlace, answered: Boolean = true, slow: Boolean = false) = inviteWait(place, answered, slow)
+        assertEquals(listOf(1, 2, 5), InvitePlace.entries.map { wait(it) })
+        for (place in InvitePlace.entries) {
+            assertEquals("past the day's limit", 5, wait(place, slow = true))
+            assertEquals("offline or a busy server", 5, wait(place, answered = false))
+        }
+    }
+
     private val cy = WaitingFriend(CY, "Cyril", publicName = "Cy", avatar = "dog")
     private val di = WaitingFriend(DI, "Di")
 
