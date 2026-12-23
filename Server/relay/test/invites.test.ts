@@ -2,7 +2,7 @@ import { applyD1Migrations } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
-import { INVITE_MINUTES } from "../src/invites";
+import { FAST_CHECKS_A_DAY, INVITE_MINUTES, listInvites } from "../src/invites";
 import { ONLINE_MS } from "../src/online";
 import { forgetOld, recordPlayed } from "../src/safety";
 
@@ -170,5 +170,30 @@ describe("online", () => {
     expect(await seen(a, "/v1/recent")).toEqual([true]);
     await b.call("POST", `/v1/blocks/${a.id}`);
     expect(await seen(a, "/v1/recent")).toEqual([]);
+  });
+});
+
+describe("how often to ask", () => {
+  const DAY = 86_400_000;
+  const slow = async (now: number, counts = false) => ((await (await listInvites(relayEnv, "NOBODY22", now, counts)).json()) as { slow: boolean }).slow;
+
+  it("slows down past the day's limit, and is quick again the next day", async () => {
+    const day = 30_000;
+    await relayEnv.DB.prepare("INSERT INTO checks (day, count) VALUES (?, ?)").bind(day, FAST_CHECKS_A_DAY - 20).run();
+    expect(await slow(day * DAY)).toBe(false);
+    // One in twenty writes, for all twenty.
+    await slow(day * DAY + 1, true);
+    expect(await slow(day * DAY + 2)).toBe(true);
+    expect(await slow((day + 1) * DAY)).toBe(false);
+  });
+
+  it("counts from nothing, and old days are forgotten", async () => {
+    const day = 40_000;
+    await slow(day * DAY, true);
+    await slow(day * DAY, true);
+    const count = () => relayEnv.DB.prepare("SELECT count FROM checks WHERE day = ?").bind(day).first("count");
+    expect(await count()).toBe(40);
+    await forgetOld(relayEnv, (day + 31) * DAY);
+    expect(await count()).toBe(null);
   });
 });

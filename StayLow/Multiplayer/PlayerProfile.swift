@@ -120,6 +120,8 @@ final class PlayerProfile: ObservableObject {
     private var answeredCodes: Set<String> = []
     /// This relay doesn't know invites yet: don't keep asking.
     private var invitesUnknown = false
+    /// The server asks for fewer looks for invites, until tomorrow.
+    private(set) var invitesSlow = false
     /// The player agreed to have a profile, on this install or an earlier one. Nothing is
     /// sent before that.
     @Published private(set) var hasAgreed: Bool
@@ -363,14 +365,18 @@ final class PlayerProfile: ObservableObject {
     }
 
     /// Quiet: the next look may work.
-    func checkInvites() async {
-        guard me != nil, !needsProfile, !invitesUnknown else { return }
+    /// False when there was nobody to ask or no answer.
+    @discardableResult
+    func checkInvites() async -> Bool {
+        guard me != nil, !needsProfile, !invitesUnknown else { return false }
         struct Reply: Decodable {
             let invites: [GameInvite]
             let requests: [FriendRequest]
+            let slow: Bool?
         }
         do {
             let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/invites")
+            invitesSlow = reply.slow == true
             let new = reply.invites.filter { !answeredCodes.contains($0.code) }
             if new != gameInvites { gameInvites = new }
             // Answered and gone: a new request from them asks again.
@@ -381,9 +387,27 @@ final class PlayerProfile: ObservableObject {
                 // The count on Friends.
                 await loadFriends()
             }
+            return true
         } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
             invitesUnknown = true
         } catch {}
+        return false
+    }
+
+    /// Where the player is, for how often to look for invites.
+    enum InvitePlace {
+        case multiplayer, menus, run
+    }
+
+    /// Until the next look: quickest where players wait for each other. Slower everywhere once the
+    /// server has had enough for today, or when it doesn't answer.
+    nonisolated static func inviteWait(_ place: InvitePlace, answered: Bool, slow: Bool) -> Duration {
+        guard answered, !slow else { return .seconds(5) }
+        switch place {
+        case .multiplayer: return .seconds(1)
+        case .menus: return .seconds(2)
+        case .run: return .seconds(5)
+        }
     }
 
     /// Yes or no: it goes away here at once, then on the relay.

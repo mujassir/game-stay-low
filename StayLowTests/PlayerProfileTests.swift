@@ -41,6 +41,19 @@ final class PlayerProfileTests: XCTestCase {
         XCTAssertEqual(PlayerName.shown(String(repeating: "a", count: 40)).count, 24)
     }
 
+    func testHowOftenInvitesAreLookedFor() {
+        func wait(_ place: PlayerProfile.InvitePlace, answered: Bool = true, slow: Bool = false) -> Duration {
+            PlayerProfile.inviteWait(place, answered: answered, slow: slow)
+        }
+        XCTAssertEqual(wait(.multiplayer), .seconds(1))
+        XCTAssertEqual(wait(.menus), .seconds(2))
+        XCTAssertEqual(wait(.run), .seconds(5))
+        for place in [PlayerProfile.InvitePlace.multiplayer, .menus, .run] {
+            XCTAssertEqual(wait(place, slow: true), .seconds(5), "past the day's limit")
+            XCTAssertEqual(wait(place, answered: false), .seconds(5), "offline or a busy server")
+        }
+    }
+
     func testRoomLinksSayWhoWeAre() {
         let url = RelayConfig.roomURL(code: "UYU234", role: .guest, member: "1A2B3C4D")
         XCTAssertTrue(url.absoluteString.hasSuffix("/v1/rooms/UYU234?role=guest&member=1A2B3C4D&copies=1"), url.absoluteString)

@@ -32,6 +32,7 @@ export async function forgetOld(env: Env, now = Date.now()): Promise<void> {
     env.DB.prepare("DELETE FROM recent WHERE played < ?").bind(now - RECENT_DAYS * DAY_MS),
     env.DB.prepare("DELETE FROM reports WHERE created < ?").bind(now - REPORT_DAYS * DAY_MS),
     forgetInvites(env, now),
+    env.DB.prepare("DELETE FROM checks WHERE day < ?").bind(Math.floor(now / DAY_MS) - 30),
   ]);
 }
 

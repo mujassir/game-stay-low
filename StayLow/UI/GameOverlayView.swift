@@ -88,6 +88,14 @@ struct GameOverlayView: View {
     /// A level needed a heart and none were left: the map shows the Out of hearts sheet.
     @State private var showOutOfHearts = false
 
+    private var invitePlace: PlayerProfile.InvitePlace {
+        if session.isInRun { return .run }
+        // Also between matches, with the team still together.
+        if nearby.phase != .idle { return .multiplayer }
+        guard session.state == .title else { return .menus }
+        return [.arcade, .nearby, .friends].contains(menuScreen) ? .multiplayer : .menus
+    }
+
     var body: some View {
         ZStack {
             dangerGradient
@@ -397,10 +405,10 @@ struct GameOverlayView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
         // Friends' games and friend requests, in a run too. This also shows us online to
         // friends. iOS stops it in the background.
-        .task {
+        .task(id: invitePlace) {
             while !Task.isCancelled {
-                await profile.checkInvites()
-                try? await Task.sleep(for: .seconds(5))
+                let answered = await profile.checkInvites()
+                try? await Task.sleep(for: PlayerProfile.inviteWait(invitePlace, answered: answered, slow: profile.invitesSlow))
             }
         }
         .onChange(of: session.state, initial: true) { _, state in

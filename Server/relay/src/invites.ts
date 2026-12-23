@@ -10,6 +10,14 @@ import { problem } from "./profiles";
 /** After this the captain has most likely gone. */
 export const INVITE_MINUTES = 5;
 const INVITE_MS = INVITE_MINUTES * 60 * 1000;
+/**
+ * Past this many a day the apps are told to ask only every 5 seconds, until midnight UTC. Leaves
+ * room for everything else in the free plan's 100,000 requests a day; the paid plan's 10 million
+ * a month allow about 266,000.
+ */
+export const FAST_CHECKS_A_DAY = 60_000;
+/** Only one check in this many writes the count, for all of them. */
+const COUNT_EVERY = 20;
 const CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$/;
 
 /**
@@ -40,11 +48,12 @@ export async function invite(request: Request, env: Env, me: string, other: stri
 }
 
 /**
- * GET /v1/invites → {invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}]}, newest first.
+ * GET /v1/invites → {invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], slow}, newest first.
  * What waits for an answer, in one call as the apps ask every few seconds: games
  * (`name` is our nickname for a friend, if any) and friend requests.
  */
-export async function listInvites(env: Env, me: string, now = Date.now()): Promise<Response> {
+export async function listInvites(env: Env, me: string, now = Date.now(), counts = Math.random() < 1 / COUNT_EVERY): Promise<Response> {
+  const day = Math.floor(now / DAY_MS);
   const invites = env.DB.prepare(
     `SELECT p.id, coalesce(f.nickname, p.name) AS name, p.avatar, i.code, f.friend IS NOT NULL AS friend FROM invites i
      JOIN profiles p ON p.id = i.sender
@@ -56,8 +65,20 @@ export async function listInvites(env: Env, me: string, now = Date.now()): Promi
     `SELECT p.id, p.name, p.avatar FROM friends f JOIN profiles p ON p.id = f.friend
      WHERE f.profile = ? AND f.state = 'received' ORDER BY f.since DESC LIMIT 20`,
   ).bind(me);
-  const [games, people] = await env.DB.batch<{ friend?: number }>([invites, requests, saveSeen(env, me, now)]);
-  return json({ invites: games.results.map((game) => ({ ...game, friend: game.friend === 1 })), requests: people.results });
+  const today = env.DB.prepare("SELECT count FROM checks WHERE day = ?").bind(day);
+  const count = env.DB.prepare("INSERT INTO checks (day, count) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET count = count + ?2").bind(day, COUNT_EVERY);
+  const [games, people, checks] = await env.DB.batch<{ friend?: number; count?: number }>([
+    invites,
+    requests,
+    today,
+    saveSeen(env, me, now),
+    ...(counts ? [count] : []),
+  ]);
+  return json({
+    invites: games.results.map((game) => ({ ...game, friend: game.friend === 1 })),
+    requests: people.results,
+    slow: (checks.results[0]?.count ?? 0) >= FAST_CHECKS_A_DAY,
+  });
 }
 
 /** DELETE /v1/invites/<ID>: answered, yes or no. */

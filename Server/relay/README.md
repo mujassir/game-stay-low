@@ -106,6 +106,9 @@ every SFU call; clients (iOS and Android, over plain HTTPS and WebRTC) do WebRTC
 `rtc.live.cloudflare.com` and use `stun:stun.cloudflare.com:3478`. One PeerConnection per
 player: it publishes a `mic` track and receives the others'.
 
+The relay adds `usedtx=1` to every SDP from the SFU (`src/quietVoice.ts`), so a phone sends about
+a tenth of the data while its player is silent or muted. No app change is needed.
+
 All `POST /v1/rooms/<CODE>/voice/<action>` with `Authorization: Bearer <token>`. Only players
 connected to the room may use them, and only with the room's own sessions.
 
@@ -145,7 +148,7 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
 | `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played, online}]}`: shared an online room in the last 30 days |
 | `POST /v1/invites/<ID>` | `{code}` | Asks a friend, or someone from an online game in the last 30 days, into the room with this code. Good for 5 minutes |
-| `GET /v1/invites` | | `{invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}]}`: games and friend requests waiting for an answer. The apps ask every 5 seconds while open, which is also how the server knows who is online (for 75 seconds) |
+| `GET /v1/invites` | | `{invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], slow}`: games and friend requests waiting for an answer. The iPhone app asks every second on the multiplayer screens, every 2 on others and every 5 in a run; with `slow: true` (over 60,000 checks today) every 5 everywhere. This is also how the server knows who is online (for 75 seconds) |
 | `DELETE /v1/invites/<ID>` | | Answers that friend's invite |
 | `DELETE /v1/invites/<ID>/sent` | | Takes back our own invite to that friend |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
