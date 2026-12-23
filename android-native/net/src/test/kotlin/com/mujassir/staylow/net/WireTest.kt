@@ -22,6 +22,14 @@ class NetMsgTest {
     /** Written by the iPhone's encoder (04-multiplayer-and-server.md, 5.1), beside what they mean. */
     private val samples = listOf(
         """{"hello":{"id":"5E6F7A8B","name":"Bo","appVersion":"1.5.3","protocolVersion":11}}""" to NetMsg.Hello("5E6F7A8B", "Bo", "1.5.3", 11),
+        """{"hello":{"id":"5E6F7A8B","name":"Bo","appVersion":"1.5.4","protocolVersion":11,"profile":"7KQ4M2XP","avatar":"cat"}}""" to
+            NetMsg.Hello("5E6F7A8B", "Bo", "1.5.4", 11, "7KQ4M2XP", "cat"),
+        """{"lobby":{"mode":"survive","players":[{"id":"1A2B3C4D","name":"Ana","profile":"7KQ4M2XP","avatar":"cat"}],"ready":[],"waiting":[{"id":"ABCD2345","name":"Cy","avatar":"dog"},{"id":"ABCD6789","name":"Di"}]}}""" to
+            NetMsg.Lobby(
+                MatchMode.SURVIVE, listOf(MatchPlayer("1A2B3C4D", "Ana", "7KQ4M2XP", "cat")), emptyList(),
+                listOf(WaitingPlayer("ABCD2345", "Cy", "dog"), WaitingPlayer("ABCD6789", "Di")),
+            ),
+        """{"invited":{"from":"5E6F7A8B","player":{"id":"ABCD2345","name":"Cy"}}}""" to NetMsg.Invited("5E6F7A8B", WaitingPlayer("ABCD2345", "Cy")),
         """{"refused":{"_0":"That game is full."}}""" to NetMsg.Refused("That game is full."),
         """{"invite":{"hostID":"1A2B3C4D","hostName":"Ana","mode":"survive"}}""" to NetMsg.Invite("1A2B3C4D", "Ana", MatchMode.SURVIVE),
         """{"decline":{}}""" to NetMsg.Decline,
@@ -82,6 +90,21 @@ class NamesAndCodesTest {
         assertEquals("UYU-234", InviteCode.formatted("UYU234"))
         assertFalse(InviteCode.isValid("UY2345"))
         assertFalse(InviteCode.isValid("UYU23"))
+    }
+
+    @Test
+    fun theCodeFieldAddsTheDash() {
+        fun typed(keys: String) = keys.fold("") { shown, key -> InviteCode.typing(shown + key, shown) }
+        assertEquals("UYU-", typed("uyu"))
+        assertEquals("UYU-234", typed("uyu234"))
+        assertEquals("UYU-234", typed("uyu-234"))
+        assertEquals("UYU-234", typed("uyu 2345"))
+        // Deleting goes back over the dash.
+        assertEquals("UYU-2", InviteCode.typing("UYU-2", "UYU-23"))
+        assertEquals("UYU", InviteCode.typing("UYU-", "UYU-2"))
+        assertEquals("UYU", InviteCode.typing("UYU", "UYU-"))
+        assertEquals("UY", InviteCode.typing("UY", "UYU"))
+        assertEquals("UYU-234", InviteCode.typing("uyu-234", ""))
     }
 
     @Test

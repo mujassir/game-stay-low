@@ -17,9 +17,16 @@ private enum MenuScreen: Equatable {
     case arcade
 }
 
-/// Builds its content in its own update, not inside the parent's.
-private struct Deferred<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+/// Builds its content in its own update, and keeps the content's type out of the parent's.
+/// The overlay holds every page and panel: as one type it needed more than the iPhone's 1 MB
+/// main stack and crashed at launch (the simulator has 8 MB, so it didn't show there). Put new
+/// pages and panels in one of these.
+private struct Deferred: View {
+    private let content: () -> AnyView
+
+    init<Content: View>(@ViewBuilder _ content: @escaping () -> Content) {
+        self.content = { AnyView(content()) }
+    }
 
     var body: some View { content() }
 }
@@ -31,7 +38,8 @@ struct GameOverlayView: View {
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
     @ObservedObject private var shop = ShopStore.shared
-    @ObservedObject private var nearby = NearbyMatch.shared
+    @ObservedObject var nearby = NearbyMatch.shared
+    @ObservedObject private var profile = PlayerProfile.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
     @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
@@ -48,10 +56,14 @@ struct GameOverlayView: View {
     /// Matches: the winner's celebration, shown before the results panel.
     @State private var celebratingWin = false
     @State private var menuScreen: MenuScreen = .root
+    /// A game invite or friend request that came in a run, shown for a moment at the top.
+    @State private var runAlert: RunAlert.Ask?
+    @State private var notedAsks: Set<String> = []
     /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
     @State private var forgeReturn: MenuScreen = .inventory
     /// Where Friends' Back goes: Multiplayer, or Settings when opened from there.
-    @State private var friendsReturn: MenuScreen = .nearby
+    @State private var friendsReturn: MenuScreen = .arcade
+    @State private var friendsPage: FriendsView.Page = .friends
     /// Invite or Enter Code tapped on Arcade: Multiplayer does it once open.
     @State private var nearbyOpening: NearbyView.Opening?
     /// Gift shown in the Welcome Back popup; nil hides it.
@@ -202,15 +214,15 @@ struct GameOverlayView: View {
                     switch session.state {
                     case .title:
                         // iPad: every menu page, buttons included, drawn larger.
-                        mainMenu
+                        Deferred { mainMenu }
                             .padding(.horizontal, menuScreen == .map ? 0 : 28)
                             .modifier(MenuScale(scale: session.menuScale))
                     case .paused:
                         Group {
                             if suggestingControls {
-                                controlsSuggestion
+                                Deferred { controlsSuggestion }
                             } else {
-                                pauseMenu
+                                Deferred { pauseMenu }
                             }
                         }
                             .padding(.horizontal, 22)
@@ -225,7 +237,7 @@ struct GameOverlayView: View {
                         }
                         .modifier(MenuScale(scale: session.menuScale))
                         // Leaving the team from here lands on Multiplayer, not Home.
-                        .onAppear { menuScreen = .nearby }
+                        .onAppear { menuScreen = nearby.isOnlineGame ? .arcade : .nearby }
                     case .dead where session.matchMode != nil:
                         if nearby.myRescue != nil {
                             // Tag Team: down, waiting for the partner (the banner up top says how it goes).
@@ -272,7 +284,7 @@ struct GameOverlayView: View {
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
                         }
                     case .dead where session.mapLevel != nil:
-                        levelDeathPanel
+                        Deferred { levelDeathPanel }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
@@ -282,7 +294,7 @@ struct GameOverlayView: View {
                             .offset(y: gameOverShows(.panel) ? 0 : 80)
                             .allowsHitTesting(gameOverShows(.panel))
                     case .dead where session.isPlayground:
-                        playgroundDeathPanel
+                        Deferred { playgroundDeathPanel }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
@@ -294,8 +306,8 @@ struct GameOverlayView: View {
                     case .dead:
                         // A little above the middle, or centered on short screens.
                         ViewThatFits(in: .vertical) {
-                            gameOverPanel.padding(.bottom, 80)
-                            gameOverPanel
+                            Deferred { gameOverPanel }.padding(.bottom, 80)
+                            Deferred { gameOverPanel }
                         }
                         // iPad: the panel and its buttons drawn larger.
                         .modifier(MenuScale(scale: session.menuScale))
@@ -324,13 +336,13 @@ struct GameOverlayView: View {
             }
 
             if let welcomeBackOffer {
-                welcomeBackOverlay(offer: welcomeBackOffer)
+                Deferred { welcomeBackOverlay(offer: welcomeBackOffer) }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(40)
             }
 
             if let whatsNewRelease {
-                whatsNewOverlay(release: whatsNewRelease)
+                Deferred { whatsNewOverlay(release: whatsNewRelease) }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(45)
             }
@@ -347,21 +359,50 @@ struct GameOverlayView: View {
                     .zIndex(50)
             }
 
-            // Ask to Join from a host nearby: on Home and every menu page.
-            if session.state == .title, !showTutorial, let invite = nearby.pendingInvite {
-                InviteBanner(match: nearby, invite: invite) {
-                    menuScreen = .nearby
-                    nearby.acceptInvite()
-                }
-                .frame(maxWidth: menuMaxWidth)
-                .padding(.horizontal, 20)
-                .modifier(MenuScale(scale: session.menuScale))
-                .frame(maxHeight: .infinity, alignment: .top)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(60)
+            // A game invite or friend request. Between games it waits in the middle of the screen.
+            if asksInCentre, let prompt = askPrompt {
+                Color.black.opacity(0.5)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                    .zIndex(59)
+                prompt
+                    .frame(maxWidth: 360)
+                    .padding(.horizontal, 28)
+                    .modifier(MenuScale(scale: session.menuScale))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .zIndex(60)
+            } else if !asksInCentre, let runAlert {
+                // In a run only a note, which touches go through; the question comes after.
+                RunAlert(ask: runAlert)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .modifier(HUDScale(scale: session.hudScale))
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(60)
             }
         }
+        .animation(.easeOut(duration: 0.25), value: runAlert)
+        .animation(.easeOut(duration: 0.25), value: asksInCentre)
+        .onChange(of: asks, initial: true) { _, _ in noteAsks() }
+        .onChange(of: asksInCentre) { _, _ in noteAsks() }
+        .task(id: runAlert) {
+            guard runAlert != nil else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            if !Task.isCancelled { runAlert = nil }
+        }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.pendingInvite)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.gameInvites)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
+        // Friends' games and friend requests, in a run too. This also shows us online to
+        // friends. iOS stops it in the background.
+        .task {
+            while !Task.isCancelled {
+                await profile.checkInvites()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
         .onChange(of: session.state, initial: true) { _, state in
             // On the menus, hosts nearby can see this phone and Ask to Join.
             nearby.setPresence(state == .title)
@@ -399,8 +440,14 @@ struct GameOverlayView: View {
         .onChange(of: nearby.listRequested) { _, _ in
             // The captain left: Lobby lands on the Multiplayer list.
             showTutorial = false
-            menuScreen = .nearby
-            nearby.startDiscovery()
+            menuScreen = nearby.leftOnline ? .arcade : .nearby
+            if !nearby.leftOnline { nearby.startDiscovery() }
+        }
+        .onChange(of: nearby.phase) { _, phase in
+            // In an online game by code or link: its card is on Arcade.
+            if menuScreen == .nearby, session.state == .title, nearby.isOnlineGame, phase == .hostLobby || phase == .guestLobby {
+                menuScreen = .arcade
+            }
         }
         .onChange(of: session.state) { _, _ in openLinkedGameIfReady() }
         .task(id: homeIsQuiet) {
@@ -824,10 +871,11 @@ struct GameOverlayView: View {
         session.bottomInset > 0 ? settings.buttonsOnRight : settings.controlStyle == .slide
     }
 
-    /// 2× until it's unlocked in the Shop: an empty space of the same size, so Burst stays put.
+    /// 2× in a match, or until it's unlocked in the Shop: an empty space of the same size, so
+    /// Burst stays put.
     @ViewBuilder
     private var doubleSpeedSlot: some View {
-        if shop.ownsDoubleSpeed {
+        if shop.ownsDoubleSpeed, session.matchMode == nil {
             doubleSpeedButton
         } else {
             DoubleSpeedButton(mode: .off, onSingleTap: {}, onAuto: {})
@@ -969,12 +1017,11 @@ struct GameOverlayView: View {
     private var mainMenu: some View {
         switch menuScreen {
         case .root:
-            mainMenuRoot
+            Deferred { mainMenuRoot }
         case .settings:
-            // In a view of its own: built inside this one, it could run out of stack and crash.
             Deferred { settingsMenu }
         case .leaderboard:
-            leaderboardMenu
+            Deferred { leaderboardMenu }
         case .challenges:
             ChallengesView {
                 menuScreen = .root
@@ -1000,20 +1047,20 @@ struct GameOverlayView: View {
                 menuScreen = .root
             }
         case .playground:
-            playgroundMenu
+            Deferred { playgroundMenu }
         case .nearby:
-            NearbyView(match: nearby, opening: $nearbyOpening, onFriends: {
-                friendsReturn = .nearby
-                menuScreen = .friends
-            }) {
+            NearbyView(match: nearby, opening: $nearbyOpening) {
                 menuScreen = .arcade
             }
         case .friends:
-            FriendsView {
+            FriendsView(page: friendsPage, onPlay: { friend in
+                OnlineMatchmaker.shared.invite([friend.invitee])
+                menuScreen = .arcade
+            }) {
                 menuScreen = friendsReturn
             }
         case .arcade:
-            arcadeMenu
+            Deferred { arcadeMenu }
         case .map:
             LevelMapView(celebration: mapCelebration, opensNext: mapOpensNext, onPlay: { level in
                 startLevel(level)
@@ -1321,6 +1368,12 @@ struct GameOverlayView: View {
 
     private var settingsMenuContent: some View {
         VStack(spacing: 22) {
+            PlayerProfileCard {
+                friendsReturn = .settings
+                friendsPage = .friends
+                menuScreen = .friends
+            }
+
             VStack(spacing: 14) {
                 SettingsToggleRow(
                     title: "Music",
@@ -1362,11 +1415,6 @@ struct GameOverlayView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background { GameCard() }
-
-            PlayerProfileCard {
-                friendsReturn = .settings
-                menuScreen = .friends
-            }
 
             GameCenterCard {
                 session.openGameCenter()
@@ -1672,6 +1720,79 @@ struct GameOverlayView: View {
     }
 
     // MARK: - Game over
+
+    /// Not playing: the menus, and a finished run once its buttons are in. Not a pause, nor
+    /// a match others are still playing.
+    private var asksInCentre: Bool {
+        guard !showTutorial else { return false }
+        switch session.state {
+        case .title: return true
+        case .cleared: return true
+        case .dead: return gameOverShows(.buttons) && !celebratingWin && !(nearby.isInMatch && nearby.phase == .playing)
+        default: return false
+        }
+    }
+
+    /// Someone nearby first, then a friend's game, then a friend request: a game won't wait.
+    private var askPrompt: AskPrompt? {
+        if let invite = nearby.pendingInvite {
+            return AskPrompt(
+                name: invite.hostName, avatar: nil,
+                title: "\(invite.hostName) invites you to play",
+                detail: "\(invite.mode.title) · \(invite.mode.summary)",
+                choices: [.init("Not Now") { nearby.declineInvite() }, .init("Join", isMain: true) {
+                    goToTeamPage(.nearby)
+                    nearby.acceptInvite()
+                }]
+            )
+        }
+        if nearby.canBeInvited, let invite = profile.gameInvites.first {
+            return AskPrompt(
+                name: invite.name, avatar: invite.avatar,
+                title: "\(invite.name) invites you to play",
+                detail: invite.friend == false ? "From your recent games" : "Online game",
+                choices: [.init("Not Now") { profile.answered(invite) }, .init("Join", isMain: true) {
+                    goToTeamPage(.arcade)
+                    nearby.join(invite)
+                }]
+            )
+        }
+        if let request = profile.newRequests.first {
+            return AskPrompt(
+                name: request.name, avatar: request.avatar,
+                title: "\(request.name) wants to be friends",
+                detail: PlayerProfile.formatted(request.id),
+                choices: [
+                    .init("Later") { profile.putOff(request) },
+                    .init("Reject") { profile.answer(request, accept: false) },
+                    .init("Accept", isMain: true) { profile.answer(request, accept: true) }
+                ]
+            )
+        }
+        return nil
+    }
+
+    private func goToTeamPage(_ page: MenuScreen) {
+        menuScreen = page
+        if session.state != .title { session.requestMenu() }
+    }
+
+    /// Everyone waiting for an answer, for the note in a run.
+    private var asks: [RunAlert.Ask] {
+        profile.gameInvites.map { .init(id: "game \($0.id) \($0.code)", name: $0.name, avatar: $0.avatar, text: "\($0.name) invites you to play") }
+            + profile.newRequests.map { .init(id: "friend \($0.id)", name: $0.name, avatar: $0.avatar, text: "\($0.name) wants to be friends") }
+    }
+
+    /// Each one is noted once, and not after it was asked in the middle.
+    private func noteAsks() {
+        let new = asks.filter { !notedAsks.contains($0.id) }
+        notedAsks.formUnion(new.map(\.id))
+        if asksInCentre {
+            runAlert = nil
+        } else if let first = new.first {
+            runAlert = first
+        }
+    }
 
     private func openLinkedGameIfReady() {
         guard nearby.linkInvite != nil || nearby.ownLinkCode != nil, session.state == .title else { return }
@@ -1989,16 +2110,14 @@ struct GameOverlayView: View {
     }
 
     private var arcadeMenu: some View {
-        ArcadeView(best: leaderboard.bestScore, onMultiplayer: {
-            menuScreen = .nearby
-        }, onInvite: {
-            nearbyOpening = .invite
+        ArcadeView(best: leaderboard.bestScore, onNearby: {
             menuScreen = .nearby
         }, onEnterCode: {
             nearbyOpening = .enterCode
             menuScreen = .nearby
-        }, onFriends: {
+        }, onFriends: { page in
             friendsReturn = .arcade
+            friendsPage = page
             menuScreen = .friends
         }, onSinglePlayer: {
             if settings.hasSeenTutorial {

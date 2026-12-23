@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
@@ -49,6 +50,8 @@ class PhoneParts(
     val secrets: SecretKeeper,
     /** Null: the relay's. */
     val rooms: Rooms? = null,
+    /** Seconds; only ever goes forward. */
+    val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
     /** Given what to call when the connection is lost. */
     val voice: (lost: () -> Unit) -> PhoneVoice,
 )

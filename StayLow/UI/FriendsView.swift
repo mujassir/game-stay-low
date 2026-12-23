@@ -1,39 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Settings: the player's Stay Low name and ID, and the way to Friends (#71).
+/// The top of Settings: the player's name and ID, with Edit, Friends and Share ID (#71).
 struct PlayerProfileCard: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
-    @State private var confirmingDelete = false
-    @State private var deleting = false
     @State private var editing = false
     @State private var makingProfile = false
 
     let onFriends: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                FriendsLabel(text: "Player")
-                Spacer()
-                if profile.me != nil, !profile.needsProfile {
-                    Button {
-                        Haptics.ui()
-                        editing = true
-                    } label: {
-                        Label("Edit", systemImage: "pencil")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(theme.game.gem)
-                            .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit player card")
-                }
-            }
-            .padding(.horizontal, 4)
-
+        VStack(alignment: .leading, spacing: 14) {
             if profile.needsProfile {
                 Text(profile.isDeleted
                     ? "You deleted your profile. Make a new one to have a player ID and friends."
@@ -41,36 +19,29 @@ struct PlayerProfileCard: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.mutedText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
                 FriendsButton(title: "Make a Profile", icon: "person.crop.circle.badge.plus", primary: true) {
                     makingProfile = true
                 }
             } else {
-                PlayerIDPanel()
-
-                FriendsButton(title: "Friends", icon: "person.2.fill", primary: true, badge: profile.received.count, action: onFriends)
-
-                SettingsToggleRow(title: "Find me by name", isOn: Binding(
-                    get: { profile.me?.findable ?? true },
-                    set: { on in Task { await profile.setFindable(on) } }
-                ))
-                .disabled(profile.me == nil)
-
-                Button("Delete Profile") {
-                    Haptics.ui()
-                    confirmingDelete = true
+                if let me = profile.me {
+                    player(me)
+                } else if profile.problem == nil {
+                    ProgressView()
+                        .tint(theme.mutedText)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .accessibilityLabel("Getting your player ID")
                 }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(theme.mutedText)
-                .padding(.horizontal, 4)
-                .frame(minHeight: 32)
-                .disabled(profile.me == nil || deleting)
+                HStack(spacing: 12) {
+                    FriendsButton(title: "Friends", icon: "person.2.fill", primary: true, badge: profile.received.count, action: onFriends)
+                    if let me = profile.me { shareKey(PlayerProfile.formatted(me.id)) }
+                }
             }
 
             FriendsProblem()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 18)
         .background { GameCard() }
         .task {
             await profile.load()
@@ -83,103 +54,67 @@ struct PlayerProfileCard: View {
             EditPlayerView()
                 .environment(\.appTheme, theme)
         }
-        .alert("Delete your profile?", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive) {
-                deleting = true
-                Task {
-                    await profile.delete()
-                    deleting = false
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.")
-        }
     }
-}
 
-/// The player's name and ID, with Copy and Share.
-private struct PlayerIDPanel: View {
-    @ObservedObject private var profile = PlayerProfile.shared
-    @Environment(\.appTheme) private var theme
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let me = profile.me {
-                let id = PlayerProfile.formatted(me.id)
-                HStack(spacing: 10) {
-                    AvatarView(avatar: me.avatar, name: me.name, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(me.name)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(theme.primaryText)
-                            .lineLimit(1)
-                        Text("Player ID")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(theme.mutedText)
-                        Text(id)
-                            .font(.gameLabel(20))
-                            .tracking(1.5)
-                            .foregroundStyle(theme.controlLabel)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .textSelection(.enabled)
-                            .accessibilityLabel("Player ID " + me.id.map(String.init).joined(separator: " "))
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        Haptics.ui()
-                        UIPasteboard.general.string = id
-                        copied = true
-                    } label: {
-                        icon(copied ? "checkmark" : "doc.on.doc")
-                    }
-                    .accessibilityLabel(copied ? "Copied" : "Copy player ID")
-                    ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Multiplayer, then Friends, tap … and Find Players.") {
-                        icon("square.and.arrow.up")
-                    }
-                    .accessibilityLabel("Share player ID")
-                }
-                .buttonStyle(.plain)
-                if me.nameRefused == true {
-                    Text("That name isn't allowed, so other players see “\(me.name)”. Tap Edit in Settings to pick another.")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.mutedText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else if profile.problem == nil {
-                ProgressView()
-                    .tint(theme.mutedText)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityLabel("Getting your player ID")
+    @ViewBuilder
+    private func player(_ me: PlayerProfile.Me) -> some View {
+        HStack(spacing: 12) {
+            AvatarView(avatar: me.avatar, name: me.name, size: 50)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(me.name)
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+                Text(PlayerProfile.formatted(me.id))
+                    .font(.system(size: 15, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(theme.mutedText)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Player ID " + me.id.map(String.init).joined(separator: " "))
             }
+            Spacer(minLength: 0)
+            Button {
+                Haptics.ui()
+                editing = true
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(theme.game.gem)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(theme.game.gem.opacity(0.12)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit player card")
         }
-        .padding(.horizontal, 4)
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
+        if me.nameRefused == true {
+            Text("That name isn't allowed, so other players see “\(me.name)”. Tap the pencil to pick another.")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 17, weight: .bold))
+    /// The share sheet has Copy too.
+    private func shareKey(_ id: String) -> some View {
+        ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Arcade, tap … and Find Players.") {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .bold))
+                Text("Share ID")
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+            }
             .foregroundStyle(theme.controlLabel)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-}
-
-/// Multiplayer: the way to Friends, with the number of requests waiting.
-struct FriendsRow: View {
-    @ObservedObject private var profile = PlayerProfile.shared
-    let onOpen: () -> Void
-
-    var body: some View {
-        FriendsButton(title: "Friends", icon: "person.2.fill", primary: false, badge: profile.received.count, action: onOpen)
-            .task { await profile.loadFriends() }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.game.keyEdge, lineWidth: 1.5)
+            }
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
+        .accessibilityLabel("Share player ID")
     }
 }
 
@@ -188,9 +123,20 @@ struct FriendsRow: View {
 struct FriendsView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
+    /// Play Together: the team page, with this friend invited.
+    let onPlay: (PlayerProfile.Friend) -> Void
     let onBack: () -> Void
+    /// Where it opened: Back leaves from here.
+    private let first: Page
 
-    private enum Page {
+    init(page: Page = .friends, onPlay: @escaping (PlayerProfile.Friend) -> Void, onBack: @escaping () -> Void) {
+        first = page
+        self.onPlay = onPlay
+        self.onBack = onBack
+        _page = State(initialValue: page)
+    }
+
+    enum Page {
         case friends, find, requests, blocked
 
         var title: String {
@@ -203,7 +149,7 @@ struct FriendsView: View {
         }
     }
 
-    @State private var page: Page = .friends
+    @State private var page: Page
     @State private var query = ""
     @State private var found: [PlayerProfile.Found]?
     @State private var searchProblem: String?
@@ -224,9 +170,9 @@ struct FriendsView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            PageHeader(title: page.title, backLabel: page == .friends ? "Back" : "Back to Friends") {
+            PageHeader(title: page.title, backLabel: page == first ? "Back" : "Back to Friends") {
                 searchFocused = false
-                if page == .friends { onBack() } else { page = .friends }
+                if page == first { onBack() } else { page = .friends }
             }
             .overlay(alignment: .topTrailing) {
                 if page == .friends, !profile.needsProfile { pageMenu }
@@ -261,6 +207,7 @@ struct FriendsView: View {
         .task(id: profile.me?.id) {
             if profile.me == nil { await profile.load() }
             await profile.loadAll()
+            await profile.followOnline(recent: true)
         }
         .task(id: trimmed) { await search() }
         .alert("Nickname", isPresented: isShowing($renaming), presenting: renaming) { friend in
@@ -471,14 +418,17 @@ struct FriendsView: View {
     @ViewBuilder
     private var requests: some View {
         if !profile.received.isEmpty {
-            list("Friend requests", icon: "envelope.fill", color: theme.game.flame, profile.received) { friend in
-                pill("Accept", primary: true, id: friend.id) { await profile.add(friend.id) }
-                moreMenu(SafetyPerson(id: friend.id, name: friend.name)) {
-                    Button("Decline", systemImage: "xmark") {
-                        act(on: friend.id) { await profile.remove(friend.id) }
+            card("Friend requests", icon: "envelope.fill", color: theme.game.flame, profile.received) { friend in
+                VStack(spacing: 8) {
+                    row(name: friend.name, avatar: friend.avatar, id: friend.id) {
+                        moreMenu(SafetyPerson(id: friend.id, name: friend.name)) {}
                     }
-                    Divider()
+                    HStack(spacing: 10) {
+                        answerKey("Reject", friend) { await profile.remove(friend.id) }
+                        answerKey("Accept", friend, primary: true) { await profile.add(friend.id) }
+                    }
                 }
+                .padding(.bottom, 4)
             }
         }
     }
@@ -493,7 +443,14 @@ struct FriendsView: View {
                         .foregroundStyle(theme.mutedText)
                         .accessibilityLabel("Pinned")
                 }
-                moreMenu(SafetyPerson(id: friend.id, name: friend.shownName)) { friendActions(friend) }
+                moreMenu(SafetyPerson(id: friend.id, name: friend.shownName)) {
+                    Button("Play Together", systemImage: "gamecontroller") {
+                        Haptics.ui()
+                        onPlay(friend)
+                    }
+                    Divider()
+                    friendActions(friend)
+                }
             }
         } else if profile.friendsLoaded {
             emptyNote("No friends yet. Find players by name, or swap player IDs with a friend.")
@@ -513,11 +470,25 @@ struct FriendsView: View {
     /// Online games only: over Wi‑Fi the relay doesn't know who played.
     @ViewBuilder
     private var recentList: some View {
-        if !profile.recent.isEmpty {
-            card("Recently played", icon: "clock.fill", color: theme.game.gold, profile.recent) { player in
-                row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id) {
+        let recent = profile.recentStrangers
+        if !recent.isEmpty {
+            card("Recently played", icon: "clock.fill", color: theme.game.gold, recent) { player in
+                row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id, isOnline: player.online == true) {
                     relationButton(player.id, player.relation)
-                    moreMenu(SafetyPerson(id: player.id, name: player.name)) {}
+                    moreMenu(SafetyPerson(id: player.id, name: player.name)) {
+                        if profile.relation(with: player.id) == .sent {
+                            Button("Cancel Request", systemImage: "person.badge.minus") {
+                                act(on: player.id) { await profile.remove(player.id) }
+                            }
+                            Divider()
+                        } else if profile.relation(with: player.id) == .none {
+                            // Only friends can be invited.
+                            Button("Add Friend", systemImage: "person.badge.plus") {
+                                act(on: player.id) { await profile.add(player.id) }
+                            }
+                            Divider()
+                        }
+                    }
                 }
             }
         }
@@ -562,13 +533,14 @@ struct FriendsView: View {
                 .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .disabled(busy.contains(person.id))
         .accessibilityLabel("More for \(person.name)")
     }
 
     private func list(_ title: String, icon: String, color: Color, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
         card(title, icon: icon, color: color, people) { friend in
-            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? nil : friend.name, id: friend.id) { trailing(friend) }
+            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? nil : friend.name, id: friend.id, isOnline: friend.online == true) { trailing(friend) }
         }
     }
 
@@ -586,9 +558,9 @@ struct FriendsView: View {
         .background { SectionCard(color: color) }
     }
 
-    private func row(name: String, avatar: String?, detail: String? = nil, id: String, @ViewBuilder trailing: () -> some View) -> some View {
+    private func row(name: String, avatar: String?, detail: String? = nil, id: String, isOnline: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 8) {
-            AvatarView(avatar: avatar, name: name, size: 36)
+            AvatarView(avatar: avatar, name: name, size: 36, isOnline: isOnline)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(.system(size: 17, weight: .semibold))
@@ -600,6 +572,7 @@ struct FriendsView: View {
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
+            .accessibilityValue(isOnline ? "Online" : "")
             Spacer(minLength: 4)
             trailing()
         }
@@ -624,6 +597,29 @@ struct FriendsView: View {
         .buttonStyle(.plain)
         .disabled(busy.contains(id))
         .opacity(busy.contains(id) ? 0.5 : 1)
+    }
+
+    private func answerKey(_ title: String, _ friend: PlayerProfile.Friend, primary: Bool = false, action: @escaping () async -> Void) -> some View {
+        Button {
+            act(on: friend.id, action)
+        } label: {
+            Text(title)
+                .font(.gameLabel(14))
+                .textCase(.uppercase)
+                .foregroundStyle(primary ? theme.game.onAccent : theme.controlLabel)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .overlay {
+                    if !primary {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.game.keyEdge, lineWidth: 1.5)
+                    }
+                }
+        }
+        .buttonStyle(GameKeyStyle(
+            fill: primary ? theme.game.accent : theme.game.key, edge: primary ? theme.game.accentEdge : theme.game.keyEdge, radius: 12, depth: 4
+        ))
+        .disabled(busy.contains(friend.id))
+        .opacity(busy.contains(friend.id) ? 0.5 : 1)
+        .accessibilityLabel("\(title) \(friend.name)")
     }
 
     private func status(_ text: String) -> some View {

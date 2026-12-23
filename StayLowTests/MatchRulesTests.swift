@@ -161,7 +161,9 @@ final class MatchRulesTests: XCTestCase {
         let messages: [NetMsg] = [
             .hello(id: "b2", name: "Bo", appVersion: "1.4.0", protocolVersion: NetMsg.protocolVersion),
             .hello(id: "b2", name: "Bo", appVersion: "1.5.4", protocolVersion: NetMsg.protocolVersion, profile: "7KQ4M2XP"),
-            .lobby(mode: .survive, players: [MatchPlayer(id: "a1", name: "Ana", profile: "7KQ4M2XP")], ready: []),
+            .lobby(mode: .survive, players: [MatchPlayer(id: "a1", name: "Ana", profile: "7KQ4M2XP", avatar: "fox")], ready: []),
+            .lobby(mode: .survive, players: players, ready: [], waiting: [WaitingPlayer(id: "7KQ4M2XP", name: "Dee", avatar: "cat")]),
+            .invited(from: "b2", player: WaitingPlayer(id: "7KQ4M2XP", name: "Dee")),
             .refused("Game is full."),
             .invite(hostID: "a1", hostName: "Ana", mode: .survive),
             .decline,

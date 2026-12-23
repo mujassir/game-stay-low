@@ -49,7 +49,13 @@ class MatchCenterTest {
         captain.center.setMode(mode)
         seconds(0.5)
         phones.forEach { p -> assertEquals(count, p.state.members.size) }
-        phones.drop(1).forEach { assertEquals(MatchPhase.GUEST_LOBBY, it.state.phase) }
+        // Came with a code: ready only when they say so.
+        assertFalse(captain.state.canStart)
+        phones.drop(1).forEach {
+            assertEquals(MatchPhase.GUEST_LOBBY, it.state.phase)
+            it.center.toggleReady()
+        }
+        seconds(0.5)
         return phones
     }
 
@@ -61,7 +67,7 @@ class MatchCenterTest {
         val code = ana.state.hostCode!!
         assertTrue(InviteCode.isValid(code))
         assertTrue(ana.shared.single().contains(InviteCode.formatted(code)))
-        // Came with a code: ready at once, and voice started for both.
+        // Voice started for both.
         assertTrue(ana.state.canStart)
         assertEquals(listOf(code), ana.voiceRooms)
         assertEquals(listOf(code), bo.voiceRooms)
@@ -111,6 +117,44 @@ class MatchCenterTest {
                 assertEquals("$mode", phones.first { it.id == other.id }.state.myResult, other.result)
             }
         }
+    }
+
+    /** Every mix of old and new versions: each ball reaches each phone, and only once. */
+    @Test
+    fun ballsReachEveryoneOnceWithOldAndNewVersions() = world { _ ->
+        for (mix in 0 until 16) {
+            val world = World(this)
+            (0 until 4).filter { mix and (1 shl it) != 0 }.forEach { world.older += "PHONE00$it" }
+            val phones = team(world, 4)
+            phones[0].center.startGame()
+            until(6.0, "the start") { phones.all { it.engine.state == RunState.PLAY } }
+            val rooms = world.everyRoom()
+            rooms.forEach { it.lines.clear(); it.got.clear() }
+            seconds(1.0)
+            for (room in rooms) {
+                val balls = room.got.mapNotNull { NetMsg.decode(it) as? NetMsg.Ball }
+                assertEquals("mix $mix", phones.map { it.id }.toSet() - room.member, balls.map { it.from }.toSet())
+                assertEquals("mix $mix, twice", balls.size, balls.map { it.from to it.t }.toSet().size)
+            }
+            if (mix == 0) for (room in rooms) assertTrue("${room.lines.size}", room.lines.count { NetMsg.decode(it) is NetMsg.Ball } <= 16)
+            phones.forEach { it.center.leave() }
+            seconds(1.0)
+        }
+    }
+
+    /** The others' balls keep coming without the captain: that isn't the captain being there. */
+    @Test
+    fun aSilentCaptainIsNoticedWhileTheOthersPlayOn() = world { world ->
+        val phones = team(world, 3)
+        phones.forEach { it.plays = true }
+        phones[0].center.startGame()
+        until(6.0, "the start") { phones.all { it.engine.state == RunState.PLAY } }
+        world.cut += "PHONE000"
+        seconds(3.0)
+        phones.drop(1).forEach { assertTrue(it.state.reconnecting && !it.state.cancelled) }
+        seconds(3.0)
+        // Called off, as when the captain leaves.
+        phones.drop(1).forEach { assertTrue(it.state.cancelled) }
     }
 
     @Test
@@ -197,6 +241,7 @@ class MatchCenterTest {
         assertTrue(em.state.captainLeft)
         em.center.openLobby()
         assertEquals(MatchPhase.DISCOVERING, em.state.phase)
+        assertEquals(listOf(true), em.teamShown)
     }
 
     @Test
@@ -294,7 +339,7 @@ class MatchCenterTest {
         assertFalse(bo.center.openLink("https://example.com/staylow/join/?code=UYU-234"))
         assertTrue(bo.center.openLink(link))
         assertEquals("Ana", bo.state.linkInvite!!.from)
-        assertEquals(1, bo.multiplayerShown)
+        assertEquals(listOf(true), bo.teamShown)
         bo.center.joinLinkedGame()
         seconds(1.0)
         assertEquals(MatchPhase.GUEST_LOBBY, bo.state.phase)

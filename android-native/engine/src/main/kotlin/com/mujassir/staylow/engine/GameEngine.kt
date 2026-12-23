@@ -286,7 +286,7 @@ class GameEngine(private val host: RunHost) {
         suddenDeathSteps = 0
         matchRunOver = false
         clearAttacks()
-        for (ghost in ghostList) ghost.hide()
+        for (ghost in ghostList) ghost.forget()
 
         // A quarter of the way up, so the first bars below the ball are on screen from the start.
         startY = min(playHeight - 110, playHeight * 0.75)
@@ -469,7 +469,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Single tap: off → manual (needs the lower 75%); manual or auto → off. */
     fun tapDoubleSpeed() {
-        if (state != RunState.PLAY || mapLevel != null) return
+        if (state != RunState.PLAY || mapLevel != null || match != null) return
         if (doubleSpeed != DoubleSpeedMode.OFF || !inDoubleSpeedZone) {
             doubleSpeed = DoubleSpeedMode.OFF
             host.haptic(HapticCue.UI)
@@ -481,7 +481,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Double tap or long press: arms auto, or turns it off. */
     fun armDoubleSpeed() {
-        if (state != RunState.PLAY || mapLevel != null) return
+        if (state != RunState.PLAY || mapLevel != null || match != null) return
         if (doubleSpeed == DoubleSpeedMode.AUTO) {
             doubleSpeed = DoubleSpeedMode.OFF
             host.haptic(HapticCue.UI)
@@ -969,6 +969,8 @@ class GameEngine(private val host: RunHost) {
         val x = ballX
         val y = ballY
         clearBars()
+        // The bars the other balls were on are gone from this screen.
+        for (ghost in ghostList) ghost.forget()
         host.haptic(HapticCue.BURST)
         host.sound(SoundCue.BURST)
         host.effect(Effect.Burst(x, y, blown, points, note))
@@ -1185,47 +1187,80 @@ class GameEngine(private val host: RunHost) {
 
     private val track get() = max(1.0, field.width - 2 * Tuning.BAR_MARGIN)
 
-    fun receiveGhost(id: String, ball: MatchBall, now: Double) {
-        if (match == null) return
+    /**
+     * A player's ball at [time] on their clock, drawn on this phone's copy of its bar. A ball on
+     * no shared bar isn't drawn: there is nothing here for it to sit on.
+     */
+    fun receiveGhost(id: String, time: Double, ball: MatchBall, now: Double) {
+        if (match == null || !ball.x.isFinite() || !ball.y.isFinite()) return
         val ghost = ghostList.firstOrNull { it.id == id } ?: return
-        val anchor = ball.bar?.let { index -> barList.firstOrNull { it.courseIndex == index } }
-        val screenX = ball.screenX
-        val screenY = ball.screenY
-        val hasScreen = screenX != null && screenY != null
-        fun onScreen(y: Double) = y > -Tuning.BALL_RADIUS && y < playHeight
-        when {
-            // On this phone's copy of the same bar.
-            anchor != null && (!hasScreen || onScreen(anchor.y + ball.y)) ->
-                ghost.add(now, (anchor.x + ball.x * anchor.w - Tuning.BAR_MARGIN) / track, anchor.y + ball.y + courseScroll - startY)
-            // Not on this screen, e.g. after a Burst moved one phone ahead: show it where it is on theirs.
-            screenX != null && screenY != null && (ball.bar != null || !onScreen(ball.y + startY - courseScroll)) ->
-                ghost.add(now, screenX, screenY * playHeight + courseScroll - startY)
-            else -> ghost.add(now, ball.x, ball.y)
+        val index = ball.bar ?: return
+        val resting = abs(ball.y + Tuning.BALL_RADIUS) < 1
+        fun onScreen(index: Int) = barList.firstOrNull { it.courseIndex == index && it.y > 0 && it.y - Tuning.BALL_RADIUS < playHeight }
+        var anchor = onScreen(index) ?: if (resting) null else barList.firstOrNull { it.courseIndex == index }
+        if (anchor != null) {
+            ghost.standIn = null
+        } else {
+            // Not here, e.g. after a Burst moved one phone ahead: only while it sits on a bar, on
+            // the one about as high on this screen.
+            if (!resting || ball.screenX == null || ball.screenY == null) return
+            anchor = ghost.standIn?.let { onScreen(index + it) }
+            if (anchor == null) {
+                val height = ball.screenY * playHeight + Tuning.BALL_RADIUS
+                anchor = barList.filter { it.courseIndex != null && it.y > 0 && it.y < playHeight }.minByOrNull { abs(it.y - height) }
+                ghost.standIn = anchor?.courseIndex?.let { it - index }
+            }
         }
+        if (anchor == null) return
+        val x = anchor.x + (if (resting) ball.x.coerceIn(0.0, 1.0) else ball.x.coerceIn(-2.0, 3.0)) * anchor.w
+        if (resting) ghost.track.add(time, x, anchor.y - Tuning.BALL_RADIUS + courseScroll, now, anchor.x - 1, anchor.x + anchor.w + 1)
+        else ghost.track.add(time, x, anchor.y + ball.y + courseScroll, now)
     }
 
     fun hideGhost(id: String) {
-        ghostList.firstOrNull { it.id == id }?.hide()
+        ghostList.firstOrNull { it.id == id }?.forget()
     }
 
     fun updateGhosts(now: Double) {
-        for (i in ghostList.indices) ghostList[i].update(now)
+        for (i in ghostList.indices) {
+            val ball = ghostList[i].track
+            val wasShown = ball.isShown
+            val fromX = ball.x
+            val fromY = ball.y
+            // Never through a bar, also one only this phone has (after a Burst).
+            if (ball.update(now) && wasShown && crossesBar(fromX, fromY, ball.x, ball.y)) ball.hideForNow(now)
+        }
     }
 
-    fun ghostX(ghost: Ghost): Double = Tuning.BAR_MARGIN + ghost.trackX * track
+    /** Whether the way down between two places (as in [GhostTrack]) goes through a bar. */
+    private fun crossesBar(fromX: Double, fromY: Double, toX: Double, toY: Double): Boolean {
+        for (i in barList.indices) {
+            val bar = barList[i]
+            val top = bar.y + courseScroll
+            if (fromY >= top || toY < top) continue
+            val x = fromX + (toX - fromX) * (top - fromY) / (toY - fromY)
+            if (x > bar.x && x < bar.x + bar.w) return true
+        }
+        return false
+    }
+
+    fun ghostX(ghost: Ghost): Double = ghost.track.x.coerceIn(ballMinX, ballMaxX)
 
     /** [part]: how far between the last two steps, as for the bars. */
     fun ghostY(ghost: Ghost, part: Double = 1.0): Double =
-        ghost.courseY + startY - prevCourseScroll - (courseScroll - prevCourseScroll) * part
+        ghost.track.y - prevCourseScroll - (courseScroll - prevCourseScroll) * part
 
     /** The ball by the bar it is on, or the next one below: every phone has that bar, whatever its size. */
     fun matchBall(): MatchBall {
+        // On the bar a Burst made, which only this phone has: as if on the next one.
+        val own = onBar?.takeIf { it.courseIndex == null }
         val anchor = onBar?.takeIf { it.courseIndex != null }
             ?: barList.filter { it.courseIndex != null && it.y >= ballY }.minByOrNull { it.y }
         val screenX = (ballX - Tuning.BAR_MARGIN) / track
         val screenY = ballY / max(1.0, playHeight)
         return if (anchor != null) {
-            MatchBall((ballX - anchor.x) / anchor.w, ballY - anchor.y, anchor.courseIndex, screenX, screenY)
+            val bar = own ?: anchor
+            MatchBall((ballX - bar.x) / bar.w, if (own != null) -Tuning.BALL_RADIUS else ballY - anchor.y, anchor.courseIndex, screenX, screenY)
         } else {
             MatchBall(screenX, ballY + courseScroll - startY, null, screenX, screenY)
         }

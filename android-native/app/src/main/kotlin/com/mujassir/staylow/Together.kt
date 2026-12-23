@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,23 +14,29 @@ import com.mujassir.staylow.engine.MatchAssist
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.net.Friend
+import com.mujassir.staylow.net.GameInvites
 import com.mujassir.staylow.net.MatchCenter
+import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchStage
 import com.mujassir.staylow.net.OwnCodes
+import com.mujassir.staylow.net.Person
 import com.mujassir.staylow.net.PlayerIdentity
 import com.mujassir.staylow.net.PlayerName
 import com.mujassir.staylow.net.PlayerProfile
-import com.mujassir.staylow.net.ProfileState
 import com.mujassir.staylow.net.ProfileStore
+import com.mujassir.staylow.net.Relation
 import com.mujassir.staylow.net.RelayRooms
 import com.mujassir.staylow.net.ReportReason
 import com.mujassir.staylow.net.VoiceChat
 import com.mujassir.staylow.net.VoiceEngine
+import com.mujassir.staylow.net.invitee
 import com.mujassir.staylow.progression.MatchRun
 import com.mujassir.staylow.progression.TogetherState
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Who a report or a block is about, by public player ID. */
@@ -44,6 +49,12 @@ sealed interface Sheet {
     data object EditPlayer : Sheet
     data object EnterCode : Sheet
 
+    /** The captain's list of games. */
+    data object PickGame : Sheet
+
+    /** A game is waiting: [next] leaves it. */
+    class Leave(val next: () -> Unit) : Sheet
+
     /** Why the game wants the microphone, before Android asks. */
     class Mic(val answer: CompletableDeferred<Boolean>) : Sheet
     class Menu(val title: String, val choices: List<Choice>) : Sheet
@@ -53,24 +64,30 @@ sealed interface Sheet {
     data class Nickname(val friend: Friend) : Sheet
     data class RemoveFriend(val friend: Friend) : Sheet
     data object DeleteProfile : Sheet
+
+    /** What came of Add Friend. */
+    data class Added(val text: String) : Sheet
     data class DidntWork(val text: String) : Sheet
 }
+
+/** What the Friends page shows. */
+enum class FriendsPart(val title: String) { FRIENDS("Friends"), FIND("Find Players"), REQUESTS("Requests"), BLOCKED("Blocked") }
 
 class Choice(val text: String, val icon: Int, val isDanger: Boolean = false, val action: () -> Unit)
 
 /** Games with others: the match, the player's profile and friends, and voice chat, joined to the rest of the game. */
 @Stable
-class Together(private val game: GameModel, private val context: Context, parts: PhoneParts) : MatchStage, MatchRun, ProfileStore, OwnCodes {
+class Together(private val game: GameModel, private val context: Context, parts: PhoneParts) : MatchStage, MatchRun, ProfileStore, OwnCodes, GameInvites {
     /** Work here ends with the app. One failure doesn't stop the rest. */
     val scope = MainScope()
-    val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 }
+    val clock = parts.clock
 
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
     val profile = PlayerProfile(identity, parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
     private val phoneVoice by lazy { parts.voice { voice.connectionLost() } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice }, identity, scope, ::askForMic, clock)
     val center = MatchCenter(
-        scope, parts.nearby, parts.rooms ?: RelayRooms(parts.api, identity, scope), voice, this,
+        scope, parts.nearby, parts.rooms ?: RelayRooms(parts.api, identity, scope), voice, this, this,
         BuildConfig.VERSION_NAME, clock, UUID.randomUUID().toString().take(8).uppercase(),
     ).also { it.stage = this }
 
@@ -91,7 +108,9 @@ class Together(private val game: GameModel, private val context: Context, parts:
         game.profile.changeTogether(edit)
 
     init {
-        scope.launch { center.state.collect { match = it } }
+        scope.launch {
+            center.state.collect { match = it }
+        }
         scope.launch { profile.state.collect { player = it } }
         scope.launch {
             voice.state.collect {
@@ -145,7 +164,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
     override fun earnGems(count: Int) = game.profile.earn(gems = count)
     override fun buzz() = game.haptics.play(HapticCue.UI)
     override fun shareInvite(text: String) = share(text)
-    override fun showMultiplayer() = game.showMultiplayer()
+    override fun showTeam(online: Boolean) = game.showTeam(online)
 
     fun share(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
@@ -169,7 +188,28 @@ class Together(private val game: GameModel, private val context: Context, parts:
     }
 
     /** On the menus, phones nearby can ask this one to play, once the player has seen Multiplayer. */
-    fun showPresence(onMenus: Boolean) = center.setPresence(onMenus && saved.used)
+    fun showPresence(onMenus: Boolean) {
+        center.setPresence(onMenus && saved.used)
+        lookForWaiting()
+    }
+
+    private var inForeground = true
+    private var looking: Job? = null
+
+    /** Friends' games and friend requests, in a run too. This also shows us online to friends. */
+    private fun lookForWaiting() {
+        if (!inForeground) {
+            looking?.cancel()
+            looking = null
+        } else if (looking == null) {
+            looking = scope.launch {
+                while (true) {
+                    profile.checkWaiting()
+                    delay(LOOK_MS)
+                }
+            }
+        }
+    }
 
     /** Online play needs a profile, so everyone in a room can be reported and blocked. */
     fun online(action: () -> Unit) {
@@ -177,6 +217,38 @@ class Together(private val game: GameModel, private val context: Context, parts:
     }
 
     fun shareCode() = online(center::shareCode)
+    fun createGame() = online { center.createGame() }
+
+    /** Asks this player into our online game, making one first if there is none. */
+    fun invite(person: Person) = online { center.invite(person.invitee()) }
+
+    fun joinLinkedGame() = online {
+        game.showTeam(online = true)
+        center.joinLinkedGame()
+    }
+
+    /** Anything that goes elsewhere, with a game waiting, asks first. */
+    fun leavingFirst(action: () -> Unit) {
+        if (center.state.value.inTeam) {
+            sheet = Sheet.Leave(action)
+        } else {
+            center.dismissProblem()
+            action()
+        }
+    }
+
+    // MARK: - Asking players into a game
+
+    override suspend fun send(playerId: String, code: String) = profile.invite(playerId, code)
+    override fun takeBack(playerId: String) {
+        scope.launch { profile.takeBackInvite(playerId) }
+    }
+
+    override val profileId: String? get() = profile.state.value.let { if (it.needsProfile) null else it.me?.id }
+    override val avatar: String? get() = profile.state.value.let { if (it.needsProfile) null else it.me?.avatar }
+
+    /** On a menu and in no game or team: a friend's invite can show. */
+    val canBeInvited: Boolean get() = match.phase == MatchPhase.IDLE || match.phase == MatchPhase.DISCOVERING
     fun enterCode() = online { sheet = Sheet.EnterCode }
 
     fun join(code: String) {
@@ -198,6 +270,14 @@ class Together(private val game: GameModel, private val context: Context, parts:
             } finally {
                 busy = busy - id
             }
+        }
+    }
+
+    fun addFriend(person: SafetyPerson) = act(person.id) {
+        sheet = when (profile.add(person.id)) {
+            Relation.FRIENDS -> Sheet.Added("You and ${person.name} are friends now.")
+            Relation.SENT -> Sheet.Added("Request sent. You’ll be friends once ${person.name} accepts.")
+            else -> didntWork()
         }
     }
 
@@ -244,13 +324,21 @@ class Together(private val game: GameModel, private val context: Context, parts:
     }
 
     fun enterForeground() {
+        inForeground = true
+        lookForWaiting()
         center.enterForeground()
         if (voice.state.value.isActive) phoneVoice.setInBackground(false)
     }
 
     fun enterBackground() {
+        inForeground = false
+        lookForWaiting()
         center.enterBackground()
         if (voice.state.value.isActive) phoneVoice.setInBackground(true)
+    }
+
+    private companion object {
+        const val LOOK_MS = 5_000L
     }
 }
 

@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.BuildConfig
@@ -50,29 +49,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-@Composable
-fun ArcadePage(safe: SafeArea) {
-    val game = LocalGame.current
-    val best = number(game.progress.bestScore)
-    Page("Arcade", safe) {
-        BankPills()
-        RaisedKey(
-            game::startArcade, Modifier.fillMaxWidth().height(118.dp), Ink.accent, Ink.accentEdge, radius = 22, depth = 8, label = "Single Player, best $best",
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label("Single Player", Type.display(24), color = Ink.onAccent, shrinkTo = 0.6f, caps = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(R.drawable.ic_crown, 20, Ink.onAccent)
-                    Label("Best $best", Type.label(15), color = Ink.onAccent)
-                }
-            }
-        }
-        TogetherCard(game)
-        FriendsRow(game)
-        GamesCard()
-    }
-}
 
 @Composable
 fun PracticePage(safe: SafeArea) {

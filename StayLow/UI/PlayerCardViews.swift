@@ -33,6 +33,8 @@ struct AvatarView: View {
     let avatar: String?
     let name: String
     let size: CGFloat
+    /// A small green dot: they have the game open now.
+    var isOnline = false
 
     var body: some View {
         let picked = PlayerAvatar.all.first { $0.id == avatar }
@@ -52,11 +54,24 @@ struct AvatarView: View {
                         .foregroundStyle(theme.controlLabel)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if isOnline {
+                    let dot = max(11, size * 0.27)
+                    Circle()
+                        .fill(Color(red: 0.13, green: 0.77, blue: 0.29))
+                        .frame(width: dot, height: dot)
+                        .padding(2)
+                        .background(Circle().fill(.white))
+                        .offset(x: 2, y: 2)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
             .accessibilityHidden(true)
     }
 }
 
-/// Settings → Edit: the player's name and avatar. Nothing changes until Save.
+/// Settings → the pencil: the player's name, avatar and whether others find them by name.
+/// Nothing changes until Save. Delete Profile is here too.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @Environment(\.appTheme) private var theme
@@ -65,7 +80,9 @@ struct EditPlayerView: View {
 
     @State private var name = PlayerProfile.shared.me?.name ?? ""
     @State private var avatar = PlayerProfile.shared.me?.avatar
+    @State private var findable = PlayerProfile.shared.me?.findable ?? false
     @State private var saving = false
+    @State private var confirmingDelete = false
     @State private var problem: String?
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -80,6 +97,17 @@ struct EditPlayerView: View {
                     AvatarView(avatar: avatar, name: trimmed, size: 88)
                     nameCard
                     avatarCard
+                    SettingsToggleRow(title: "Find me by name", isOn: $findable)
+                        .padding(.horizontal, 12)
+                        .background { GameCard() }
+                    Button("Delete Profile") {
+                        Haptics.ui()
+                        confirmingDelete = true
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.mutedText)
+                    .frame(minHeight: 44)
+                    .disabled(saving)
                 }
                 .padding(.vertical, 2)
             }
@@ -109,6 +137,23 @@ struct EditPlayerView: View {
         .padding(.bottom, 16)
         .background(theme.panelFill.ignoresSafeArea())
         .interactiveDismissDisabled(saving)
+        .alert("Delete your profile?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) { delete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.")
+        }
+    }
+
+    private func delete() {
+        nameFocused = false
+        problem = nil
+        saving = true
+        Task {
+            await profile.delete()
+            saving = false
+            if profile.isDeleted { dismiss() } else { problem = profile.problem }
+        }
     }
 
     private func save() {
@@ -117,7 +162,7 @@ struct EditPlayerView: View {
         saving = true
         Task {
             do {
-                try await profile.saveCard(name: trimmed, avatar: avatar)
+                try await profile.saveCard(name: trimmed, avatar: avatar, findable: findable)
                 dismiss()
             } catch {
                 problem = error.localizedDescription

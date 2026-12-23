@@ -155,7 +155,14 @@ enum class MatchOutcome { WIN, LOSE, DRAW }
 
 /** A player in a game, captain first; the order picks each one's colour and team. */
 @Serializable
-data class MatchPlayer(val id: String, val name: String)
+data class MatchPlayer(
+    val id: String,
+    val name: String,
+    /** Their public player ID, to add them as a friend. Older versions don't send it. */
+    val profile: String? = null,
+    /** Their picked avatar. Older versions don't send it. */
+    val avatar: String? = null,
+)
 
 /** Every phone works out the same result from the same runs, so nobody has to decide it. */
 object MatchRules {
@@ -214,13 +221,17 @@ object MatchRules {
         }
     }
 
-    /** Against everyone: a win beats them all, a draw ties the best. */
+    /** Against everyone. At most one player wins, never one draws alone, and every phone works out the same. */
     fun outcome(mode: MatchMode, me: MatchRunResult, others: List<MatchRunResult>): MatchOutcome {
-        val each = others.map { outcome(mode, me, it) }
+        val all = listOf(me) + others
+        // Close times and equal scores don't always line up: A can tie B while C beats only B.
+        val unbeaten = all.indices.filter { i -> all.indices.none { it != i && outcome(mode, all[i], all[it]) == MatchOutcome.LOSE } }
         return when {
-            MatchOutcome.LOSE in each -> MatchOutcome.LOSE
-            MatchOutcome.DRAW in each -> MatchOutcome.DRAW
-            else -> MatchOutcome.WIN
+            // They beat each other in a circle: nobody is best.
+            unbeaten.isEmpty() -> MatchOutcome.DRAW
+            0 !in unbeaten -> MatchOutcome.LOSE
+            unbeaten.size == 1 -> MatchOutcome.WIN
+            else -> MatchOutcome.DRAW
         }
     }
 

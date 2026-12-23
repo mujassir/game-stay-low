@@ -1,0 +1,273 @@
+package com.mujassir.staylow.net
+
+import com.mujassir.staylow.engine.MatchMode
+import com.mujassir.staylow.engine.MatchPlayer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Asking players into an online game with +, from the captain's phone and from the team's. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class InvitesTest {
+    private val cy = WaitingFriend(CY, "Cyril", publicName = "Cy", avatar = "dog")
+    private val di = WaitingFriend(DI, "Di")
+
+    private fun world(body: suspend TestScope.(World) -> Unit) = runTest {
+        body(World(this).also { it.playerIds += mapOf("A0000000" to ANA, "B0000000" to BO, "C0000000" to CY, "D0000000" to DI) })
+    }
+
+    private fun TestScope.seconds(s: Double) = advanceTimeBy((s * 1000).toLong())
+    private fun names(phone: Phone) = phone.state.waiting.map { it.name }
+
+    /** Ana's game, with Bo in it. */
+    private fun TestScope.anaAndBo(world: World): Pair<Phone, Phone> {
+        val ana = world.phone("Ana", "A0000000")
+        ana.center.createGame()
+        seconds(1.0)
+        return ana to join(world, "Bo", "B0000000", ana.state.hostCode!!)
+    }
+
+    private fun TestScope.join(world: World, name: String, id: String, code: String) = world.phone(name, id).also {
+        it.center.joinCode(code)
+        seconds(1.0)
+        assertEquals(MatchPhase.GUEST_LOBBY, it.state.phase)
+    }
+
+    @Test
+    fun plusOnArcadeMakesAGameAndAsksThem() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        // Both tapped before the room is open.
+        ana.center.invite(cy)
+        ana.center.invite(di)
+        assertEquals(MatchPhase.HOST_LOBBY, ana.state.phase)
+        assertEquals(listOf("Cyril", "Di"), names(ana))
+        assertTrue(world.invites.isEmpty())
+        seconds(1.0)
+        val code = ana.state.hostCode!!
+        assertEquals(mapOf((ana.id to CY) to code, (ana.id to DI) to code), world.invites)
+        // No share sheet, and no note when all went out.
+        assertTrue(ana.shared.isEmpty())
+        assertNull(ana.state.friendsNote)
+        assertEquals(1, ana.state.openSeats)
+
+        val guest = join(world, "Cy", "C0000000", code)
+        assertEquals(listOf("Di"), names(ana))
+        // Our nickname for them stays here.
+        assertEquals(listOf("Di"), names(guest))
+        assertTrue(ana.state.isMember(CY) && guest.state.isMember(ANA))
+        assertEquals("cat", ana.state.members.last().avatar)
+        assertFalse(ana.state.isReady || CY in ana.state.readyIds || ana.state.canStart)
+
+        ana.center.stopWaiting(DI)
+        seconds(0.5)
+        assertTrue(names(guest).isEmpty())
+        assertFalse(ana.id to DI in world.invites)
+    }
+
+    @Test
+    fun aTakenCodeStillAsksWithTheNewOne() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        world.takesNext = true
+        ana.center.invite(cy)
+        val first = ana.state.hostCode!!
+        seconds(1.0)
+        assertNotEquals(first, ana.state.hostCode)
+        assertEquals(ana.state.hostCode, world.invites[ana.id to CY])
+        assertEquals(listOf("Cyril"), names(ana))
+    }
+
+    @Test
+    fun takenOffBeforeTheRoomOpensIsNotAsked() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        ana.center.invite(cy)
+        ana.center.stopWaiting(CY)
+        seconds(1.0)
+        assertTrue(world.invites.isEmpty())
+        assertTrue(ana.state.roomOpen)
+    }
+
+    @Test
+    fun anInviteThatDoesntSendIsSaid() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        world.inviteProblem = RelayFailure.Refused("You're sending invites too fast.")
+        ana.center.invite(cy)
+        seconds(1.0)
+        assertTrue(names(ana).isEmpty())
+        assertEquals("Couldn't send the invite. You're sending invites too fast.", ana.state.friendsNote)
+        world.inviteProblem = null
+        ana.center.invite(cy)
+        assertNull(ana.state.friendsNote)
+        seconds(1.0)
+        assertEquals(listOf("Cyril"), names(ana))
+        // A relay without invites: the code goes out by hand.
+        world.inviteProblem = RelayFailure.Refused("not found")
+        ana.center.invite(di)
+        seconds(1.0)
+        assertEquals(1, ana.shared.size)
+        assertNull(ana.state.friendsNote)
+        assertEquals("Invited Ana and Bo. They'll see it when Stay Low is open. Some invites didn't send.", invitesNote(listOf("Ana", "Bo"), "x"))
+    }
+
+    @Test
+    fun aGuestInvitesAndEveryoneSeesIt() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        bo.center.invite(cy)
+        assertEquals(listOf("Cyril"), names(bo))
+        seconds(0.5)
+        assertEquals(ana.state.hostCode, world.invites[bo.id to CY])
+        // The captain's list is everyone's, without Bo's nickname.
+        assertEquals(listOf("Cy"), names(ana))
+        assertEquals(listOf("Cy"), names(bo))
+        assertEquals("dog", ana.state.waiting.single().avatar)
+        // A guest can't take it back or remove anyone; the captain can.
+        bo.center.stopWaiting(CY)
+        bo.center.remove(ana.id)
+        assertEquals(2, ana.state.members.size)
+        assertEquals(1, names(ana).size)
+        ana.center.stopWaiting(CY)
+        seconds(0.5)
+        assertTrue(names(bo).isEmpty())
+        assertTrue(world.invites.isEmpty())
+        // The code to share is the captain's.
+        bo.center.shareCode()
+        assertTrue(InviteCode.formatted(ana.state.hostCode!!) in bo.shared.single())
+    }
+
+    @Test
+    fun aGuestsInviteToAFullGameIsTakenBack() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        ana.center.invite(cy)
+        seconds(0.5)
+        // Both at once for the last place: the captain's comes first.
+        bo.center.invite(WaitingFriend(EM, "Em"))
+        ana.center.invite(di)
+        seconds(1.0)
+        assertEquals(listOf("Cyril", "Di"), names(ana))
+        assertEquals(listOf("Cy", "Di"), names(bo))
+        assertEquals(setOf(ana.id to CY, ana.id to DI), world.invites.keys)
+        assertEquals(0, bo.state.openSeats)
+    }
+
+    @Test
+    fun invitesGoWithTheGuestWhoSentThem() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        bo.center.invite(cy)
+        seconds(0.5)
+        ana.center.invite(di)
+        seconds(0.5)
+        bo.center.leave()
+        seconds(0.5)
+        assertEquals(listOf("Di"), names(ana))
+        assertEquals(setOf(ana.id to DI), world.invites.keys)
+        ana.center.leave()
+        assertTrue(world.invites.isEmpty())
+        assertTrue(names(ana).isEmpty())
+    }
+
+    @Test
+    fun theCaptainRemovesAPlayer() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        bo.center.invite(cy)
+        seconds(0.5)
+        ana.center.remove(bo.id)
+        seconds(0.5)
+        assertEquals(1, ana.state.members.size)
+        assertTrue(names(ana).isEmpty())
+        assertEquals(MatchProblem.Refused("Ana removed you from the team."), bo.state.problem)
+        assertEquals(MatchPhase.IDLE, bo.state.phase)
+        assertNull(bo.state.joinCode)
+        assertTrue(world.invites.isEmpty())
+    }
+
+    @Test
+    fun theStartTakesInvitesBack() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        ana.center.invite(cy)
+        bo.center.invite(di)
+        seconds(0.5)
+        assertEquals(2, world.invites.size)
+        bo.center.toggleReady()
+        seconds(0.5)
+        ana.center.startGame()
+        seconds(0.5)
+        assertEquals(MatchPhase.PLAYING, bo.state.phase)
+        assertTrue(world.invites.isEmpty())
+        assertTrue(names(ana).isEmpty() && names(bo).isEmpty())
+    }
+
+    @Test
+    fun anInviteRunsOutAfterFiveMinutesUnlessAskedAgain() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        ana.center.invite(cy)
+        ana.center.invite(di)
+        seconds(200.0)
+        ana.center.invite(di)
+        seconds(101.0)
+        assertEquals(listOf("Di"), names(ana))
+        seconds(200.0)
+        assertTrue(names(ana).isEmpty())
+    }
+
+    @Test
+    fun placesFollowTheGame() = world { world ->
+        val ana = world.phone("Ana", "A0000000")
+        ana.center.createGame()
+        assertEquals(3, ana.state.openSeats)
+        ana.center.setMode(MatchMode.TAG_DUO)
+        assertEquals(1, ana.state.openSeats)
+        ana.center.invite(cy)
+        assertEquals(0, ana.state.openSeats)
+    }
+
+    @Test
+    fun theCaptainHearsPlayersOnlyAboutThemselves() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        val evil = world.relay.open(ana.state.hostCode!!, RoomRole.GUEST, "EVIL") {}
+        seconds(0.5)
+        fun send(message: NetMsg) = evil.send(message.encoded(), null)
+        // Before saying hello, and after.
+        send(NetMsg.Ready(bo.id, true))
+        send(NetMsg.Hello("EVIL", "Evil", "1", NetMsg.PROTOCOL_VERSION, avatar = "x"))
+        send(NetMsg.Ready(bo.id, true))
+        send(NetMsg.Left(bo.id))
+        send(NetMsg.Invited(bo.id, WaitingPlayer(CY, "Cy")))
+        send(NetMsg.Invited("EVIL", WaitingPlayer("not an id", "Cy")))
+        seconds(0.5)
+        assertEquals(listOf(ana.id, bo.id, "EVIL"), ana.state.members.map { it.id })
+        assertTrue(ana.state.readyIds.isEmpty() && names(ana).isEmpty())
+        send(NetMsg.Ready("EVIL", true))
+        send(NetMsg.Invited("EVIL", WaitingPlayer(CY, "fuck")))
+        seconds(0.5)
+        assertEquals(setOf("EVIL"), ana.state.readyIds)
+        assertEquals(listOf("Player"), names(ana))
+    }
+
+    @Test
+    fun anOlderCaptainsLobbyLeavesTheListAlone() = world { world ->
+        val bo = world.phone("Bo", "B0000000")
+        val host = world.relay.open("UYU234", RoomRole.HOST, "OLD") {}
+        bo.center.joinCode("UYU234")
+        seconds(0.5)
+        host.send(NetMsg.Lobby(MatchMode.SURVIVE, listOf(MatchPlayer("OLD", "Old"), MatchPlayer(bo.id, "Bo")), emptyList()).encoded(), null)
+        seconds(0.5)
+        bo.center.invite(cy)
+        seconds(0.5)
+        assertEquals(listOf("Cyril"), names(bo))
+        assertTrue(bo.id to CY in world.invites)
+    }
+
+    private companion object {
+        const val ANA = "ANAA2345"
+        const val BO = "BBBB2345"
+        const val CY = "CYCY2345"
+        const val DI = "DDDD2345"
+        const val EM = "EMEM2345"
+    }
+}

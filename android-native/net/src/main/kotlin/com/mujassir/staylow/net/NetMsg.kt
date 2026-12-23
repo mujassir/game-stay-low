@@ -20,7 +20,14 @@ import kotlinx.serialization.json.jsonObject
 sealed interface NetMsg {
     /** Guest → captain, first thing after connecting. */
     @Serializable
-    data class Hello(val id: String, val name: String, val appVersion: String, val protocolVersion: Int) : NetMsg
+    data class Hello(
+        val id: String,
+        val name: String,
+        val appVersion: String,
+        val protocolVersion: Int,
+        val profile: String? = null,
+        val avatar: String? = null,
+    ) : NetMsg
 
     /** Captain → guest: can't join (full, started or another version). */
     @Serializable
@@ -33,9 +40,18 @@ sealed interface NetMsg {
     @Serializable
     data object Decline : NetMsg
 
-    /** Captain → guests: who is in and the mode, whenever it changes. */
+    /** Captain → guests: who is in, the mode, and online who was invited, whenever it changes. */
     @Serializable
-    data class Lobby(val mode: MatchMode, val players: List<MatchPlayer>, val ready: List<String>) : NetMsg
+    data class Lobby(
+        val mode: MatchMode,
+        val players: List<MatchPlayer>,
+        val ready: List<String>,
+        val waiting: List<WaitingPlayer>? = null,
+    ) : NetMsg
+
+    /** Guest → captain: I invited this player online; put them on the list. */
+    @Serializable
+    data class Invited(val from: String, val player: WaitingPlayer) : NetMsg
 
     /** Guest → captain: please ask this nearby player to join. */
     @Serializable
@@ -100,6 +116,24 @@ sealed interface NetMsg {
 
     fun encoded(): String = NetMsgFormat.encode(this)
 
+    /** The player it says it's from, where it says. */
+    val sender: String?
+        get() = when (this) {
+            is Invited -> from
+            is AddPlayer -> from
+            is Ready -> from
+            is Ball -> from
+            is Died -> from
+            is Down -> from
+            is RescueProgress -> from
+            is Revived -> from
+            is Rematch -> from
+            is Attack -> from
+            is Assist -> from
+            is Left -> id
+            is Hello, is Refused, is Invite, Decline, is Lobby, is Start, is Ping, is Pong -> null
+        }
+
     companion object {
         /** Phones with another number can't play together. */
         const val PROTOCOL_VERSION = 11
@@ -108,6 +142,10 @@ sealed interface NetMsg {
         fun decode(line: String): NetMsg? = NetMsgFormat.decode(line)
     }
 }
+
+/** Invited to an online team and not in it yet, by player ID. */
+@Serializable
+data class WaitingPlayer(val id: String, val name: String, val avatar: String? = null)
 
 /** Outside [NetMsg], whose messages must be loaded before this table of them. */
 private object NetMsgFormat {
@@ -131,6 +169,7 @@ private object NetMsgFormat {
         Kind("invite", NetMsg.Invite::class.java, NetMsg.Invite.serializer()),
         Kind("decline", NetMsg.Decline::class.java, NetMsg.Decline.serializer()),
         Kind("lobby", NetMsg.Lobby::class.java, NetMsg.Lobby.serializer()),
+        Kind("invited", NetMsg.Invited::class.java, NetMsg.Invited.serializer()),
         Kind("addPlayer", NetMsg.AddPlayer::class.java, NetMsg.AddPlayer.serializer()),
         Kind("ready", NetMsg.Ready::class.java, NetMsg.Ready.serializer()),
         Kind("start", NetMsg.Start::class.java, NetMsg.Start.serializer()),

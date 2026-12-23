@@ -8,10 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -36,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +56,7 @@ import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.net.VoiceState
+import com.mujassir.staylow.net.andList
 import kotlinx.coroutines.delay
 
 private const val FALL_MS = 700L
@@ -376,7 +373,7 @@ private fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Picture(Token.GEM, 20)
-            Label("+${count(match.gemsWon, "gem")} for ${listed(reasons)}", Type.text(15, FontWeight.Bold), Modifier.weight(1f, fill = false))
+            Label("+${count(match.gemsWon, "gem")} for ${andList(reasons)}", Type.text(15, FontWeight.Bold), Modifier.weight(1f, fill = false))
         }
     }
     if (match.winGemsMissed) Label("Clear ${MatchRules.WIN_GEM_MIN_BARS} bars to earn gems for a win.", Type.text(14, FontWeight.SemiBold), color = Ink.mutedText)
@@ -424,12 +421,12 @@ private fun rematchNote(match: MatchState): String? {
     val (gone, staying) = match.opponents.partition { it.gone }
     if (!match.canRematch) {
         if (staying.isEmpty()) return match.opponents.singleOrNull()?.let { "${it.name} left the match." } ?: "Everyone else left."
-        return if (match.captainLeft) "The host left the match." else "${listed(gone.map { it.name })} left."
+        return if (match.captainLeft) "The host left the match." else "${andList(gone.map { it.name })} left."
     }
     val asking = staying.filter { it.wantsRematch }.map { it.name }
     return when {
-        asking.isNotEmpty() && !match.meWantsRematch -> "${listed(asking)} ${if (asking.size == 1) "wants" else "want"} a rematch!"
-        gone.isNotEmpty() -> "${listed(gone.map { it.name })} left."
+        asking.isNotEmpty() && !match.meWantsRematch -> "${andList(asking)} ${if (asking.size == 1) "wants" else "want"} a rematch!"
+        gone.isNotEmpty() -> "${andList(gone.map { it.name })} left."
         else -> null
     }
 }
@@ -458,35 +455,5 @@ private fun WatchingBar(together: Together, modifier: Modifier) {
 }
 
 // MARK: - Asked to join
-
-/** A captain nearby asks this player: over any menu, never over a run. */
-@Composable
-fun BoxScope.InviteBanner(game: GameModel, safe: SafeArea) {
-    val invite = game.together.match.pendingInvite
-    AnimatedVisibility(
-        invite != null && game.together.sheet == null, Modifier.align(Alignment.TopCenter).padding(top = safe.top.dp),
-        enter = slideInVertically(swing(0.35f, 0.85f)) { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
-    ) {
-        val shown = remember { invite } ?: return@AnimatedVisibility
-        val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 440.dp).fillMaxWidth().shadow(16.dp, shape).background(Ink.canvas, shape)
-                .border(2.dp, Ink.accentEdge, shape).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_group, 24, Ink.accentInk)
-                Column(Modifier.weight(1f)) {
-                    Label("${shown.hostName} asks you to join", Type.text(17, FontWeight.Bold), align = TextAlign.Start)
-                    Label("${shown.mode.title} · ${shown.mode.summary}", Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallKey("Cancel", game.together.center::declineInvite, Modifier.weight(1f))
-                SmallKey("Join", game::acceptInvite, Modifier.weight(1f), primary = true)
-            }
-        }
-    }
-}
 
 private const val ME = "me"

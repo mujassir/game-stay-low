@@ -82,6 +82,7 @@ Text frames, one `NetMsg` JSON line per frame, without the newline.
 | captain | `* <line>` | Every guest gets `<line>` |
 | relay → captain | `!{"t":"hosting","code":"UYU234"}` | The room is yours |
 | relay → captain | `!{"t":"join","peer":"g1a2B"}` / `!{"t":"left","peer":…}` | A guest came or went |
+| relay → captain | `!{"t":"join","peer":"g1a2B","copies":true}` | The same, and the relay gives this guest the other guests' balls: see below |
 | relay → guest | `!{"t":"welcome","peer":"g1a2B"}` | You're in; say hello |
 | relay → everyone | `!{"t":"players","players":[{"member","id"}]}` | When someone joins: each player's id in the game and their public player ID, to report or block them |
 | relay → guest | `!{"t":"hostLeft"}` then close 4001 | The captain left; the room is gone |
@@ -89,6 +90,8 @@ Text frames, one `NetMsg` JSON line per frame, without the newline.
 | relay → anyone | `!{"t":"error","error":"noProfile"\|"suspended"\|"unavailable"}` then close 4003 | They need a profile first, are banned, or they and someone in the room are blocked |
 | captain | `!{"t":"close"}` | Closes the room for everyone |
 | captain | `!{"t":"kick","peer":"g1a2B"}` | That guest is out, as if the captain left |
+
+**Copies.** An app that connects with `&copies=1` takes the other guests' `{"ball":…}` lines straight from the relay, so they don't go through the captain's phone. The captain still gets them all. It happens only between a captain and a guest that both asked; the captain passes balls on to any other guest, as before. A ball is copied only if its `from` is the sender's own `member`. All other messages go through the captain. A copied ball says nothing about the captain, so a guest doesn't count it as a sign the captain is still there.
 
 Frames over 8 KB close the socket (4013). A captain reconnecting with the same player ID replaces their old socket (4002), and the old guests are let go. A room stores nothing; it disappears when its last socket closes.
 
@@ -136,11 +139,15 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `POST /v1/profile` | `{secret, name?, findable?, avatar?, gender?}` | `{id, name, findable, avatar, gender, nameRefused?}`: makes, gets back or changes our profile |
 | `DELETE /v1/profile` | | Deletes it, with friends, blocks, recent players and the reports it sent |
 | `POST /v1/players/search` | `{query}` | `{players: [{id, name, avatar, relation}]}`: exactly one by ID, or up to 20 whose name starts with it |
-| `GET /v1/friends` | | `{friends: [{id, name, avatar, gender, nickname, pinned, state}]}` (`gender` for friends only), `state`: `friends`, `sent` or `received` |
+| `GET /v1/friends` | | `{friends: [{id, name, avatar, gender, nickname, pinned, state, online}]}` (`gender` and `online` for friends only), `state`: `friends`, `sent` or `received` |
 | `POST /v1/friends/<ID>` | | `{state}`: asks, or accepts their request |
 | `PATCH /v1/friends/<ID>` | `{nickname?, pinned?}` | Only we see these |
 | `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
-| `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played}]}`: shared an online room in the last 30 days |
+| `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played, online}]}`: shared an online room in the last 30 days |
+| `POST /v1/invites/<ID>` | `{code}` | Asks a friend, or someone from an online game in the last 30 days, into the room with this code. Good for 5 minutes |
+| `GET /v1/invites` | | `{invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}]}`: games and friend requests waiting for an answer. The apps ask every 5 seconds while open, which is also how the server knows who is online (for 75 seconds) |
+| `DELETE /v1/invites/<ID>` | | Answers that friend's invite |
+| `DELETE /v1/invites/<ID>/sent` | | Takes back our own invite to that friend |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
 | `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other, or join a room the other is in |
 | `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days (a daily cron clears old ones) |

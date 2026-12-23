@@ -1,0 +1,515 @@
+import XCTest
+import SpriteKit
+@testable import Stay_Low
+
+/// Playing, finishing, rescues, rematches and lost connections. IDs as in
+/// Docs/multiplayer-test-cases.md.
+@MainActor
+final class MultiplayerMatchTests: XCTestCase {
+    private var lab: MatchLab!
+
+    override func setUp() async throws {
+        // A failed check ends its test there, rather than crash the app on what comes after.
+        continueAfterFailure = false
+        lab = MatchLab()
+    }
+    override func tearDown() async throws { lab = nil }
+
+    private func playing(_ names: [String], _ mode: MatchMode = .survive, older: Set<String> = []) -> [MatchLab.Phone] {
+        let team = names.map { name in
+            let phone = lab.phone(name)
+            phone.isOlder = older.contains(name)
+            return phone
+        }
+        team[0].match.matchmaker.createGame()
+        lab.settle()
+        for guest in team.dropFirst() { lab.join(guest, team[0]) }
+        lab.start(team, mode)
+        XCTAssertEqual(team.map(\.match.phase), team.map { _ in .playing })
+        return team
+    }
+
+    private func outcomes(_ team: [MatchLab.Phone]) -> [MatchOutcome?] { team.map(\.match.outcome) }
+
+    // MARK: - Playing
+
+    func testP1_ScoresReachEveryPhone() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        lab.ball(team[0], score: 10)
+        lab.ball(team[1], score: 20)
+        lab.ball(team[2], score: 30)
+        XCTAssertEqual(team[0].match.opponents.map(\.score), [20, 30])
+        XCTAssertEqual(team[1].match.opponents.map(\.score), [10, 30])
+        XCTAssertEqual(team[2].match.opponents.map(\.score), [10, 20])
+    }
+
+    /// Every mix of old and new versions, and what each round of balls costs.
+    func testP4_EachBallReachesEveryoneOnceWithOldAndNewVersions() {
+        let names = ["Ana", "Bo", "Cy", "Dee"]
+        for mix in 0..<16 {
+            let older = Set(names.enumerated().filter { mix & (1 << $0.offset) != 0 }.map(\.element))
+            let team = playing(names, older: older)
+            team.forEach { $0.heard = [] }
+            let before = lab.sent
+            for (index, phone) in team.enumerated() { lab.ball(phone, score: 10 * (index + 1)) }
+            for (index, phone) in team.enumerated() {
+                let balls = phone.heard.filter(\.isBall).compactMap(\.sender)
+                XCTAssertEqual(balls, team.filter { $0 !== phone }.map(\.match.myID), "older: \(older)")
+                XCTAssertEqual(phone.match.opponents.map(\.score), (0..<4).filter { $0 != index }.map { 10 * ($0 + 1) }, "older: \(older)")
+            }
+            if older.isEmpty { XCTAssertEqual(lab.sent - before, 4) }
+            team.forEach { $0.match.leave() }
+            lab.settle()
+        }
+    }
+
+    /// The others' balls keep coming without the captain: that isn't the captain being there.
+    func testD7_ASilentCaptainIsNoticedWhileTheOthersPlayOn() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        lab.goSilent(team[0])
+        for _ in 0..<10 { // 0.3 seconds each: a ball takes 0.1
+            lab.ball(team[1], score: 5)
+            lab.ball(team[2], score: 5)
+            lab.advance(0.1, step: 0.1)
+        }
+        XCTAssertEqual(team.dropFirst().map(\.match.reconnecting), [true, true])
+        XCTAssertEqual(team.dropFirst().map(\.match.cancelled), [false, false])
+        for _ in 0..<10 {
+            lab.ball(team[1], score: 5)
+            lab.ball(team[2], score: 5)
+            lab.advance(0.1, step: 0.1)
+        }
+        // Called off, as when the captain leaves.
+        XCTAssertEqual(team.dropFirst().map(\.match.cancelled), [true, true])
+    }
+
+    func testP2_PositionsGoOutFifteenTimesASecondAtMost() {
+        let team = playing(["Ana", "Bo"])
+        let before = team[1].heard.count
+        for _ in 0..<120 { // 2 seconds at 60 frames a second
+            lab.ball(team[0], score: 1)
+            // `ball` moved the clock 0.1 s; report more often than that too.
+            for _ in 0..<5 {
+                team[0].match.localBall(x: 0, y: 0, bar: 0, score: 1, level: 1, progress: 0, elapsed: 0, screenX: 0, screenY: 0)
+            }
+        }
+        lab.settle()
+        let balls = team[1].heard.dropFirst(before).filter { if case .ball = $0 { true } else { false } }
+        XCTAssertEqual(balls.count, 120)
+    }
+
+    func testP3_ABurstHitsTheLeaderOnly() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        lab.ball(team[1], score: 50)
+        lab.ball(team[2], score: 10)
+        func hits(_ phone: MatchLab.Phone) -> Int {
+            phone.heard.filter { if case let .attack(_, to, _) = $0 { to == phone.match.myID } else { false } }.count
+        }
+        team[0].match.localBurst()
+        lab.settle()
+        XCTAssertEqual(team.map(hits), [0, 1, 0])
+        // From a guest to another guest, through the captain.
+        team[2].match.localBurst()
+        lab.settle()
+        XCTAssertEqual(team.map(hits), [0, 2, 0])
+        // Bo is out: the next in line.
+        lab.ball(team[0], score: 30)
+        lab.end(team[1], score: 50, at: 5)
+        team[2].match.localBurst()
+        lab.settle()
+        XCTAssertEqual(team.map(hits), [1, 2, 0])
+    }
+
+    // MARK: - Finishing
+
+    func testF1_EveryoneAgreesInEveryModeAndNumberOfPlayers() {
+        var random = SeededRandom(seed: 7)
+        for mode in MatchMode.allCases where !mode.isTeam {
+            for count in 2...4 {
+                for _ in 0..<12 {
+                    lab = MatchLab()
+                    let team = playing(Array(["Ana", "Bo", "Cy", "Dee"].prefix(count)), mode)
+                    for phone in team.shuffled(using: &random) {
+                        lab.end(phone, score: Int.random(in: 0...3, using: &random) * 100, at: Double(Int.random(in: 1...6, using: &random)),
+                                progress: Int.random(in: 0...3, using: &random) * 10)
+                    }
+                    XCTAssertEqual(team.map(\.match.phase), team.map { _ in .results }, "\(mode)")
+                    let wins = outcomes(team).filter { $0 == .win }.count
+                    let draws = outcomes(team).filter { $0 == .draw }.count
+                    XCTAssertTrue((wins == 1 && draws == 0) || (wins == 0 && draws >= 2), "\(mode): \(outcomes(team))")
+                    XCTAssertEqual(team.map(\.match.place).min(), 1)
+                    // Each phone has the others' results as they were.
+                    for phone in team {
+                        for other in team where other !== phone {
+                            XCTAssertEqual(phone.match.opponents.first { $0.id == other.match.myID }?.result, other.match.myResult)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testF2_ARaceEndsForEveryoneWhenOneGetsThere() {
+        for mode in [MatchMode.rings100, .bars100, .score10k] {
+            lab = MatchLab()
+            let team = playing(["Ana", "Bo", "Cy"], mode)
+            lab.end(team[1], score: 10_000, at: 30, progress: 100, finished: true)
+            lab.end(team[0], score: 5_000, at: 30.2, progress: 60)
+            lab.end(team[2], score: 6_000, at: 30.3, progress: 80)
+            XCTAssertEqual(outcomes(team), [.lose, .win, .lose], "\(mode)")
+            XCTAssertEqual(team.map(\.match.place), [3, 1, 2])
+        }
+    }
+
+    func testF3_GemsNeedAWinAndFifteenBars() {
+        for (bars, gems) in [(14, 0), (15, 3)] {
+            lab = MatchLab()
+            let team = playing(["Ana", "Bo"])
+            lab.end(team[1], score: 5, at: 5)
+            lab.end(team[0], score: 50, at: 20, bars: bars, finished: true)
+            XCTAssertEqual(team.map(\.gems), [gems, 0])
+            XCTAssertEqual(team[0].match.winGemsMissed, gems == 0)
+        }
+    }
+
+    func testF4_WatchingAndTheLobbyDontStopTheMatch() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        lab.end(team[1], score: 5, at: 5)
+        team[1].match.watch()
+        XCTAssertTrue(team[1].match.watching)
+        XCTAssertEqual(team[1].match.playersStillIn.map(\.name), ["Ana", "Cy"])
+        team[1].match.openLobby()
+        XCTAssertTrue(team[1].match.lobbyOpen)
+        XCTAssertFalse(team[1].match.watching)
+        lab.end(team[2], score: 8, at: 9)
+        lab.end(team[0], score: 9, at: 12, finished: true)
+        XCTAssertEqual(outcomes(team), [.win, .lose, .lose])
+        XCTAssertTrue(team[1].match.lobbyOpen, "stays there")
+    }
+
+    // MARK: - Leaving a match
+
+    func testD1_AGuestLeavingLosesAndTheOtherWins() {
+        let team = playing(["Ana", "Bo"])
+        lab.ball(team[0], score: 10)
+        lab.ball(team[1], score: 99)
+        team[1].match.exitToHome()
+        lab.settle()
+        lab.end(team[0], score: 10, at: 20, finished: true)
+        XCTAssertEqual(team[0].match.outcome, .win)
+        XCTAssertEqual(team[0].match.opponents[0].result?.forfeit, true)
+        XCTAssertEqual(team[1].match.phase, .idle)
+        XCTAssertFalse(team[0].match.canRematch)
+    }
+
+    func testD2_WithThreeTheOthersPlayOnWhenAGuestLeaves() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        team[1].match.leave()
+        lab.settle()
+        XCTAssertEqual([team[0], team[2]].map(\.match.phase), [.playing, .playing])
+        XCTAssertEqual(team[2].match.opponents.first { $0.name == "Bo" }?.gone, true)
+        lab.end(team[2], score: 5, at: 5)
+        lab.end(team[0], score: 9, at: 9, finished: true)
+        XCTAssertEqual(outcomes([team[0], team[2]]), [.win, .lose])
+        XCTAssertEqual([team[0], team[2]].map(\.match.place), [1, 2])
+    }
+
+    func testD3_TheCaptainLeavingAMatchOfTwoLoses() {
+        let team = playing(["Ana", "Bo"])
+        team[0].match.leave()
+        lab.settle()
+        lab.end(team[1], score: 10, at: 9, finished: true)
+        XCTAssertEqual(team[1].match.outcome, .win)
+        XCTAssertFalse(team[1].match.cancelled)
+        XCTAssertFalse(team[1].match.canRematch)
+    }
+
+    func testD4_WithThreeTheMatchIsCalledOffWhenTheCaptainLeaves() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        team[0].match.leave()
+        lab.settle()
+        for phone in team.dropFirst() {
+            XCTAssertTrue(phone.match.cancelled)
+            XCTAssertTrue(phone.match.captainLeft)
+            lab.end(phone, score: 5, at: 5)
+            XCTAssertNil(phone.match.outcome, "no one wins")
+            XCTAssertEqual(phone.gems, 0)
+            phone.match.openLobby()
+            XCTAssertEqual(phone.match.listRequested, 1)
+            XCTAssertTrue(phone.match.leftOnline, "Arcade, not the players nearby")
+            XCTAssertEqual(phone.match.phase, .idle)
+        }
+    }
+
+    func testD5_NoSignalForFiveSecondsLosesTheMatch() {
+        for silent in 0...1 {
+            lab = MatchLab()
+            let team = playing(["Ana", "Bo"])
+            lab.goSilent(team[silent])
+            lab.advance(3)
+            XCTAssertTrue(team[1 - silent].match.reconnecting)
+            XCTAssertNil(team[1 - silent].match.opponents[0].result)
+            lab.advance(3)
+            XCTAssertEqual(team[1 - silent].match.opponents[0].result?.forfeit, true)
+            lab.end(team[1 - silent], score: 5, at: 9, finished: true)
+            XCTAssertEqual(team[1 - silent].match.outcome, .win)
+        }
+    }
+
+    func testD6_AShortHiccupChangesNothing() {
+        let team = playing(["Ana", "Bo"])
+        lab.goSilent(team[1])
+        lab.advance(4)
+        lab.relay(of: team[1])?.isSilent = false
+        lab.advance(2)
+        XCTAssertEqual(team.map(\.match.reconnecting), [false, false])
+        XCTAssertEqual(team.map(\.match.phase), [.playing, .playing])
+        XCTAssertNil(team[0].match.opponents[0].result)
+    }
+
+    // MARK: - Tag Team
+
+    func testT1_APartnersRingsBringYouBack() {
+        let team = playing(["Ana", "Bo"], .tagDuo)
+        lab.ball(team[1], score: 0, progress: 4)
+        XCTAssertTrue(team[0].match.bothInBonus)
+        for (nth, need) in [10, 50, 100, 200, 200].enumerated() {
+            let start = team[1].match.myProgress
+            XCTAssertTrue(team[0].match.localDown(.init(score: 5, elapsed: 5, atBottom: true)))
+            lab.settle()
+            XCTAssertFalse(team[1].match.bothInBonus)
+            XCTAssertEqual(team[1].match.partner?.rescue?.need, need)
+            lab.ball(team[1], score: 0, progress: start + need - 1)
+            XCTAssertNotNil(team[0].match.myRescue)
+            XCTAssertEqual(team[1].match.partner?.rescue?.got, need - 1, "both see the same heart")
+            lab.ball(team[1], score: 0, progress: start + need)
+            XCTAssertNil(team[0].match.myRescue)
+            XCTAssertNil(team[1].match.partner?.rescue)
+            XCTAssertEqual(team.map(\.match.teamRescues), [nth + 1, nth + 1])
+        }
+        XCTAssertEqual(team[1].match.rescueGemsWon, 1 + 2 + 5 + 5 + 5)
+        XCTAssertEqual(team[0].gems, 0)
+    }
+
+    func testT2_BothDownEndsTheTeamsRun() {
+        let team = playing(["Ana", "Bo"], .tagDuo)
+        XCTAssertTrue(team[0].match.localDown(.init(score: 5, elapsed: 5, atBottom: true)))
+        lab.settle()
+        XCTAssertFalse(team[1].match.localDown(.init(score: 9, elapsed: 7, atBottom: true)), "no one left to help")
+        lab.end(team[1], score: 9_000, at: 7)
+        XCTAssertNil(team[0].match.myRescue)
+        lab.end(team[0], score: 2_000, at: 7)
+        XCTAssertEqual(team.map(\.match.phase), [.results, .results])
+        XCTAssertEqual(outcomes(team), [.draw, .draw], "one team: nobody to beat")
+        XCTAssertEqual(team.map(\.match.teamGemsWon), [2, 2], "11,000 together")
+    }
+
+    func testT3_BothDownAtTheSameMoment() {
+        let team = playing(["Ana", "Bo"], .tagDuo)
+        // Neither has heard of the other yet.
+        XCTAssertTrue(team[0].match.localDown(.init(score: 5, elapsed: 5, atBottom: true)))
+        XCTAssertTrue(team[1].match.localDown(.init(score: 5, elapsed: 5, atBottom: true)))
+        lab.settle()
+        XCTAssertEqual(team.map { $0.match.myRescue == nil }, [true, true], "neither waits for ever")
+    }
+
+    func testT4_ThePartnerLeavingWhileYoureDownEndsYourRun() {
+        let team = playing(["Ana", "Bo"], .tagDuo)
+        XCTAssertTrue(team[0].match.localDown(.init(score: 5, elapsed: 5, atBottom: true)))
+        lab.settle()
+        team[1].match.leave()
+        lab.settle()
+        XCTAssertNil(team[0].match.myRescue)
+        XCTAssertFalse(team[0].match.canRematch)
+    }
+
+    func testT5_TwoAgainstTwo() {
+        let team = playing(["Ana", "Bo", "Cy", "Dee"], .tagTeam)
+        XCTAssertEqual(team.map(\.match.myTeam), [0, 1, 0, 1])
+        XCTAssertEqual(team.map(\.match.partner?.name), ["Cy", "Dee", "Ana", "Bo"])
+        // A magnet reaches the partner only, at half the time.
+        team[1].match.localAssist(.magnet, seconds: 8)
+        lab.settle()
+        let assisted = team.map { phone in phone.heard.compactMap { if case let .assist(_, to, _, seconds) = $0, to == phone.match.myID { seconds } else { nil } } }
+        XCTAssertEqual(assisted, [[], [], [], [4]])
+        // A Burst never hits the partner.
+        lab.ball(team[2], score: 999)
+        lab.ball(team[1], score: 5)
+        team[0].match.localBurst()
+        lab.settle()
+        XCTAssertTrue(team[1].heard.contains { if case .attack = $0 { true } else { false } })
+        // Ana's team lasts longer.
+        for (index, time) in [(1, 10.0), (3, 11), (0, 12), (2, 20)] { lab.end(team[index], score: 100, at: time) }
+        XCTAssertEqual(outcomes(team), [.win, .lose, .win, .lose])
+        XCTAssertEqual(team.map(\.match.place), [1, 2, 1, 2])
+    }
+
+    // MARK: - Again
+
+    func testA1_RematchWaitsForEveryoneAndStartsClean() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        for (index, phone) in team.enumerated() { lab.end(phone, score: 10 * (index + 1), at: Double(index + 1) * 3) }
+        team[0].match.requestRematch()
+        team[1].match.requestRematch()
+        lab.settle()
+        XCTAssertEqual(team.map(\.match.phase), [.results, .results, .results])
+        team[2].match.requestRematch()
+        lab.settle()
+        for phone in team {
+            XCTAssertEqual(phone.match.phase, .playing)
+            XCTAssertNil(phone.match.outcome)
+            XCTAssertNil(phone.match.myResult)
+            XCTAssertEqual(phone.match.opponents.map(\.score), [0, 0])
+            XCTAssertFalse(phone.match.meWantsRematch)
+        }
+    }
+
+    func testA2_RematchGoesOnWithoutWhoeverLeft() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        team[0].match.requestRematch()
+        team[1].match.requestRematch()
+        lab.settle()
+        team[2].match.leave()
+        lab.settle()
+        XCTAssertEqual([team[0], team[1]].map(\.match.phase), [.playing, .playing])
+        XCTAssertEqual(team[0].match.members.map(\.name), ["Ana", "Bo"])
+        XCTAssertEqual(team[1].match.opponents.map(\.name), ["Ana"])
+    }
+
+    func testA3_NoRematchWithoutTheCaptainOrAFullTeam() {
+        var team = playing(["Ana", "Bo"])
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        team[0].match.leave()
+        lab.settle()
+        XCTAssertFalse(team[1].match.canRematch)
+        XCTAssertTrue(team[1].match.captainLeft)
+
+        lab = MatchLab()
+        team = playing(["Ana", "Bo", "Cy", "Dee"], .tagTeam)
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        XCTAssertTrue(team[0].match.canRematch)
+        team[3].match.leave()
+        lab.settle()
+        XCTAssertEqual(team.dropLast().map(\.match.canRematch), [false, false, false])
+    }
+
+    func testA4_BetweenMatchesTheCaptainChangesTheGameAndRemovesPlayers() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        team[0].match.setMode(.sprint60)
+        XCTAssertEqual(team[0].match.mode, .survive, "not mid-match")
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        team[0].match.setMode(.sprint60)
+        lab.settle()
+        XCTAssertEqual(team.map(\.match.mode), [.sprint60, .sprint60, .sprint60])
+        team[0].match.remove(team[0].match.members[2])
+        lab.settle()
+        XCTAssertEqual(team[2].match.phase, .idle)
+        team[0].match.requestRematch()
+        team[1].match.requestRematch()
+        lab.settle()
+        XCTAssertEqual(team[1].match.phase, .playing)
+        XCTAssertEqual(team[1].match.opponents.map(\.name), ["Ana"])
+    }
+
+    func testA5_TenMatchesInARow() {
+        let team = playing(["Ana", "Bo", "Cy", "Dee"])
+        for round in 0..<10 {
+            for (index, phone) in team.enumerated() { lab.end(phone, score: 10, at: Double((index + round) % 4) * 3 + 1) }
+            XCTAssertEqual(outcomes(team).filter { $0 == .win }.count, 1)
+            for phone in team { phone.match.requestRematch() }
+            lab.settle()
+            XCTAssertEqual(team.map(\.match.phase), team.map { _ in .playing }, "round \(round)")
+        }
+    }
+
+    // MARK: - Bad messages
+
+    func testB1_NonsenseAndStrangersChangeNothing() throws {
+        let team = playing(["Ana", "Bo", "Cy"])
+        let bo = try XCTUnwrap(lab.relay(of: team[1]))
+        let cy = team[2].match.myID
+        for line in ["", "{", "[]", "null", #"{"ball":{}}"#, #"{"unknown":{"a":1}}"#, String(repeating: "x", count: 8_000)] {
+            bo.send(line)
+        }
+        func send(_ message: NetMsg) throws { bo.send(String(decoding: try message.encodedLine().dropLast(), as: UTF8.self)) }
+        try send(.died(from: "nobody", result: .init(score: 1, elapsed: 1, atBottom: true)))
+        try send(.start(seed: 1, mode: .sprint60, startInMs: 0, players: []))
+        try send(.lobby(mode: .sprint60, players: [], ready: []))
+        try send(.ball(from: "nobody", t: 0, x: .greatestFiniteMagnitude, y: -.greatestFiniteMagnitude, bar: .max, score: 9, level: 1, progress: 0))
+        lab.settle()
+        XCTAssertEqual(team.map(\.match.phase), [.playing, .playing, .playing])
+        XCTAssertEqual(team[0].match.mode, .survive)
+        XCTAssertEqual(team[0].match.opponents.map(\.score), [0, 0])
+        // Speaking for someone else.
+        try send(.died(from: cy, result: .init(score: 0, elapsed: 0, atBottom: true)))
+        try send(.left(cy))
+        lab.settle()
+        let cyOnAnas = team[0].match.opponents.first { $0.id == cy }
+        XCTAssertNil(cyOnAnas?.result)
+        XCTAssertEqual(cyOnAnas?.gone, false)
+        XCTAssertNil(team[2].match.myResult)
+    }
+
+    func testB2_AnotherVersionIsToldAndTurnedAway() throws {
+        let ana = lab.team("Ana")[0]
+        let old = lab.phone("Old")
+        let relay = MatchLab.Relay(lab: lab, phone: old, code: ana.match.hostCode!, role: .guest, member: "OLD")
+        relay.onEvent = { _ in }
+        relay.connect()
+        lab.settle()
+        let hello = NetMsg.hello(id: "OLD", name: "Old", appVersion: "1.0", protocolVersion: NetMsg.protocolVersion - 1)
+        relay.send(String(decoding: try hello.encodedLine().dropLast(), as: UTF8.self))
+        lab.settle()
+        XCTAssertTrue(old.heard.contains { if case let .refused(why) = $0 { why.contains("version") } else { false } })
+        XCTAssertEqual(ana.match.members.count, 1)
+    }
+
+    // MARK: - With the real game
+
+    private func scene(for phone: MatchLab.Phone) -> (GameScene, GameSession) {
+        let session = GameSession()
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.session = session
+        scene.matchEngine = phone.match
+        session.scene = scene
+        phone.match.session = session
+        return (scene, session)
+    }
+
+    func testG1_TwoRealGamesPlayAMatchToTheEnd() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        let team = lab.team("Ana", "Bo")
+        let games = team.map(scene)
+        lab.start(team)
+        var time = 0.0
+        // Nobody touches the screen: both balls fall behind sooner or later.
+        while team.contains(where: { $0.match.phase == .playing }), time < 120 {
+            time += 1.0 / 60
+            games.forEach { $0.0.update(time) }
+            lab.advance(1.0 / 60, step: 1.0 / 60)
+            if Int(time * 60) % 4 == 0 { await lab.settleAsync() }
+        }
+        await lab.settleAsync()
+        XCTAssertEqual(team.map(\.match.phase), [.results, .results])
+        XCTAssertGreaterThan(team[1].heard.filter { if case .ball = $0 { true } else { false } }.count, 10)
+        XCTAssertEqual(outcomes(team).filter { $0 == .lose }.count, outcomes(team).filter { $0 == .win }.count)
+    }
+
+    func testG2_NoDoubleSpeedInMatches() {
+        let team = lab.team("Ana", "Bo")
+        let (scene, _) = scene(for: team[0])
+        func play(_ start: () -> Void) -> Bool {
+            start()
+            var time = 0.0
+            while scene.debugState != .play, time < 10 { time += 1.0 / 60; scene.update(time) }
+            XCTAssertEqual(scene.debugState, .play)
+            scene.doubleSpeedArmAuto()
+            return scene.debugDoubleSpeedMode != .off
+        }
+        XCTAssertTrue(play { scene.startPlay() }, "single player has it")
+        XCTAssertFalse(play { scene.startMatch(seed: 1, mode: .survive, countdown: 0.5) })
+        scene.doubleSpeedSingleTap()
+        XCTAssertEqual(scene.debugDoubleSpeedMode, .off)
+    }
+}

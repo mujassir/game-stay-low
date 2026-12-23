@@ -10,6 +10,7 @@
 //   client → relay  "!{\"t\":\"close\"}"               host only: close the room now
 //   client → relay  "!{\"t\":\"kick\",\"peer\":…}"     host only: that guest is out
 
+import { errorLog } from "./errorLog";
 import { DurableObject } from "cloudflare:workers";
 import { randomBytes, toBase64Url } from "./bytes";
 import type { Env } from "./env";
@@ -49,6 +50,8 @@ interface Attachment {
   member?: string;
   /** Guests: the short id the host addresses them by. */
   peer?: string;
+  /** This app takes other players' balls straight from the relay (`copies=1`). */
+  copies?: boolean;
   /** A host replaced by a newer connection of the same player: its close is quiet. */
   replaced?: boolean;
 }
@@ -62,7 +65,7 @@ export class Room extends DurableObject<Env> {
 
     // Before anything changes here: from the checks to the welcome nothing else runs.
     const player = await roomPlayer(this.env, pid);
-    const who = { pid, profile: player.profile ?? undefined, member: request.headers.get("X-Relay-Member") || undefined };
+    const who = { pid, profile: player.profile ?? undefined, member: request.headers.get("X-Relay-Member") || undefined, copies: request.headers.get("X-Relay-Copies") === "1" || undefined };
 
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
@@ -127,14 +130,15 @@ export class Room extends DurableObject<Env> {
     } while (taken.has(peer));
     ws.serializeAttachment({ role: "guest", ...who, peer } satisfies Attachment);
     event(ws, { t: "welcome", peer });
-    event(host, { t: "join", peer });
+    // With `copies` the captain leaves this guest's share of the others' balls to us.
+    event(host, attachment(host)!.copies && who.copies ? { t: "join", peer, copies: true } : { t: "join", peer });
     this.announcePlayers();
     const voice = this.voice();
     if (voice.length > 0) event(ws, { t: "voice", peers: voice.map(({ member, session }) => ({ member, session })) });
     const others = [host, ...guests].map((other) => attachment(other)!.pid);
     // Only for the Recently Played list: the room never waits for it or fails with it.
     this.ctx.waitUntil(
-      recordPlayed(this.env, pid, others).catch((error) => console.error("recent not saved", error instanceof Error ? error.message : "unknown")),
+      recordPlayed(this.env, pid, others).catch((error) => errorLog.add(pid, "recent not saved", error)),
     );
   }
 
@@ -167,7 +171,11 @@ export class Room extends DurableObject<Env> {
 
     if (me.role === "guest") {
       const host = this.host();
-      if (host) safeSend(host, `${me.peer} ${message}`);
+      if (!host) return;
+      safeSend(host, `${me.peer} ${message}`);
+      if (attachment(host)!.copies && isBallOf(me.member, message)) {
+        for (const guest of this.guests()) if (guest !== ws && attachment(guest)?.copies) safeSend(guest, message);
+      }
       return;
     }
 
@@ -297,7 +305,7 @@ export class Room extends DurableObject<Env> {
   }
 }
 
-type Who = Pick<Attachment, "pid" | "profile" | "member">;
+type Who = Pick<Attachment, "pid" | "profile" | "member" | "copies">;
 
 function parse(text: string): { t?: unknown; peer?: unknown } | null {
   try {
@@ -305,6 +313,12 @@ function parse(text: string): { t?: unknown; peer?: unknown } | null {
   } catch {
     return null;
   }
+}
+
+/** A `NetMsg` ball that its sender says is their own: nobody moves another player's ball. */
+function isBallOf(member: string | undefined, line: string): boolean {
+  if (!member || !line.startsWith('{"ball":')) return false;
+  return (parse(line) as { ball?: { from?: unknown } } | null)?.ball?.from === member;
 }
 
 function attachment(ws: WebSocket): Attachment | undefined {

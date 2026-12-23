@@ -38,7 +38,9 @@ sealed interface RoomEvent {
 
     /** Guest: in the room. */
     data object Welcome : RoomEvent
-    data class Join(val peer: String) : RoomEvent
+
+    /** Captain: a guest is in. [copies]: the relay gives them the other guests' balls. */
+    data class Join(val peer: String, val copies: Boolean = false) : RoomEvent
     data class Left(val peer: String) : RoomEvent
 
     /** Guest: the captain left, the room is closed. */

@@ -43,6 +43,36 @@ final class PlayerProfileTests: XCTestCase {
 
     func testRoomLinksSayWhoWeAre() {
         let url = RelayConfig.roomURL(code: "UYU234", role: .guest, member: "1A2B3C4D")
-        XCTAssertTrue(url.absoluteString.hasSuffix("/v1/rooms/UYU234?role=guest&member=1A2B3C4D"), url.absoluteString)
+        XCTAssertTrue(url.absoluteString.hasSuffix("/v1/rooms/UYU234?role=guest&member=1A2B3C4D&copies=1"), url.absoluteString)
+    }
+}
+
+@MainActor
+final class FriendInviteTests: XCTestCase {
+    private func decode<T: Decodable>(_ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    func testFriendsAreLeftOutOfRecentlyPlayed() throws {
+        let recent: [PlayerProfile.Recent] = try decode(#"""
+        [{"id":"A2","name":"Ann","relation":"none","played":1},{"id":"B2","name":"Bo","relation":"friends","played":1},
+         {"id":"C2","name":"Cy","relation":"sent","played":1}]
+        """#)
+        XCTAssertEqual(PlayerProfile.strangers(in: recent, people: nil).map(\.id), ["A2", "C2"])
+        // Ann said yes since, and Bo was removed: the friends list knows better.
+        let people: [PlayerProfile.Friend] = try decode(#"[{"id":"A2","name":"Ann","pinned":false,"state":"friends"}]"#)
+        XCTAssertEqual(PlayerProfile.strangers(in: recent, people: people).map(\.id), ["B2", "C2"])
+    }
+
+    func testTheLobbySaysWhoWasInvited() {
+        XCTAssertEqual(OnlineMatchmaker.friendsNote(asked: ["Bo", "Dee"], of: 2, problem: nil), "Invited Bo and Dee. They'll see it when Stay Low is open.")
+        XCTAssertTrue(OnlineMatchmaker.friendsNote(asked: ["Bo"], of: 2, problem: "No").hasSuffix("Some invites didn't send."))
+        XCTAssertEqual(OnlineMatchmaker.friendsNote(asked: [], of: 1, problem: "You aren't friends."), "Couldn't send the invite. You aren't friends.")
+    }
+
+    func testOnlyAMissingCallCountsAsAnOldRelay() {
+        XCTAssertTrue(PlayerIdentity.Failure.refused("not found").isUnknownRoute)
+        XCTAssertFalse(PlayerIdentity.Failure.refused("You aren't friends.").isUnknownRoute)
+        XCTAssertFalse(PlayerIdentity.Failure.offline.isUnknownRoute)
     }
 }

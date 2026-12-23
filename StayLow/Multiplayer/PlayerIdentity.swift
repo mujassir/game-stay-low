@@ -12,12 +12,15 @@ import UIKit
 final class PlayerIdentity {
     static let shared = PlayerIdentity()
 
-    enum Failure: LocalizedError {
+    enum Failure: LocalizedError, Equatable {
         case offline
         case rejected(String)
         case server
         /// The relay said no in words meant for the player.
         case refused(String)
+
+        /// A relay older than the app: it has no such call.
+        var isUnknownRoute: Bool { self == .refused("not found") }
 
         var errorDescription: String? {
             switch self {
@@ -215,7 +218,9 @@ enum RelayConfig {
     static func roomURL(code: String, role: RelayClient.Role, member: String) -> URL {
         var components = URLComponents(url: baseURL.appending(path: "v1/rooms/\(code)"), resolvingAgainstBaseURL: false)!
         components.scheme = components.scheme == "http" ? "ws" : "wss"
-        components.queryItems = [URLQueryItem(name: "role", value: role.rawValue), URLQueryItem(name: "member", value: member)]
+        components.queryItems = [URLQueryItem(name: "role", value: role.rawValue), URLQueryItem(name: "member", value: member),
+                                 // The other guests' balls straight from the relay, not by way of the captain.
+                                 URLQueryItem(name: "copies", value: "1")]
         return components.url!
     }
 }

@@ -17,9 +17,10 @@ final class NetworkName: NSObject, CLLocationManagerDelegate {
 
     /// Calls back with the network name, or nil: no Wi‑Fi, Location not allowed, or the
     /// phone is the one sharing its hotspot (it can't see its own hotspot's name).
-    func fetch(_ done: @escaping (String?) -> Void) {
+    /// Asks for Location only with `asks`: games online don't need the name.
+    func fetch(asks: Bool, _ done: @escaping (String?) -> Void) {
         switch manager.authorizationStatus {
-        case .notDetermined:
+        case .notDetermined where asks:
             waiting.append(done)
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:

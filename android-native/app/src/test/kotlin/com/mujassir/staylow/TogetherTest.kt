@@ -3,7 +3,11 @@ package com.mujassir.staylow
 import android.Manifest
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.runtime.Composer
+import androidx.compose.runtime.CompositionTracer
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTextInput
@@ -47,6 +51,7 @@ class TogetherTest : Shots() {
 
     private fun play(millis: Long, each: () -> Unit = {}) {
         repeat((millis / STEP).toInt()) {
+            air.seconds += STEP / 1000.0
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP))
             each()
             for (other in others) if (other.isMoving) other.advance(STEP / 1000.0)
@@ -56,7 +61,7 @@ class TogetherTest : Shots() {
 
     /** For answers that come over a real local connection. */
     private fun wait(what: String, done: () -> Boolean) {
-        repeat(150) {
+        repeat(300) {
             if (done()) return
             Thread.sleep(10)
             play(STEP)
@@ -104,7 +109,10 @@ class TogetherTest : Shots() {
         val ana = start()
         ana.open(Screen.ARCADE)
         play(100)
-        tap("Multiplayer")
+        shot("arcade-new")
+        tap("More")
+        shot("arcade-menu")
+        tap("Play Offline (Nearby)")
         assertTrue(showing("Looking for players"))
         shot("multiplayer-empty")
         val bo = other("Bo")
@@ -122,8 +130,14 @@ class TogetherTest : Shots() {
         assertEquals(RunState.PLAY, ana.runState)
 
         val pilots = listOf(Bot(ana.engine), Bot(bo.engine))
-        play(9_000) { pilots.forEach(Bot::steer) }
-        assertTrue("Bo's ball moves on Ana's screen", ana.engine.ghosts.single().isShown)
+        var shown = 0
+        var frames = 0
+        play(9_000) {
+            pilots.forEach(Bot::steer)
+            frames++
+            if (ana.engine.ghosts.single().isShown) shown++
+        }
+        assertTrue("Bo's ball moves on Ana's screen: $shown of $frames", shown > frames * 0.85)
         ana.engine.receiveAttack(MatchAttack.SPEED_SPIKE)
         play(300) { pilots.forEach(Bot::steer) }
         shot("match")
@@ -158,6 +172,44 @@ class TogetherTest : Shots() {
         tap("Exit")
         assertEquals(RunState.TITLE to Screen.HOME, ana.runState to ana.screen)
         assertEquals(MatchPhase.IDLE, ana.together.match.phase)
+    }
+
+    /** S2: how often parts of the screen are worked out again in a match, and by what. */
+    @OptIn(InternalComposeTracingApi::class)
+    @Test
+    fun aMatchRedrawsOnlyWhatChanged() {
+        val ana = team("Bo")
+        go(ana)
+        play(3_300)
+        val pilots = listOf(Bot(ana.engine), Bot(others[0].engine))
+        val runs = HashMap<String, Int>()
+        var work = 0
+        Composer.setTracer(object : CompositionTracer {
+            override fun isTraceInProgress() = true
+            override fun traceEventEnd() {}
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+                if ("com.mujassir" !in info) return
+                work++
+                runs.merge(info.substringBefore(" (").substringAfterLast('.'), 1, Int::plus)
+            }
+        })
+        val seconds = 8
+        var busy = 0
+        try {
+            play(seconds * 1_000L) {
+                if (work > 0) busy++
+                work = 0
+                pilots.forEach(Bot::steer)
+            }
+        } finally {
+            Composer.setTracer(null)
+        }
+        assertEquals(listOf(RunState.PLAY, RunState.PLAY), listOf(ana.runState, others[0].runState))
+        val whole = listOf("Overlay", "BackActions", "Hud", "PlayerAsks", "MatchHud").associateWith { (runs[it] ?: 0).toDouble() / seconds }
+        println("PERF frames with anything redone: ${busy / seconds} a second; whole screen parts, times a second: $whole")
+        println("PERF all: ${runs.entries.sortedByDescending { it.value }.take(16)}")
+        assertTrue("$whole", whole.filterKeys { it != "MatchHud" }.values.all { it < 0.5 })
+        assertTrue("$busy", busy / seconds < 15)
     }
 
     @Test
@@ -209,7 +261,7 @@ class TogetherTest : Shots() {
         val ana = start()
         ana.open(Screen.ARCADE)
         play(100)
-        tap("Invite")
+        tap("Share Game Code")
         assertTrue(ana.together.sheet is Sheet.MakeProfile)
         shot("make-profile")
         tap("Make It")
@@ -251,11 +303,151 @@ class TogetherTest : Shots() {
         assertEquals(MatchProblem.HostLeft, bo.together.match.problem)
     }
 
+    private fun friendly(): GameModel {
+        val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true,"avatar":"cat"}""") } }
+        ana.open(Screen.ARCADE)
+        wait("friends") { ana.together.player.friendsLoaded && ana.together.player.recent.isNotEmpty() }
+        play(200)
+        return ana
+    }
+
+    private fun called(call: String) = synchronized(relay.calls) { relay.calls.any { it.startsWith(call) } }
+
+    @Test
+    fun plusOnAFriendMakesTheTeam() {
+        val ana = friendly()
+        assertTrue(showing("Friends") && showing("Recently Played"))
+        // Few players: the code is offered too.
+        assertEquals(2 to 2, ana.together.player.let { it.friends.size to it.recentStrangers.size })
+        assertFalse(showing("Share Game Code"))
+        shot("arcade-friends")
+        tap("Add Bo to the game")
+        wait("the invite") { called("POST /v1/invites/BBBBBBB2") }
+        play(300)
+        val code = ana.together.match.hostCode!!
+        assertTrue(called("""POST /v1/invites/BBBBBBB2 {"code":"$code"}"""))
+        assertTrue(showing(InviteCode.formatted(code)) && showing("Waiting"))
+        assertNull("no share sheet", shadowOf(rule.activity.application).nextStartedActivity)
+        shot("arcade-invited")
+        // The tick takes it back.
+        tap("Bo is in the game")
+        wait("taking it back") { called("DELETE /v1/invites/BBBBBBB2/sent") }
+        assertTrue(ana.together.match.waiting.isEmpty())
+
+        tap("Recently Played", part = true)
+        shot("arcade-recent")
+        tap("Add Farid to the game")
+        wait("the second invite") { called("POST /v1/invites/FFFFFFF2") }
+        val guest = player("Zed").also { others += it }
+        guest.together.center.joinCode(code)
+        play(500)
+        assertTrue(showing("Joined"))
+        assertFalse(ana.together.match.canStart)
+        assertEquals(listOf("Farid"), guest.together.match.waiting.map { it.name })
+        tap("Change the game", part = true)
+        shot("arcade-pick-a-game")
+        tap("2 v 2")
+        assertEquals(MatchMode.TAG_TEAM, guest.together.match.mode)
+        assertTrue(showing("needs 4 players (2/4)"))
+        shot("arcade-team")
+        tap("Change the game", part = true)
+        tap("Classic")
+        guest.together.center.toggleReady()
+        play(200)
+        assertTrue(ana.together.match.canStart)
+
+        // Going back leaves the game, so it asks.
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        play(200)
+        assertTrue(showing("the game ends for everyone"))
+        shot("leave-this-game")
+        tap("Stay")
+        assertEquals(2, ana.together.match.members.size)
+        tap("Remove Zed from the game")
+        assertEquals(1, ana.together.match.members.size)
+        assertEquals(MatchProblem.Refused("Ana removed you from the team."), guest.together.match.problem)
+        tap("Back")
+        tap("Leave")
+        assertEquals(Screen.HOME, ana.screen)
+        assertEquals(MatchPhase.IDLE, ana.together.match.phase)
+        wait("Farid's invite taken back") { called("DELETE /v1/invites/FFFFFFF2/sent") }
+    }
+
+    @Test
+    fun joiningWithACodeAndPlaying() {
+        val zed = player("Zed").also { others += it }
+        zed.together.center.createGame()
+        play(200)
+        val code = zed.together.match.hostCode!!
+        val ana = friendly()
+        tap("More", part = true)
+        tap("Join with Code")
+        val field = rule.onAllNodes(hasSetTextAction()).onFirst()
+        for (key in code.lowercase()) {
+            field.performTextInput("$key")
+            play(50)
+        }
+        rule.onAllNodes(hasSetTextAction() and hasText(InviteCode.formatted(code))).onFirst().assertExists()
+        shot("join-with-code")
+        tap("Join")
+        play(400)
+        assertEquals(Screen.ARCADE to MatchPhase.GUEST_LOBBY, ana.screen to ana.together.match.phase)
+        assertTrue(showing("Zed picks the game."))
+        assertTrue(rule.onAllNodes(hasContentDescription("Remove", substring = true)).fetchSemanticsNodes().isEmpty())
+        // Anyone in the team can add players.
+        tap("Add Bo to the game")
+        wait("Zed's list") { zed.together.match.waiting.any { it.id == "BBBBBBB2" } }
+        assertEquals("their own name, not our nickname", "Bo Lindqvist", zed.together.match.waiting.single().name)
+        tap("Ready")
+        shot("arcade-guest")
+        assertTrue(zed.together.match.canStart)
+        zed.together.center.startGame()
+        play(400)
+        assertEquals(RunState.COUNTDOWN, ana.runState)
+        play(3_300)
+        ana.engine.armDoubleSpeed()
+        assertEquals(com.mujassir.staylow.engine.DoubleSpeedMode.OFF, ana.engine.doubleSpeed)
+        // Only a note in a run, and the question never.
+        relay.waiting = """{"invites":[{"id":"DDDDDDD2","name":"Dee","code":"ABC234"}],"requests":[]}"""
+        wait("the invite") { ana.together.player.gameInvites.isNotEmpty() }
+        play(400)
+        assertTrue(showing("Dee invites you to play"))
+        assertFalse(showing("Not Now"))
+        shot("match-note")
+        play(4_500)
+        assertFalse(showing("Dee invites you to play"))
+    }
+
+    @Test
+    fun aFriendAsksInTheMiddleOfAnyMenu() {
+        val ana = friendly()
+        ana.open(Screen.SHOP)
+        relay.waiting = """{"invites":[{"id":"DDDDDDD2","name":"Dee","code":"ABC234","friend":true}],"requests":[{"id":"CCCCCCC2","name":"Chidi","avatar":"dog"}]}"""
+        wait("the question") { showing("Dee invites you to play") }
+        play(300)
+        shot("ask-game")
+        tap("Not Now")
+        wait("an answer") { called("DELETE /v1/invites/DDDDDDD2") }
+        play(300)
+        assertTrue(showing("Chidi wants to be friends"))
+        shot("ask-friend")
+        tap("Accept")
+        wait("friends") { called("POST /v1/friends/CCCCCCC2") }
+
+        relay.waiting = """{"invites":[{"id":"DDDDDDD2","name":"Dee","code":"XYZ234","friend":false}],"requests":[]}"""
+        wait("the next one") { showing("From your recent games") }
+        play(300)
+        tap("Join")
+        play(400)
+        assertEquals(Screen.ARCADE, ana.screen)
+        assertTrue("nobody has that game", showing("No game with code XYZ-234 is waiting"))
+    }
+
     @Test
     fun voiceInPlay() {
         shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true}""") } }
-        ana.open(Screen.MULTIPLAYER)
+        ana.open(Screen.ARCADE)
         ana.together.shareCode()
         wait("a room") { ana.together.match.roomOpen }
         val bo = other("Bo")
@@ -279,7 +471,7 @@ class TogetherTest : Shots() {
         assertFalse(new.together.openLink("https://example.com/staylow/join/?code=ABC-234"))
         new.closeTutorial()
         play(400)
-        assertEquals(RunState.TITLE to Screen.MULTIPLAYER, new.runState to new.screen)
+        assertEquals(RunState.TITLE to Screen.ARCADE, new.runState to new.screen)
         assertTrue(showing("Zoë invited you to race"))
         shot("link-invite")
         tap("Join")
@@ -299,9 +491,9 @@ class TogetherTest : Shots() {
         play(300)
         bo.together.center.add(bo.together.match.nearby.single())
         play(900)
-        assertTrue(showing("Bo asks you to join"))
-        shot("invite-banner")
-        tap("Cancel")
+        assertTrue(showing("Bo invites you to play"))
+        shot("invite-prompt")
+        tap("Not Now")
         assertNull(ana.together.match.pendingInvite)
         ana.startArcade()
         play(300)

@@ -7,6 +7,7 @@ import { AttestError, verifyAttestation, type AttestEnvironment } from "./appAtt
 import { fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
 import { pemToDer } from "./der";
 import type { Env } from "./env";
+import { errorLog } from "./errorLog";
 import { BadRequest, json, readJson, string } from "./http";
 import {
   IntegrityError,
@@ -61,10 +62,10 @@ export default {
     } catch (error) {
       if (error instanceof BadRequest) return json({ error: error.message }, {}, 400);
       if (error instanceof SfuError) {
-        console.error("sfu error", error.message);
+        errorLog.add(await playerId(request, env, url), "sfu error", error);
         return json({ error: "voice unavailable" }, {}, error.status === 400 ? 400 : 502);
       }
-      console.error("relay error", error instanceof Error ? error.message : "unknown");
+      errorLog.add(await playerId(request, env, url), "relay error", error);
       return json({ error: "server error" }, {}, 500);
     }
   },
@@ -149,7 +150,7 @@ export async function registerAndroid(request: Request, env: Env, play: PlayInte
   } catch (error) {
     if (error instanceof IntegrityError) return json({ error: error.message }, {}, 401);
     if (error instanceof IntegrityUnavailable) {
-      console.error("play integrity", error.message);
+      errorLog.add(await playerId(request, env), "play integrity", error);
       return json({ error: "try again in a moment" }, {}, 503);
     }
     throw error;
@@ -187,6 +188,12 @@ async function player(request: Request, env: Env, url?: URL) {
   const player = token ? await checkToken(env.TOKEN_SECRET, token) : null;
   if (!player || (player.kind === "dev" && env.ALLOW_DEV_PLAYERS !== "true")) return null;
   return player;
+}
+
+/** Whose error it is, for the error log's limits: the player ID and nothing else about the phone. */
+async function playerId(request: Request, env: Env, url?: URL): Promise<string> {
+  const known = await player(request, env, url).catch(() => null);
+  return known?.pid ?? "no player yet";
 }
 
 export type VoiceAction = "publish" | "subscribe" | "answer" | "leave";
@@ -295,6 +302,7 @@ async function openRoom(request: Request, env: Env, code: string, url: URL): Pro
     "X-Relay-Player": signedIn.pid,
     "X-Relay-Code": code,
     "X-Relay-Member": member,
+    "X-Relay-Copies": url.searchParams.get("copies") === "1" ? "1" : "",
   });
   const room = env.ROOMS.get(env.ROOMS.idFromName(code));
   return room.fetch(new Request("https://room/", { headers }));

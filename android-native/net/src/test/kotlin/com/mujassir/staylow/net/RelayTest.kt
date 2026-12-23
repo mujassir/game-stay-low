@@ -309,15 +309,16 @@ class RelayTest {
         runBlocking {
             withTimeout(10_000) {
                 assertEquals("open", there.heard.receive())
-                assertEquals("/v1/rooms/UYU234?role=host&member=1A2B3C4D", asked.target)
+                assertEquals("/v1/rooms/UYU234?role=host&member=1A2B3C4D&copies=1", asked.target)
                 assertEquals("Bearer token2", asked.headers["Authorization"])
                 for (frame in listOf(
-                    """!{"t":"hosting","code":"UYU234"}""", """!{"t":"join","peer":"g1a2B"}""", """!{"t":"news"}""",
+                    """!{"t":"hosting","code":"UYU234"}""", """!{"t":"join","peer":"g1a2B"}""", """!{"t":"join","peer":"g2","copies":true}""", """!{"t":"news"}""",
                     """g1a2B {"decline":{}}""", """!{"t":"players","players":[{"member":"m","id":"7KQ4M2XP"}]}""",
                     """!{"t":"voice","peers":[{"member":"m","session":"s"}]}""", """!{"t":"left","peer":"g1a2B"}""",
                 )) there.socket.send(frame)
                 assertEquals(RoomEvent.Hosting, events.receive())
                 assertEquals(RoomEvent.Join("g1a2B"), events.receive())
+                assertEquals(RoomEvent.Join("g2", copies = true), events.receive())
                 assertEquals(RoomEvent.Line("g1a2B", """{"decline":{}}"""), events.receive())
                 assertEquals(RoomEvent.Players(mapOf("m" to "7KQ4M2XP")), events.receive())
                 assertEquals(RoomEvent.Voice(listOf(VoicePeer("m", "s"))), events.receive())

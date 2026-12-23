@@ -14,6 +14,37 @@ import UIKit
 @MainActor
 final class NearbyMatch: ObservableObject {
     static let shared = NearbyMatch()
+
+    /// Everything outside the match it touches. Tests put stand-ins here and run several phones
+    /// in one process (StayLowTests/MatchLab.swift).
+    struct Services {
+        var makeRelay: @MainActor (_ code: String, _ role: RelayClient.Role, _ member: String) -> RelayClient = {
+            RelayClient(code: $0, role: $1, member: $2)
+        }
+        var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        var after: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { action() } }
+        }
+        var sendInvite: @MainActor (_ playerID: String, _ code: String) async throws -> Void = {
+            try await PlayerProfile.shared.invite($0, code: $1)
+        }
+        var takeBackInvite: @MainActor (_ playerID: String) -> Void = { PlayerProfile.shared.takeBackInvite($0) }
+        /// The course of a new match.
+        var seed: () -> UInt64 = { Course.newSeed() }
+        /// Instead of the share sheet.
+        var share: (@MainActor (_ code: String) -> Void)?
+        var giveGems: @MainActor (Int) -> Void = { LocalLeaderboard.shared.recordGems($0) }
+        var defaults = UserDefaults.standard
+        var usesVoice = true
+        /// Bonjour, for players nearby.
+        var searchesNearby = true
+        /// Instead of the player's own.
+        var name: String?
+    }
+
+    let services: Services
+    private var voice: VoiceChat? { services.usesVoice ? .shared : nil }
+    private(set) lazy var matchmaker = services.name == nil ? OnlineMatchmaker.shared : OnlineMatchmaker(match: self)
     static let serviceType = "_staylow._tcp"
 
     enum Phase: Equatable {
@@ -39,6 +70,21 @@ final class NearbyMatch: ObservableObject {
         case hostLeft
         case refused(String)
         case failed(String)
+
+        var text: String {
+            switch self {
+            case .permissionDenied:
+                return "Multiplayer needs Local Network. Turn it on in Settings → Stay Low → Local Network, then try again."
+            case .versionMismatch:
+                return "The phones have different versions of Stay Low. Update them all, then try again."
+            case .connectionLost:
+                return "The connection was lost. Make sure the phones are near each other and try again."
+            case .hostLeft:
+                return "The host left the game."
+            case let .refused(message), let .failed(message):
+                return message
+            }
+        }
     }
 
     /// Another phone with Play Nearby open, and what it's doing.
@@ -119,7 +165,7 @@ final class NearbyMatch: ObservableObject {
         didSet { if phase != oldValue { refreshAdvertisement() } }
     }
     @Published var problem: Problem?
-    @Published private(set) var players: [NearbyPlayer] = []
+    @Published var players: [NearbyPlayer] = []
     /// The search for nearby players is running.
     @Published private(set) var isLooking = false
     /// The Wi‑Fi or hotspot this phone is on; names the game. Nil when iOS won't say.
@@ -181,7 +227,7 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var lobbyOpen = false
 
     @Published var playerName: String {
-        didSet { UserDefaults.standard.set(playerName, forKey: Self.nameKey) }
+        didSet { services.defaults.set(playerName, forKey: Self.nameKey) }
     }
 
     var isInMatch: Bool { phase == .playing || phase == .results }
@@ -214,6 +260,8 @@ final class NearbyMatch: ObservableObject {
         let relayPeer: String?
         /// Joined with the captain's code or link, so Ready straight away.
         var autoReady = false
+        /// Captain: the relay gives this guest the other guests' balls.
+        var copies = false
         var buffer = Data()
         var lastHeard: TimeInterval
         var lastPingSent: TimeInterval = 0
@@ -225,20 +273,20 @@ final class NearbyMatch: ObservableObject {
         /// We opened it (to join or ask), rather than took it in.
         let outgoing: Bool
 
-        init(_ connection: NWConnection, outgoing: Bool) {
+        init(_ connection: NWConnection, outgoing: Bool, now: TimeInterval) {
             self.connection = connection
             relay = nil
             relayPeer = nil
             self.outgoing = outgoing
-            lastHeard = ProcessInfo.processInfo.systemUptime
+            lastHeard = now
         }
 
-        init(relay: RelayClient, peer: String?) {
+        init(relay: RelayClient, peer: String?, now: TimeInterval) {
             connection = nil
             self.relay = relay
             relayPeer = peer
             outgoing = peer == nil
-            lastHeard = ProcessInfo.processInfo.systemUptime
+            lastHeard = now
         }
 
     }
@@ -259,6 +307,41 @@ final class NearbyMatch: ObservableObject {
     @Published private(set) var hostCode: String? {
         didSet { if let hostCode { rememberOwnCode(hostCode) } }
     }
+    /// Someone invited to the online team, who hasn't joined yet.
+    struct WaitingFriend: Identifiable, Equatable {
+        /// Player ID.
+        let id: String
+        /// May be our nickname for them, which stays on this phone.
+        let name: String
+        /// What the rest of the team sees.
+        let publicName: String
+        let avatar: String?
+        var asked = Date()
+    }
+
+    /// Invited by anyone on the team and still to answer; the captain keeps the list. An
+    /// invite is good for five minutes.
+    @Published private(set) var waitingFriends: [WaitingFriend] = [] {
+        didSet {
+            if isHost, phase == .hostLobby, waitingFriends.map(\.id) != oldValue.map(\.id) {
+                broadcast(lobbyMessage)
+            }
+        }
+    }
+    /// Team member: who we invited, and whether the captain's list has had them on it.
+    private var sentInvites: [String: Bool] = [:]
+    /// Captain: who in the team asked them. When that player goes, so does the invite.
+    private var invitedBy: [String: String] = [:]
+
+    private func dropInvites(of member: String) {
+        waitingFriends.removeAll { invitedBy[$0.id] == member }
+        invitedBy = invitedBy.filter { $0.value != member }
+    }
+
+    private static let friendInviteTime: TimeInterval = 5 * 60
+
+    /// Captain: an invite that didn't send.
+    @Published var friendsNote: String?
     /// Join with Code: the code this phone is looking for.
     @Published private(set) var joinCode: String?
     private(set) var hostID = ""
@@ -277,8 +360,9 @@ final class NearbyMatch: ObservableObject {
     /// Tells this phone apart in the nearby list, so it never lists itself.
     let myID = String(UUID().uuidString.prefix(8))
 
-    private init() {
-        playerName = UserDefaults.standard.string(forKey: Self.nameKey) ?? ""
+    init(services: Services = Services()) {
+        self.services = services
+        playerName = services.defaults.string(forKey: Self.nameKey) ?? ""
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -293,6 +377,7 @@ final class NearbyMatch: ObservableObject {
 
     /// The name other players see.
     var displayName: String {
+        if let name = services.name { return PlayerName.shown(name) }
         let trimmed = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
         // Our own word list, then the relay's word on it.
         if !trimmed.isEmpty, PlayerProfile.shared.me?.nameRefused != true { return PlayerName.shown(trimmed) }
@@ -371,13 +456,13 @@ final class NearbyMatch: ObservableObject {
     /// Play Nearby opened: show this phone to others and list everyone nearby.
     /// Asks for Location first (for the Wi‑Fi name), then Local Network, so the two
     /// prompts don't stack.
-    func startDiscovery() {
+    func startDiscovery(asksForName: Bool = false) {
         guard phase == .idle else { return }
-        UserDefaults.standard.set(true, forKey: Self.usedKey)
+        services.defaults.set(true, forKey: Self.usedKey)
         closeAll()
         resetGame()
         phase = .discovering
-        networkLookup.fetch { [weak self] name in
+        networkLookup.fetch(asks: asksForName) { [weak self] name in
             guard let self, self.phase == .discovering else { return }
             self.networkName = name
             self.startListener()
@@ -418,8 +503,8 @@ final class NearbyMatch: ObservableObject {
     private func updatePresence() {
         guard phase == .idle else { return }
         // Earlier builds didn't keep usedKey; a saved Play Nearby name means it was opened.
-        let used = UserDefaults.standard.bool(forKey: Self.usedKey)
-            || UserDefaults.standard.object(forKey: Self.nameKey) != nil
+        let used = services.defaults.bool(forKey: Self.usedKey)
+            || services.defaults.object(forKey: Self.nameKey) != nil
         let should = presenceWanted && used && problem != .permissionDenied
         if should, listener == nil {
             startListener()
@@ -430,6 +515,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func startListener() {
+        guard services.searchesNearby else { return }
         do {
             let listener = try NWListener(using: Self.parameters())
             listener.service = advertisedService()
@@ -449,6 +535,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func startBrowser() {
+        guard services.searchesNearby else { return }
         let browser = NWBrowser(
             for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil),
             using: Self.parameters()
@@ -527,7 +614,8 @@ final class NearbyMatch: ObservableObject {
     }
 
     private var lobbyMessage: NetMsg {
-        .lobby(mode: mode, players: members, ready: members.map(\.id).filter { readyIDs.contains($0) })
+        .lobby(mode: mode, players: members, ready: members.map(\.id).filter { readyIDs.contains($0) },
+               waiting: isOnlineGame ? waitingFriends.map { WaitingPlayer(id: $0.id, name: $0.publicName, avatar: $0.avatar) } : nil)
     }
 
     var isReady: Bool { readyIDs.contains(myID) }
@@ -555,7 +643,7 @@ final class NearbyMatch: ObservableObject {
             isHost = true
             hostID = myID
             readyIDs = []
-            members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
+            members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
             phase = .hostLobby
             startHeartbeat()
         }
@@ -567,7 +655,7 @@ final class NearbyMatch: ObservableObject {
         guard phase == .setup else { return }
         isHost = true
         hostID = myID
-        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
+        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
         phase = .hostLobby
         startHeartbeat()
     }
@@ -585,7 +673,7 @@ final class NearbyMatch: ObservableObject {
         hostID = game.id
         members = []
         phase = .joining(name: game.hostName)
-        let link = Link(NWConnection(to: game.endpoint, using: Self.parameters()), outgoing: true)
+        let link = Link(NWConnection(to: game.endpoint, using: Self.parameters()), outgoing: true, now: services.now())
         links = [link]
         open(link)
         startHeartbeat()
@@ -594,6 +682,7 @@ final class NearbyMatch: ObservableObject {
     /// Host: start with whoever has joined.
     func startNow() {
         guard canStart else { return }
+        takeBackInvites()
         beginMatch(with: members)
     }
 
@@ -603,16 +692,106 @@ final class NearbyMatch: ObservableObject {
               invites[player.id] != .asked,
               !members.contains(where: { $0.id == player.id })
         else { return }
-        let link = Link(NWConnection(to: player.endpoint, using: Self.parameters()), outgoing: true)
+        let link = Link(NWConnection(to: player.endpoint, using: Self.parameters()), outgoing: true, now: services.now())
         link.invitedID = player.id
         links.append(link)
         invites[player.id] = .asked
         open(link)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.inviteTimeout) { [weak self, weak link] in
+        services.after(Self.inviteTimeout) { [weak self, weak link] in
             guard let self, let link, link.peerID == nil, self.links.contains(where: { $0 === link }) else { return }
             self.drop(link)
             self.invites[player.id] = .noAnswer
         }
+    }
+
+    /// In the team already, by player ID.
+    func isMember(_ playerID: String) -> Bool {
+        members.contains { profileID(of: $0.id) == playerID }
+    }
+
+    /// Places left, with everyone invited in theirs.
+    var openSeats: Int {
+        max(0, (mode.requiredPlayers ?? MatchRules.maxPlayers) - members.count - waitingFriends.count)
+    }
+
+    /// They go on the list; the captain's phone also takes them off when time is up.
+    func waitFor(_ friend: WaitingFriend) {
+        guard !isMember(friend.id) else { return }
+        if let index = waitingFriends.firstIndex(where: { $0.id == friend.id }) {
+            waitingFriends[index] = friend
+        } else {
+            waitingFriends.append(friend)
+        }
+        guard isHost else { return }
+        services.after(Self.friendInviteTime) { [weak self] in
+            // Not one asked again since.
+            self?.waitingFriends.removeAll { $0 == friend }
+        }
+    }
+
+    /// The invite didn't send.
+    func inviteFailed(_ id: String) {
+        waitingFriends.removeAll { $0.id == id }
+    }
+
+    /// Team member: our invite went out; the captain lists it for everyone.
+    func tellCaptainInvited(_ friend: WaitingFriend) {
+        guard !isHost, phase == .guestLobby else { return }
+        sentInvites[friend.id] = false
+        broadcast(.invited(from: myID, player: WaitingPlayer(id: friend.id, name: friend.publicName, avatar: friend.avatar)))
+    }
+
+    /// Team member: the captain's list came. One of ours that is gone from it has joined, was
+    /// taken off, or is too late: the invite goes too.
+    private func updateWaiting(_ waiting: [WaitingPlayer]) {
+        waitingFriends = waiting.prefix(MatchRules.maxPlayers).compactMap { player in
+            PlayerProfile.cleanID(player.id).map {
+                let name = PlayerName.shown(player.name)
+                return WaitingFriend(id: $0, name: name, publicName: name, avatar: player.avatar, asked: .distantPast)
+            }
+        }
+        for (id, wasListed) in sentInvites {
+            if waitingFriends.contains(where: { $0.id == id }) {
+                sentInvites[id] = true
+            } else if wasListed || openSeats == 0 {
+                // Full without them: someone else was asked first.
+                sentInvites[id] = nil
+                services.takeBackInvite(id)
+            }
+        }
+    }
+
+    /// The game starts or ends without them, or we leave it: our invites go.
+    private func takeBackInvites() {
+        guard isHost else {
+            sentInvites.keys.forEach(services.takeBackInvite)
+            sentInvites = [:]
+            return
+        }
+        waitingFriends.forEach { services.takeBackInvite($0.id) }
+        waitingFriends = []
+    }
+
+    /// Captain: takes the invite back.
+    func stopWaiting(for friend: WaitingFriend) {
+        invitedBy[friend.id] = nil
+        waitingFriends.removeAll { $0.id == friend.id }
+        services.takeBackInvite(friend.id)
+    }
+
+    /// Captain, between games: players can be taken off the team.
+    var canRemovePlayers: Bool { isHost && (phase == .hostLobby || phase == .results) }
+
+    /// Captain: takes a player off the team, and tells them.
+    func remove(_ member: MatchPlayer) {
+        guard canRemovePlayers, member.id != myID, members.contains(where: { $0.id == member.id }) else { return }
+        if let link = links.first(where: { $0.peerID == member.id }) {
+            refuse(link, "\(displayName) removed you from the team.")
+            if let peer = link.relayPeer {
+                relay?.kick(peer)
+            }
+        }
+        playerGone(member.id)
     }
 
     /// Team member: the captain asks this nearby player to join (only the captain can).
@@ -623,7 +802,7 @@ final class NearbyMatch: ObservableObject {
         else { return }
         broadcast(.addPlayer(from: myID, playerID: player.id))
         askedCaptain.insert(player.id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.inviteTimeout) { [weak self] in
+        services.after(Self.inviteTimeout) { [weak self] in
             self?.askedCaptain.remove(player.id)
         }
     }
@@ -633,7 +812,7 @@ final class NearbyMatch: ObservableObject {
         guard let invite = pendingInvite, let link = inviteLink,
               phase == .discovering || phase == .idle
         else { return }
-        UserDefaults.standard.set(true, forKey: Self.usedKey)
+        services.defaults.set(true, forKey: Self.usedKey)
         if browser == nil {
             // Asked from Home: Play Nearby's list, for after the match.
             startBrowser()
@@ -646,9 +825,9 @@ final class NearbyMatch: ObservableObject {
         members = []
         phase = .joining(name: invite.hostName)
         link.peerID = hostID
-        link.lastHeard = ProcessInfo.processInfo.systemUptime
-        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID), on: link)
-        send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
+        link.lastHeard = services.now()
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar), on: link)
+        send(.ping(services.now()), on: link)
         startHeartbeat()
     }
 
@@ -660,7 +839,7 @@ final class NearbyMatch: ObservableObject {
             inviteLink = nil
             send(.decline, on: link)
             links.removeAll { $0 === link }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            services.after(1) {
                 link.connection?.cancel()
             }
         }
@@ -678,6 +857,7 @@ final class NearbyMatch: ObservableObject {
     func openLobby() {
         guard isInMatch else { return }
         if captainLeft {
+            leftOnline = isOnlineGame
             leave()
             listRequested += 1
             return
@@ -694,6 +874,8 @@ final class NearbyMatch: ObservableObject {
 
     /// The menus should open the Multiplayer list.
     @Published private(set) var listRequested = 0
+    /// That team was online: Arcade, not the players nearby.
+    private(set) var leftOnline = false
 
     /// From the lobby back to the match: watching, or its results.
     func showMatch() {
@@ -767,7 +949,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func beginMatch(with players: [MatchPlayer]) {
-        let seed = Course.newSeed()
+        let seed = services.seed()
         members = players
         broadcast(.start(seed: seed, mode: mode, startInMs: Int(Self.startDelay * 1000), players: players))
         startMatch(seed: seed, countdown: Self.startDelay)
@@ -820,11 +1002,17 @@ final class NearbyMatch: ObservableObject {
                    screenX: CGFloat, screenY: CGFloat) {
         guard phase == .playing, myResult == nil else { return }
         if progress != myProgress { myProgress = progress }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = services.now()
         guard now - lastBallSent >= Self.ballInterval else { return }
         lastBallSent = now
-        broadcast(.ball(from: myID, t: elapsed, x: Float(x), y: Float(y), bar: bar, score: score, level: level,
-                        progress: progress, sx: Float(screenX), sy: Float(screenY)))
+        let ball = NetMsg.ball(from: myID, t: elapsed, x: Float(x), y: Float(y), bar: bar, score: score, level: level,
+                               progress: progress, sx: Float(screenX), sy: Float(screenY))
+        if isHost, let relay, links.count > 1, links.allSatisfy({ $0.relay != nil }), let data = try? ball.encodedLine() {
+            // One for the relay to give to everyone.
+            relay.send(String(decoding: data.dropLast(), as: UTF8.self))
+        } else {
+            broadcast(ball)
+        }
     }
 
     /// A full Burst: an attack on the leading player still in.
@@ -935,14 +1123,14 @@ final class NearbyMatch: ObservableObject {
             teamGemsWon = MatchRules.teamGems(teamScore: mine.map(\.score).reduce(0, +))
         } else {
             result = MatchRules.outcome(mode: mode, me: me, others: others)
-            place = MatchRules.place(mode: mode, of: me, among: others)
+            place = result == .lose ? max(2, MatchRules.place(mode: mode, of: me, among: others)) : 1
         }
         outcome = result
         let winGems = result == .win ? MatchRules.winnerGems(bars: myBars) : 0
         winGemsMissed = result == .win && winGems == 0
         let earned = winGems + teamGemsWon
         if earned > 0 {
-            LocalLeaderboard.shared.recordGems(earned)
+            services.giveGems(earned)
         }
         // Rescue gems were given as they came.
         gemsWon = earned + rescueGemsWon
@@ -973,8 +1161,15 @@ final class NearbyMatch: ObservableObject {
     /// A message from another phone. The host first passes a guest's news on.
     private func receive(_ message: NetMsg, from link: Link) {
         if isHost {
+            // Players speak only for themselves.
+            if let sender = message.sender, sender != link.peerID { return }
             switch message {
-            case .ball, .died, .rematch, .down, .rescueProgress, .revived:
+            case .ball:
+                // The relay already gave it to those that take copies.
+                for other in links where other !== link && other.peerID != nil && !(other.copies && link.relay != nil) {
+                    send(message, on: other)
+                }
+            case .died, .rematch, .down, .rescueProgress, .revived:
                 for other in links where other !== link && other.peerID != nil {
                     send(message, on: other)
                 }
@@ -997,7 +1192,7 @@ final class NearbyMatch: ObservableObject {
 
     private func handle(_ message: NetMsg, from link: Link) {
         switch message {
-        case let .hello(id, name, _, version, profile):
+        case let .hello(id, name, _, version, profile, avatar):
             guard isHost else { return }
             Self.log.notice("Captain: hello from \(name, privacy: .public) via \(Self.route(link), privacy: .public)")
             if version != NetMsg.protocolVersion {
@@ -1007,12 +1202,13 @@ final class NearbyMatch: ObservableObject {
             } else if members.count >= MatchRules.maxPlayers {
                 refuse(link, "That game is full.")
             } else {
-                // Joined from the captain's Ask to Join: Ready straight away.
-                let invited = link.invitedID == id || link.autoReady
+                // Joined from the captain's Ask to Join nearby: Ready straight away. Online,
+                // everyone taps Ready.
+                let invited = link.relay == nil && (link.invitedID == id || link.autoReady)
                 link.peerID = id
                 link.invitedID = nil
                 invites[id] = nil
-                members.append(MatchPlayer(id: id, name: PlayerName.shown(name), profile: profile.flatMap(PlayerProfile.cleanID)))
+                members.append(MatchPlayer(id: id, name: PlayerName.shown(name), profile: profile.flatMap(PlayerProfile.cleanID), avatar: avatar))
                 if invited {
                     readyIDs.insert(id)
                 }
@@ -1024,6 +1220,18 @@ final class NearbyMatch: ObservableObject {
                   let player = players.first(where: { $0.id == playerID })
             else { return }
             invite(player)
+        case let .invited(_, player):
+            guard isHost, phase == .hostLobby, isOnlineGame, let sender = link.peerID,
+                  let id = PlayerProfile.cleanID(player.id)
+            else { return }
+            guard openSeats > 0 else {
+                // Too late: the list as it is tells them.
+                send(lobbyMessage, on: link)
+                return
+            }
+            let name = PlayerName.shown(player.name)
+            if !waitingFriends.contains(where: { $0.id == id }) { invitedBy[id] = sender }
+            waitFor(WaitingFriend(id: id, name: name, publicName: name, avatar: player.avatar))
         case let .ready(from, isReady):
             guard isHost, phase == .hostLobby, members.contains(where: { $0.id == from }) else { return }
             if isReady { readyIDs.insert(from) } else { readyIDs.remove(from) }
@@ -1049,7 +1257,7 @@ final class NearbyMatch: ObservableObject {
             closeLinks()
             resetGame()
             phase = listener != nil ? .discovering : .idle
-        case let .lobby(mode, players, ready):
+        case let .lobby(mode, players, ready, waiting):
             guard !isHost else { return }
             if phase.isJoining {
                 Self.log.notice("Joined \(players.first?.name ?? "?", privacy: .public)'s team via \(Self.route(link), privacy: .public)")
@@ -1063,6 +1271,7 @@ final class NearbyMatch: ObservableObject {
             members = Self.checked(players)
             readyIDs = Set(ready)
             askedCaptain.subtract(players.map(\.id))
+            if let waiting { updateWaiting(waiting) }
             if phase.isJoining {
                 phase = .guestLobby
             }
@@ -1073,7 +1282,7 @@ final class NearbyMatch: ObservableObject {
             // The host counts from when it sent this; we got it about half a round trip later.
             let countdown = max(0.5, Double(startInMs) / 1000 - (link.bestRTT ?? 0) / 2)
             startMatch(seed: seed, countdown: countdown)
-        case let .ball(from, _, x, y, bar, score, level, progress, sx, sy):
+        case let .ball(from, t, x, y, bar, score, level, progress, sx, sy):
             guard phase == .playing else { return }
             update(from) { opponent in
                 opponent.score = score
@@ -1081,7 +1290,7 @@ final class NearbyMatch: ObservableObject {
                 opponent.progress = progress
             }
             if let opponent = opponents.first(where: { $0.id == from }), opponent.alive, opponent.rescue == nil {
-                session?.scene?.receiveGhost(id: from, x: CGFloat(x), y: CGFloat(y), bar: bar,
+                session?.scene?.receiveGhost(id: from, time: t, x: CGFloat(x), y: CGFloat(y), bar: bar,
                                              screen: sx.flatMap { sx in sy.map { CGPoint(x: CGFloat(sx), y: CGFloat($0)) } })
             }
             if from == partner?.id {
@@ -1134,7 +1343,7 @@ final class NearbyMatch: ObservableObject {
                 rescuesMade += 1
                 let gems = MatchRules.rescueGems(forRescue: rescuesMade)
                 rescueGemsWon += gems
-                LocalLeaderboard.shared.recordGems(gems)
+                services.giveGems(gems)
                 refreshTeamBonus()
                 if myResult == nil, myRescue == nil {
                     session?.scene?.notePartnerRescued(gems: gems)
@@ -1155,21 +1364,24 @@ final class NearbyMatch: ObservableObject {
         case let .ping(t):
             send(.pong(t), on: link)
         case let .pong(t):
-            let rtt = ProcessInfo.processInfo.systemUptime - t
+            let rtt = services.now() - t
             link.bestRTT = min(link.bestRTT ?? rtt, rtt)
         }
     }
 
     private func update(_ id: String, _ change: (inout Opponent) -> Void) {
         guard let index = opponents.firstIndex(where: { $0.id == id }) else { return }
-        change(&opponents[index])
+        // Only news: every write redraws the whole screen, and most messages just move a ball.
+        var opponent = opponents[index]
+        change(&opponent)
+        if opponent != opponents[index] { opponents[index] = opponent }
     }
 
     /// Says why, then hangs up a moment later so the reason gets there.
     private func refuse(_ link: Link, _ reason: String) {
         send(.refused(reason), on: link)
         links.removeAll { $0 === link }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        services.after(1) {
             link.connection?.cancel()
         }
     }
@@ -1189,6 +1401,7 @@ final class NearbyMatch: ObservableObject {
         switch phase {
         case .hostLobby, .guestLobby:
             members.removeAll { $0.id == id }; readyIDs.remove(id)
+            dropInvites(of: id)
             if isHost {
                 broadcast(lobbyMessage)
             }
@@ -1271,7 +1484,7 @@ final class NearbyMatch: ObservableObject {
         defer {
             backgroundedAt = nil
             // Don't count our own time away as the others going quiet.
-            let now = ProcessInfo.processInfo.systemUptime
+            let now = services.now()
             for link in links {
                 link.lastHeard = now
             }
@@ -1308,6 +1521,7 @@ final class NearbyMatch: ObservableObject {
         }
         if isHost, phase == .hostLobby {
             guard hostCode == nil else { return false }
+            problem = nil
             hostCode = code
             return true
         }
@@ -1318,7 +1532,7 @@ final class NearbyMatch: ObservableObject {
         isHost = true
         hostID = myID
         readyIDs = []
-        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID)]
+        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
         hostCode = code
         phase = .hostLobby
         startHeartbeat()
@@ -1363,7 +1577,7 @@ final class NearbyMatch: ObservableObject {
     func openOwnLinkedGame() {
         guard let code = ownLinkCode else { return }
         ownLinkCode = nil
-        OnlineMatchmaker.shared.hostAgain(code)
+        matchmaker.hostAgain(code)
     }
 
     /// Our own link, but this phone is busy in another game.
@@ -1376,14 +1590,14 @@ final class NearbyMatch: ObservableObject {
     private static let ownCodesLimit = 20
 
     func isOwnCode(_ code: String) -> Bool {
-        code == hostCode || (UserDefaults.standard.stringArray(forKey: Self.ownCodesKey) ?? []).contains(code)
+        code == hostCode || (services.defaults.stringArray(forKey: Self.ownCodesKey) ?? []).contains(code)
     }
 
     private func rememberOwnCode(_ code: String) {
-        var codes = UserDefaults.standard.stringArray(forKey: Self.ownCodesKey) ?? []
+        var codes = services.defaults.stringArray(forKey: Self.ownCodesKey) ?? []
         guard !codes.contains(code) else { return }
         codes.append(code)
-        UserDefaults.standard.set(Array(codes.suffix(Self.ownCodesLimit)), forKey: Self.ownCodesKey)
+        services.defaults.set(Array(codes.suffix(Self.ownCodesLimit)), forKey: Self.ownCodesKey)
     }
 
     /// Join on the link's card: straight into that captain's room; Ready once in.
@@ -1391,11 +1605,23 @@ final class NearbyMatch: ObservableObject {
         guard let invite = linkInvite else { return }
         linkInvite = nil
         startDiscovery()
-        OnlineMatchmaker.shared.join(code: invite.code, hostName: invite.from)
+        matchmaker.join(code: invite.code, hostName: invite.from)
     }
 
     func dismissLinkInvite() {
         linkInvite = nil
+    }
+
+    /// The game goes over the internet, not between phones nearby.
+    var isOnlineGame: Bool { hostCode != nil || joinCode != nil }
+
+    /// On a menu and in no game or team: a friend's invite can show.
+    var canBeInvited: Bool { phase == .idle || phase == .discovering }
+
+    /// Yes to a friend's invite.
+    func join(_ invite: PlayerProfile.GameInvite) {
+        PlayerProfile.shared.answered(invite)
+        matchmaker.join(code: invite.code, hostName: PlayerName.shown(invite.name))
     }
 
     /// Join with Code: connecting to the captain's room.
@@ -1437,6 +1663,10 @@ final class NearbyMatch: ObservableObject {
         PlayerProfile.shared.needsProfile ? nil : PlayerProfile.shared.me?.id
     }
 
+    private var myAvatar: String? {
+        PlayerProfile.shared.needsProfile ? nil : PlayerProfile.shared.me?.avatar
+    }
+
     /// A player's public ID: from the relay online, from their own phone over Wi‑Fi.
     func profileID(of member: String) -> String? {
         playerIDs[member] ?? members.first { $0.id == member }?.profile
@@ -1448,7 +1678,7 @@ final class NearbyMatch: ObservableObject {
     }
 
     private static func checked(_ players: [MatchPlayer]) -> [MatchPlayer] {
-        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name), profile: $0.profile.flatMap(PlayerProfile.cleanID)) }
+        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name), profile: $0.profile.flatMap(PlayerProfile.cleanID), avatar: $0.avatar) }
     }
 
     /// We blocked someone here: the captain takes them off the team; anyone else leaves it.
@@ -1456,7 +1686,7 @@ final class NearbyMatch: ObservableObject {
         guard let member = playerIDs.first(where: { $0.value == playerID })?.key,
               members.contains(where: { $0.id == member })
         else { return }
-        VoiceChat.shared.setSilenced(member, true)
+        voice?.setSilenced(member, true)
         guard isHost else {
             leave()
             return
@@ -1488,7 +1718,7 @@ final class NearbyMatch: ObservableObject {
     /// everyone straight away. The mic button in play mutes.
     private func startVoiceIfTeamed() {
         guard let room = voiceRoom, members.count > 1 else { return }
-        VoiceChat.shared.start(code: room, member: myID)
+        voice?.start(code: room, member: myID)
     }
 
     private func openRelay(code: String, role: RelayClient.Role) {
@@ -1496,15 +1726,15 @@ final class NearbyMatch: ObservableObject {
         relayHosting = false
         voiceRoom = nil
         playerIDs = [:]
-        VoiceChat.shared.roomClosed()
-        let client = RelayClient(code: code, role: role, member: myID)
+        voice?.roomClosed()
+        let client = services.makeRelay(code, role, myID)
         client.onEvent = { [weak self, weak client] event in
             guard let self, let client, client === self.relay else { return }
             self.relayEvent(event, from: client)
         }
         relay = client
         if role == .guest {
-            links = [Link(relay: client, peer: nil)]
+            links = [Link(relay: client, peer: nil, now: services.now())]
         }
         startHeartbeat()
         Self.log.notice("Relay: opening \(code, privacy: .public) as \(role.rawValue, privacy: .public)")
@@ -1516,12 +1746,13 @@ final class NearbyMatch: ObservableObject {
         case .hosting:
             relayHosting = true
             voiceRoom = client.code
-            OnlineMatchmaker.shared.roomOpened(client.code)
-        case let .join(peer):
+            matchmaker.roomOpened(client.code)
+        case let .join(peer, copies):
             guard isHost else { return }
             // Joined with our code or link: Ready once they say hello.
-            let link = Link(relay: client, peer: peer)
+            let link = Link(relay: client, peer: peer, now: services.now())
             link.autoReady = true
+            link.copies = copies
             links.append(link)
         case let .left(peer):
             if let link = links.first(where: { $0.relay === client && $0.relayPeer == peer }) {
@@ -1538,7 +1769,6 @@ final class NearbyMatch: ObservableObject {
                 ? links.first { $0.relay === client && $0.relayPeer == peer }
                 : links.first { $0.relay === client }
             guard let link else { return }
-            link.lastHeard = ProcessInfo.processInfo.systemUptime
             link.buffer.append(Data(text.utf8))
             link.buffer.append(0x0A)
             drainBuffer(of: link)
@@ -1547,10 +1777,11 @@ final class NearbyMatch: ObservableObject {
                 linkLost(link)
             }
         case let .voice(peers):
-            VoiceChat.shared.peersChanged(peers)
+            voice?.peersChanged(peers)
         case let .players(ids):
             // Whoever left stays in it: they can still be reported.
             playerIDs.merge(ids) { $1 }
+            waitingFriends.removeAll { ids.values.contains($0.id) }
         case let .refused(error):
             relayRefused(error, code: client.code)
         case let .closed(reason):
@@ -1564,7 +1795,7 @@ final class NearbyMatch: ObservableObject {
             relay = nil
             if error == "taken", relayCodeIsFresh {
                 // Someone else's game has this code: take another.
-                OnlineMatchmaker.shared.codeTaken(code)
+                matchmaker.codeTaken(code)
             } else if let reason = Self.notAllowed(error) {
                 problem = .refused(reason)
                 hostCode = nil
@@ -1597,7 +1828,7 @@ final class NearbyMatch: ObservableObject {
         relay = nil
         relayHosting = false
         voiceRoom = nil
-        VoiceChat.shared.roomClosed()
+        voice?.roomClosed()
         let lost = links.filter { $0.relay === client }
         if isHost {
             for link in lost {
@@ -1609,7 +1840,7 @@ final class NearbyMatch: ObservableObject {
                 hostCode = nil
             } else if phase == .hostLobby, hostCode == client.code {
                 // Dropped while waiting: open the room again so the code keeps working.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                services.after(1) { [weak self] in
                     guard let self, self.relay == nil, self.isHost, self.phase == .hostLobby, self.hostCode == client.code else { return }
                     self.openRelay(code: client.code, role: .host)
                 }
@@ -1626,10 +1857,10 @@ final class NearbyMatch: ObservableObject {
     }
 
     private func sayHello(on link: Link) {
-        link.lastHeard = ProcessInfo.processInfo.systemUptime
-        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion), on: link)
+        link.lastHeard = services.now()
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, avatar: myAvatar), on: link)
         // A first round trip before the start, for the countdown.
-        send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
+        send(.ping(services.now()), on: link)
     }
 
     // MARK: - Network
@@ -1752,7 +1983,7 @@ final class NearbyMatch: ObservableObject {
         // Someone backed out: the rest may all be in now.
     }
 
-    private func accept(_ connection: NWConnection) {
+    func accept(_ connection: NWConnection) {
         // An open game takes players (hello decides the rest); a phone looking at
         // games takes an Ask to Join.
         let openGame = isHost && phase == .hostLobby
@@ -1761,7 +1992,7 @@ final class NearbyMatch: ObservableObject {
             connection.cancel()
             return
         }
-        let link = Link(connection, outgoing: false)
+        let link = Link(connection, outgoing: false, now: services.now())
         links.append(link)
         open(link)
     }
@@ -1782,14 +2013,14 @@ final class NearbyMatch: ObservableObject {
         guard links.contains(where: { $0 === link }) else { return }
         switch state {
         case .ready:
-            link.lastHeard = ProcessInfo.processInfo.systemUptime
+            link.lastHeard = services.now()
             if isHost, link.invitedID != nil {
                 send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
             } else if !isHost, link.outgoing, phase.isJoining {
                 link.peerID = hostID
-                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID), on: link)
+                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar), on: link)
                 // A first round trip before the start, for the countdown.
-                send(.ping(ProcessInfo.processInfo.systemUptime), on: link)
+                send(.ping(services.now()), on: link)
             }
         case let .waiting(error):
             if Self.isPermissionDenied(error) {
@@ -1857,8 +2088,12 @@ final class NearbyMatch: ObservableObject {
         while let newline = link.buffer.firstIndex(of: 0x0A) {
             let line = Data(link.buffer[link.buffer.startIndex..<newline])
             link.buffer.removeSubrange(link.buffer.startIndex...newline)
-            link.lastHeard = ProcessInfo.processInfo.systemUptime
-            if let message = try? NetMsg.decode(line: line) {
+            let message = try? NetMsg.decode(line: line)
+            // Another guest's ball can come without the captain: no sign that they're still there.
+            if isHost || message?.isBall != true || message?.sender == members.first?.id {
+                link.lastHeard = services.now()
+            }
+            if let message {
                 receive(message, from: link)
             }
             if !links.contains(where: { $0 === link }) { return }
@@ -1893,10 +2128,11 @@ final class NearbyMatch: ObservableObject {
         }
     }
 
-    private func beat() {
+    /// Pings, and who has gone quiet. Every quarter of a second.
+    func beat() {
         // Away in the background: our timer didn't run, so the silence isn't theirs.
         guard UIApplication.shared.applicationState != .background else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = services.now()
         var late = false
         for link in links where link.peerID != nil {
             if now - link.lastPingSent >= 1 {
@@ -1923,7 +2159,7 @@ final class NearbyMatch: ObservableObject {
         relay?.close()
         relay = nil
         voiceRoom = nil
-        VoiceChat.shared.roomClosed()
+        voice?.roomClosed()
         relayHosting = false
         inviteLink = nil
         pendingInvite = nil
@@ -1941,6 +2177,8 @@ final class NearbyMatch: ObservableObject {
 
     /// Out of any game (the last results stay until the next match).
     private func resetGame() {
+        takeBackInvites()
+        invitedBy = [:]
         isHost = false
         hostID = ""
         members = []
@@ -1950,6 +2188,8 @@ final class NearbyMatch: ObservableObject {
         meWantsRematch = false
         hostCode = nil
         joinCode = nil
+        friendsNote = nil
+        waitingFriends = []
     }
 }
 

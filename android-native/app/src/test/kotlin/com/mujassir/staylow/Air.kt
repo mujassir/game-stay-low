@@ -25,6 +25,8 @@ import mockwebserver3.RecordedRequest
 
 /** The Wi‑Fi and the relay between the games in one test. */
 class Air {
+    /** The games' own time. The test phone's clock runs ahead of it, as drawing a frame moves that too. */
+    var seconds = 100.0
     private val handler = Handler(Looper.getMainLooper())
     private fun soon(work: () -> Unit) = handler.postDelayed(work, 20)
 
@@ -107,8 +109,11 @@ class Air {
 
         override fun kick(peer: String) {
             seats.firstOrNull { it.member == peer }?.let {
-                seats -= it
-                soon { it.onEvent(RoomEvent.HostLeft) }
+                // After what was already sent, as on the relay.
+                soon {
+                    seats -= it
+                    it.onEvent(RoomEvent.HostLeft)
+                }
             }
         }
 
@@ -170,6 +175,7 @@ fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: Pho
             override suspend fun delete() = vault.delete("secret")
         },
         air.rooms,
+        { air.seconds },
     ) { voice }
 }
 
@@ -178,6 +184,9 @@ class FakeRelay {
     val calls = ArrayList<String>()
     private var profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true,"avatar":"cat"}"""
     var received = """{"id":"CCCCCCC2","name":"Chidi","avatar":"dog","state":"received"}"""
+
+    /** Who asks this player into a game or to be friends. */
+    var waiting = "{}"
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -199,11 +208,12 @@ class FakeRelay {
             profile
         }
         path == "/v1/friends" -> """{"friends":[
-            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"crown","pinned":true,"state":"friends"},
+            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"crown","pinned":true,"state":"friends","online":true},
             {"id":"DDDDDDD2","name":"Dee","state":"friends"},{"id":"EEEEEEE2","name":"Esra","avatar":"moon","state":"sent"}
             ${if (received.isEmpty()) "" else ",$received"}]}"""
-        path == "/v1/recent" -> """{"players":[{"id":"FFFFFFF2","name":"Farid","avatar":"tortoise","relation":"none","played":${System.currentTimeMillis() - 7_300_000}},
+        path == "/v1/recent" -> """{"players":[{"id":"FFFFFFF2","name":"Farid","avatar":"tortoise","relation":"none","played":${System.currentTimeMillis() - 7_300_000},"online":true},
             {"id":"CCCCCCC2","name":"Chidi","avatar":"dog","relation":"received","played":${System.currentTimeMillis() - 100_000_000}}]}"""
+        path == "/v1/invites" -> waiting
         path == "/v1/blocks" -> """{"players":[{"id":"GGGGGGG2","name":"Rude One"}]}"""
         path == "/v1/players/search" -> """{"players":[{"id":"HHHHHHH2","name":"Hana","avatar":"fish","relation":"none"},{"id":"JJJJJJJ2","name":"Hank","avatar":"lizard","relation":"none"}]}"""
         path.endsWith("/publish") -> """{"session":"s-me","answer":"a"}"""

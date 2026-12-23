@@ -35,6 +35,8 @@ import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.game.Effects
 import com.mujassir.staylow.game.FieldText
 import com.mujassir.staylow.game.Playfield
+import com.mujassir.staylow.net.GameInvite
+import com.mujassir.staylow.net.PlayerName
 import com.mujassir.staylow.progression.FileStorage
 import com.mujassir.staylow.progression.GameSession
 import com.mujassir.staylow.progression.MapTitle
@@ -50,6 +52,7 @@ import java.io.File
 import java.time.Clock
 import kotlin.math.ceil
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS }
 
@@ -222,6 +225,15 @@ class GameModel(
         if (screen == Screen.HOME) checkGift()
     }
 
+    /** Which part of Friends opens; Back leaves from there. */
+    var friendsPart = FriendsPart.FRIENDS
+        private set
+
+    fun openFriends(part: FriendsPart = FriendsPart.FRIENDS) {
+        friendsPart = part
+        open(Screen.FRIENDS)
+    }
+
     fun openForgeFromGift() {
         showsGift = false
         forgeReturn = Screen.HOME
@@ -239,7 +251,7 @@ class GameModel(
         profile.finishTutorial(claimsBonus = first)
         when {
             // Opened from an invite link: that comes first.
-            screen == Screen.MULTIPLAYER -> Unit
+            screen == Screen.MULTIPLAYER || playsOnline -> Unit
             first -> startArcade()
             else -> checkGift()
         }
@@ -251,12 +263,15 @@ class GameModel(
         checkGift()
     }
 
+    /** In a game on Arcade before it starts, or asked into one by a link. */
+    private val playsOnline: Boolean get() = together.center.state.value.let { it.inTeam || it.linkInvite != null }
+
     // MARK: - Daily gift
 
     /** Offers today's gift on a menu with nothing over it. */
     fun checkGift() {
         if (showsGift || runState != RunState.TITLE || tutorial != null || whatsNew != null) return
-        if (screen == Screen.FORGE || screen == Screen.MULTIPLAYER) return
+        if (screen == Screen.FORGE || screen == Screen.MULTIPLAYER || playsOnline) return
         if (SystemClock.elapsedRealtime() < giftLaterUntil) return
         showsGift = profile.nextGift != null
     }
@@ -320,19 +335,29 @@ class GameModel(
         checkGift()
     }
 
-    /** Multiplayer, from wherever the player is. A match goes on until it's over. */
-    fun showMultiplayer() {
+    /** The page a game with others is on, from wherever the player is: Arcade online, else Multiplayer. A match goes on until it's over. */
+    fun showTeam(online: Boolean) {
         if (runState != RunState.TITLE) {
             if (engine.match != null) return
             leaveRun(Screen.HOME)
         }
         showsGift = false
-        open(Screen.MULTIPLAYER)
+        // Opening Arcade would end a game with players nearby.
+        val nearby = together.center.state.value
+        if (online && screen == Screen.MULTIPLAYER && nearby.inTeam && nearby.members.size != 1) return
+        open(if (online) Screen.ARCADE else Screen.MULTIPLAYER)
     }
 
     fun acceptInvite() {
-        showMultiplayer()
+        showTeam(online = false)
         together.center.acceptInvite()
+    }
+
+    /** Yes to a friend's invite. */
+    fun join(invite: GameInvite) {
+        together.scope.launch { together.profile.answered(invite) }
+        showTeam(online = true)
+        together.center.joinCode(invite.code, PlayerName.shown(invite.name))
     }
 
     fun startPractice(options: PracticeOptions) = begin { session.startPractice(options, field()) }
@@ -404,11 +429,11 @@ class GameModel(
     fun advance(seconds: Double) {
         val dt = min(seconds, MAX_FRAME)
         spare += dt
-        if (engine.match != null) engine.updateGhosts(together.clock())
         while (spare >= STEP) {
             spare -= STEP
             engine.step(STEP)
         }
+        if (engine.match != null) engine.updateGhosts(together.clock())
         effects.update(dt, engine.ballX, engine.ballY)
         publish()
     }

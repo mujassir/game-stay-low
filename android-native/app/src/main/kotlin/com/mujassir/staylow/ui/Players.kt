@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +24,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,9 +42,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
@@ -73,10 +79,20 @@ class Avatar(val id: String, @DrawableRes val icon: Int, val color: Color) {
 
 /** The chosen picture, or the name's first letter. */
 @Composable
-fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Modifier) {
+fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Modifier, isOnline: Boolean = false) = Box(modifier) {
+    Picture(avatar, name, size)
+    if (isOnline) {
+        Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).background(Color.White, CircleShape).padding(2.dp).size((size * 0.27f).coerceAtLeast(11f).dp).background(onlineGreen, CircleShape))
+    }
+}
+
+private val onlineGreen = Color(.13f, .77f, .29f)
+
+@Composable
+private fun Picture(avatar: String?, name: String, size: Int) {
     val found = Avatar.all.firstOrNull { it.id == avatar }
     Box(
-        modifier.size(size.dp).background(found?.color ?: Ink.gem, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
+        Modifier.size(size.dp).background(found?.color ?: Ink.gem, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
     ) {
         if (found != null) {
             Glyph(found.icon, (size * 0.58f).toInt(), Color.White)
@@ -201,20 +217,46 @@ fun GameField(
     )
 }
 
+/** A game code as it is typed. The caret stays behind a dash that was added. */
+@Composable
+fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
+    val focus = LocalFocusManager.current
+    var selection by remember { mutableStateOf(TextRange(code.length)) }
+    val style = Type.label(28).copy(color = Ink.text, textAlign = TextAlign.Center)
+    BasicTextField(
+        TextFieldValue(code, selection),
+        {
+            if (it.text != code) {
+                onChange(it.text)
+                selection = TextRange(Int.MAX_VALUE)
+            } else {
+                selection = it.selection
+            }
+        },
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Ink.key).semantics { contentDescription = "Code" },
+        textStyle = style,
+        singleLine = true,
+        cursorBrush = SolidColor(Ink.accentInk),
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onAny = {
+            focus.clearFocus()
+            onAction()
+        }),
+        decorationBox = { field ->
+            Box(contentAlignment = Alignment.Center) {
+                if (code.isEmpty()) Label("UYU-234", style, Modifier.clearAndSetSemantics {}, Ink.mutedText.copy(alpha = 0.45f), lines = 1)
+                field()
+            }
+        },
+    )
+}
+
 /** The field on its own white card, inside a sheet. */
 @Composable
 fun BoxedField(value: String, onChange: (String) -> Unit, label: String, hint: String = "", capitals: KeyboardCapitalization = KeyboardCapitalization.Words, onAction: () -> Unit = {}) =
     Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Ink.key).padding(horizontal = 14.dp)) {
         GameField(value, onChange, label, hint = hint, capitals = capitals, onAction = onAction)
     }
-
-/** "Ana", "Ana and Bo", "Ana, Bo, and Cy". */
-fun listed(names: List<String>): String = when (names.size) {
-    0 -> ""
-    1 -> names[0]
-    2 -> "${names[0]} and ${names[1]}"
-    else -> names.dropLast(1).joinToString(", ") + ", and " + names.last()
-}
 
 /** "2nd". */
 fun ordinal(place: Int): String = "$place" + when {

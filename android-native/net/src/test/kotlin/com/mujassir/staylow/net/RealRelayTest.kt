@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -87,6 +88,19 @@ class RealRelayTest {
 
         ana.events.clear()
         onMain { ana.open(code, RoomRole.HOST) }
+        // Bo sees Ana's invite until Ana takes it back. Looking also shows Bo online.
+        onMain {
+            ana.profile.invite(bo.id, code)
+            bo.profile.checkWaiting()
+        }
+        assertEquals(listOf(code), bo.profile.state.value.gameInvites.map { it.code })
+        onMain {
+            ana.profile.takeBackInvite(bo.id)
+            bo.profile.checkWaiting()
+            ana.profile.refresh()
+        }
+        assertTrue(bo.profile.state.value.gameInvites.isEmpty())
+        assertEquals(true, ana.profile.state.value.friends.single().online)
         waitFor("hosting") { RoomEvent.Hosting in ana.events }
         onMain { bo.open(code, RoomRole.GUEST) }
         waitFor("welcome") { RoomEvent.Welcome in bo.events }
@@ -122,6 +136,32 @@ class RealRelayTest {
         assertEquals(null, ana.profile.state.value.problem)
     }
 
+    /** The relay gives a guest's ball to the other guest itself, once. */
+    @Test
+    fun ballsGoStraightToTheOtherGuests() {
+        assumeTrue("no relay to test against", url != null)
+        val (ana, bo, cy) = listOf(Player("Ana"), Player("Bo"), Player("Cy")).onEach { onMain { it.profile.make(it.name, false) } }
+        val code = InviteCode.make()
+        onMain { ana.open(code, RoomRole.HOST) }
+        waitFor("hosting") { RoomEvent.Hosting in ana.events }
+        for (guest in listOf(bo, cy)) {
+            onMain { guest.open(code, RoomRole.GUEST) }
+            waitFor("welcome") { RoomEvent.Welcome in guest.events }
+        }
+        waitFor("joins") { ana.events.filterIsInstance<RoomEvent.Join>().let { it.size == 2 && it.all { join -> join.copies } } }
+        val ball = NetMsg.Ball("Bo", 1.0, 0.5, 0.0, 3, 10, 1, 0, 0.5, 0.5).encoded()
+        val rematch = NetMsg.Rematch("Bo").encoded()
+        onMain {
+            bo.room.send(ball, null)
+            bo.room.send(rematch, null)
+        }
+        waitFor("the captain's") { ana.events.count { it is RoomEvent.Line } == 2 }
+        runBlocking { delay(200) }
+        assertEquals(listOf(RoomEvent.Line(null, ball)), cy.events.filterIsInstance<RoomEvent.Line>())
+        assertTrue(bo.events.none { it is RoomEvent.Line })
+        onMain { ana.room.close() }
+    }
+
     /** Two whole phones: a game from code to results through the relay. */
     @Test
     fun aMatchThroughTheRelay() {
@@ -129,14 +169,19 @@ class RealRelayTest {
         val players = listOf(Player("Ana"), Player("Bo"))
         players.forEach { onMain { it.profile.make(it.name, false) } }
         val clock = { System.nanoTime() / 1e9 }
-        val phones = players.mapIndexed { i, player -> RealPhone(scope, player.rooms, clock, player.name, "PHONE00$i") }
+        val phones = players.mapIndexed { i, player -> RealPhone(scope, player.rooms, player.profile, clock, player.name, "PHONE00$i") }
         val (ana, bo) = phones
         onMain {
             ana.center.openPage()
             ana.center.shareCode()
         }
         waitFor("room") { ana.center.state.value.roomOpen }
+        // The two aren't friends and never played: the relay says no, and the list is empty again.
+        onMain { ana.center.invite(WaitingFriend(players[1].id, "Bo")) }
+        waitFor("no invite") { ana.center.state.value.friendsNote != null && ana.center.state.value.waiting.isEmpty() }
         onMain { bo.center.joinCode(ana.center.state.value.hostCode!!) }
+        waitFor("in the team") { bo.center.state.value.phase == MatchPhase.GUEST_LOBBY }
+        onMain { bo.center.toggleReady() }
         waitFor("team") { ana.center.state.value.canStart && bo.center.state.value.phase == MatchPhase.GUEST_LOBBY }
         onMain { ana.center.startGame() }
         waitFor("start") { bo.center.state.value.phase == MatchPhase.PLAYING }
@@ -154,8 +199,8 @@ class RealRelayTest {
     }
 }
 
-private class RealPhone(scope: CoroutineScope, rooms: Rooms, clock: () -> Double, override val playerName: String, id: String) :
-    MatchStage, RunHost, MatchVoice {
+private class RealPhone(private val scope: CoroutineScope, rooms: Rooms, private val profile: PlayerProfile, clock: () -> Double, override val playerName: String, id: String) :
+    MatchStage, RunHost, MatchVoice, GameInvites {
     override val engine = GameEngine(this)
     private val alone = object : NearbyNetwork {
         override fun listen(service: NearbyService, accept: (Wire) -> Unit) {}
@@ -166,7 +211,7 @@ private class RealPhone(scope: CoroutineScope, rooms: Rooms, clock: () -> Double
         override fun connect(service: NearbyService): Wire = error("nobody nearby")
     }
     val center = MatchCenter(
-        scope, alone, rooms, this,
+        scope, alone, rooms, this, this,
         object : OwnCodes {
             override fun load() = emptyList<String>()
             override fun save(codes: List<String>) {}
@@ -182,7 +227,9 @@ private class RealPhone(scope: CoroutineScope, rooms: Rooms, clock: () -> Double
     override fun earnGems(count: Int) {}
     override fun buzz() {}
     override fun shareInvite(text: String) {}
-    override fun showMultiplayer() {}
+    override fun showTeam(online: Boolean) {}
+    override suspend fun send(playerId: String, code: String) = profile.invite(playerId, code)
+    override fun takeBack(playerId: String) { scope.launch { profile.takeBackInvite(playerId) } }
     override fun useAutoBurst(): String? = null
     override fun onMatchStep() = center.localStep()
     override fun onMatchDown(result: MatchRunResult) = center.localDown()
