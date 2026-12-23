@@ -32,6 +32,11 @@ final class PlayerProfileTests: XCTestCase {
         for id in ["cat", "dog", "hare", "tortoise", "bird", "fish", "lizard", "ladybug", "bear", "paw", "bolt", "flame", "star", "crown", "moon", "leaf"] {
             XCTAssertNotNil(PlayerAvatar.known(id), id)
         }
+        // Out of the picker since 1.5.4.
+        for id in ["toywarrior", "toydemon"] {
+            XCTAssertNotNil(PlayerAvatar.known(id), id)
+            XCTAssertFalse(PlayerAvatar.groups.flatMap(\.avatars).contains { $0.id == id }, id)
+        }
         XCTAssertNil(PlayerAvatar.known("fromalaterversion"))
         XCTAssertNil(PlayerAvatar.known(nil))
     }

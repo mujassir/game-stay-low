@@ -28,29 +28,55 @@ struct PlayerAvatar: Identifiable {
         Group(title: "Objects", avatars: objects)
     ]
 
-    static let all = groups.flatMap(\.avatars)
+    static let all = groups.flatMap(\.avatars) + retired
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     /// Nil when there is none, or this version of the app doesn't know it.
     static func known(_ id: String?) -> PlayerAvatar? { id.flatMap { byID[$0] } }
 
     private static let toys = [
+        // Boys
         PlayerAvatar(id: "toyhero", name: "Hero", art: .picture),
-        PlayerAvatar(id: "toywarrior", name: "Warrior girl", art: .picture),
         PlayerAvatar(id: "toycapboy", name: "Cap boy", art: .picture),
+        PlayerAvatar(id: "toycasualboy", name: "Casual boy", art: .picture),
+        PlayerAvatar(id: "toytieboy", name: "Boy with a tie", art: .picture),
+        // Girls
         PlayerAvatar(id: "toygamergirl", name: "Gamer girl", art: .picture),
-        PlayerAvatar(id: "toyviking", name: "Viking", art: .picture),
-        PlayerAvatar(id: "toyninja", name: "Ninja", art: .picture),
-        PlayerAvatar(id: "toyking", name: "King", art: .picture),
-        PlayerAvatar(id: "toypirate", name: "Pirate", art: .picture),
-        PlayerAvatar(id: "toyrobot", name: "Robot", art: .picture),
-        PlayerAvatar(id: "toydemon", name: "Demon boss", art: .picture),
-        PlayerAvatar(id: "toyskull", name: "Skull boss", art: .picture),
-        PlayerAvatar(id: "toyalien", name: "Alien", art: .picture),
+        PlayerAvatar(id: "toycasualgirl", name: "Casual girl", art: .picture),
+        PlayerAvatar(id: "toyschoolgirl", name: "School girl", art: .picture),
+        PlayerAvatar(id: "toyastronaut", name: "Astronaut girl", art: .picture),
         PlayerAvatar(id: "toyprincess", name: "Princess", art: .picture),
-        PlayerAvatar(id: "toywitch", name: "Witch", art: .picture),
+        // Men
+        PlayerAvatar(id: "toysuitman", name: "Man in a suit", art: .picture),
+        PlayerAvatar(id: "toycoolguy", name: "Cool guy", art: .picture),
+        PlayerAvatar(id: "toyghutra", name: "Man in a ghutra", art: .picture),
+        PlayerAvatar(id: "toychef", name: "Chef", art: .picture),
+        PlayerAvatar(id: "toyfootballer", name: "Footballer", art: .picture),
+        PlayerAvatar(id: "toygrandpa", name: "Grandpa", art: .picture),
+        // Women
+        PlayerAvatar(id: "toysuitwoman", name: "Woman in a suit", art: .picture),
+        PlayerAvatar(id: "toyhijab", name: "Woman in hijab", art: .picture),
+        PlayerAvatar(id: "toydoctor", name: "Doctor", art: .picture),
+        PlayerAvatar(id: "toygrandma", name: "Grandma", art: .picture),
+        // Heroes and legends
+        PlayerAvatar(id: "toysuperhero", name: "Superhero", art: .picture),
+        PlayerAvatar(id: "toyninja", name: "Ninja", art: .picture),
         PlayerAvatar(id: "toyknight", name: "Knight", art: .picture),
+        PlayerAvatar(id: "toyviking", name: "Viking", art: .picture),
+        PlayerAvatar(id: "toypirate", name: "Pirate", art: .picture),
+        PlayerAvatar(id: "toyking", name: "King", art: .picture),
+        PlayerAvatar(id: "toywitch", name: "Witch", art: .picture),
+        // Robots, aliens and bosses
+        PlayerAvatar(id: "toyrobot", name: "Robot", art: .picture),
+        PlayerAvatar(id: "toyalien", name: "Alien", art: .picture),
+        PlayerAvatar(id: "toyskull", name: "Skull boss", art: .picture),
         PlayerAvatar(id: "toyicequeen", name: "Ice queen boss", art: .picture)
+    ]
+
+    /// Out of the picker, still drawn for players who have them (1.5.4).
+    private static let retired = [
+        PlayerAvatar(id: "toywarrior", name: "Warrior girl", art: .picture),
+        PlayerAvatar(id: "toydemon", name: "Demon boss", art: .picture)
     ]
 
     private static let flat = [
@@ -163,6 +189,23 @@ struct AvatarView: View {
     }
 }
 
+/// The last row of a name card, under a line.
+struct FindMeByNameRow: View {
+    @Environment(\.appTheme) private var theme
+    @Binding var isOn: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(theme.divider).frame(height: 1)
+            SettingsToggleRow(title: "Find me by name", isOn: $isOn)
+                // Its own side padding, so it lines up with the name.
+                .padding(.horizontal, -4)
+        }
+        .padding(.top, 4)
+        .padding(.bottom, -8)
+    }
+}
+
 /// Settings → the pencil: the player's name, avatar and whether others find them by name.
 /// Nothing changes until Save. Delete Profile is here too.
 struct EditPlayerView: View {
@@ -173,7 +216,7 @@ struct EditPlayerView: View {
 
     @State private var name = PlayerProfile.shared.me?.name ?? ""
     @State private var avatar = PlayerProfile.shared.me?.avatar
-    @State private var findable = PlayerProfile.shared.me?.findable ?? false
+    @State private var findable = PlayerProfile.shared.me?.findable ?? true
     @State private var saving = false
     @State private var confirmingDelete = false
     @State private var problem: String?
@@ -190,9 +233,6 @@ struct EditPlayerView: View {
                     AvatarView(avatar: avatar, name: trimmed, size: 88)
                     nameCard
                     avatarCard
-                    SettingsToggleRow(title: "Find me by name", isOn: $findable)
-                        .padding(.horizontal, 12)
-                        .background { GameCard() }
                     Button("Delete Profile") {
                         Haptics.ui()
                         confirmingDelete = true
@@ -277,6 +317,8 @@ struct EditPlayerView: View {
                 .onChange(of: name) { _, new in
                     if new.count > 24 { name = String(new.prefix(24)) }
                 }
+        } footer: {
+            FindMeByNameRow(isOn: $findable)
         }
     }
 
@@ -315,7 +357,7 @@ struct EditPlayerView: View {
         .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 
-    private func card(_ title: String, note: String?, @ViewBuilder content: () -> some View) -> some View {
+    private func card(_ title: String, note: String?, @ViewBuilder content: () -> some View, @ViewBuilder footer: () -> some View = { EmptyView() }) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.gameLabel(13))
@@ -328,6 +370,7 @@ struct EditPlayerView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.mutedText)
             }
+            footer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
