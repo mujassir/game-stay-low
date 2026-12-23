@@ -110,7 +110,7 @@ struct MakeProfileView: View {
     var onMade: () -> Void = {}
 
     @State private var name = NearbyMatch.shared.displayName
-    @State private var findable = false
+    @State private var findable = true
     @State private var saving = false
     @State private var problem: String?
 
@@ -142,11 +142,10 @@ struct MakeProfileView: View {
                             .onChange(of: name) { _, new in
                                 if new.count > PlayerName.maxLength { name = String(new.prefix(PlayerName.maxLength)) }
                             }
+                        FindMeByNameRow(isOn: $findable)
                     }
                     .padding(16)
                     .background { GameCard() }
-
-                    SettingsToggleRow(title: "Find me by name", isOn: $findable)
 
                     VStack(alignment: .leading, spacing: 8) {
                         fact("eye.fill", "Players in your online games see your name, avatar and player ID.")
