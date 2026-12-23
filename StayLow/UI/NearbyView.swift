@@ -1247,21 +1247,13 @@ struct NearbyView: View {
                 .accessibilityHint("Watches \(member.name) play")
             }
         } else {
-            let tag = matchMemberTag(member, opponent: opponent)
+            let tag = match.lobbyTag(for: member)
             Text(tag)
                 .font(.gameLabel(12))
                 .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(tag == "Ready" ? game.accentInk : theme.mutedText)
         }
-    }
-
-    private func matchMemberTag(_ member: MatchPlayer, opponent: NearbyMatch.Opponent?) -> String {
-        if member.id == match.hostID { return "Ready" }
-        if member.id == match.myID { return match.meWantsRematch ? "Ready" : "Joined" }
-        guard let opponent else { return "Left" }
-        if opponent.gone { return "Left" }
-        return opponent.wantsRematch ? "Ready" : "Joined"
     }
 
     private var reconnectingLabel: some View {
