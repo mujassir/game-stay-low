@@ -1169,7 +1169,7 @@ The team page again, over the match. Rows show "Playing" with **Watch**, or Read
 
 - **In play:** a mic key where Pause would be. 50% while connecting. Muted: crossed-out mic in grey. "Mute" / "Unmute".
 - **Team rows:** your row has a mic (mutes you); others have a speaker (silences them on your phone only): "Stop hearing this player" / "Hear this player".
-- Microphone refused: the mic is crossed out and disabled, "Microphone not allowed". The player can still listen.
+- Microphone refused: the mic is crossed out, and in play disabled, "Microphone not allowed". In the team it can be tapped, "Turn on microphone": Android asks if it hasn't yet, else "Microphone is off" with **Open Settings**. Once allowed, voice connects again with it. The player can still listen.
 - After a problem the game connects again by itself, with the mic at 50% meanwhile. No screen says so; after eight failed tries, or when the server has no voice, the mic disappears.
 
 iOS permission text: "Voice chat in online games: your team hears you only while you have voice chat on." Android's `RECORD_AUDIO` dialog has no custom text. **Android proposal:** show that sentence first, when the player joins their first online team.
@@ -1198,7 +1198,7 @@ iOS permission text: "Voice chat in online games: your team hears you only while
 
 1. "Make a Profile". "Online games and friends need a player profile. No email or password."
 2. Name (up to 24 characters), filled in with the current name.
-3. **Find me by name**, off by default.
+3. **Find me by name**, on by default. The last row of the name card, under a line.
 4. Facts: "Players in your online games see your name, avatar and player ID." / "Our server keeps your profile, friends, blocks and who you played with in the last 30 days." / "Voice chat is live and never recorded." / "Delete your profile any time in Settings."
 5. "By making a profile you agree to the Terms of Use: no offensive names, abuse or cheating. See also the Privacy Policy." (both linked)
 6. **Not Now** and **Make It** ("Saving…"). Errors in red above, such as "That name isn't allowed. Pick another."
@@ -1207,9 +1207,9 @@ Can't be dismissed while saving.
 
 ### 12.3 Edit Player (sheet)
 
-`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name."; Avatars in three groups, **3D** (16), **2D** (32) and **Objects** (16), 4 per row; **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
+`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name." and, under a line, **Find me by name**; Avatars in three groups, **3D** (30), **2D** (32) and **Objects** (16), 4 per row; **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
 
-3D and 2D are square pictures cut to a circle, in `drawable-nodpi`, copied from the iPhone's `Avatars` in `Assets.xcassets`. `Avatar` in `Players.kt` lists their IDs and names. Objects:
+3D and 2D are square pictures cut to a circle, in `drawable-nodpi`, copied from the iPhone's `Avatars` in `Assets.xcassets`. `Avatar` in `Players.kt` lists their IDs and names. Warrior girl and Demon boss are out of the picker, but still drawn for players who have them. Objects:
 
 | Avatar | Colour | Avatar | Colour |
 |---|---|---|---|
@@ -1355,7 +1355,7 @@ The code is what ships; follow it.
 | Demo ball colour | Red, orange or green by height | The real ball is always orange. Use orange |
 | Tutorial page 2 | Teaches Two thumbs only | One thumb is never taught, except by the "Sliding?" panel |
 | Level card, ★★★ | "no resume" | Burst also rules it out in the code, though map levels have no Burst button |
-| "Find me by name" | Off when making a profile | The Settings switch shows On until the profile loads. Show it disabled instead |
+| "Find me by name" | On when making a profile | The Settings switch shows On until the profile loads. Show it disabled instead |
 
 ### 14.4 Open questions
 

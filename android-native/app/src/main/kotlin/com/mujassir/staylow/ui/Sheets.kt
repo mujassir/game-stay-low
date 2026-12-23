@@ -78,6 +78,10 @@ fun Sheets(together: Together, safe: SafeArea) {
                 }
             }
             is Sheet.Mic -> MicReason(together, sheet)
+            Sheet.MicOff -> Dialog("Microphone is off", ::close, "To talk, allow the microphone for Stay Low in your phone’s settings, under Permissions.") {
+                MenuButton("Open Settings", together::openSettings, primary = true)
+                MenuButton("Not Now", ::close)
+            }
             is Sheet.Menu -> Dialog(sheet.title, ::close) {
                 Column {
                     for (choice in sheet.choices) {
@@ -168,7 +172,7 @@ private fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, prob
 @Composable
 private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: SafeArea) {
     var name by remember { mutableStateOf(together.typedName.trim()) }
-    var findable by remember { mutableStateOf(false) }
+    var findable by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val activity = LocalActivity.current
@@ -200,8 +204,8 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             Tag("Name")
             GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
+            FindMeByName(findable) { findable = it }
         }
-        GameCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { ToggleRow("Find me by name", findable, { findable = it }) }
         GameCard(spacing = 12) {
             Fact(R.drawable.ic_visibility, "Players in your online games see your name, avatar and player ID.")
             Fact(R.drawable.ic_dns, "Our server keeps your profile, friends, blocks and who you played with in the last 30 days.")
@@ -214,6 +218,13 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             TextLink("Privacy Policy", { PlayStore.open(activity, "https://mujassir.com/staylow/privacy/") }, color = Ink.sky)
         }
     }
+}
+
+/** The last row of a name card, under a line. */
+@Composable
+private fun FindMeByName(isOn: Boolean, onChange: (Boolean) -> Unit) {
+    Box(Modifier.padding(top = 8.dp)) { Rule() }
+    ToggleRow("Find me by name", isOn, onChange)
 }
 
 @Composable
@@ -271,6 +282,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             Tag("Name")
             GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
             Label("Other players see this name.", Type.text(13), color = Ink.mutedText)
+            FindMeByName(findable) { findable = it }
         }
         GameCard(spacing = 12) {
             Tag("Avatar")
@@ -291,7 +303,6 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
                 }
             }
         }
-        GameCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { ToggleRow("Find me by name", findable, { findable = it }) }
         TextLink("Delete Profile", { if (!saving) deleting = true }, Modifier.align(Alignment.CenterHorizontally), blockedRed)
     }
     if (deleting) Dialog(

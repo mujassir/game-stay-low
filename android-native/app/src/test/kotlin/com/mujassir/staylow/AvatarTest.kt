@@ -12,7 +12,7 @@ import org.junit.Test
 class AvatarTest {
     @Test
     fun everyAvatarHasAnIdTheRelayTakes() {
-        assertEquals(listOf(16, 32, 16), Avatar.groups.map { it.avatars.size })
+        assertEquals(listOf(30, 32, 16), Avatar.groups.map { it.avatars.size })
         assertEquals(Avatar.all.size, Avatar.all.map { it.id }.toSet().size)
         for (avatar in Avatar.all) assertTrue(avatar.id, Regex("[a-z]{1,20}").matches(avatar.id))
     }
@@ -30,12 +30,25 @@ class AvatarTest {
         assertNull(Avatar.known(null))
     }
 
+    /** Out of the picker since 1.5.4. */
+    private val retired = listOf("toywarrior", "toydemon")
+
+    @Test
+    fun retiredAvatarsAreDrawnButNotOffered() {
+        for (id in retired) {
+            assertNotNull(id, Avatar.known(id))
+            assertTrue(id, Avatar.groups.none { group -> group.avatars.any { it.id == id } })
+        }
+    }
+
     /** The same ids, names and order as on iPhone, or players see different pictures of each other. */
     @Test
     fun theSameAsOnIPhone() {
         val swift = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "StayLow/UI/PlayerCardViews.swift") }.firstOrNull { it.exists() }?.readText()
         assumeNotNull("without the iPhone app next to it there is nothing to compare".takeIf { swift != null })
         val theirs = Regex("""PlayerAvatar\(id: "(\w+)", name: "([^"]+)"""").findAll(swift!!).map { it.groupValues[1] to it.groupValues[2] }.toList()
-        assertEquals(theirs, Avatar.all.map { it.id to it.name })
+        val picker = Avatar.groups.flatMap { it.avatars }.map { it.id to it.name }
+        assertEquals("the picker, in order", theirs.filter { it.first !in retired }, picker)
+        assertEquals("everyone known", theirs.toSet(), Avatar.all.map { it.id to it.name }.toSet())
     }
 }

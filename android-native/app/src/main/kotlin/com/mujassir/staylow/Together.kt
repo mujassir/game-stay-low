@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,9 @@ sealed interface Sheet {
 
     /** Why the game wants the microphone, before Android asks. */
     class Mic(val answer: CompletableDeferred<Boolean>) : Sheet
+
+    /** Android said no and won't ask again: only its settings can allow the microphone. */
+    data object MicOff : Sheet
     class Menu(val title: String, val choices: List<Choice>) : Sheet
     data class Report(val person: SafetyPerson) : Sheet
     data class ReportSent(val person: SafetyPerson) : Sheet
@@ -324,12 +329,28 @@ class Together(private val game: GameModel, private val context: Context, parts:
     /** Said "Not Now": don't ask again until the game is next opened. */
     private var micNotNow = false
 
+    private val micAllowed get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** The microphone button while it isn't allowed. */
+    fun turnOnMic() {
+        val asked = saved.micAsked
+        micNotNow = false
+        scope.launch { if (askForMic()) voice.micAllowed() else if (asked) sheet = Sheet.MicOff }
+    }
+
+    fun openSettings() {
+        sheet = null
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
     private suspend fun askForMic(): Boolean {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        if (micAllowed) return true
         // Once. After a no, the player can only allow it in Android's settings.
         if (saved.micAsked || micNotNow) return false
         // Voice connecting again in a run: no question may cover it.
-        if (game.runState != RunState.TITLE) return false
+        if (game.runState != RunState.TITLE && !match.lobbyOpen) return false
         val answer = CompletableDeferred<Boolean>()
         val asking = Sheet.Mic(answer)
         sheet = asking
@@ -357,6 +378,8 @@ class Together(private val game: GameModel, private val context: Context, parts:
         center.enterForeground()
         if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(false)
         voice.enterForeground()
+        // Back from Android's settings.
+        if (micAllowed) voice.micAllowed()
     }
 
     fun enterBackground() {
