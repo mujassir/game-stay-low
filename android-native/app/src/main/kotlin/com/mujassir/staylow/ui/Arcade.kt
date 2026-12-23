@@ -31,13 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,7 +63,8 @@ import com.mujassir.staylow.net.ProfileState
 import com.mujassir.staylow.net.andList
 import kotlinx.coroutines.delay
 
-private const val ONLINE_MS = 15_000L
+/** How often the green dots are looked up again. */
+const val ONLINE_MS = 15_000L
 
 private enum class PlayersTab(val title: String) { FRIENDS("Friends"), RECENT("Recently Played") }
 
@@ -88,8 +89,7 @@ fun ArcadePage(safe: SafeArea) {
         }
     }
     // Who's a friend already, for the menus: again when someone joins.
-    val met = match.members.mapNotNull { match.profileId(it.id) }.toSet()
-    LaunchedEffect(met) { if (met.isNotEmpty()) together.profile.loadFriends() }
+    LaunchedEffect(match.profileIds) { if (match.profileIds.isNotEmpty()) together.profile.loadFriends() }
 
     Page("Arcade", safe, { together.leavingFirst { game.open(Screen.HOME) } }, corner = { ArcadeMenu(game) }) {
         SinglePlayerKey(game)
@@ -234,8 +234,6 @@ private fun PlayerRow(content: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = content,
 )
 
-private fun Modifier.online(isOnline: Boolean) = if (isOnline) semantics { stateDescription = "Online" } else this
-
 @Composable
 private fun FriendRow(together: Together, match: MatchState, friend: Friend) = PlayerRow {
     val isOnline = friend.online == true
@@ -353,21 +351,29 @@ private fun GameRow(together: Together, match: MatchState) {
     else Box(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).semantics(mergeDescendants = true) {}) { content() }
 }
 
+/** Avatar and name. Someone else's opens Add Friend, and in online games Report and Block. */
 @Composable
-private fun MemberRow(together: Together, match: MatchState, member: MatchPlayer, place: Int) = PlayerRow {
+fun MemberName(together: Together, match: MatchState, member: MatchPlayer, modifier: Modifier) {
     val isMe = member.id == match.myId
     val id = if (isMe) null else match.profileId(member.id)
     val source = remember { MutableInteractionSource() }
-    // Someone else's opens Add Friend, Report and Block.
     val menu = if (id == null) Modifier else {
         val person = SafetyPerson(id, member.name)
-        Modifier.press(source) { together.sheet = Sheet.Menu(member.name, safetyChoices(together, person)) }.semantics { contentDescription = "More for ${member.name}" }
+        Modifier.press(source) { together.sheet = Sheet.Menu(member.name, safetyChoices(together, person, isOnline = member.id in match.playerIds)) }
+            .semantics { contentDescription = "More for ${member.name}" }
     }
-    Row(Modifier.weight(1f).heightIn(min = 48.dp).then(menu), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = 48.dp).then(menu), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         AvatarView(if (isMe) together.avatar else member.avatar, member.name, 38)
         Label(if (isMe) "${member.name} (you)" else member.name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
-        if (place == 0) Glyph(R.drawable.ic_crown, 16, Ink.gold, label = "Leader")
+        if (match.members.firstOrNull()?.id == member.id) Glyph(R.drawable.ic_crown, 16, Ink.gold, label = "Leader")
+        if (id != null) Glyph(R.drawable.ic_chevron_right, 16, Ink.mutedText, Modifier.rotate(90f))
     }
+}
+
+@Composable
+private fun MemberRow(together: Together, match: MatchState, member: MatchPlayer, place: Int) = PlayerRow {
+    val isMe = member.id == match.myId
+    MemberName(together, match, member, Modifier.weight(1f))
     VoiceKey(together, member.id, isMe)
     val isReady = place == 0 || member.id in match.readyIds
     // 2 v 2: which side they're on.
@@ -377,7 +383,7 @@ private fun MemberRow(together: Together, match: MatchState, member: MatchPlayer
 }
 
 @Composable
-private fun RemoveKey(label: String, onRemove: () -> Unit) {
+fun RemoveKey(label: String, onRemove: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(Modifier.size(40.dp, 44.dp).press(source, action = onRemove).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(28.dp).background(Color.White.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_close, 16, Ink.mutedText) }

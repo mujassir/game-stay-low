@@ -1096,7 +1096,7 @@ Joining shows a spinner with "Joining {name}'s game…", or "Joining game ABC-12
 
 ### 11.5 Team page
 
-1. **Members card** (lime outline), "{mode} · {n}/4" (no count for 2-player Tag Team). Each row: a numbered ball in the player's colour (yours is orange), the name plus "(you)", a voice button (§11.10), "Ready" / "Not ready" (plus " · Team 1" or " · Team 2" in 2 v 2), and a "…" menu with Report and Block for online players.
+1. **Members card** (lime outline), "{mode} · {n}/4" (no count for 2-player Tag Team). Each row: avatar 38 and the name plus "(you)", a voice button (§11.10), "Ready" / "Joined" (plus " · Team 1" or " · Team 2" in 2 v 2), and for the captain ✕ to take the player off. Tapping someone else's name opens Add Friend (or where the request stands), and online also Report and Block.
 2. A hint. Captain:
    - "Add players below with +. Up to 4."
    - "{mode} needs {n} players ({have}/{n})."
@@ -1170,7 +1170,7 @@ The team page again, over the match. Rows show "Playing" with **Watch**, or Read
 - **In play:** a mic key where Pause would be. 50% while connecting. Muted: crossed-out mic in grey. "Mute" / "Unmute".
 - **Team rows:** your row has a mic (mutes you); others have a speaker (silences them on your phone only): "Stop hearing this player" / "Hear this player".
 - Microphone refused: the mic is crossed out and disabled, "Microphone not allowed". The player can still listen.
-- Voice failures ("Voice chat couldn't start.", "Voice chat couldn't connect.", "Voice chat lost its connection.", "Voice chat isn't available yet.") are stored but **no screen shows them**; the mic just disappears.
+- After a problem the game connects again by itself, with the mic at 50% meanwhile. No screen says so; after eight failed tries, or when the server has no voice, the mic disappears.
 
 iOS permission text: "Voice chat in online games: your team hears you only while you have voice chat on." Android's `RECORD_AUDIO` dialog has no custom text. **Android proposal:** show that sentence first, when the player joins their first online team.
 
@@ -1186,12 +1186,10 @@ iOS permission text: "Voice chat in online games: your team hears you only while
 
 **With one:**
 
-- "Player" and **Edit**.
-- Avatar 48, name, "Player ID", "7KQ4-M2XP" (20, selectable, read letter by letter), Copy (a tick for 2 s) and Share: "Add me on Stay Low! My player ID is {id}. In the game, open Multiplayer, then Friends, tap … and Find Players."
-- If the name was refused: "That name isn't allowed, so other players see “{name}”. Tap Edit in Settings to pick another."
-- **Friends**, with a red count.
-- **Find me by name** switch.
-- "Delete Profile" → "Delete your profile?" / "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone." / Delete / Cancel.
+- Avatar 50, name, "7KQ4-M2XP" (selectable, read letter by letter), and a pencil key that opens Edit Player.
+- If the name was refused: "That name isn't allowed, so other players see “{name}”. Tap the pencil to pick another."
+- **Friends**, with a red count, and **Share ID** side by side: "Add me on Stay Low! My player ID is {id}. In the game, open Arcade, tap … and Find Players."
+- **Edit Player:** name, avatar and **Find me by name**, all kept only on Save. Below them "Delete Profile" → "Delete your profile?" / "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone." / Delete / Cancel.
 - Errors: the message and "Try again".
 
 ### 12.2 Make a Profile (sheet)

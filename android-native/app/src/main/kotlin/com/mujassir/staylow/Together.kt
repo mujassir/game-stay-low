@@ -13,6 +13,7 @@ import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchAssist
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
+import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.GameInvites
 import com.mujassir.staylow.net.MatchCenter
@@ -63,7 +64,6 @@ sealed interface Sheet {
     data class Block(val person: SafetyPerson) : Sheet
     data class Nickname(val friend: Friend) : Sheet
     data class RemoveFriend(val friend: Friend) : Sheet
-    data object DeleteProfile : Sheet
 
     /** What came of Add Friend. */
     data class Added(val text: String) : Sheet
@@ -73,7 +73,7 @@ sealed interface Sheet {
 /** What the Friends page shows. */
 enum class FriendsPart(val title: String) { FRIENDS("Friends"), FIND("Find Players"), REQUESTS("Requests"), BLOCKED("Blocked") }
 
-class Choice(val text: String, val icon: Int, val isDanger: Boolean = false, val action: () -> Unit)
+class Choice(val text: String, val icon: Int, val isDanger: Boolean = false, val enabled: Boolean = true, val action: () -> Unit)
 
 /** Games with others: the match, the player's profile and friends, and voice chat, joined to the rest of the game. */
 @Stable
@@ -84,8 +84,8 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
     val profile = PlayerProfile(identity, parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
-    private val phoneVoice by lazy { parts.voice { voice.connectionLost() } }
-    val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice }, identity, scope, ::askForMic, clock)
+    private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
+    val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)
     val center = MatchCenter(
         scope, parts.nearby, parts.rooms ?: RelayRooms(parts.api, identity, scope), voice, this, this,
         BuildConfig.VERSION_NAME, clock, UUID.randomUUID().toString().take(8).uppercase(),
@@ -222,6 +222,12 @@ class Together(private val game: GameModel, private val context: Context, parts:
     /** Asks this player into our online game, making one first if there is none. */
     fun invite(person: Person) = online { center.invite(person.invitee()) }
 
+    /** From Friends: to the team, with this friend asked. */
+    fun playWith(friend: Friend) {
+        game.open(Screen.ARCADE)
+        invite(friend)
+    }
+
     fun joinLinkedGame() = online {
         game.showTeam(online = true)
         center.joinLinkedGame()
@@ -288,7 +294,14 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     fun block(person: SafetyPerson) {
         sheet = null
-        scope.launch { if (profile.block(person.id)) center.partWays(person.id) else sheet = didntWork() }
+        scope.launch {
+            when {
+                !profile.block(person.id) -> sheet = didntWork()
+                // A guest leaves the team, so there's no match to go back to.
+                !match.isHost && match.isInMatch && !match.lobbyOpen && match.isMember(person.id) -> game.exitMatch()
+                else -> center.partWays(person.id)
+            }
+        }
     }
 
     private fun didntWork() = Sheet.DidntWork(profile.state.value.problem ?: "Try again in a moment.")
@@ -302,6 +315,8 @@ class Together(private val game: GameModel, private val context: Context, parts:
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
         // Once. After a no, the player can only allow it in Android's settings.
         if (saved.micAsked || micNotNow) return false
+        // Voice connecting again in a run: no question may cover it.
+        if (game.runState != RunState.TITLE) return false
         val answer = CompletableDeferred<Boolean>()
         val asking = Sheet.Mic(answer)
         sheet = asking
@@ -327,14 +342,16 @@ class Together(private val game: GameModel, private val context: Context, parts:
         inForeground = true
         lookForWaiting()
         center.enterForeground()
-        if (voice.state.value.isActive) phoneVoice.setInBackground(false)
+        if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(false)
+        voice.enterForeground()
     }
 
     fun enterBackground() {
         inForeground = false
         lookForWaiting()
         center.enterBackground()
-        if (voice.state.value.isActive) phoneVoice.setInBackground(true)
+        if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(true)
+        voice.enterBackground()
     }
 
     private companion object {

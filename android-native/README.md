@@ -1,6 +1,6 @@
 # Stay Low for Android
 
-**Status, December 22, 2026: phase 1 (single player and levels) and phase 2 (multiplayer, friends, voice chat) are written and pass their automated tests. Nothing has run on a real phone yet, and nothing is on Google Play.** See [What's left](#whats-left-before-the-first-release).
+**Status, December 23, 2026: phase 1 (single player and levels) and phase 2 (multiplayer, friends, voice chat) are written and pass their automated tests. Nothing has run on a real phone yet, and nothing is on Google Play.** See [What's left](#whats-left-before-the-first-release).
 
 The spec below was written the same day from the iOS code at 1.5.3 (6), commit `4ca3f26`.
 

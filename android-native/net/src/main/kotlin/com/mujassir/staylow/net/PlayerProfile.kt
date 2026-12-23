@@ -47,6 +47,9 @@ interface Person {
     val id: String
     val shownName: String
     val avatar: String?
+
+    /** Has the game open now. Null when the relay doesn't say. */
+    val online: Boolean? get() = null
 }
 
 /** As asked into a game: the others see their own name, not our nickname for them. */
@@ -61,8 +64,7 @@ data class Friend(
     val nickname: String? = null,
     val pinned: Boolean = false,
     val state: Relation,
-    /** Has the game open now. Null from an older relay. */
-    val online: Boolean? = null,
+    override val online: Boolean? = null,
 ) : Person {
     override val shownName: String get() = nickname ?: name
 }
@@ -76,7 +78,7 @@ data class Found(
     val relation: Relation,
     /** Recent players: milliseconds since 1970. */
     val played: Double = 0.0,
-    val online: Boolean? = null,
+    override val online: Boolean? = null,
 ) : Person {
     override val shownName: String get() = name
 }
@@ -238,8 +240,8 @@ class PlayerProfile(
     }
 
     /** From the edit page. A name that isn't allowed stays as it was. */
-    suspend fun saveCard(name: String, avatar: String?) {
-        val saved = save(name = name, avatar = avatar.orEmpty())
+    suspend fun saveCard(name: String, avatar: String?, findable: Boolean) {
+        val saved = save(name = name, findable = findable, avatar = avatar.orEmpty())
         if (saved.nameRefused) throw RelayFailure.Refused(NOT_ALLOWED)
         useName(saved.name)
         _state.update { it.copy(problem = null) }
@@ -249,8 +251,6 @@ class PlayerProfile(
     suspend fun nameChanged() {
         if (now.me != null && now.me?.name != gameName()) load()
     }
-
-    suspend fun setFindable(findable: Boolean) = perform { save(findable = findable) }
 
     suspend fun delete() = perform {
         identity.call("DELETE", "v1/profile", Empty.serializer())

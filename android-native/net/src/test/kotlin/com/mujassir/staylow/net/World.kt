@@ -339,8 +339,11 @@ class Phone(private val world: World, name: String, val id: String, private val 
     override fun onMatchBurst() = center.localBurst()
     override fun onMatchAssist(assist: MatchAssist, seconds: Double) = center.localAssist(assist, seconds)
 
-    override fun start(code: String, member: String) { voiceRooms += code }
-    override fun roomClosed() {}
+    private val voicePlan = VoicePlan()
+    override fun start(code: String, member: String) {
+        if (voicePlan.join(VoicePlan.Room(code, member))) voiceRooms += code
+    }
+    override fun roomClosed() = voicePlan.leave()
     override fun peersChanged(peers: List<VoicePeer>) {}
     override fun setSilenced(member: String, silenced: Boolean) { this.silenced += member }
 }

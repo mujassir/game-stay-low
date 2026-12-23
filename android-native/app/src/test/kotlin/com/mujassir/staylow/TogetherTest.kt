@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.MatchAttack
@@ -507,9 +509,21 @@ class TogetherTest : Shots() {
         wait("friends") { ana.together.player.friendsLoaded }
         play(200)
         shot("settings-player")
-        tap("Edit")
+        tap("Share player ID")
+        assertTrue(shadowOf(rule.activity.application).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!.contains("7KQ4-M2XP"))
+        tap("Edit player")
         shot("edit-player")
-        tap("Cancel")
+        tap("Find me by name")
+        val hidden = { synchronized(relay.calls) { relay.calls.any { it.startsWith("POST /v1/profile") && "\"findable\":false" in it && "\"avatar\":\"cat\"" in it } } }
+        assertFalse("nothing before Save", hidden())
+        tap("Delete Profile")
+        shot("delete-profile")
+        rule.onAllNodes(hasText("Cancel", ignoreCase = true)).onLast().performClick()
+        play(300)
+        assertTrue(ana.together.sheet is Sheet.EditPlayer)
+        tap("Save")
+        wait("the card saved") { ana.together.sheet == null }
+        assertTrue(hidden())
         ana.open(Screen.FRIENDS)
         wait("recent players") { ana.together.player.recent.isNotEmpty() }
         play(200)
@@ -539,7 +553,72 @@ class TogetherTest : Shots() {
         shot("blocked")
         tap("Unblock")
         wait("unblocked") { synchronized(relay.calls) { "DELETE /v1/blocks/GGGGGGG2" in relay.calls } }
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        play(100)
+        tap("More for Bo")
+        tap("Play Together")
+        assertEquals(Screen.ARCADE, ana.screen)
+        wait("the invite") { called("POST /v1/invites/BBBBBBB2") }
     }
+
+    /** Nearby players have profiles too: friends can be made, but there's nobody to report to. */
+    @Test
+    fun addAFriendOverWifiAndAfterAMatch() {
+        val ana = start { changeTogether { copy(profile = profileOf("7KQ4M2XP", "Ana")) } }
+        ana.open(Screen.MULTIPLAYER)
+        val bo = player("Bo") { changeTogether { copy(profile = profileOf("HHHHHHH2", "Bo")) } }.also { others += it }
+        bo.open(Screen.MULTIPLAYER)
+        val cy = other("Chidi")
+        play(400)
+        for (guest in others) {
+            tap("Add ${guest.together.playerName}")
+            guest.acceptInvite()
+            play(400)
+        }
+        shot("team-nearby-profiles")
+        tap("More for Bo")
+        assertTrue(showing("Add Friend") && !showing("Report") && !showing("Block"))
+        shot("menu-nearby")
+        tap("Cancel")
+        tap("Remove Chidi from the team")
+        assertEquals(listOf("Ana", "Bo"), ana.together.match.members.map { it.name })
+        assertEquals(MatchPhase.DISCOVERING, cy.together.match.phase)
+        others -= cy
+        go(ana)
+        play(16_000)
+        wait("a result") { ana.together.match.outcome != null }
+        play(4_500)
+        shot("match-menu")
+        tap("More for Bo")
+        tap("Add Friend")
+        wait("the request") { called("POST /v1/friends/HHHHHHH2") }
+    }
+
+    @Test
+    fun blockingTheHostAfterAMatchLeavesIt() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val bo = other("Bo")
+        bo.together.center.createGame()
+        play(300)
+        val ana = start { changeTogether { copy(profile = profileOf("7KQ4M2XP", "Ana")) } }
+        ana.open(Screen.ARCADE)
+        ana.together.join(bo.together.match.hostCode!!)
+        play(600)
+        ana.together.center.toggleReady()
+        play(300)
+        bo.together.center.startGame()
+        play(16_000)
+        wait("a result") { ana.together.match.outcome != null }
+        play(4_500)
+        tap("More for Bo")
+        tap("Block")
+        assertTrue(showing("You’ll leave this team."))
+        tap("Block")
+        wait("home") { ana.runState == RunState.TITLE }
+        assertEquals(Screen.HOME to MatchPhase.IDLE, ana.screen to ana.together.match.phase)
+    }
+
+    private fun profileOf(id: String, name: String) = """{"id":"$id","name":"$name","findable":true,"avatar":"cat"}"""
 
     private companion object {
         const val STEP = 16L

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.R
+import com.mujassir.staylow.SafetyPerson
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchMode
@@ -247,6 +248,8 @@ fun MatchEnd(game: GameModel, modifier: Modifier) {
     }
     if (match.watching && !won) return Box(Modifier.fillMaxSize()) { WatchingBar(game.together, Modifier.align(Alignment.BottomCenter)) }
     if (!fell) return
+    // Who's a friend already, for the "…" menus.
+    LaunchedEffect(match.profileIds) { if (match.profileIds.isNotEmpty()) game.together.profile.loadFriends() }
     Scrim()
     when {
         won && !cheered -> Winner(game)
@@ -289,17 +292,27 @@ private fun LobbyAndExit(game: GameModel) = TouchGuard {
 private class Line(val id: String, val name: String, val ball: Int, val detail: String, val value: String, val place: Int? = null)
 
 @Composable
-private fun Table(lines: List<Line>) = GameCard(padding = PaddingValues(horizontal = 14.dp, vertical = 2.dp), spacing = 0) {
+private fun Table(together: Together, match: MatchState, lines: List<Line>) = GameCard(padding = PaddingValues(start = 14.dp, top = 2.dp, end = 6.dp, bottom = 2.dp), spacing = 0) {
+    val people = lines.associate { it.id to if (it.id == ME) null else match.profileId(it.id) }
     lines.forEachIndexed { i, line ->
         if (i > 0) Rule()
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (line.place != null) Place(line.place) else PlayerBall(line.ball, isMe = line.id == ME, size = 24)
-            Label(line.name, Type.text(16, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
-            Label(line.detail, Type.text(13), color = Ink.mutedText, lines = 1)
-            Label(line.value, Type.label(16), lines = 1)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (line.place != null) Place(line.place) else PlayerBall(line.ball, isMe = line.id == ME, size = 24)
+                Label(line.name, Type.text(16, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
+                Label(line.detail, Type.text(13), color = Ink.mutedText, lines = 1)
+                Label(line.value, Type.label(16), lines = 1)
+            }
+            val id = people[line.id]
+            when {
+                id != null -> SafetyMenu(together, SafetyPerson(id, line.name), isOnline = line.id in match.playerIds)
+                // Keeps the scores in one column.
+                people.values.any { it != null } -> Spacer(Modifier.width(40.dp))
+                else -> Spacer(Modifier.width(8.dp))
+            }
         }
     }
 }
@@ -339,6 +352,7 @@ private fun Waiting(game: GameModel, match: MatchState, mode: MatchMode) {
         Type.text(15, FontWeight.SemiBold), color = Ink.softText,
     )
     Table(
+        game.together, match,
         listOf(Line(ME, "You", match.myIndex, time(mine?.elapsed ?: game.hud.seconds.toDouble()), mode.shown(mine?.score ?: game.hud.score, mine?.progress ?: 0))) +
             match.opponents.map {
                 val detail = it.result?.let { result -> time(result.elapsed) } ?: if (it.gone) "Left" else if (match.reconnecting) "Reconnecting…" else "Playing"
@@ -363,7 +377,7 @@ private fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome
         Tag(mode.title)
     }
     val mine = match.myResult ?: MatchRunResult(game.hud.score, game.hud.seconds.toDouble(), atBottom = false)
-    Table(ranked(match, mode, mine))
+    Table(game.together, match, ranked(match, mode, mine))
     if (mode.isTeam) Label(teamSummary(match, mode, mine), Type.text(15, FontWeight.SemiBold), color = Ink.softText)
     if (match.gemsWon > 0) {
         val reasons = buildList {
