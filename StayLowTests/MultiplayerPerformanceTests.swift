@@ -177,7 +177,9 @@ final class MultiplayerPerformanceTests: XCTestCase {
             XCTAssertEqual(look.throughBar, 0, "\(network)")
             XCTAssertEqual(look.tooFast, 0, "\(network)")
             XCTAssertEqual(look.floating, 0, "\(network)")
-            XCTAssertLessThan(Double(look.hidden) / Double(look.frames), network == .bad ? 0.25 : 0.05, "\(network)")
+            XCTAssertLessThan(Double(look.hidden) / Double(look.frames), network == .bad ? 0.10 : 0.03, "\(network)")
+            // Also between phones of different sizes, which the odd courses have.
+            if network == .good { XCTAssertEqual(look.hides, 0, "out of sight on a good connection") }
         }
     }
 
@@ -185,7 +187,7 @@ final class MultiplayerPerformanceTests: XCTestCase {
         var look = Look()
         for course in 1...4 { await watch(.mobile, course: UInt64(course), into: &look, bursts: true) }
         report("ball, mobile, with Bursts: \(look.summary)")
-        XCTAssertGreaterThan(look.frames, 1_500)
+        XCTAssertGreaterThan(look.frames, 1_000, "enough to judge by")
         XCTAssertEqual(look.throughBar, 0)
         XCTAssertEqual(look.tooFast, 0)
         XCTAssertEqual(look.floating, 0)
@@ -217,6 +219,37 @@ final class MultiplayerPerformanceTests: XCTestCase {
             last = place
         }
         return (hidden, fastest, last?.x ?? 0, 520)
+    }
+
+    /// Two places in the air, then nothing: it falls on for a moment, then goes out of sight.
+    func testS7_WithoutNewsABallInTheAirFallsOnForAMoment() {
+        var track = GhostTrack()
+        // From the edge of a bar at 100 points down, falling freely.
+        func y(_ t: TimeInterval) -> CGFloat { 100 + 800 * CGFloat(t * t) }
+        for i in 0...3 { track.add(.init(time: Double(i) / 15, x: 200, y: y(Double(i) / 15), bar: nil), at: Double(i) / 15) }
+        var lastSeen = 0.0
+        for frame in 0..<60 {
+            let now = Double(frame) / 60
+            guard let place = track.place(at: now) else { continue }
+            lastSeen = now
+            XCTAssertEqual(place.x, 200, accuracy: 0.01)
+            XCTAssertLessThan(place.y, 100 + 780 * 0.4)
+        }
+        // The last news is of 0.2, played a tenth of a second behind.
+        XCTAssertEqual(lastSeen, 0.2 + 0.1 + GhostTrack.fallTime, accuracy: 0.04)
+    }
+
+    /// Their bar ends sooner than ours: it goes over our edge, not down through the bar.
+    func testS8_OverTheEdgeWhenTheirBarIsNarrower() {
+        var track = GhostTrack()
+        let places: [(CGFloat, CGFloat, ClosedRange<CGFloat>?)] = [(270, 100, 100...300), (285, 100, 100...300), (292, 112, nil), (300, 140, nil)]
+        for (i, place) in places.enumerated() { track.add(.init(time: Double(i) / 15, x: place.0, y: place.1, bar: place.2), at: Double(i) / 15) }
+        var fell = false
+        for frame in 7..<18 {
+            guard let place = track.place(at: Double(frame) / 60) else { return XCTFail("out of sight at \(frame)") }
+            if place.y > 100.5, !fell { fell = true; XCTAssertGreaterThan(place.x, 290) }
+        }
+        XCTAssertTrue(fell)
     }
 
     func testS6_LateNewsRollsUpToASpeedLimitThenHides() {

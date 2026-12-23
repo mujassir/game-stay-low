@@ -168,6 +168,8 @@ Server rules are tested in `Server/relay/test`.
 | S1 | The other ball keeps to the bars on every connection |
 | S5 | After bursts the other ball still sits on bars |
 | S6 | Late news rolls up to a speed limit then hides |
+| S7 | Without news, a ball in the air falls on for a moment |
+| S8 | A ball leaves over the edge when the other phone's bar is narrower |
 
 **Work on the phone**
 

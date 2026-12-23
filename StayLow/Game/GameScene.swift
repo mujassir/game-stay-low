@@ -179,6 +179,11 @@ final class GameScene: SKScene {
         var track = GhostTrack()
         /// Their bar isn't on this screen: how many bars on the one standing in for it is.
         var standIn: Int?
+        /// How far to one side of its place on their screen it is here: screens of different widths
+        /// have their bars a little apart. By the bar it was measured at; nil bar: sitting on one.
+        var shift: (bar: Int?, x: CGFloat, y: CGFloat)?
+        /// The shift it left the last bar with, to go from on the way down.
+        var shiftStart: (x: CGFloat, y: CGFloat)?
         /// Where it was drawn last, in the track's terms.
         var last: CGPoint?
 
@@ -189,6 +194,8 @@ final class GameScene: SKScene {
         func forget() {
             track = GhostTrack()
             standIn = nil
+            shift = nil
+            shiftStart = nil
             last = nil
             node.isHidden = true
         }
@@ -1161,13 +1168,33 @@ final class GameScene: SKScene {
             }
         }
         guard let anchor else { return }
+        let place = CGPoint(x: anchor.x + (resting ? min(1, max(0, x)) : min(3, max(-2, x))) * anchor.w,
+                            y: anchor.y + (resting ? -Constants.ballRadius : y) + courseScroll)
         let sample = GhostTrack.Sample(
             time: time,
-            x: anchor.x + (resting ? min(1, max(0, x)) : min(3, max(-2, x))) * anchor.w,
-            y: anchor.y + (resting ? -Constants.ballRadius : y) + courseScroll,
+            x: screen.map { evenOut(ghost, place, screen: $0, resting: resting, bar: index, barY: anchor.y) } ?? place.x,
+            y: place.y,
             bar: resting ? (anchor.x - 1)...(anchor.x + anchor.w + 1) : nil
         )
         ghost.track.add(sample, at: matchEngine.services.now())
+    }
+
+    /// Between two bars the ball goes from one bar's shift to the next one's bit by bit, rather
+    /// than jump sideways as the next bar becomes the one it's measured from.
+    private func evenOut(_ ghost: Ghost, _ place: CGPoint, screen: CGPoint, resting: Bool, bar index: Int, barY: CGFloat) -> CGFloat {
+        let plain = Self.barMargin + screen.x * max(1, size.width - 2 * Self.barMargin)
+        var shift = place.x - plain
+        if !resting, let from = ghost.shift {
+            if from.bar != index { ghost.shiftStart = (from.x, from.y) }
+            let start = ghost.shiftStart ?? (from.x, from.y)
+            let end = barY - Constants.ballRadius + courseScroll
+            let share = min(1, max(0, (place.y - start.y) / max(1, end - start.y)))
+            shift = start.x + (shift - start.x) * share
+        } else {
+            ghost.shiftStart = nil
+        }
+        ghost.shift = (resting ? nil : index, shift, place.y)
+        return plain + shift
     }
 
     func hideGhost(id: String) {
