@@ -25,6 +25,7 @@ import { checkChallenge, checkToken, makeChallenge, makeToken } from "./token";
 export { Room } from "./room";
 export { PlayerKey } from "./playerKey";
 export { Matchmaker } from "./matchmaker";
+export { Inbox } from "./inbox";
 import { QUICK_MODES } from "./matchmaker";
 
 /** Room codes as the app makes them: 3 letters then 3 digits, no look-alikes. */

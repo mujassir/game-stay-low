@@ -13,7 +13,8 @@
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
-      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" },
+      { "name": "INBOXES", "class_name": "Inbox" }
     ]
   },
   // Profiles and friends (#71). New migrations: `npx wrangler d1 migrations apply DB`.
@@ -24,7 +25,8 @@
   ],
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room", "PlayerKey"] },
-    { "tag": "v2", "new_sqlite_classes": ["Matchmaker"] }
+    { "tag": "v2", "new_sqlite_classes": ["Matchmaker"] },
+    { "tag": "v3", "new_sqlite_classes": ["Inbox"] }
   ],
   // Local dev (`wrangler dev`): simulators may sign in without App Attest.
   // TOKEN_SECRET comes from .dev.vars locally and `wrangler secret put` when deployed.
@@ -44,7 +46,8 @@
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },
           { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
-      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+          { "name": "MATCHMAKER", "class_name": "Matchmaker" },
+          { "name": "INBOXES", "class_name": "Inbox" }
         ]
       },
       // Profiles and friends (#71). New migrations: `npx wrangler d1 migrations apply DB`.
@@ -69,7 +72,8 @@
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },
           { "name": "PLAYER_KEYS", "class_name": "PlayerKey" },
-      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+          { "name": "MATCHMAKER", "class_name": "Matchmaker" },
+          { "name": "INBOXES", "class_name": "Inbox" }
         ]
       },
       // Profiles and friends (#71). New migrations: `npx wrangler d1 migrations apply DB`.

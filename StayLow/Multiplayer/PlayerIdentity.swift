@@ -215,9 +215,17 @@ enum RelayConfig {
         return URL(string: configured ?? "") ?? URL(string: "https://staylow-relay.invalid")!
     }
 
-    static func roomURL(code: String, role: RelayClient.Role, member: String) -> URL {
-        var components = URLComponents(url: baseURL.appending(path: "v1/rooms/\(code)"), resolvingAgainstBaseURL: false)!
+    /// The live line for invites.
+    static var inboxURL: URL { webSocket("v1/inbox").url! }
+
+    private static func webSocket(_ path: String) -> URLComponents {
+        var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         components.scheme = components.scheme == "http" ? "ws" : "wss"
+        return components
+    }
+
+    static func roomURL(code: String, role: RelayClient.Role, member: String) -> URL {
+        var components = webSocket("v1/rooms/\(code)")
         components.queryItems = [URLQueryItem(name: "role", value: role.rawValue), URLQueryItem(name: "member", value: member),
                                  // The other guests' balls straight from the relay, not by way of the captain.
                                  URLQueryItem(name: "copies", value: "1")]

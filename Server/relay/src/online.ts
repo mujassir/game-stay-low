@@ -1,10 +1,10 @@
 // Who has the game open now: the green dot for friends and recently played players. The apps
-// ask for invites every few seconds on their menus and every half minute in a run; that counts
+// ask for invites every few seconds, or every half minute with a live line (inbox.ts); that counts
 // as being seen. Only "online now" leaves the server, never the time.
 
 import type { Env } from "./env";
 
-/** Two missed calls from a run, and a little. */
+/** Two missed calls with a live line, and a little. */
 export const ONLINE_MS = 75_000;
 /** Not every call is worth a write. */
 const SAVE_MS = 20_000;

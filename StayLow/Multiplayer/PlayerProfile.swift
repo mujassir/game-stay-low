@@ -122,6 +122,11 @@ final class PlayerProfile: ObservableObject {
     private var invitesUnknown = false
     /// The server asks for fewer looks for invites, until tomorrow.
     private(set) var invitesSlow = false
+    /// Invites and friend requests come by themselves now (`InviteLine`).
+    @Published private(set) var invitesLive = false
+    private let inviteLine = InviteLine()
+    /// How often the line said something: an answer asked for before that is older news.
+    private var saidOnLine = 0
     /// The player agreed to have a profile, on this install or an earlier one. Nothing is
     /// sent before that.
     @Published private(set) var hasAgreed: Bool
@@ -364,29 +369,49 @@ final class PlayerProfile: ObservableObject {
         }
     }
 
+    /// What waits for an answer, from the relay's own words or its answer to ours.
+    struct Waiting: Decodable {
+        let invites: [GameInvite]
+        let requests: [FriendRequest]
+        /// Only when asked.
+        let slow: Bool?
+    }
+
+    /// Hears of invites at once for as long as the task runs.
+    func keepInviteLine() async {
+        inviteLine.onChange = { [weak self] in self?.invitesLive = $0 }
+        inviteLine.onText = { [weak self] text in
+            guard let self, let waiting = try? JSONDecoder().decode(Waiting.self, from: Data(text.utf8)) else { return }
+            self.saidOnLine += 1
+            Task { await self.take(waiting) }
+        }
+        await inviteLine.run { self.me != nil && !self.needsProfile }
+    }
+
+    private func take(_ waiting: Waiting) async {
+        guard me != nil, !needsProfile else { return }
+        let new = waiting.invites.filter { !answeredCodes.contains($0.code) }
+        if new != gameInvites { gameInvites = new }
+        // Answered and gone: a new request from them asks again.
+        quietRequests.formIntersection(waiting.requests.map(\.id))
+        let requests = waiting.requests.filter { !quietRequests.contains($0.id) }
+        if requests != newRequests {
+            newRequests = requests
+            // The count on Friends.
+            await loadFriends()
+        }
+    }
+
     /// Quiet: the next look may work.
     /// False when there was nobody to ask or no answer.
     @discardableResult
     func checkInvites() async -> Bool {
         guard me != nil, !needsProfile, !invitesUnknown else { return false }
-        struct Reply: Decodable {
-            let invites: [GameInvite]
-            let requests: [FriendRequest]
-            let slow: Bool?
-        }
+        let said = saidOnLine
         do {
-            let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/invites")
+            let reply: Waiting = try await PlayerIdentity.shared.call("GET", "v1/invites")
             invitesSlow = reply.slow == true
-            let new = reply.invites.filter { !answeredCodes.contains($0.code) }
-            if new != gameInvites { gameInvites = new }
-            // Answered and gone: a new request from them asks again.
-            quietRequests.formIntersection(reply.requests.map(\.id))
-            let requests = reply.requests.filter { !quietRequests.contains($0.id) }
-            if requests != newRequests {
-                newRequests = requests
-                // The count on Friends.
-                await loadFriends()
-            }
+            if said == saidOnLine { await take(reply) }
             return true
         } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
             invitesUnknown = true
@@ -399,9 +424,11 @@ final class PlayerProfile: ObservableObject {
         case multiplayer, menus, run
     }
 
-    /// Until the next look: quickest where players wait for each other. Slower everywhere once the
+    /// Until the next look. With the live line only now and then, in case it missed something and to
+    /// show us online (the relay's 75 seconds allow two misses). Else quickest where players wait for each other. Slower everywhere once the
     /// server has had enough for today, or when it doesn't answer.
-    nonisolated static func inviteWait(_ place: InvitePlace, answered: Bool, slow: Bool) -> Duration {
+    nonisolated static func inviteWait(_ place: InvitePlace, answered: Bool, slow: Bool, live: Bool) -> Duration {
+        if live, answered { return .seconds(30) }
         guard answered, !slow else { return .seconds(5) }
         switch place {
         case .multiplayer: return .seconds(1)
