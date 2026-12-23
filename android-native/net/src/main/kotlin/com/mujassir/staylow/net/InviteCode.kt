@@ -24,6 +24,16 @@ object InviteCode {
     /** Typed by hand or from a link: upper case, dash and spaces dropped. */
     fun clean(text: String): String = text.uppercase(Locale.ROOT).filter { it in LETTERS || it in DIGITS }.take(LENGTH)
 
+    /**
+     * The code field while it's typed: "UYU" becomes "UYU-", and a dash typed as well isn't
+     * doubled. Deleting goes back over the dash.
+     */
+    fun typing(text: String, before: String): String {
+        val code = clean(text)
+        if (code.length < 3 || code.length == 3 && text.length < before.length) return code
+        return "${code.take(3)}-${code.drop(3)}"
+    }
+
     fun isValid(code: String): Boolean =
         code.length == LENGTH && code.take(3).all { it in LETTERS } && code.takeLast(3).all { it in DIGITS }
 
@@ -35,7 +45,7 @@ object InviteCode {
 
     fun shareText(code: String, from: String): String =
         "Race me in Stay Low! Tap to join my game: ${link(code, from)}\n\n" +
-            "Or open Multiplayer, tap Enter Code and type ${formatted(code)}"
+            "Or open Arcade, tap … then Join with Code, and type ${formatted(code)}"
 
     /** The invite in a link, if it is one. */
     fun parse(link: String): LinkInvite? {

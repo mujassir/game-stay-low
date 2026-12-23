@@ -204,6 +204,18 @@ enum MatchOutcome: Equatable {
 struct MatchPlayer: Codable, Equatable, Identifiable {
     let id: String
     let name: String
+    /// Their public player ID, when they have a profile, to add them as a friend. Older
+    /// versions don't send it.
+    var profile: String? = nil
+    /// Their picked avatar. Older versions don't send it.
+    var avatar: String? = nil
+}
+
+/// Invited to an online team and not in it yet, by player ID.
+struct WaitingPlayer: Codable, Equatable {
+    let id: String
+    let name: String
+    var avatar: String? = nil
 }
 
 enum MatchRules {
@@ -323,17 +335,17 @@ enum MatchRules {
     }
 
     /// Against everyone: a win beats them all, a draw ties the best, else a loss.
-    /// At most one player wins, and every phone works out the same.
+    /// At most one player wins, never one draws alone, and every phone works out the same.
     static func outcome(mode: MatchMode, me: MatchRunResult, others: [MatchRunResult]) -> MatchOutcome {
-        var tied = false
-        for other in others {
-            switch outcome(mode: mode, me: me, them: other) {
-            case .lose: return .lose
-            case .draw: tied = true
-            case .win: break
-            }
+        let all = [me] + others
+        // Close times and equal scores don't always line up: A can tie B while C beats only B.
+        let unbeaten = all.indices.filter { i in
+            !all.indices.contains { $0 != i && outcome(mode: mode, me: all[i], them: all[$0]) == .lose }
         }
-        return tied ? .draw : .win
+        // They beat each other in a circle: nobody is best.
+        guard !unbeaten.isEmpty else { return .draw }
+        guard unbeaten.contains(0) else { return .lose }
+        return unbeaten.count == 1 ? .win : .draw
     }
 
     /// 1 for first: one more than the players who beat this one.
@@ -351,14 +363,16 @@ enum MatchRules {
 /// which passes their news on to the others.
 enum NetMsg: Codable, Equatable {
     /// Guest → host, first thing after connecting.
-    case hello(id: String, name: String, appVersion: String, protocolVersion: Int)
+    case hello(id: String, name: String, appVersion: String, protocolVersion: Int, profile: String? = nil, avatar: String? = nil)
     /// Host → guest: can't join (full, started or another version).
     case refused(String)
     /// Host → a nearby player: asks them to join. Their answer is hello (Join) or decline.
     case invite(hostID: String, hostName: String, mode: MatchMode)
     case decline
-    /// Host → guests: who's in and the mode, whenever it changes.
-    case lobby(mode: MatchMode, players: [MatchPlayer], ready: [String])
+    /// Host → guests: who's in, the mode, and online who was invited, whenever it changes.
+    case lobby(mode: MatchMode, players: [MatchPlayer], ready: [String], waiting: [WaitingPlayer]? = nil)
+    /// Team member → captain: I invited this player online; put them on the list.
+    case invited(from: String, player: WaitingPlayer)
     /// Team member → captain: please ask this nearby player to join the team.
     case addPlayer(from: String, playerID: String)
     /// Team member → captain: Ready, or not any more.
@@ -392,6 +406,24 @@ enum NetMsg: Codable, Equatable {
 
     /// 11: internet play over the relay (#62) instead of Game Center code matches.
     static let protocolVersion = 11
+
+    var isBall: Bool {
+        if case .ball = self { return true }
+        return false
+    }
+
+    /// The player it says it's from, where it says.
+    var sender: String? {
+        switch self {
+        case let .invited(from, _), let .addPlayer(from, _), let .ready(from, _),
+             let .ball(from, _, _, _, _, _, _, _, _, _), let .died(from, _), let .down(from, _, _),
+             let .rescueProgress(from, _), let .revived(from), let .rematch(from),
+             let .attack(from, _, _), let .assist(from, _, _, _), let .left(from):
+            return from
+        default:
+            return nil
+        }
+    }
 
     func encodedLine() throws -> Data {
         var data = try JSONEncoder().encode(self)

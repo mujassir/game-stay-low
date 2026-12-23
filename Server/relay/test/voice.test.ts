@@ -78,12 +78,12 @@ function fakeSfu() {
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer secret");
     if (path === "/sessions/new") return Response.json({ sessionId: `s${++sessions}` });
     if (path.endsWith("/tracks/new") && body.sessionDescription) {
-      return Response.json({ sessionDescription: { type: "answer", sdp: "answer-sdp" }, tracks: [{ mid: body.tracks[0].mid, trackName: "mic" }] });
+      return Response.json({ sessionDescription: { type: "answer", sdp: OPUS + "a=mid:0" }, tracks: [{ mid: body.tracks[0].mid, trackName: "mic" }] });
     }
     if (path.endsWith("/tracks/new")) {
       return Response.json({
         requiresImmediateRenegotiation: true,
-        sessionDescription: { type: "offer", sdp: "sfu-offer" },
+        sessionDescription: { type: "offer", sdp: OPUS + "a=mid:1" },
         tracks: body.tracks.map((t: any, i: number) => ({ sessionId: t.sessionId, trackName: "mic", mid: String(i + 1) })),
       });
     }
@@ -102,6 +102,10 @@ async function voice(code: string, action: VoiceAction, token: string, body: unk
   return { status: response.status, body: (await response.json()) as any };
 }
 
+/** The SFU's own SDP, and what the app gets: quiet when silent. */
+const OPUS = "m=audio 9 X 111\r\na=rtpmap:111 opus/48000/2\r\n";
+const QUIET = OPUS + "a=fmtp:111 usedtx=1\r\n";
+
 describe("voice", () => {
   it("lets room members publish and hear each other", async () => {
     const code = newCode();
@@ -111,7 +115,7 @@ describe("voice", () => {
     const { sfu, calls } = fakeSfu();
 
     const published = await voice(code, "publish", hostToken, { offer: "host-offer", mid: "0", member: "hostA" }, sfu);
-    expect(published).toEqual({ status: 200, body: { session: "s1", answer: "answer-sdp" } });
+    expect(published).toEqual({ status: 200, body: { session: "s1", answer: QUIET + "a=mid:0" } });
     expect(calls[1].body.tracks).toEqual([{ location: "local", mid: "0", trackName: "mic" }]);
     expect(await guest.voice(0)).toEqual([{ member: "hostA", session: "s1" }]);
     expect(await host.voice(0)).toEqual([{ member: "hostA", session: "s1" }]);
@@ -124,7 +128,7 @@ describe("voice", () => {
 
     // The guest hears the captain; asking for its own or a stranger's session is dropped.
     const sub = await voice(code, "subscribe", guestToken, { session: "s2", publishers: ["s1", "s2", "elsewhere"] }, sfu);
-    expect(sub).toEqual({ status: 200, body: { offer: "sfu-offer", tracks: [{ session: "s1", mid: "1" }] } });
+    expect(sub).toEqual({ status: 200, body: { offer: QUIET + "a=mid:1", tracks: [{ session: "s1", mid: "1" }] } });
     expect(calls.at(-1)!.body.tracks).toEqual([{ location: "remote", sessionId: "s1", trackName: "mic" }]);
     expect((await voice(code, "answer", guestToken, { session: "s2", answer: "guest-answer" }, sfu)).status).toBe(200);
     expect(calls.at(-1)).toEqual({ method: "PUT", path: "/sessions/s2/renegotiate", body: { sessionDescription: { type: "answer", sdp: "guest-answer" } } });

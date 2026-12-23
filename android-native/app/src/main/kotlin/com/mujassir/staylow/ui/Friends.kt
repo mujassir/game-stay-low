@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.Choice
+import com.mujassir.staylow.FriendsPart
 import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.R
 import com.mujassir.staylow.SafetyPerson
@@ -56,8 +57,6 @@ import com.mujassir.staylow.net.RelayFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Part(val title: String) { FRIENDS("Friends"), FIND("Find Players"), REQUESTS("Requests"), BLOCKED("Blocked") }
-
 private val blockedRed = Color(.80f, .16f, .24f)
 
 /** Friends and recent players. "…" at the top right opens the rest. */
@@ -66,34 +65,35 @@ fun FriendsPage(safe: SafeArea) {
     val game = LocalGame.current
     val together = game.together
     val player = together.player
-    var part by remember { mutableStateOf(Part.FRIENDS) }
+    var part by remember { mutableStateOf(game.friendsPart) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(player.me?.id, reload) {
         if (together.profile.state.value.me == null) together.profile.load()
         together.profile.loadAll()
     }
     fun back() {
-        if (part == Part.FRIENDS) game.open(game.friendsReturn) else part = Part.FRIENDS
+        if (part == game.friendsPart) game.open(game.friendsReturn) else part = FriendsPart.FRIENDS
     }
     BackHandler(onBack = ::back)
     Page(
-        part.title, safe, ::back, if (part == Part.FRIENDS) "Back" else "Back to Friends",
-        corner = if (part != Part.FRIENDS || player.needsProfile) null else ({ PartsMenu(together, player.received.size, { part = it }) { reload++ } }),
+        part.title, safe, ::back, if (part == game.friendsPart) "Back" else "Back to Friends",
+        corner = if (part != FriendsPart.FRIENDS || player.needsProfile) null else ({ PartsMenu(together, player.received.size, { part = it }) { reload++ } }),
     ) {
         if (player.needsProfile) {
             Empty("Make a player profile to add friends and play online.")
             SmallKey("Make a Profile", { together.sheet = Sheet.MakeProfile() }, Modifier.fillMaxWidth(), R.drawable.ic_person_add, primary = true)
         } else when (part) {
-            Part.FRIENDS -> {
-                FriendsList(together) { part = Part.FIND }
-                if (player.recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, Ink.gold, player.recent, { ago(it.played) }) {
+            FriendsPart.FRIENDS -> {
+                FriendsList(together) { part = FriendsPart.FIND }
+                val recent = player.recentStrangers
+                if (recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, Ink.gold, recent, { ago(it.played) }) {
                     RelationButton(together, it)
                     SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy)
                 }
             }
-            Part.FIND -> Search(together)
-            Part.REQUESTS -> Requests(together)
-            Part.BLOCKED -> when {
+            FriendsPart.FIND -> Search(together)
+            FriendsPart.REQUESTS -> Requests(together)
+            FriendsPart.BLOCKED -> when {
                 player.blocked.isNotEmpty() -> People("Blocked players", R.drawable.ic_back_hand, blockedRed, player.blocked, { null }) {
                     Act(together, "Unblock", it.id, primary = false) { together.profile.unblock(it.id) }
                 }
@@ -106,14 +106,14 @@ fun FriendsPage(safe: SafeArea) {
 }
 
 @Composable
-private fun PartsMenu(together: Together, waiting: Int, open: (Part) -> Unit, refresh: () -> Unit) = Box {
+private fun PartsMenu(together: Together, waiting: Int, open: (FriendsPart) -> Unit, refresh: () -> Unit) = Box {
     IconKey(R.drawable.ic_more_horiz, if (waiting > 0) "More, ${count(waiting, "friend request")}" else "More", {
         together.sheet = Sheet.Menu(
             "Friends",
             listOf(
-                Choice("Find Players", R.drawable.ic_search) { open(Part.FIND) },
-                Choice(if (waiting > 0) "Friend Requests ($waiting)" else "Friend Requests", R.drawable.ic_mail) { open(Part.REQUESTS) },
-                Choice("Blocked Players", R.drawable.ic_back_hand) { open(Part.BLOCKED) },
+                Choice("Find Players", R.drawable.ic_search) { open(FriendsPart.FIND) },
+                Choice(if (waiting > 0) "Friend Requests ($waiting)" else "Friend Requests", R.drawable.ic_mail) { open(FriendsPart.REQUESTS) },
+                Choice("Blocked Players", R.drawable.ic_back_hand) { open(FriendsPart.BLOCKED) },
                 Choice("Refresh", R.drawable.ic_replay, action = refresh),
             ),
         )
@@ -150,17 +150,22 @@ private fun FriendsList(together: Together, onFind: () -> Unit) {
 private fun Requests(together: Together) {
     val player = together.player
     val none: (Friend) -> String? = { null }
-    if (player.received.isNotEmpty()) People("Friend requests", R.drawable.ic_mail, Ink.flame, player.received, none) {
-        Act(together, "Accept", it.id) { together.profile.add(it.id) }
-        SafetyMenu(
-            together, SafetyPerson(it.id, it.name), it.id !in together.busy,
-            listOf(Choice("Decline", R.drawable.ic_close) { together.act(it.id) { together.profile.remove(it.id) } }),
-        )
+    if (player.received.isNotEmpty()) People("Friend requests", R.drawable.ic_mail, Ink.flame, player.received, none, below = { AnswerKeys(together, it) }) {
+        SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy)
     }
     if (player.sent.isNotEmpty()) People("Waiting for an answer", R.drawable.ic_hourglass_top, Ink.softText, player.sent, none) {
         Act(together, "Cancel", it.id, primary = false) { together.profile.remove(it.id) }
     }
     if (player.friendsLoaded && player.received.isEmpty() && player.sent.isEmpty()) Empty("No friend requests right now.")
+}
+
+@Composable
+private fun AnswerKeys(together: Together, friend: Friend) {
+    val free = friend.id !in together.busy
+    Row(Modifier.padding(bottom = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SmallKey("Reject", { together.act(friend.id) { together.profile.remove(friend.id) } }, Modifier.weight(1f), enabled = free)
+        SmallKey("Accept", { together.act(friend.id) { together.profile.add(friend.id) } }, Modifier.weight(1f), primary = true, enabled = free)
+    }
 }
 
 @Composable
@@ -224,7 +229,7 @@ private fun Act(together: Together, text: String, id: String, primary: Boolean =
     Pill(text, { together.act(id, work) }, primary, enabled = id !in together.busy)
 
 @Composable
-private fun <P : Person> People(title: String, icon: Int, color: Color, people: List<P>, detail: (P) -> String?, trailing: @Composable RowScope.(P) -> Unit) =
+private fun <P : Person> People(title: String, icon: Int, color: Color, people: List<P>, detail: (P) -> String?, below: @Composable (P) -> Unit = {}, trailing: @Composable RowScope.(P) -> Unit) =
     TintedCard(color) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, 20, color)
@@ -234,6 +239,7 @@ private fun <P : Person> People(title: String, icon: Int, color: Color, people: 
             key(person.id) {
                 if (i > 0) Rule()
                 PersonRow(person, detail(person)) { trailing(person) }
+                below(person)
             }
         }
     }
@@ -278,7 +284,7 @@ private fun ProfileProblem(together: Together) {
 }
 
 /** "2 hr ago". */
-private fun ago(played: Double): String {
+fun ago(played: Double): String {
     val minutes = ((System.currentTimeMillis() - played) / 60_000).toLong().coerceAtLeast(0)
     return when {
         minutes < 1 -> "now"

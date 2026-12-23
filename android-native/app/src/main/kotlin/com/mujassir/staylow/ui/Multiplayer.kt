@@ -2,7 +2,6 @@ package com.mujassir.staylow.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,25 +14,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +42,7 @@ import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.ModeGroup
+import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.InviteAnswer
 import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.LinkInvite
@@ -57,76 +51,8 @@ import com.mujassir.staylow.net.MatchProblem
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.NearbyPlayer
 import com.mujassir.staylow.net.PlayerName
-
-// MARK: - On the Arcade page
-
-/** The way into games with others. */
-@Composable
-fun TogetherCard(game: GameModel) {
-    val together = game.together
-    fun invite() {
-        game.open(Screen.MULTIPLAYER)
-        together.shareCode()
-    }
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(.91f, .88f, .99f), Color(.85f, .81f, .97f))), shape)
-            .border(1.5.dp, Ink.gem.copy(alpha = 0.25f), shape).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // The keys below do the same, so screen readers skip these.
-        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AvatarView(together.player.me?.avatar, together.playerName, 56, Modifier.border(3.dp, Ink.gem.copy(alpha = 0.7f), CircleShape).padding(3.dp))
-            repeat(MatchRules.MAX_PLAYERS - 1) {
-                val source = remember { MutableInteractionSource() }
-                Box(
-                    Modifier.size(56.dp).press(source, action = ::invite).drawBehind {
-                        drawCircle(Color.White.copy(alpha = 0.45f))
-                        val line = 2.dp.toPx()
-                        drawCircle(
-                            Ink.softText.copy(alpha = 0.5f), (size.width - line) / 2,
-                            style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
-                        )
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph(R.drawable.ic_add, 26, Ink.softText) }
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("Play Together", Type.display(24), Modifier.semantics { heading() }, shrinkTo = 0.7f, caps = true)
-            Label("Up to ${MatchRules.MAX_PLAYERS} players, nearby or online.", Type.text(15), color = Ink.softText)
-        }
-        RaisedKey({ game.open(Screen.MULTIPLAYER) }, Modifier.fillMaxWidth().heightIn(min = 69.dp), Ink.accent, Ink.accentEdge, radius = 20, depth = 7, label = "Multiplayer") {
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_group, 24, Ink.onAccent)
-                Label("Multiplayer", Type.display(20), Modifier.weight(1f, fill = false), Ink.onAccent, shrinkTo = 0.7f, caps = true)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SmallKey("Invite", ::invite, Modifier.weight(1f), R.drawable.ic_share)
-            SmallKey("Enter Code", { game.open(Screen.MULTIPLAYER); together.enterCode() }, Modifier.weight(1f), R.drawable.ic_keyboard)
-        }
-    }
-}
-
-@Composable
-fun GamesCard() = GameCard(spacing = 14) {
-    Tag("Games to play together")
-    GameLine("Survive", "Last one standing wins.", R.drawable.ic_shield, Ink.accentInk)
-    GameLine("Sprint", "Best score, or first to the target.", R.drawable.ic_timer, Ink.gold)
-    GameLine("Tag Team", "Rescue your partner with rings.", R.drawable.ic_group, Ink.gem)
-}
-
-@Composable
-private fun GameLine(title: String, text: String, icon: Int, color: Color) = Row(
-    Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    Glyph(icon, 26, color)
-    Column(Modifier.weight(1f)) {
-        Label(title, Type.label(15), align = TextAlign.Start, caps = true)
-        Label(text, Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
-    }
-}
+import com.mujassir.staylow.net.Relation
+import com.mujassir.staylow.net.andList
 
 // MARK: - The page
 
@@ -143,6 +69,8 @@ fun MultiplayerPage(safe: SafeArea) {
     val inTeam = lobby || match.phase == MatchPhase.HOST_LOBBY || match.phase == MatchPhase.GUEST_LOBBY || match.phase == MatchPhase.JOINING
     LaunchedEffect(match.phase) { picking = false }
     LaunchedEffect(Unit) { together.profile.load() }
+    // Who we asked to be friends, for the "…" menus: again when someone joins.
+    LaunchedEffect(match.playerIds) { if (match.playerIds.isNotEmpty()) together.profile.loadFriends() }
 
     fun back() {
         when {
@@ -156,12 +84,13 @@ fun MultiplayerPage(safe: SafeArea) {
         title = when {
             showsPicker -> "Pick a Game"
             match.phase == MatchPhase.JOINING -> "Joining"
-            inTeam -> if (match.isHost) "Battle Game" else "${match.hostName}’s Team"
-            else -> "Multiplayer"
+            inTeam -> if (match.isHost) "Your Team" else "${match.hostName}’s Team"
+            else -> "Nearby"
         },
         safe, ::back, if (inTeam && !showsPicker) "Leave team" else "Back",
         footer = if (!inTeam || showsPicker || match.phase == MatchPhase.JOINING) null else ({ TeamButton(together, match, lobby) }),
     ) {
+        if (!showsPicker) Connection(match)
         when {
             showsPicker -> ModePicker(match) { mode ->
                 center.setMode(mode)
@@ -181,10 +110,10 @@ fun MultiplayerPage(safe: SafeArea) {
             match.phase == MatchPhase.HOST_LOBBY -> {
                 MembersCard(together, match, lobby = false)
                 Hint(startHint(match))
+                match.problem?.let { ProblemCard(it, center::dismissProblem) }
                 if (match.reconnecting) Reconnecting()
                 ModeCard(match, null) { picking = true }
                 AddPlayers(together, match)
-                if (match.hasRoom && center.canInviteOnline && !match.hasNearbyMembers) OnlineCard(together, match)
             }
             match.phase == MatchPhase.GUEST_LOBBY -> {
                 MembersCard(together, match, lobby = false)
@@ -216,6 +145,20 @@ private fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
     }
 }
 
+/** How the team is connected, or that the search is on. */
+@Composable
+private fun Connection(match: MatchState) {
+    val isOnline = match.isOnlineGame
+    val text = when {
+        isOnline -> "Online game"
+        match.isInMatch || match.phase == MatchPhase.HOST_LOBBY || match.phase == MatchPhase.GUEST_LOBBY -> "Offline game"
+        match.isLooking && match.phase == MatchPhase.DISCOVERING -> "Looking…"
+        else -> return
+    }
+    val color = if (isOnline) Ink.gem else Ink.sky
+    Label(text, Type.text(14, FontWeight.Bold), Modifier.background(color.copy(alpha = 0.12f), CircleShape).padding(horizontal = 13.dp, vertical = 5.dp), color)
+}
+
 @Composable
 private fun Hint(text: String) = Label(text, Type.text(14), color = Ink.softText)
 
@@ -232,35 +175,35 @@ private fun Looking(game: GameModel, together: Together, match: MatchState) {
     match.linkInvite?.let { LinkCard(together, it) }
     match.problem?.let { ProblemCard(it, together.center::dismissProblem) }
     NameCard(game, together)
-    FriendsRow(game)
     PlayersCard(together, match, "Players nearby", match.nearby, if (match.isLooking) "Looking for players…" else "Not looking right now.")
     Hint(
-        if (match.nearby.isNotEmpty()) "Tap + to add a player. The first to add someone is the captain and picks the game."
-        else "Other phones show up here when Stay Low is open, on the same Wi‑Fi or on one phone’s hotspot.",
+        if (match.nearby.isNotEmpty()) "Tap + to add a player. You become the captain and pick the game."
+        else "Open Stay Low on the other phone, on the same Wi‑Fi. No internet needed.\n\nNo Wi‑Fi? Turn on the hotspot on one phone, and join it from the other.",
     )
-    if (together.center.canInviteOnline) OnlineCard(together, match)
 }
 
 @Composable
-private fun LinkCard(together: Together, invite: LinkInvite) = GameCard(outline = Ink.accentEdge, padding = PaddingValues(20.dp), spacing = 12, align = Alignment.CenterHorizontally) {
+fun LinkCard(together: Together, invite: LinkInvite) = GameCard(outline = Ink.accentEdge, padding = PaddingValues(20.dp), spacing = 12, align = Alignment.CenterHorizontally) {
     Glyph(R.drawable.ic_drafts, 34, Ink.accentInk)
     Label(invite.from?.let { "$it invited you to race" } ?: "You’re invited to race", Type.text(20, FontWeight.Bold))
     Label("Game ${InviteCode.formatted(invite.code)} · over the internet", Type.text(14), color = Ink.mutedText)
-    SmallKey("Join", { together.online(together.center::joinLinkedGame) }, Modifier.fillMaxWidth(), R.drawable.ic_group, primary = true)
+    SmallKey("Join", together::joinLinkedGame, Modifier.fillMaxWidth(), R.drawable.ic_group, primary = true)
     TextLink("Not now", together.center::dismissLinkInvite)
 }
 
+val MatchProblem.text: String
+    get() = when (this) {
+        MatchProblem.VersionMismatch -> "The phones have different versions of Stay Low. Update them all, then try again."
+        MatchProblem.ConnectionLost -> "The connection was lost. Make sure the phones are near each other and try again."
+        MatchProblem.HostLeft -> "The host left the game."
+        is MatchProblem.Refused -> reason
+    }
+
 @Composable
-private fun ProblemCard(problem: MatchProblem, onClose: () -> Unit) = GameCard(outline = Ink.flame, padding = PaddingValues(start = 16.dp, top = 6.dp, end = 4.dp, bottom = 6.dp)) {
+fun ProblemCard(problem: MatchProblem, onClose: () -> Unit) = GameCard(outline = Ink.flame, padding = PaddingValues(start = 16.dp, top = 6.dp, end = 4.dp, bottom = 6.dp)) {
     Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(
-            when (problem) {
-                MatchProblem.VersionMismatch -> "The phones have different versions of Stay Low. Update them all, then try again."
-                MatchProblem.ConnectionLost -> "The connection was lost. Make sure the phones are near each other and try again."
-                MatchProblem.HostLeft -> "The host left the game."
-                is MatchProblem.Refused -> problem.reason
-            },
-            Type.text(15, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start,
+            problem.text, Type.text(15, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start,
         )
         IconTap(R.drawable.ic_close, "Close", onClose, tint = Ink.mutedText)
     }
@@ -340,22 +283,6 @@ private fun AddPlayers(together: Together, match: MatchState) {
     PlayersCard(together, match, "Add players", match.nearby.filter { it.id !in members }, "No one else nearby right now.")
 }
 
-/** Friends anywhere, by link or code. */
-@Composable
-private fun OnlineCard(together: Together, match: MatchState) = GameCard(padding = PaddingValues(18.dp)) {
-    Tag("Friends anywhere")
-    Label("Play over the internet. Share a link on WhatsApp or Messages, or enter a friend’s code.", Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
-    val code = match.hostCode
-    if (code != null) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Your code", Type.text(14, FontWeight.SemiBold), Modifier.weight(1f), Ink.mutedText, TextAlign.Start)
-            if (match.roomOpen) SelectionContainer { Label(InviteCode.formatted(code), Type.label(20)) } else Spinner()
-        }
-    }
-    SmallKey(if (code == null) "Share Invite Link" else "Share Again", together::shareCode, Modifier.fillMaxWidth(), R.drawable.ic_share, primary = true)
-    if (code == null && !match.isHost) SmallKey("Enter Code", together::enterCode, Modifier.fillMaxWidth(), R.drawable.ic_keyboard)
-}
-
 // MARK: - The team
 
 @Composable
@@ -399,7 +326,7 @@ private fun MemberStatus(together: Together, match: MatchState, member: MatchPla
 
 /** The player's own microphone, or whether they hear someone on this phone. */
 @Composable
-private fun VoiceKey(together: Together, member: String, isMe: Boolean) {
+fun VoiceKey(together: Together, member: String, isMe: Boolean) {
     val talk = together.talk
     if (member !in talk.inVoice) return
     if (isMe) {
@@ -417,18 +344,22 @@ private fun VoiceKey(together: Together, member: String, isMe: Boolean) {
     }
 }
 
-/** "…": [first], then Report and Block. */
+/** Add Friend, or where our request to them or theirs stands; then Report and Block. */
+fun safetyChoices(together: Together, person: SafetyPerson, relation: Relation = together.player.relation(person.id)): List<Choice> = listOfNotNull(
+    when (relation) {
+        Relation.NONE -> Choice("Add Friend", R.drawable.ic_person_add) { together.addFriend(person) }
+        Relation.RECEIVED -> Choice("Accept Friend Request", R.drawable.ic_person_add) { together.addFriend(person) }
+        Relation.SENT -> Choice("Cancel Friend Request", R.drawable.ic_person_remove) { together.act(person.id) { together.profile.remove(person.id) } }
+        Relation.FRIENDS -> null
+    },
+    Choice("Report", R.drawable.ic_feedback) { together.sheet = Sheet.Report(person) },
+    Choice("Block", R.drawable.ic_back_hand, isDanger = true) { together.sheet = Sheet.Block(person) },
+)
+
+/** "…": [first], then what can be done with any player. */
 @Composable
 fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true, first: List<Choice> = emptyList()) = IconTap(
-    R.drawable.ic_more_horiz, "More for ${person.name}",
-    {
-        together.sheet = Sheet.Menu(
-            person.name,
-            first + Choice("Report", R.drawable.ic_feedback) { together.sheet = Sheet.Report(person) } +
-                Choice("Block", R.drawable.ic_back_hand, isDanger = true) { together.sheet = Sheet.Block(person) },
-        )
-    },
-    enabled = enabled,
+    R.drawable.ic_more_horiz, "More for ${person.name}", { together.sheet = Sheet.Menu(person.name, first + safetyChoices(together, person)) }, enabled = enabled,
 )
 
 /** The chosen game. Without a [note], the captain can tap it to change the game. */
@@ -473,9 +404,10 @@ private fun ModePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
 private fun startHint(match: MatchState): String {
     val needed = match.mode.requiredPlayers
     return when {
+        match.members.size < 2 && match.hostCode != null -> "Waiting for friends to join. Up to ${MatchRules.MAX_PLAYERS} players."
         match.members.size < 2 -> "Add players below with +. Up to ${MatchRules.MAX_PLAYERS}."
         needed != null && match.members.size != needed -> "${match.mode.title} needs $needed players (${match.members.size}/$needed)."
-        match.notReady.isNotEmpty() -> "Waiting for ${listed(match.notReady.map { it.name })} to tap Ready."
+        match.notReady.isNotEmpty() -> "Waiting for ${andList(match.notReady.map { it.name })} to tap Ready."
         match.mode == MatchMode.TAG_TEAM -> "Everyone’s ready. Teams: 1st and 3rd against 2nd and 4th."
         else -> "Everyone’s ready."
     }
@@ -486,9 +418,9 @@ private fun lobbyHint(match: MatchState): String {
     val waiting = match.staying.filter { !it.wantsRematch && it.id != match.hostId }.map { it.name }
     return when {
         still.isNotEmpty() ->
-            "${listed(still)} still playing. " + if (match.isHost) "Start the next game once they’re out and Ready." else "Tap Ready for the next game."
+            "${andList(still)} still playing. " + if (match.isHost) "Start the next game once they’re out and Ready." else "Tap Ready for the next game."
         !match.canRematch -> if (match.isHost) "No one left to play. Go back to add players." else "${match.hostName} left the team."
-        match.isHost -> if (waiting.isNotEmpty()) "Waiting for ${listed(waiting)} to tap Ready." else "Everyone’s ready."
+        match.isHost -> if (waiting.isNotEmpty()) "Waiting for ${andList(waiting)} to tap Ready." else "Everyone’s ready."
         match.meWantsRematch -> "Waiting for ${match.hostName} to start."
         else -> "Tap Ready when you are. ${match.hostName} starts the game."
     }
@@ -502,7 +434,7 @@ fun FriendsRow(game: GameModel, primary: Boolean = false) {
     LaunchedEffect(Unit) { together.profile.loadFriends() }
     Box(Modifier.fillMaxWidth()) {
         RaisedKey(
-            { game.open(Screen.FRIENDS) }, Modifier.fillMaxWidth().heightIn(min = 54.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
+            { game.openFriends() }, Modifier.fillMaxWidth().heightIn(min = 54.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
             radius = 14, depth = 4, label = if (waiting > 0) "Friends, ${count(waiting, "request")} waiting" else "Friends",
         ) {
             val color = if (primary) Ink.onAccent else Ink.text

@@ -167,25 +167,43 @@ final class GameScene: SKScene {
         let mode: MatchMode
     }
     private var match: MatchRun?
+    /// The match this scene plays in; tests have one for each phone.
+    var matchEngine = NearbyMatch.shared
     /// Low Ground: seconds in a row in the top third.
     private var highTime: TimeInterval = 0
     /// Sudden Death: speed-ups announced so far.
     private var suddenDeathSteps = 0
-    /// Another player's ball: a solid colour of its own, drawn a little behind live and smoothed.
+    /// Another player's ball: a solid colour of its own, drawn a little behind live.
     private final class Ghost {
         let node: SKSpriteNode
-        /// Positions as shares of the playfield, by local arrival time.
-        var samples: [(time: TimeInterval, x: CGFloat, y: CGFloat)] = []
+        var track = GhostTrack()
+        /// Their bar isn't on this screen: how many bars on the one standing in for it is.
+        var standIn: Int?
+        /// How far to one side of its place on their screen it is here: screens of different widths
+        /// have their bars a little apart. By the bar it was measured at; nil bar: sitting on one.
+        var shift: (bar: Int?, x: CGFloat, y: CGFloat)?
+        /// The shift it left the last bar with, to go from on the way down.
+        var shiftStart: (x: CGFloat, y: CGFloat)?
+        /// Where it was drawn last, in the track's terms.
+        var last: CGPoint?
 
         init(color: UIColor) {
             node = SKSpriteNode(texture: BallStyle.texture(color))
+        }
+
+        func forget() {
+            track = GhostTrack()
+            standIn = nil
+            shift = nil
+            shiftStart = nil
+            last = nil
+            node.isHidden = true
         }
     }
     private var ghosts: [String: Ghost] = [:]
     /// Out of a match with others still in: the course keeps rising at the shared pace
     /// (seconds since GO) so their balls have something to move over.
     private var spectateClock: TimeInterval?
-    private static let ghostDelay: TimeInterval = 0.1
     /// An attack on its way: its warning is showing.
     private var incomingAttack: MatchAttack?
     private var attackWarningLeft: TimeInterval = 0
@@ -193,9 +211,11 @@ final class GameScene: SKScene {
     private var sawCreepLeft: TimeInterval = 0
     /// How far the saw has risen, eased in and out.
     private var sawRaise: CGFloat = 0
+    /// Not on map levels, nor in matches: only some players own it, and it doubles the score.
+    private var allowsDoubleSpeed: Bool { mapLevel == nil && match == nil }
     /// 2× effect applies only while armed and the ball is in the lower 75%.
     private var doubleSpeedActive: Bool {
-        doubleSpeedMode != .off && isInDoubleSpeedZone
+        doubleSpeedMode != .off && allowsDoubleSpeed && isInDoubleSpeedZone
     }
     private var scoreMul: Int { doubleSpeedActive ? 2 : 1 }
     /// Tag Team: the partner is in the run too, so points count ×1.2.
@@ -918,8 +938,7 @@ final class GameScene: SKScene {
 
     /// Single tap: off → manual (needs lower 75%); manual/auto → off.
     func doubleSpeedSingleTap() {
-        // Map levels have no 2×.
-        guard gameState == .play, mapLevel == nil else { return }
+        guard gameState == .play, allowsDoubleSpeed else { return }
         switch doubleSpeedMode {
         case .off:
             guard isInDoubleSpeedZone else {
@@ -937,7 +956,7 @@ final class GameScene: SKScene {
 
     /// Double tap / long press: arm auto mode (or turn off if already auto).
     func doubleSpeedArmAuto() {
-        guard gameState == .play, mapLevel == nil else { return }
+        guard gameState == .play, allowsDoubleSpeed else { return }
         if doubleSpeedMode == .auto {
             doubleSpeedMode = .off
             Haptics.ui()
@@ -1099,8 +1118,7 @@ final class GameScene: SKScene {
         suddenDeathSteps = 0
         spectateClock = nil
         for ghost in ghosts.values {
-            ghost.samples = []
-            ghost.node.isHidden = true
+            ghost.forget()
         }
         playgroundDeaths = 0
         playgroundGems = 0
@@ -1123,43 +1141,64 @@ final class GameScene: SKScene {
         }
     }
 
-    /// A player's ball. With `bar`: x is a share of that bar's width and y is points from its
-    /// top, drawn on this phone's copy of the bar. Without: x across the bars' track and y
-    /// down the course. Kept in this phone's course coordinates either way.
-    /// `screen`: the same ball as shares of the sender's track and play height. Used when the
-    /// bar isn't on this screen, e.g. after a Burst moved one phone ahead on the course.
-    func receiveGhost(id: String, x: CGFloat, y: CGFloat, bar index: Int?, screen: CGPoint? = nil) {
-        guard match != nil, let ghost = ghosts[id] else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        let track = max(1, size.width - 2 * Self.barMargin)
-        var trackX = x
-        var courseY = y
-        let anchor = index.flatMap { index in bars.first { $0.courseIndex == index } }
-        let onScreen = anchor.map { $0.y + y > -Constants.ballRadius && $0.y + y < playHeight } ?? false
-        if let bar = anchor, onScreen || screen == nil {
-            trackX = (bar.x + x * bar.w - Self.barMargin) / track
-            courseY = bar.y + y + courseScroll - courseStartY
-        } else if let screen, index != nil || !courseOnScreen(y) {
-            // Not on this phone's screen by the course: show it where it is on theirs.
-            trackX = screen.x
-            courseY = screen.y * playHeight + courseScroll - courseStartY
+    /// A player's ball at `time` on their clock: x is a share of that bar's width and y is points
+    /// from its top, drawn on this phone's copy of the bar. A ball on no shared bar isn't drawn:
+    /// there is nothing here for it to sit on.
+    /// `screen`: the same ball as shares of the sender's track and play height, to find a bar
+    /// for it when theirs isn't on this screen, e.g. after a Burst moved one phone ahead.
+    func receiveGhost(id: String, time: TimeInterval, x: CGFloat, y: CGFloat, bar index: Int?, screen: CGPoint? = nil) {
+        guard match != nil, let ghost = ghosts[id], let index, x.isFinite, y.isFinite else { return }
+        let resting = abs(y + Constants.ballRadius) < 1
+        func bar(_ index: Int) -> BarData? {
+            bars.first { $0.courseIndex == index && $0.y > 0 && $0.y - Constants.ballRadius < playHeight }
         }
-        ghost.samples.append((now, min(1.2, max(-0.2, trackX)), courseY))
-        if ghost.samples.count > 12 {
-            ghost.samples.removeFirst(ghost.samples.count - 12)
+        var anchor = bar(index)
+        if anchor != nil || (!resting && bars.contains { $0.courseIndex == index }) {
+            ghost.standIn = nil
+            anchor = anchor ?? bars.first { $0.courseIndex == index }
+        } else {
+            // Not here: only while it sits on a bar, on the one about as high on this screen.
+            guard resting, let screen else { return }
+            if let shift = ghost.standIn { anchor = bar(index + shift) }
+            if anchor == nil {
+                let height = screen.y * playHeight + Constants.ballRadius
+                anchor = bars.filter { $0.courseIndex != nil && $0.y > 0 && $0.y < playHeight }
+                    .min { abs($0.y - height) < abs($1.y - height) }
+                ghost.standIn = anchor?.courseIndex.map { $0 - index }
+            }
         }
+        guard let anchor else { return }
+        let place = CGPoint(x: anchor.x + (resting ? min(1, max(0, x)) : min(3, max(-2, x))) * anchor.w,
+                            y: anchor.y + (resting ? -Constants.ballRadius : y) + courseScroll)
+        let sample = GhostTrack.Sample(
+            time: time,
+            x: screen.map { evenOut(ghost, place, screen: $0, resting: resting, bar: index, barY: anchor.y) } ?? place.x,
+            y: place.y,
+            bar: resting ? (anchor.x - 1)...(anchor.x + anchor.w + 1) : nil
+        )
+        ghost.track.add(sample, at: matchEngine.services.now())
     }
 
-    /// A course position (see `receiveGhost`) that falls on this phone's screen.
-    private func courseOnScreen(_ courseY: CGFloat) -> Bool {
-        let screenY = courseY + courseStartY - courseScroll
-        return screenY > -Constants.ballRadius && screenY < playHeight
+    /// Between two bars the ball goes from one bar's shift to the next one's bit by bit, rather
+    /// than jump sideways as the next bar becomes the one it's measured from.
+    private func evenOut(_ ghost: Ghost, _ place: CGPoint, screen: CGPoint, resting: Bool, bar index: Int, barY: CGFloat) -> CGFloat {
+        let plain = Self.barMargin + screen.x * max(1, size.width - 2 * Self.barMargin)
+        var shift = place.x - plain
+        if !resting, let from = ghost.shift {
+            if from.bar != index { ghost.shiftStart = (from.x, from.y) }
+            let start = ghost.shiftStart ?? (from.x, from.y)
+            let end = barY - Constants.ballRadius + courseScroll
+            let share = min(1, max(0, (place.y - start.y) / max(1, end - start.y)))
+            shift = start.x + (shift - start.x) * share
+        } else {
+            ghost.shiftStart = nil
+        }
+        ghost.shift = (resting ? nil : index, shift, place.y)
+        return plain + shift
     }
 
     func hideGhost(id: String) {
-        guard let ghost = ghosts[id] else { return }
-        ghost.samples = []
-        ghost.node.isHidden = true
+        ghosts[id]?.forget()
     }
 
     /// The match is over: the course stops.
@@ -1271,28 +1310,34 @@ final class GameScene: SKScene {
     }
 
     private func updateGhosts() {
-        let renderTime = ProcessInfo.processInfo.systemUptime - Self.ghostDelay
+        let now = matchEngine.services.now()
         for ghost in ghosts.values {
-            // Nothing heard for a while: hide it rather than leave it frozen.
-            guard match != nil, let newest = ghost.samples.last, renderTime - newest.time < 1.5 else {
+            guard match != nil, let place = ghost.track.place(at: now) else {
                 ghost.node.isHidden = true
+                ghost.last = nil
                 continue
             }
-            var x = newest.x
-            var y = newest.y
-            if let after = ghost.samples.firstIndex(where: { $0.time >= renderTime }), after > 0 {
-                let a = ghost.samples[after - 1]
-                let b = ghost.samples[after]
-                let span = b.time - a.time
-                let f = span > 0 ? CGFloat((renderTime - a.time) / span) : 1
-                x = a.x + (b.x - a.x) * f
-                y = a.y + (b.y - a.y) * f
+            // Never through a bar, also one only this phone has (after a Burst).
+            if let last = ghost.last, place.y > last.y, crossesBar(from: last, to: place) {
+                ghost.track.hideForNow(at: now)
+                ghost.node.isHidden = true
+                ghost.last = nil
+                continue
             }
+            ghost.last = place
             // Back onto this phone's course: the same bar, wherever it is on this screen.
-            let screenY = y + courseStartY - courseScroll
-            let track = max(1, size.width - 2 * Self.barMargin)
             ghost.node.isHidden = false
-            ghost.node.position = CGPoint(x: Self.barMargin + x * track, y: size.height - screenY)
+            ghost.node.position = CGPoint(x: min(ballMaxX, max(ballMinX, place.x)), y: size.height - (place.y - courseScroll))
+        }
+    }
+
+    /// Whether the way down between two places (as in `GhostTrack`) goes through a bar.
+    private func crossesBar(from: CGPoint, to: CGPoint) -> Bool {
+        bars.contains { bar in
+            let top = bar.y + courseScroll
+            guard from.y < top, to.y >= top else { return false }
+            let x = from.x + (to.x - from.x) * (top - from.y) / (to.y - from.y)
+            return x > bar.x && x < bar.x + bar.w
         }
     }
 
@@ -1310,8 +1355,11 @@ final class GameScene: SKScene {
         let y: CGFloat
         if let anchor = current?.courseIndex != nil ? current : below, let index = anchor.courseIndex {
             bar = index
-            x = anchor.w > 0 ? (ballX - anchor.x) / anchor.w : 0.5
-            y = ballY - anchor.y
+            // On the bar a Burst made, which only this phone has: as if on the next one.
+            let own = current.flatMap { $0.courseIndex == nil ? $0 : nil }
+            let bar = own ?? anchor
+            x = bar.w > 0 ? (ballX - bar.x) / bar.w : 0.5
+            y = own != nil ? -Constants.ballRadius : ballY - anchor.y
         } else {
             let track = max(1, size.width - 2 * Self.barMargin)
             x = (ballX - Self.barMargin) / track
@@ -1326,7 +1374,7 @@ final class GameScene: SKScene {
         let screenX = (ballX - Self.barMargin) / track
         let screenY = ballY / max(1, playHeight)
         Task { @MainActor in
-            NearbyMatch.shared.localBall(x: x, y: y, bar: anchorBar, score: score, level: level, progress: progress,
+            matchEngine.localBall(x: x, y: y, bar: anchorBar, score: score, level: level, progress: progress,
                                          elapsed: elapsed, screenX: screenX, screenY: screenY)
         }
     }
@@ -1378,7 +1426,7 @@ final class GameScene: SKScene {
         spectateClock = elapsed
         let result = MatchRunResult(score: score, elapsed: elapsed, atBottom: atBottom, progress: matchProgress)
         Task { @MainActor in
-            if !NearbyMatch.shared.localDown(result) {
+            if !matchEngine.localDown(result) {
                 self.finishMatchRun(atBottom: atBottom, forfeit: false)
             }
             self.publishSession()
@@ -1422,7 +1470,7 @@ final class GameScene: SKScene {
     private func shareAssist(_ assist: MatchAssist, seconds: TimeInterval) {
         guard match?.mode.isTeam == true else { return }
         Task { @MainActor in
-            NearbyMatch.shared.localAssist(assist, seconds: seconds)
+            matchEngine.localAssist(assist, seconds: seconds)
         }
     }
 
@@ -1475,7 +1523,7 @@ final class GameScene: SKScene {
             if ringsToBank > 0 {
                 LocalLeaderboard.shared.recordRings(ringsToBank)
             }
-            NearbyMatch.shared.localRunEnded(result, bars: self.barsCleared)
+            matchEngine.localRunEnded(result, bars: self.barsCleared)
             self.publishSession()
         }
     }
@@ -1608,6 +1656,11 @@ final class GameScene: SKScene {
         onBar = rescue
         onVirtualFloor = false
         slideTargetX = ballX
+        // A finish bar taken out above can leave the next place higher than the ball, and no bar
+        // comes after the finish: it must go below the lowest bar (#79).
+        if let lowest = bars.map(\.y).max() {
+            nextBarY = max(nextBarY, lowest + Constants.barGap)
+        }
         ensureBars()
         syncBallNode()
         worldNode.position = .zero
@@ -2433,6 +2486,8 @@ final class GameScene: SKScene {
         let origin = CGPoint(x: ballX, y: size.height - ballY)
         playBurstEffect(from: origin, bars: snapshot, points: burstPoints, autoNote: autoNote)
         clearBars()
+        // The bars the other balls were on are gone from this screen.
+        ghosts.values.forEach { $0.forget() }
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
         flash = 1
@@ -2441,7 +2496,7 @@ final class GameScene: SKScene {
         SoundManager.shared.playBurst()
         seatBallOnNextBar()
         if match != nil {
-            Task { @MainActor in NearbyMatch.shared.localBurst() }
+            Task { @MainActor in matchEngine.localBurst() }
         }
         publishSession()
     }
@@ -3194,7 +3249,8 @@ final class GameScene: SKScene {
         let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28
         let hint = gameState == .play
         let publishedState = gameState
-        let publishedElapsed = elapsed
+        // Whole seconds in play, as shown: every write redraws the whole screen.
+        let publishedElapsed = gameState == .play ? elapsed.rounded(.down) : elapsed
         let publishedScore = score
         let publishedLevel = level
         let publishedBars = barsCleared
@@ -3324,5 +3380,38 @@ extension GameScene {
     var debugRunRings: Int { ringsEarned }
     var debugPlaygroundGems: Int { playgroundGems }
     var debugState: GameState { gameState }
+    var debugDoubleSpeedMode: DoubleSpeedMode { doubleSpeedMode }
+    /// The next resume costs nothing, so a test never spends the bank.
+    func debugOfferFreeResume() { freeResumeOffered = true }
+    /// Scrolls the course up, as play does, until the finish bar is at `share` of the play height.
+    func debugScrollFinish(to share: CGFloat) {
+        func scroll(_ dy: CGFloat) {
+            for i in bars.indices { bars[i].y -= dy }
+            nextBarY -= dy
+            ensureBars()
+        }
+        while !finishSpawned { scroll(Constants.barGap) }
+        if let finish = debugFinishY { scroll(finish - playHeight * share) }
+    }
+    /// Places count down from the top of the screen, so a larger y is lower.
+    var debugFinishY: CGFloat? { bars.first(where: \.isFinish)?.y }
+    var debugBallY: CGFloat { ballY }
+    var debugBallX: CGFloat { ballX }
+    var debugIsOnBar: Bool { onBar != nil }
+    func debugBurst() { blastCharge = blastCapacity; activateBlast() }
+    static var debugBallRadius: CGFloat { Constants.ballRadius }
+    static var debugMoveSpeed: CGFloat { Constants.moveSpeed }
+    var debugPlayHeight: CGFloat { playHeight }
+    var debugCourseScroll: CGFloat { courseScroll }
+    /// Bars by place in the course, in screen coordinates (y down, the top edge).
+    var debugBars: [(index: Int?, frame: CGRect)] {
+        bars.map { ($0.courseIndex, CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h)) }
+    }
+    /// Another player's ball where it's drawn (y down); nil while hidden.
+    func debugGhost(_ id: String) -> CGPoint? {
+        guard let node = ghosts[id]?.node, !node.isHidden else { return nil }
+        return CGPoint(x: node.position.x, y: size.height - node.position.y)
+    }
+    var debugBarYs: [CGFloat] { bars.map(\.y).sorted() }
 }
 #endif

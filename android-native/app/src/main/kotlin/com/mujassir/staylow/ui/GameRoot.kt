@@ -145,9 +145,10 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
 
     Scaled(size.menuScale) {
         val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
+        val lobbyOpen = game.matchPart { it.lobbyOpen }
         when {
             !inRun -> Menu(game, menuSafe)
-            game.together.match.lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTouches()) { MultiplayerPage(menuSafe) }
+            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTouches()) { MultiplayerPage(menuSafe) }
             else -> RunPanels(game, menuSafe)
         }
 
@@ -162,7 +163,7 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
             val first = remember { game.tutorial == true }
             Tutorial(menuSafe, first, game::closeTutorial)
         }
-        if (!inRun && game.tutorial == null) InviteBanner(game, menuSafe)
+        PlayerAsks(game, menuSafe)
         Sheets(game.together, menuSafe)
     }
 }
@@ -183,6 +184,7 @@ private fun BackActions(game: GameModel) {
             Screen.FORGE -> ({ game.open(game.forgeReturn) })
             Screen.FRIENDS -> ({ game.open(game.friendsReturn) })
             Screen.MULTIPLAYER -> ({ game.open(Screen.ARCADE) })
+            Screen.ARCADE -> ({ game.together.leavingFirst { game.open(Screen.HOME) } })
             else -> ({ game.open(Screen.HOME) })
         }
         RunState.PLAY, RunState.COUNTDOWN -> game::pause
@@ -190,12 +192,13 @@ private fun BackActions(game: GameModel) {
         // The panels answer once their buttons are unlocked.
         RunState.DEAD, RunState.CLEARED -> ({})
     }
-    val match = game.together.match
+    val watching = game.matchPart { it.watching }
+    val phase = game.matchPart { it.phase }
     val inMatch = game.hud.match != null && game.runState != RunState.TITLE
     val answer = when {
         !inMatch -> target
-        match.watching -> game.together.center::stopWatching
-        match.phase == MatchPhase.RESULTS -> game::exitMatch
+        watching -> game.together.center::stopWatching
+        phase == MatchPhase.RESULTS -> game::exitMatch
         // Leaving a match by accident would lose it.
         else -> ({})
     }

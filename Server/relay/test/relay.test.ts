@@ -77,8 +77,8 @@ class Client {
   }
 }
 
-async function open(code: string, role: "host" | "guest", token?: string): Promise<Client> {
-  const response = await worker().fetch(`${base}/v1/rooms/${code}?role=${role}`, {
+async function open(code: string, role: "host" | "guest", token?: string, more = ""): Promise<Client> {
+  const response = await worker().fetch(`${base}/v1/rooms/${code}?role=${role}${more}`, {
     headers: { Upgrade: "websocket", Authorization: `Bearer ${token ?? (await devToken())}` },
   });
   expect(response.status).toBe(101);
@@ -215,6 +215,156 @@ describe("rooms", () => {
     const { peer } = await next.event("welcome");
     expect(await again.event("join")).toEqual({ t: "join", peer });
   });
+
+  it("give a leaver's place to the next player", async () => {
+    const code = newCode();
+    const host = await open(code, "host");
+    await host.event("hosting");
+    const guests = [];
+    for (let i = 0; i < 3; i++) {
+      guests.push(await open(code, "guest"));
+      await guests[i]!.event("welcome");
+    }
+    guests[1]!.ws.close(1000, "bye");
+    await host.event("left");
+    await (await open(code, "guest")).event("welcome");
+    expect(await (await open(code, "guest")).event("error")).toEqual({ t: "error", error: "full" });
+  });
+
+  it("tell the captain when a guest's connection breaks, and let them back in", async () => {
+    const code = newCode();
+    const host = await open(code, "host");
+    await host.event("hosting");
+    const token = await devToken();
+    const guest = await open(code, "guest", token);
+    const { peer } = await guest.event("welcome");
+    guest.ws.close(4999, "lost");
+    expect(await host.event("left")).toEqual({ t: "left", peer });
+    const back = await open(code, "guest", token);
+    expect((await back.event("welcome")).peer).not.toBe(peer);
+  });
+
+  it("keep four players' moves in order, and rooms apart", async () => {
+    const rooms = await Promise.all([0, 1].map(async () => {
+      const code = newCode();
+      const host = await open(code, "host");
+      await host.event("hosting");
+      const guests = await Promise.all([0, 1, 2].map(() => open(code, "guest")));
+      const peers = await Promise.all(guests.map(async (g) => (await g.event("welcome")).peer!));
+      return { code, host, guests, peers };
+    }));
+    // About two seconds of play from everyone, at once.
+    for (let i = 0; i < 30; i++) {
+      for (const { code, host, guests } of rooms) {
+        host.ws.send(`* {"h":${i},"room":"${code}"}`);
+        guests.forEach((g) => g.ws.send(`{"g":${i},"room":"${code}"}`));
+      }
+    }
+    const moves = (client: Client) => client.frames.filter((f) => !f.startsWith("!"));
+    for (const { code, host, guests, peers } of rooms) {
+      for (let wait = 0; wait < 100 && (moves(host).length < 90 || guests.some((g) => moves(g).length < 30)); wait++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const order = [...Array(30).keys()];
+      for (const g of guests) expect(moves(g)).toEqual(order.map((i) => `{"h":${i},"room":"${code}"}`));
+      for (const peer of peers) {
+        expect(moves(host).filter((f) => f.startsWith(`${peer} `))).toEqual(order.map((i) => `${peer} {"g":${i},"room":"${code}"}`));
+      }
+      expect(moves(host).length).toBe(90);
+    }
+  });
+
+  describe("copies of the balls", () => {
+    const ball = (from: string, x = 1) => `{"ball":{"from":"${from}","x":${x}}}`;
+    const lines = (client: Client) => client.frames.filter((f) => !f.startsWith("!"));
+
+    /** A captain and guests A, B and C; `asks` says who can take copies. */
+    async function room(asks: Record<"host" | "A" | "B" | "C", boolean>) {
+      const code = newCode();
+      const more = (name: "host" | "A" | "B" | "C") => `&member=${name}${asks[name] ? "&copies=1" : ""}`;
+      const host = await open(code, "host", undefined, more("host"));
+      await host.event("hosting");
+      const guests: Client[] = [];
+      const joins: Record<string, unknown>[] = [];
+      for (const name of ["A", "B", "C"] as const) {
+        const guest = await open(code, "guest", undefined, more(name));
+        await guest.event("welcome");
+        joins.push(await host.event("join"));
+        guests.push(guest);
+      }
+      return { host, guests, joins };
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 60));
+
+    it("go straight to the other guests, once, and to the captain", async () => {
+      const { host, guests, joins } = await room({ host: true, A: true, B: true, C: true });
+      expect(joins.map((j) => j.copies)).toEqual([true, true, true]);
+      guests[0]!.ws.send(ball("A"));
+      await settle();
+      expect(guests.map(lines)).toEqual([[], [ball("A")], [ball("A")]]);
+      expect(lines(host)).toEqual([`${joins[0]!.peer} ${ball("A")}`]);
+    });
+
+    it("leave an older guest to the captain, and do nothing for an older captain", async () => {
+      const mixed = await room({ host: true, A: true, B: false, C: true });
+      expect(mixed.joins.map((j) => j.copies)).toEqual([true, undefined, true]);
+      mixed.guests[0]!.ws.send(ball("A"));
+      mixed.guests[1]!.ws.send(ball("B"));
+      await settle();
+      expect(mixed.guests.map(lines)).toEqual([[ball("B")], [], [ball("A"), ball("B")]]);
+      const old = await room({ host: false, A: true, B: true, C: true });
+      expect(old.joins.map((j) => j.copies)).toEqual([undefined, undefined, undefined]);
+      old.guests[0]!.ws.send(ball("A"));
+      await settle();
+      expect(old.guests.map(lines)).toEqual([[], [], []]);
+      expect(lines(old.host).length).toBe(1);
+    });
+
+    it("are only for a player's own ball, and nothing else", async () => {
+      const { host, guests } = await room({ host: true, A: true, B: true, C: true });
+      const others = [ball("B"), ball("host"), '{"ball":{}}', '{"ball":', '{"died":{"from":"A"}}', '{"left":{"_0":"B"}}', `{"x":${ball("A")}}`];
+      for (const line of others) guests[0]!.ws.send(line);
+      await settle();
+      expect(guests.map(lines)).toEqual([[], [], []]);
+      expect(lines(host).length).toBe(others.length);
+    });
+  });
+
+  it("stay quick with ten full rooms playing at once", async () => {
+    const rooms = await Promise.all([...Array(10).keys()].map(async () => {
+      const code = newCode();
+      const host = await open(code, "host");
+      await host.event("hosting");
+      const guests = await Promise.all([0, 1, 2].map(() => open(code, "guest")));
+      await Promise.all(guests.map((g) => g.event("welcome")));
+      return { host, guests };
+    }));
+    const took: number[] = [];
+    for (const { host, guests } of rooms) {
+      for (const client of [host, ...guests]) {
+        client.ws.addEventListener("message", (event) => {
+          const sent = /"sent":([\d.]+)/.exec(String(event.data));
+          if (sent) took.push(performance.now() - Number(sent[1]));
+        });
+      }
+    }
+    // Three seconds of moves, 15 a second from every player, each about the real size.
+    const pad = "x".repeat(110);
+    for (let i = 0; i < 45; i++) {
+      for (const { host, guests } of rooms) {
+        const move = `{"sent":${performance.now()},"pad":"${pad}"}`;
+        host.ws.send(`* ${move}`);
+        guests.forEach((g) => g.ws.send(move));
+      }
+      await new Promise((r) => setTimeout(r, 1000 / 15));
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    took.sort((a, b) => a - b);
+    const at = (share: number) => took[Math.floor((took.length - 1) * share)]!.toFixed(1);
+    console.log(`PERF relay, 10 rooms of 4: ${took.length} moves, half within ${at(0.5)} ms, 95% within ${at(0.95)} ms, slowest ${at(1)} ms`);
+    expect(took.length).toBe(10 * 45 * 6);
+    expect(Number(at(0.95))).toBeLessThan(50);
+  }, 15_000);
 
   it("drop oversized frames", async () => {
     const code = newCode();

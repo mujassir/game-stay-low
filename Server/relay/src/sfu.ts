@@ -2,6 +2,8 @@
 // and makes every SFU call; the app only does WebRTC with the SFU and asks the relay to
 // publish its microphone or to subscribe to the others'. See README.md.
 
+import { quietWhenSilent } from "./quietVoice";
+
 export const SFU_API = "https://rtc.live.cloudflare.com/v1";
 /** The one track each player publishes. */
 export const MIC_TRACK = "mic";
@@ -42,7 +44,7 @@ export class Sfu {
     trackErrors(result);
     const answer = result.sessionDescription as SessionDescription | undefined;
     if (answer?.type !== "answer") throw new SfuError("no answer", 502);
-    return { session, answer };
+    return { session, answer: { type: "answer", sdp: quietWhenSilent(answer.sdp) } };
   }
 
   /** Others' microphones into our session: the SFU's offer, and the mid of each track. */
@@ -60,7 +62,7 @@ export class Sfu {
       tracks.push({ session: track.sessionId, mid: track.mid });
     }
     const offer = result.sessionDescription as SessionDescription | undefined;
-    return { offer: offer?.type === "offer" ? offer : undefined, tracks };
+    return { offer: offer?.type === "offer" ? { type: "offer", sdp: quietWhenSilent(offer.sdp) } : undefined, tracks };
   }
 
   /** The app's answer to an SFU offer. */

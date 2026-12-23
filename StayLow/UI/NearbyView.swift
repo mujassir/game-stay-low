@@ -1,19 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Home → Multiplayer (#39): everyone nearby with a + to add them. The first to add
+/// Arcade → … → Play Offline (#39), and the team page of every game: everyone nearby with a + to add them. The first to add
 /// someone is the captain: they pick the game (Classic to begin with) and start it once
 /// the team members are Ready.
 struct NearbyView: View {
     /// What to do as soon as the page is open.
     enum Opening {
-        case invite, enterCode
+        case enterCode
     }
 
     @ObservedObject var match: NearbyMatch
     var opening: Binding<Opening?> = .constant(nil)
-    /// Opens the friends page (#71). Nil where there's no way to it, like over a match.
-    var onFriends: (() -> Void)?
     let onBack: () -> Void
 
     @Environment(\.appTheme) private var theme
@@ -22,6 +20,9 @@ struct NearbyView: View {
     @State private var pickingGame = false
     @State private var enteringCode = false
     @State private var typedCode = ""
+    /// Opened with Enter Code on Arcade: only that, no search for players nearby.
+    @State private var opensForCode = false
+    @State private var codeFocused = false
     @ObservedObject private var profile = PlayerProfile.shared
     @State private var makingProfile = false
     /// What the player wanted to do online, for after they make a profile.
@@ -29,6 +30,7 @@ struct NearbyView: View {
     @State private var madeProfile = false
     @State private var reporting: SafetyPerson?
     @State private var blocking: SafetyPerson?
+    @State private var adding: SafetyPerson?
 
     private var game: GamePalette { theme.game }
 
@@ -62,20 +64,38 @@ struct NearbyView: View {
         .animation(.easeInOut(duration: 0.2), value: match.phase)
         .animation(.easeInOut(duration: 0.2), value: match.players)
         .onAppear {
-            restartIfIdle()
+            // First: a game online starts without a search, so without its permissions.
+            let isOnline = opening.wrappedValue != nil
             runOpening()
+            restartIfIdle(asksForName: !isOnline)
         }
-        .onChange(of: match.isLooking) { _, _ in runOpening() }
         .task { await profile.load() }
+        // Who's a friend already, for the "…" menus: again when someone joins.
+        .task(id: match.profileIDs) {
+            if !match.profileIDs.isEmpty { await profile.loadFriends() }
+        }
         .sheet(isPresented: $makingProfile, onDismiss: {
             let next = afterProfile
             afterProfile = nil
             if madeProfile { next?() }
+            restartIfIdle()
         }) {
             MakeProfileView { madeProfile = true }
                 .environment(\.appTheme, theme)
         }
+        .alert("Join with Code", isPresented: $enteringCode) {
+            TextField("Code", text: $typedCode)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("Join") {
+                OnlineMatchmaker.shared.join(code: typedCode)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter the code your friend shared, like UYU-234.")
+        }
         .playerSafetyAlerts(
+            adding: $adding,
             reporting: $reporting,
             blocking: $blocking,
             blockNote: match.isHost ? "They'll be taken off your team." : "You'll leave this team.",
@@ -86,6 +106,10 @@ struct NearbyView: View {
                 return true
             }
         )
+        // Off a team online: Enter Code with the reason, not players nearby.
+        .onChange(of: match.isOnlineGame, initial: true) { _, isOnline in
+            if isOnline, !match.isHost { opensForCode = true }
+        }
         .onChange(of: match.phase) { _, phase in
             if phase != .hostLobby { pickingGame = false }
             restartIfIdle()
@@ -94,9 +118,9 @@ struct NearbyView: View {
 
     /// Opening the page, or coming back after a match or a lost connection: look again.
     /// Not when Local Network is off; the card says how to turn it on.
-    private func restartIfIdle() {
-        guard match.phase == .idle, match.problem != .permissionDenied else { return }
-        match.startDiscovery()
+    private func restartIfIdle(asksForName: Bool = false) {
+        guard match.phase == .idle, match.problem != .permissionDenied, !makingProfile, !opensForCode else { return }
+        match.startDiscovery(asksForName: asksForName)
     }
 
     /// Online play needs a profile, so everyone in a room can be reported and blocked: asks
@@ -119,19 +143,20 @@ struct NearbyView: View {
         }
     }
 
-    /// Invite waits for the search for nearby players, so it goes on behind the new team.
-    /// With Local Network off there's no search, and the invite works without it.
+    /// What was tapped on Arcade.
     private func runOpening() {
         guard let wanted = opening.wrappedValue else { return }
+        opening.wrappedValue = nil
         switch wanted {
-        case .invite:
-            guard match.isLooking || match.phase != .discovering else { return }
-            opening.wrappedValue = nil
-            online { OnlineMatchmaker.shared.shareCode() }
         case .enterCode:
-            opening.wrappedValue = nil
-            enterCode()
+            match.problem = nil
+            opensForCode = true
         }
+    }
+
+    /// Also after a wrong code or leaving that game; those can end in `.discovering`.
+    private var showingCodePage: Bool {
+        opensForCode && (match.phase == .idle || match.phase == .discovering) && !match.isInMatch && match.linkInvite == nil
     }
 
     private var showingPicker: Bool { pickingGame && match.canPickGame }
@@ -140,14 +165,15 @@ struct NearbyView: View {
     private var inMatchLobby: Bool { match.isInMatch && match.lobbyOpen }
 
     private var title: String {
+        if showingCodePage { return "Enter Code" }
         if showingPicker { return "Pick a Game" }
-        if inMatchLobby { return match.isHost ? "Battle Game" : "\(match.hostName)'s Team" }
+        if inMatchLobby { return match.isHost ? "Your Team" : "\(match.hostName)'s Team" }
         switch match.phase {
         case .setup: return "New Game"
-        case .hostLobby: return "Battle Game"
+        case .hostLobby: return "Your Team"
         case .guestLobby: return "\(match.hostName)'s Team"
         case .joining: return "Joining"
-        default: return "Multiplayer"
+        default: return match.isInMatch ? "Multiplayer" : "Nearby"
         }
     }
 
@@ -169,7 +195,12 @@ struct NearbyView: View {
             if showingPicker {
                 pickingGame = false
             } else if backLeavesTeam {
+                let backToArcade = match.isOnlineGame && !match.isInMatch
                 match.leave()
+                if backToArcade {
+                    match.stopDiscovery()
+                    onBack()
+                }
             } else if match.phase == .setup {
                 match.cancelSetup()
             } else {
@@ -222,20 +253,31 @@ struct NearbyView: View {
         }
     }
 
-    /// The Wi‑Fi or hotspot the phones are on.
+    /// How the team is connected, or where the search is.
     @ViewBuilder
     private var networkLabel: some View {
-        if let name = match.networkName {
+        if let (text, icon) = network {
+            let color = match.isOnlineGame ? game.gem : game.sky
             HStack(spacing: 6) {
-                Image(systemName: "wifi")
+                Image(systemName: icon)
                     .accessibilityHidden(true)
-                Text(name)
+                Text(text)
                     .lineLimit(1)
             }
-            .font(.gameLabel(13))
-            .foregroundStyle(theme.mutedText)
-            .accessibilityLabel("Network \(name)")
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(color.opacity(0.12)))
         }
+    }
+
+    private var network: (String, String)? {
+        if showingPicker || showingCodePage { return nil }
+        if match.isOnlineGame { return ("Online game", "globe") }
+        if match.isInMatch || match.phase == .hostLobby || match.phase == .guestLobby { return ("Offline game", "wifi") }
+        guard match.phase == .discovering, match.problem != .permissionDenied else { return nil }
+        return (match.networkName.map { "Looking on \($0)" } ?? "Looking…", "wifi")
     }
 
     @ViewBuilder
@@ -264,8 +306,44 @@ struct NearbyView: View {
                 waiting("Joining \(name)'s game…", note: nil)
             }
         default:
-            discovering
+            if showingCodePage { codePage } else { discovering }
         }
+    }
+
+    // MARK: - Enter Code
+
+    private var codePage: some View {
+        let isReady = OnlineMatchmaker.isValidCode(OnlineMatchmaker.cleanCode(typedCode))
+        return VStack(spacing: 16) {
+            VStack(spacing: 14) {
+                GameCodeField(
+                    text: $typedCode,
+                    isFocused: $codeFocused,
+                    color: UIColor(theme.controlLabel),
+                    promptColor: UIColor(theme.mutedText.opacity(0.45))
+                ) { if isReady { joinTypedCode() } }
+                    .frame(minHeight: 60)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.secondaryStrongFill))
+                onlineButton("Join", icon: "arrow.right", primary: true, action: joinTypedCode)
+                    .disabled(!isReady)
+                    .opacity(isReady ? 1 : 0.45)
+            }
+            .padding(16)
+            .background { GameCard() }
+
+            if let problem = match.problem {
+                problemCard(problem)
+            } else {
+                hint("Ask your friend for their game code.")
+            }
+        }
+        // With a problem to read, the keyboard waits.
+        .onAppear { codeFocused = match.problem == nil }
+    }
+
+    private func joinTypedCode() {
+        codeFocused = false
+        online { OnlineMatchmaker.shared.join(code: typedCode) }
     }
 
     // MARK: - Games and players
@@ -286,36 +364,47 @@ struct NearbyView: View {
 
             nameCard
 
-            if let onFriends, !match.isInMatch {
-                FriendsRow {
-                    nameFocused = false
-                    onFriends()
-                }
-            }
-
             if match.isInMatch, !match.canStartNewGame {
                 hint("You're the captain: you can add players again once the others finish.")
             }
 
-            playersCard(
-                title: "Players nearby",
-                players: match.players,
-                empty: match.phase == .discovering ? "Looking for players…" : "Not looking right now.",
-                askable: match.phase == .discovering || (match.isInMatch && match.canStartNewGame)
-            )
+            // Not behind a match online.
+            if !match.isOnlineGame {
+                playersCard(
+                    title: "Players nearby",
+                    players: match.players,
+                    empty: match.phase == .discovering ? "Looking for players…" : "Not looking right now.",
+                    askable: match.phase == .discovering || (match.isInMatch && match.canStartNewGame)
+                )
+            }
 
             if !match.players.isEmpty, match.phase == .discovering {
-                hint("Tap + to add a player. The first to add someone is the captain and picks the game.")
+                hint("Tap + to add a player. You become the captain and pick the game.")
             }
 
             if match.players.isEmpty, match.problem != .permissionDenied {
-                hint("Other phones show up here when Stay Low is open. Works on the same Wi‑Fi, on one phone's Personal Hotspot, or near each other with no network.")
+                noWiFiCard
             }
 
-            if match.canInviteOnline {
+            // After a match: another game, online too.
+            if match.isInMatch, match.canInviteOnline {
                 onlineCard
             }
         }
+    }
+
+    private var noWiFiCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label("Nobody here?")
+            Text("Open Stay Low on the other phone, on the same Wi‑Fi. No internet needed.")
+            Text("No Wi‑Fi? Turn on Personal Hotspot on one phone, and join it from the other.")
+        }
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background { GameCard() }
     }
 
     /// Opened from an invite link: join that captain's game, or not.
@@ -352,62 +441,64 @@ struct NearbyView: View {
         }
     }
 
-    /// Friends anywhere: an invite link for WhatsApp and the like, or a code from a friend.
+    /// Friends anywhere: the game's code with Share, or the ways to start or join a game online.
+    @ViewBuilder
     private var onlineCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            label("Friends anywhere")
-            // Codes and links go through the Stay Low relay: no sign-in needed (#62).
-            Text("Play over the internet. Share a link on WhatsApp or Messages, or enter a friend's code.")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(theme.mutedText)
-                .fixedSize(horizontal: false, vertical: true)
-            if let code = match.hostCode {
-                HStack {
-                    Text("Your code")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.mutedText)
-                    Spacer()
-                    if match.relayHosting {
-                        Text(OnlineMatchmaker.formatted(code))
-                            .font(.gameLabel(20))
-                            .tracking(1.5)
-                            .foregroundStyle(theme.controlLabel)
-                            .textSelection(.enabled)
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(theme.mutedText)
+        if let code = match.hostCode {
+            codeCard(code)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                label("Friends anywhere")
+                // Codes and links go through the Stay Low relay: no sign-in needed (#62).
+                Text("Play over the internet. Share a link on WhatsApp or Messages, or enter a friend's code.")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                onlineButton("Share Invite Link", icon: "square.and.arrow.up", primary: true) {
+                    online { OnlineMatchmaker.shared.shareCode() }
+                }
+                if !match.isHost {
+                    onlineButton("Enter Code", icon: "keyboard", primary: false) {
+                        enterCode()
                     }
                 }
-                .padding(.vertical, 4)
             }
-            onlineButton(
-                match.hostCode == nil ? "Share Invite Link" : "Share Again",
-                icon: "square.and.arrow.up",
-                primary: true
-            ) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .background { GameCard() }
+        }
+    }
+
+    /// The code friends join with, and a small Share for its link.
+    private func codeCard(_ code: String) -> some View {
+        HStack(spacing: 12) {
+            if match.relayHosting {
+                Text(OnlineMatchmaker.formatted(code))
+                    .font(.gameLabel(22))
+                    .tracking(1.5)
+                    .foregroundStyle(theme.controlLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Game code \(OnlineMatchmaker.formatted(code))")
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(theme.mutedText)
+                    .accessibilityLabel("Getting your code")
+            }
+            Spacer()
+            onlineButton("Share", icon: "square.and.arrow.up", primary: true) {
                 online { OnlineMatchmaker.shared.shareCode() }
             }
-            if match.hostCode == nil, !match.isHost {
-                onlineButton("Enter Code", icon: "keyboard", primary: false) {
-                    enterCode()
-                }
-            }
+            .frame(width: 112)
+            .accessibilityLabel("Share link")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
+        .padding(.leading, 20)
+        .padding(.trailing, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
         .background { GameCard() }
-        .alert("Join with Code", isPresented: $enteringCode) {
-            TextField("Code", text: $typedCode)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-            Button("Join") {
-                OnlineMatchmaker.shared.join(code: typedCode)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter the code your friend shared, like UYU-234.")
-        }
     }
 
     private func onlineButton(_ title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {
@@ -813,6 +904,8 @@ struct NearbyView: View {
         VStack(spacing: 12) {
             membersCard
             hint(startHint)
+            if let problem = match.problem { problemCard(problem) }
+            if let note = match.friendsNote { hint(note) }
 
             if match.reconnecting {
                 reconnectingLabel
@@ -828,18 +921,19 @@ struct NearbyView: View {
             .accessibilityHint("Opens the list of games")
 
             if roomForMore {
-                playersCard(
-                    title: "Add players",
-                    players: match.players.filter { player in
-                        !match.members.contains { $0.id == player.id }
-                    },
-                    empty: "No one else nearby right now.",
-                    askable: true
-                )
-
-                // A nearby team stays nearby: no internet invites once someone joined that way.
-                if match.canInviteOnline, !match.hasNearbyMembers {
+                // A team is one or the other: online, or phones nearby. Without a code after a
+                // problem, sharing again retries.
+                if match.isOnlineGame || (match.problem != nil && !match.hasNearbyMembers) {
                     onlineCard
+                } else {
+                    playersCard(
+                        title: "Add players",
+                        players: match.players.filter { player in
+                            !match.members.contains { $0.id == player.id }
+                        },
+                        empty: "No one else nearby right now.",
+                        askable: true
+                    )
                 }
             }
         }
@@ -894,6 +988,7 @@ struct NearbyView: View {
 
     private var startHint: String {
         if match.members.count < 2 {
+            if match.isOnlineGame { return "Waiting for friends to join. Up to \(MatchRules.maxPlayers) players." }
             return "Add players below with +. Up to \(MatchRules.maxPlayers)."
         }
         if let needed = match.mode.requiredPlayers, match.members.count != needed {
@@ -923,8 +1018,8 @@ struct NearbyView: View {
                 reconnectingLabel
             }
 
-            // Anyone on the team can add players: the captain sends the ask.
-            if roomForMore {
+            // Anyone on a nearby team can add players: the captain sends the ask.
+            if roomForMore, !match.isOnlineGame {
                 playersCard(
                     title: "Add players",
                     players: match.players.filter { player in
@@ -941,7 +1036,7 @@ struct NearbyView: View {
         // The captain is always ready: they start the game.
         var role = "Ready"
         if index > 0, index < match.members.count {
-            role = match.readyIDs.contains(match.members[index].id) ? "Ready" : "Not ready"
+            role = match.readyIDs.contains(match.members[index].id) ? "Ready" : "Joined"
         }
         guard match.mode == .tagTeam else { return role }
         return "\(role) · Team \(MatchRules.team(ofIndex: index, mode: match.mode) + 1)"
@@ -962,27 +1057,39 @@ struct NearbyView: View {
                     Rectangle().fill(theme.divider).frame(height: 1)
                 }
                 HStack(spacing: 10) {
-                    NumberedBall(colorIndex: index, number: index + 1, isMe: member.id == match.myID)
-                    Text(member.id == match.myID ? "\(member.name) (you)" : member.name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(theme.controlLabel)
-                        .lineLimit(1)
-                    Spacer()
+                    memberName(member)
+                    Spacer(minLength: 4)
                     VoiceMemberButton(memberID: member.id, isMe: member.id == match.myID)
                     if inMatchLobby {
                         matchMemberTrailing(index, member)
                     } else {
-                        Text(memberTag(index))
-                            .font(.gameLabel(12))
-                            .tracking(0.3)
-                            .textCase(.uppercase)
-                            .foregroundStyle(index == 0 || match.readyIDs.contains(member.id) ? game.accentInk : theme.mutedText)
+                        statusText(memberTag(index), strong: index == 0 || match.readyIDs.contains(member.id))
                     }
-                    safetyMenu(member)
+                    if canRemove(member) {
+                        removeButton("Remove \(member.name) from the team") { match.remove(member) }
+                    }
                 }
                 .padding(.horizontal, 4)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
                 .accessibilityElement(children: .contain)
+            }
+
+            if match.phase == .hostLobby {
+                ForEach(match.waitingFriends) { friend in
+                    Rectangle().fill(theme.divider).frame(height: 1)
+                    HStack(spacing: 10) {
+                        AvatarView(avatar: friend.avatar, name: friend.name, size: 38)
+                            .opacity(0.5)
+                        nameText(friend.name)
+                            .opacity(0.6)
+                        Spacer(minLength: 4)
+                        statusText("Waiting", strong: false)
+                        removeButton("Take back the invite to \(friend.name)") { match.stopWaiting(for: friend) }
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 10)
+                    .accessibilityElement(children: .contain)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -990,17 +1097,67 @@ struct NearbyView: View {
         .background { GameCard(outline: game.accent) }
     }
 
-    /// Report or block a teammate. Online only: nearby players are in the room with you.
+    /// Avatar and name. Tapping someone else's opens Add Friend, and online Report and Block.
     @ViewBuilder
-    private func safetyMenu(_ member: MatchPlayer) -> some View {
-        if member.id != match.myID, let id = match.playerIDs[member.id] {
+    private func memberName(_ member: MatchPlayer) -> some View {
+        if member.id == match.myID {
+            AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: member.name, size: 38)
+            nameText("\(member.name) (you)")
+        } else if let id = match.profileID(of: member.id) {
             PlayerSafetyMenu(
                 person: SafetyPerson(id: id, name: member.name),
+                relation: profile.relation(with: id),
+                isOnline: match.playerIDs[member.id] != nil,
+                showsPlayer: true,
+                avatar: member.avatar,
+                onAdd: { adding = $0 },
                 onReport: { reporting = $0 },
                 onBlock: { blocking = $0 }
             )
             .equatable()
+        } else {
+            AvatarView(avatar: member.avatar, name: member.name, size: 38)
+            nameText(member.name)
         }
+    }
+
+    private func nameText(_ name: String) -> some View {
+        Text(name)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(theme.controlLabel)
+            .lineLimit(1)
+    }
+
+    private func statusText(_ status: String, strong: Bool) -> some View {
+        Text(status)
+            .font(.gameLabel(12))
+            .tracking(0.3)
+            .textCase(.uppercase)
+            .foregroundStyle(strong ? game.accentInk : theme.mutedText)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private func canRemove(_ member: MatchPlayer) -> Bool {
+        match.canRemovePlayers && member.id != match.myID
+            && match.opponents.first { $0.id == member.id && match.isInMatch }?.gone != true
+    }
+
+    private func removeButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            withAnimation(.easeInOut(duration: 0.2), action)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(theme.mutedText)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(theme.secondaryStrongFill))
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     // MARK: - Lobby during and after a match
@@ -1060,7 +1217,7 @@ struct NearbyView: View {
             : "Tap Ready when you are. \(match.hostName) starts the game."
     }
 
-    /// Playing + Watch, or Captain / Ready / Not ready / Left.
+    /// Playing + Watch, or Ready / Joined / Left.
     @ViewBuilder
     private func matchMemberTrailing(_ index: Int, _ member: MatchPlayer) -> some View {
         let opponent = match.opponents.first { $0.id == member.id }
@@ -1101,10 +1258,10 @@ struct NearbyView: View {
 
     private func matchMemberTag(_ member: MatchPlayer, opponent: NearbyMatch.Opponent?) -> String {
         if member.id == match.hostID { return "Ready" }
-        if member.id == match.myID { return match.meWantsRematch ? "Ready" : "Not ready" }
+        if member.id == match.myID { return match.meWantsRematch ? "Ready" : "Joined" }
         guard let opponent else { return "Left" }
         if opponent.gone { return "Left" }
-        return opponent.wantsRematch ? "Ready" : "Not ready"
+        return opponent.wantsRematch ? "Ready" : "Joined"
     }
 
     private var reconnectingLabel: some View {
@@ -1120,7 +1277,7 @@ struct NearbyView: View {
 
     private func problemCard(_ problem: NearbyMatch.Problem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(problemText(problem))
+            Text(problem.text)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.controlLabel)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1143,7 +1300,7 @@ struct NearbyView: View {
                 Button {
                     Haptics.ui()
                     match.problem = nil
-                    match.startDiscovery()
+                    match.startDiscovery(asksForName: true)
                 } label: {
                     Text("Try Again")
                         .font(.gameLabel(14))
@@ -1158,21 +1315,6 @@ struct NearbyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background { GameCard(outline: game.flame) }
-    }
-
-    private func problemText(_ problem: NearbyMatch.Problem) -> String {
-        switch problem {
-        case .permissionDenied:
-            return "Multiplayer needs Local Network. Turn it on in Settings → Stay Low → Local Network, then try again."
-        case .versionMismatch:
-            return "The phones have different versions of Stay Low. Update them all, then try again."
-        case .connectionLost:
-            return "The connection was lost. Make sure the phones are near each other and try again."
-        case .hostLeft:
-            return "The host left the game."
-        case let .refused(message), let .failed(message):
-            return message
-        }
     }
 
     private func waiting(_ text: String, note: String?) -> some View {
@@ -1212,5 +1354,79 @@ struct NearbyView: View {
             .tracking(0.3)
             .textCase(.uppercase)
             .foregroundStyle(theme.mutedText)
+    }
+}
+
+/// Where a game code is typed: capitals, and the dash comes by itself. UIKit, because it corrects
+/// each key as it lands; a SwiftUI text field does it a moment later and loses fast typing.
+private struct GameCodeField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let color: UIColor
+    let promptColor: UIColor
+    let onSubmit: () -> Void
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        let font = UIFont.systemFont(ofSize: 32, weight: .heavy)
+        field.defaultTextAttributes = [.font: font, .kern: 3, .foregroundColor: color]
+        field.attributedPlaceholder = NSAttributedString(string: "ABC-234", attributes: [.font: font, .kern: 3, .foregroundColor: promptColor])
+        field.textAlignment = .center
+        field.autocapitalizationType = .allCharacters
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.returnKeyType = .join
+        field.accessibilityLabel = "Game code"
+        field.delegate = context.coordinator
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+        // After this update: focus changes the state it came from.
+        if isFocused != field.isFirstResponder {
+            DispatchQueue.main.async { [coordinator = context.coordinator] in
+                let wanted = coordinator.parent.isFocused
+                if wanted, !field.isFirstResponder { field.becomeFirstResponder() }
+                if !wanted, field.isFirstResponder { field.resignFirstResponder() }
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: GameCodeField
+
+        init(parent: GameCodeField) { self.parent = parent }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            let before = field.text ?? ""
+            guard let range = Range(range, in: before) else { return false }
+            let isAtEnd = range.upperBound == before.endIndex
+            let kept = before[..<range.lowerBound] + string
+            let code = OnlineMatchmaker.typing(before.replacingCharacters(in: range, with: string), before: before)
+            field.text = code
+            // Changed in the middle: the cursor stays there.
+            if !isAtEnd {
+                let letters = OnlineMatchmaker.cleanCode(String(kept)).count
+                let offset = min(letters > 3 ? letters + 1 : letters, code.count)
+                if let cursor = field.position(from: field.beginningOfDocument, offset: offset) {
+                    field.selectedTextRange = field.textRange(from: cursor, to: cursor)
+                }
+            }
+            parent.text = code
+            return false
+        }
+
+        func textFieldDidBeginEditing(_ field: UITextField) { if !parent.isFocused { parent.isFocused = true } }
+        func textFieldDidEndEditing(_ field: UITextField) { if parent.isFocused { parent.isFocused = false } }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            parent.onSubmit()
+            return false
+        }
     }
 }

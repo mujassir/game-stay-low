@@ -9,7 +9,11 @@ import UIKit
 final class OnlineMatchmaker {
     static let shared = OnlineMatchmaker()
 
-    private var match: NearbyMatch { NearbyMatch.shared }
+    /// Not kept here: `NearbyMatch` makes its own matchmaker in tests.
+    private weak var own: NearbyMatch?
+    private var match: NearbyMatch { own ?? .shared }
+
+    init(match: NearbyMatch? = nil) { own = match }
 
     // MARK: - Invite by code (WhatsApp, Messages, anything)
 
@@ -20,6 +24,8 @@ final class OnlineMatchmaker {
     private static let codeLength = 6
     /// Captain: show the share sheet once the room for the code is open.
     private var shareWhenOpen = false
+    /// Captain: friends to ask once the room is open.
+    private var friendsToAsk: [NearbyMatch.WaitingFriend] = []
 
     static func makeCode() -> String {
         String((0..<3).map { _ in codeLetters.randomElement()! } + (0..<3).map { _ in codeDigits.randomElement()! })
@@ -36,6 +42,15 @@ final class OnlineMatchmaker {
         return chars.count == codeLength
             && chars.prefix(3).allSatisfy { codeLetters.contains($0) }
             && chars.suffix(3).allSatisfy { codeDigits.contains($0) }
+    }
+
+    /// The code field while it's typed: "UYU" becomes "UYU-", and a dash typed as well isn't
+    /// doubled. Deleting goes back over the dash.
+    static func typing(_ text: String, before: String) -> String {
+        let code = cleanCode(text)
+        guard code.count >= 3 else { return code }
+        if code.count == 3, text.count < before.count { return code }
+        return "\(code.prefix(3))-\(code.dropFirst(3))"
     }
 
     /// Shown and shared as UYU-234.
@@ -70,12 +85,18 @@ final class OnlineMatchmaker {
 
     /// Captain: a new code and its room on the relay, then the share sheet (WhatsApp and
     /// the rest). The room opens in well under a second; the sheet follows.
+    /// A team member shares the captain's code.
     func shareCode(from source: UIView? = nil) {
+        if let code = match.joinCode {
+            if match.phase == .guestLobby { presentShareSheet(code) }
+            return
+        }
         if let code = match.hostCode, match.relayHosting {
             presentShareSheet(code)
             return
         }
         if match.hostCode == nil {
+            friendsToAsk = []
             let code = Self.makeCode()
             guard match.beginOnlineHosting(code: code) else { return }
             shareWhenOpen = true
@@ -86,9 +107,89 @@ final class OnlineMatchmaker {
         }
     }
 
+    /// Captain of a new online game. Its code and link are on the team page.
+    func createGame() {
+        guard match.hostCode == nil else { return }
+        let code = Self.makeCode()
+        guard match.beginOnlineHosting(code: code) else { return }
+        shareWhenOpen = false
+        friendsToAsk = []
+        match.openRelayRoom(code: code, fresh: true)
+    }
+
+    /// Asks these players into our online game, or a new one. They see it in Stay Low. Anyone
+    /// on the team can; the captain's phone keeps the list.
+    func invite(_ people: [NearbyMatch.WaitingFriend]) {
+        guard !people.isEmpty else { return }
+        match.friendsNote = nil
+        if let code = match.joinCode {
+            guard match.phase == .guestLobby else { return }
+            people.forEach(match.waitFor)
+            ask(people, code: code)
+            return
+        }
+        if match.hostCode == nil {
+            let code = Self.makeCode()
+            guard match.beginOnlineHosting(code: code) else { return }
+            shareWhenOpen = false
+            friendsToAsk = people
+            people.forEach(match.waitFor)
+            match.openRelayRoom(code: code, fresh: true)
+        } else {
+            people.forEach(match.waitFor)
+            if let code = match.hostCode, match.relayHosting {
+                ask(people, code: code)
+            } else {
+                friendsToAsk += people
+            }
+        }
+    }
+
+    private func ask(_ people: [NearbyMatch.WaitingFriend], code: String) {
+        // Not one taken off again while the room opened.
+        let people = people.filter { person in match.waitingFriends.contains { $0.id == person.id } }
+        guard !people.isEmpty else { return }
+        Task {
+            var asked: [String] = []
+            var problem: Error?
+            for person in people {
+                do {
+                    try await match.services.sendInvite(person.id, code)
+                    asked.append(person.name)
+                    if match.joinCode == code {
+                        match.tellCaptainInvited(person)
+                    } else if match.hostCode != code || !match.waitingFriends.contains(where: { $0.id == person.id }), !match.isMember(person.id) {
+                        match.services.takeBackInvite(person.id)
+                    }
+                } catch {
+                    problem = error
+                    if match.hostCode == code || match.joinCode == code { match.inviteFailed(person.id) }
+                }
+            }
+            // Gone from the game meanwhile.
+            guard match.hostCode == code || match.joinCode == code else { return }
+            if (problem as? PlayerIdentity.Failure)?.isUnknownRoute == true {
+                presentShareSheet(code)
+            } else if asked.count < people.count {
+                // The card lists everyone asked: a note only when one didn't send.
+                match.friendsNote = Self.friendsNote(asked: asked, of: people.count, problem: problem?.localizedDescription)
+            }
+        }
+    }
+
+    static func friendsNote(asked: [String], of count: Int, problem: String?) -> String {
+        guard !asked.isEmpty else { return "Couldn't send the invite. " + (problem ?? "Try again in a moment.") }
+        let sent = "Invited \(asked.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))). They'll see it when Stay Low is open."
+        return asked.count == count ? sent : sent + " Some invites didn't send."
+    }
+
     /// The relay gave us the room for this code.
     func roomOpened(_ code: String) {
-        guard shareWhenOpen, match.hostCode == code else { return }
+        guard match.hostCode == code else { return }
+        let waiting = friendsToAsk
+        friendsToAsk = []
+        ask(waiting, code: code)
+        guard shareWhenOpen else { return }
         shareWhenOpen = false
         presentShareSheet(code)
     }
@@ -102,8 +203,12 @@ final class OnlineMatchmaker {
     }
 
     private func presentShareSheet(_ code: String) {
+        if let share = match.services.share {
+            share(code)
+            return
+        }
         let link = Self.inviteLink(code, from: match.displayName)
-        let message = "Race me in Stay Low! Tap to join my game: \(link.absoluteString)\n\nOr open Multiplayer, tap Enter Code and type \(Self.formatted(code))"
+        let message = "Race me in Stay Low! Tap to join my game: \(link.absoluteString)\n\nOr open Arcade, tap … then Join with Code, and type \(Self.formatted(code))"
         let sheet = UIActivityViewController(activityItems: [message], applicationActivities: nil)
         if let popover = sheet.popoverPresentationController, let host = GameCenterManager.shared.topViewController() {
             popover.sourceView = host.view
@@ -123,6 +228,7 @@ final class OnlineMatchmaker {
             return
         }
         shareWhenOpen = false
+        friendsToAsk = []
         _ = match.beginCodeJoin(code, hostName: hostName)
     }
 
@@ -139,6 +245,7 @@ final class OnlineMatchmaker {
             return
         }
         shareWhenOpen = false
+        friendsToAsk = []
         match.openRelayRoom(code: code, fresh: false)
     }
 

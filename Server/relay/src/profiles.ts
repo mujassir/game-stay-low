@@ -6,7 +6,9 @@
 import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
+import { clearInvite, invite, listInvites, takeBackInvite } from "./invites";
 import { cleanName, isOffensive, nameKey } from "./names";
+import { isOnline } from "./online";
 import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
 
 /** No look-alikes (I, L, O, 0, 1), like room codes. 31^8 is about 850 billion IDs. */
@@ -63,8 +65,9 @@ const notBlocked = (a: string, b: string) =>
 
 /** The routes about players and what they are to each other; null when it's another path. */
 export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
-  const one = /^\/v1\/(friends|blocks|reports)\/([^/]+)$/.exec(path);
-  if (!one && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks"].includes(path)) return null;
+  const sent = /^\/v1\/invites\/([^/]+)\/sent$/.exec(path);
+  const one = /^\/v1\/(friends|blocks|reports|invites)\/([^/]+)$/.exec(path);
+  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
   // Suspended players can still delete their profile.
@@ -79,6 +82,11 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
   if (path === "/v1/friends" && request.method === "GET") return listFriends(env, me.id);
   if (path === "/v1/recent" && request.method === "GET") return listRecent(env, me.id);
   if (path === "/v1/blocks" && request.method === "GET") return listBlocks(env, me.id);
+  if (path === "/v1/invites" && request.method === "GET") return listInvites(env, me.id);
+  if (sent && request.method === "DELETE") {
+    const id = cleanPlayerId(sent[1]);
+    return id ? takeBackInvite(env, me.id, id) : problem("That isn't a player ID.", 400);
+  }
   if (one) {
     const id = cleanPlayerId(one[2]);
     if (!id) return problem("That isn't a player ID.", 400);
@@ -88,6 +96,8 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
       case "DELETE friends": return removeFriend(env, me.id, id);
       case "POST blocks": return block(env, me.id, id);
       case "DELETE blocks": return unblock(env, me.id, id);
+      case "POST invites": return invite(request, env, me.id, id);
+      case "DELETE invites": return clearInvite(env, me.id, id);
       case "POST reports": return report(request, env, me.id, id);
     }
   }
@@ -172,6 +182,7 @@ async function deleteProfile(env: Env, me: string): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM friends WHERE profile = ?1 OR friend = ?1").bind(me),
     env.DB.prepare("DELETE FROM blocks WHERE profile = ?1 OR blocked = ?1").bind(me),
+    env.DB.prepare("DELETE FROM invites WHERE profile = ?1 OR sender = ?1").bind(me),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?").bind(me),
     // Before `devices`, which says which rows are theirs.
     env.DB.prepare("DELETE FROM recent WHERE pid IN (SELECT pid FROM devices WHERE profile = ?1) OR other IN (SELECT pid FROM devices WHERE profile = ?1)").bind(me),
@@ -219,15 +230,15 @@ async function search(request: Request, env: Env, me: string): Promise<Response>
   return json({ players: players.map((p) => ({ ...p, relation: relations.get(p.id) ?? "none" })) });
 }
 
-/** GET /v1/friends → {friends: [{id, name, avatar, gender, nickname, pinned, state}]}, requests included. */
+/** GET /v1/friends → {friends: [{id, name, avatar, gender, nickname, pinned, state, online}]}, requests included. Only friends show as online. */
 async function listFriends(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.name, p.avatar, CASE WHEN f.state = 'friends' THEN p.gender END AS gender, f.nickname, f.pinned, f.state FROM friends f JOIN profiles p ON p.id = f.friend
+    `SELECT p.id, p.name, p.avatar, CASE WHEN f.state = 'friends' THEN p.gender END AS gender, f.nickname, f.pinned, f.state, p.seen FROM friends f JOIN profiles p ON p.id = f.friend
      WHERE f.profile = ? ORDER BY f.pinned DESC, p.name_key, p.id`,
   )
     .bind(me)
-    .all<Listed & { gender: string | null; nickname: string | null; pinned: number; state: Relation }>();
-  return json({ friends: rows.results.map((row) => ({ ...row, pinned: row.pinned === 1 })) });
+    .all<Listed & { gender: string | null; nickname: string | null; pinned: number; state: Relation; seen: number }>();
+  return json({ friends: rows.results.map(({ seen, ...row }) => ({ ...row, pinned: row.pinned === 1, online: row.state === "friends" && isOnline(seen) })) });
 }
 
 /** POST /v1/friends/<ID> → {state}: asks them, or says yes when they asked first. */

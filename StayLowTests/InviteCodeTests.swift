@@ -33,7 +33,7 @@ final class InviteCodeTests: XCTestCase {
         let url = RelayConfig.roomURL(code: "UYU234", role: .guest, member: "1A2B3C4D")
         XCTAssertTrue(url.scheme == "wss" || url.scheme == "ws", url.absoluteString)
         XCTAssertTrue(url.path.hasSuffix("/v1/rooms/UYU234"), url.absoluteString)
-        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "role", value: "guest"), URLQueryItem(name: "member", value: "1A2B3C4D")])
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "role", value: "guest"), URLQueryItem(name: "member", value: "1A2B3C4D"), URLQueryItem(name: "copies", value: "1")])
     }
 
     func testInviteLinksCarryTheCodeAndTheCaptain() throws {
@@ -51,5 +51,25 @@ final class InviteCodeTests: XCTestCase {
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "https://mujassir.com/staylow/?code=UYU-234"))))
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "https://example.com/staylow/join/?code=UYU-234"))))
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "staylow://join?code=ABC"))))
+    }
+
+    func testTheDashComesByItself() {
+        var field = ""
+        func type(_ text: String) -> String {
+            for character in text {
+                let next = OnlineMatchmaker.typing(field + String(character), before: field)
+                field = next
+            }
+            return field
+        }
+        XCTAssertEqual(type("uy"), "UY")
+        XCTAssertEqual(type("u"), "UYU-")
+        XCTAssertEqual(type("-"), "UYU-", "typed as well")
+        XCTAssertEqual(type("2345"), "UYU-234", "no more than a code")
+        // Backspace, over the dash too.
+        XCTAssertEqual(OnlineMatchmaker.typing("UYU-", before: "UYU-2"), "UYU")
+        XCTAssertEqual(OnlineMatchmaker.typing("UY", before: "UYU"), "UY")
+        XCTAssertEqual(OnlineMatchmaker.typing("UYU2", before: "UYU"), "UYU-2")
+        XCTAssertEqual(OnlineMatchmaker.typing("uyu234", before: ""), "UYU-234", "pasted")
     }
 }

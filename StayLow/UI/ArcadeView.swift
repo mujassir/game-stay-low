@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Home → Arcade: the endless game, alone at the top, then with friends.
+/// Home → Arcade: the endless game alone at the top, then everyone to play with. + on a player
+/// makes an online game with them in it, on its own card above the list.
 struct ArcadeView: View {
     let best: Int
-    let onMultiplayer: () -> Void
-    let onInvite: () -> Void
+    let onNearby: () -> Void
     let onEnterCode: () -> Void
-    let onFriends: () -> Void
+    let onFriends: (FriendsView.Page) -> Void
     let onSinglePlayer: () -> Void
     let onBack: () -> Void
 
@@ -14,18 +14,61 @@ struct ArcadeView: View {
     @ObservedObject private var match = NearbyMatch.shared
     @Environment(\.appTheme) private var theme
 
+    private enum Tab: String, CaseIterable {
+        case friends = "Friends"
+        case recent = "Recently Played"
+    }
+
+    /// The one tapped; until then whichever has players.
+    @State private var pickedTab: Tab?
+    @State private var adding: SafetyPerson?
+    @State private var reporting: SafetyPerson?
+    @State private var blocking: SafetyPerson?
+    @State private var pickingGame = false
+    /// Asked first, as it leaves the game.
+    @State private var askingToLeave = false
+    @State private var afterLeaving: (() -> Void)?
+    @State private var makingProfile = false
+    @State private var madeProfile = false
+    /// What the player wanted to do online, for after they make a profile.
+    @State private var afterProfile: (() -> Void)?
+
     private var game: GamePalette { theme.game }
+
+    private var tab: Tab {
+        pickedTab ?? (profile.friendsLoaded && profile.friends.isEmpty && !profile.recentStrangers.isEmpty ? .recent : .friends)
+    }
+
+    private var inTeam: Bool {
+        switch match.phase {
+        case .hostLobby, .guestLobby, .joining: return true
+        default: return false
+        }
+    }
+
+    /// Few players to tap: a code reaches everyone else.
+    private var offersCode: Bool {
+        !inTeam && !match.isInMatch && (profile.needsProfile || profile.friendsLoaded)
+            && profile.friends.count + profile.recentStrangers.count < 4
+    }
 
     var body: some View {
         VStack(spacing: 18) {
-            PageHeader(title: "Arcade", onBack: onBack)
+            PageHeader(title: "Arcade") { leavingFirst(onBack) }
+                .overlay(alignment: .topTrailing) { menu }
 
             ScrollView {
                 VStack(spacing: 16) {
                     singlePlayerButton
-                    togetherCard
-                    FriendsRow(onOpen: onFriends)
-                    gamesRow
+                    // Also as the page fades into the countdown.
+                    if inTeam || match.phase == .playing {
+                        TeamCard(match: match, adding: $adding, reporting: $reporting, blocking: $blocking) { pickingGame = true }
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    } else if let problem = match.problem, problem != .permissionDenied {
+                        problemCard(problem)
+                    }
+                    playersCard
+                    if offersCode { shareCodeButton }
                 }
                 .padding(.vertical, 2)
             }
@@ -34,97 +77,163 @@ struct ArcadeView: View {
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.vertical, 16)
+        .animation(.easeInOut(duration: 0.25), value: match.phase)
+        .animation(.easeInOut(duration: 0.2), value: match.members)
+        .animation(.easeInOut(duration: 0.2), value: match.waitingFriends.map(\.id))
+        .task(id: profile.me?.id) {
+            if profile.me == nil { await profile.load() }
+            await profile.loadAll()
+            await profile.followOnline(recent: true)
+        }
+        // Who's a friend already, for the menus: again when someone joins.
+        .task(id: match.profileIDs) {
+            if !match.profileIDs.isEmpty { await profile.loadFriends() }
+        }
+        .sheet(isPresented: $pickingGame) {
+            GamePickerSheet(match: match).environment(\.appTheme, theme)
+        }
+        .sheet(isPresented: $makingProfile, onDismiss: {
+            let next = afterProfile
+            afterProfile = nil
+            if madeProfile { next?() }
+        }) {
+            MakeProfileView { madeProfile = true }
+                .environment(\.appTheme, theme)
+        }
+        .alert("Leave this game?", isPresented: $askingToLeave) {
+            Button("Leave", role: .destructive) {
+                match.leave()
+                match.stopDiscovery()
+                let next = afterLeaving
+                afterLeaving = nil
+                next?()
+            }
+            Button("Stay", role: .cancel) { afterLeaving = nil }
+        } message: {
+            Text(match.isHost && match.members.count > 1 ? "You're the leader, so the game ends for everyone." : "You can join again with the code.")
+        }
+        .playerSafetyAlerts(
+            adding: $adding,
+            reporting: $reporting,
+            blocking: $blocking,
+            blockNote: !inTeam ? "" : match.isHost ? "They'll be taken off your team." : "If they're in this game, you'll leave it.",
+            report: { person, reason in await profile.report(person.id, for: reason) },
+            block: { person in
+                guard await profile.block(person.id) else { return false }
+                match.partWays(with: person.id)
+                return true
+            }
+        )
     }
 
-    // MARK: - With friends
+    /// Anything that goes elsewhere, with a game waiting, asks first.
+    private func leavingFirst(_ action: @escaping () -> Void) {
+        guard inTeam else {
+            match.problem = nil
+            action()
+            return
+        }
+        afterLeaving = action
+        askingToLeave = true
+    }
 
-    private var togetherCard: some View {
-        VStack(spacing: 16) {
-            seats
+    /// Online play needs a profile, so everyone in a room can be reported and blocked.
+    private func online(_ action: @escaping () -> Void) {
+        guard profile.needsProfile else {
+            action()
+            return
+        }
+        madeProfile = false
+        afterProfile = action
+        makingProfile = true
+    }
 
-            VStack(spacing: 6) {
-                Text("Play Together")
-                    .font(.gameDisplay(24))
+    // MARK: - "…"
+
+    private var menu: some View {
+        let waiting = profile.received.count
+        return Menu {
+            Button("Join with Code", systemImage: "keyboard") { leavingFirst(onEnterCode) }
+            Button("Share Game Code", systemImage: "square.and.arrow.up", action: shareCode)
+            Divider()
+            Button("Find Players", systemImage: "magnifyingglass") { onFriends(.find) }
+            Button("All Friends", systemImage: "person.2") { onFriends(.friends) }
+            Button(waiting > 0 ? "Friend Requests (\(waiting))" : "Friend Requests", systemImage: "envelope") { onFriends(.requests) }
+            Button("Blocked Players", systemImage: "hand.raised") { onFriends(.blocked) }
+            Divider()
+            Button("Play Offline (Nearby)", systemImage: "wifi") { leavingFirst(onNearby) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(theme.controlLabel)
+                .frame(width: 44, height: 44)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    shape.fill(game.keyEdge).offset(y: 4)
+                    shape.fill(game.key)
+                }
+                .overlay(alignment: .topTrailing) {
+                    NotificationBadge(count: waiting)
+                        .offset(x: 6, y: -6)
+                }
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(waiting > 0 ? "More, \(waiting) friend request\(waiting == 1 ? "" : "s")" : "More")
+    }
+
+    // MARK: - The game code
+
+    /// A game with only us in it, or the one we're in, and the share sheet.
+    private func shareCode() {
+        online { OnlineMatchmaker.shared.shareCode() }
+    }
+
+    private var shareCodeButton: some View {
+        Button {
+            Haptics.ui()
+            shareCode()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .accessibilityHidden(true)
+                Text("Share Game Code")
+                    .font(.gameDisplay(17))
                     .textCase(.uppercase)
-                    .foregroundStyle(game.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Up to \(MatchRules.maxPlayers) players, nearby or online.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(game.softText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Button {
-                Haptics.ui()
-                onMultiplayer()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "person.2.fill")
-                        .font(.system(size: 18, weight: .bold))
-                        .accessibilityHidden(true)
-                    Text("Multiplayer")
-                        .font(.gameDisplay(20))
-                        .textCase(.uppercase)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                .foregroundStyle(game.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 62)
-            }
-            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
-
-            HStack(spacing: 12) {
-                smallButton("Invite", icon: "square.and.arrow.up", action: onInvite)
-                    .accessibilityHint("Shares a link to your game")
-                smallButton("Enter Code", icon: "keyboard", action: onEnterCode)
-                    .accessibilityHint("Joins a friend's game")
-            }
+            .foregroundStyle(game.onAccent)
+            .frame(maxWidth: .infinity, minHeight: 58)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [Color(red: 0.91, green: 0.88, blue: 0.99), Color(red: 0.85, green: 0.81, blue: 0.97)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(game.gem.opacity(0.25), lineWidth: 1.5)
-                }
-        }
+        .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 18, depth: 6))
+        .accessibilityHint("Makes an online game and shares its code")
     }
 
-    /// The player, and a place for each friend: tapping one invites.
-    private var seats: some View {
-        HStack(spacing: 12) {
-            AvatarView(avatar: profile.me?.avatar, name: match.displayName, size: 56)
-                .padding(3)
-                .overlay { Circle().strokeBorder(game.gem.opacity(0.7), lineWidth: 3) }
-            ForEach(1..<MatchRules.maxPlayers, id: \.self) { _ in
-                Button {
-                    Haptics.ui()
-                    onInvite()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(game.softText)
-                        .frame(width: 56, height: 56)
-                        .background(Circle().fill(.white.opacity(0.45)))
-                        .overlay {
-                            Circle().strokeBorder(game.softText.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-                        }
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
+    /// Why the last game ended or couldn't be joined.
+    private func problemCard(_ problem: NearbyMatch.Problem) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(problem.text)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.controlLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                Haptics.ui()
+                match.problem = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.mutedText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .padding(-10)
+            .accessibilityLabel("Close")
         }
-        // The Invite button says the same.
-        .accessibilityHidden(true)
+        .padding(16)
+        .background { GameCard(outline: game.flame) }
     }
 
     private func smallButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -145,46 +254,203 @@ struct ArcadeView: View {
             .foregroundStyle(theme.controlLabel)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay {
+                // So it shows on a white card too.
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(game.keyEdge, lineWidth: 1.5)
+            }
         }
         .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
     }
 
-    // MARK: - What there is to play
+    // MARK: - Players
 
-    private var gamesRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Games to play together")
-                .font(.gameLabel(13))
-                .tracking(0.3)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.mutedText)
-            gameLine("Survive", "Last one standing wins.", icon: "shield.fill", color: game.accentInk)
-            gameLine("Sprint", "Best score, or first to the target.", icon: "stopwatch.fill", color: game.gold)
-            gameLine("Tag Team", "Rescue your partner with rings.", icon: "person.2.fill", color: game.gem)
+    private var playersCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            tabs
+
+            if profile.needsProfile {
+                emptyFriends("Make a player profile to play with friends.", button: "Make a Profile", icon: "person.crop.circle.badge.plus") { online {} }
+            } else if tab == .friends ? !profile.friends.isEmpty : !profile.recentStrangers.isEmpty {
+                switch tab {
+                case .friends: rows(profile.friends, row: friendRow)
+                case .recent: rows(profile.recentStrangers, row: recentRow)
+                }
+            } else if profile.friendsLoaded {
+                switch tab {
+                case .friends: emptyFriends("No friends yet. Add some to play together.", button: "Find Players", icon: "magnifyingglass") { onFriends(.find) }
+                case .recent: note("Players from your online games show up here.")
+                }
+            } else if profile.problem != nil {
+                emptyFriends("Couldn't load your friends.", button: "Open Friends", icon: "person.2.fill") { onFriends(.friends) }
+            } else {
+                ProgressView()
+                    .tint(theme.mutedText)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .accessibilityLabel("Loading friends")
+            }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { GameCard() }
     }
 
-    private func gameLine(_ title: String, _ text: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(color)
-                .frame(width: 26)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(theme.controlLabel)
-                Text(text)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(Tab.allCases, id: \.self) { choice in
+                let isOpen = tab == choice
+                Button {
+                    Haptics.ui()
+                    withAnimation(.easeInOut(duration: 0.2)) { pickedTab = choice }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(choice.rawValue)
+                            .font(.gameLabel(12))
+                            .textCase(.uppercase)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if let count = count(choice) {
+                            Text(count)
+                                .font(.gameLabel(11))
+                                .monospacedDigit()
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(isOpen ? game.accent.opacity(0.25) : game.softText.opacity(0.16)))
+                                .fixedSize()
+                        }
+                    }
+                    .foregroundStyle(isOpen ? game.accentInk : theme.mutedText)
+                    .padding(.horizontal, 8)
+                    // Recently Played is the longer one.
+                    .frame(maxWidth: choice == .friends ? nil : .infinity, minHeight: 44)
+                    .frame(minWidth: choice == .friends ? 118 : nil)
+                        .background {
+                            if isOpen {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(.white)
+                                    .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
             }
         }
-        .accessibilityElement(children: .combine)
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(theme.secondaryStrongFill))
+    }
+
+    /// How many are on a tab; never more than "10+".
+    private func count(_ tab: Tab) -> String? {
+        guard profile.friendsLoaded, !profile.needsProfile else { return nil }
+        return Self.countText(tab == .friends ? profile.friends.count : profile.recentStrangers.count)
+    }
+
+    static func countText(_ count: Int) -> String { count > 10 ? "10+" : "\(count)" }
+
+    private func rows<Person: Identifiable>(_ people: [Person], row: @escaping (Person) -> some View) -> some View {
+        ForEach(people) { person in
+            if person.id != people.first?.id {
+                Rectangle().fill(theme.divider).frame(height: 1)
+            }
+            row(person)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(theme.mutedText)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 56)
+    }
+
+    /// + asks them into the game, as with a friend; "…" has Add Friend, Report and Block.
+    private func recentRow(_ player: PlayerProfile.Recent) -> some View {
+        HStack(spacing: 10) {
+            AvatarView(avatar: player.avatar, name: player.name, size: 40, isOnline: player.online == true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(player.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(theme.controlLabel)
+                Text(player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(player.online == true ? "Online" : "")
+            Spacer(minLength: 4)
+            plusButton(player.invitee)
+            PlayerSafetyMenu(
+                person: SafetyPerson(id: player.id, name: player.name),
+                relation: profile.friendsLoaded ? profile.relation(with: player.id) : player.relation,
+                isOnline: true,
+                onAdd: { adding = $0 },
+                onReport: { reporting = $0 },
+                onBlock: { blocking = $0 }
+            )
+            .equatable()
+            .padding(.trailing, -8)
+        }
+        .frame(minHeight: 52)
+    }
+
+    private func emptyFriends(_ text: String, button: String, icon: String, action: @escaping () -> Void) -> some View {
+        VStack(spacing: 12) {
+            Text(text)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(theme.mutedText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            smallButton(button, icon: icon, action: action)
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func friendRow(_ friend: PlayerProfile.Friend) -> some View {
+        HStack(spacing: 10) {
+            AvatarView(avatar: friend.avatar, name: friend.shownName, size: 40, isOnline: friend.online == true)
+            Text(friend.shownName)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(theme.controlLabel)
+                .lineLimit(1)
+                .accessibilityValue(friend.online == true ? "Online" : "")
+            Spacer(minLength: 4)
+            plusButton(friend.invitee)
+        }
+        .frame(minHeight: 52)
+    }
+
+    /// + asks them in, making the game first if there is none. A tick once they're asked or in;
+    /// the leader's tick takes an invite back.
+    private func plusButton(_ person: NearbyMatch.WaitingFriend) -> some View {
+        let waiting = inTeam ? match.waitingFriends.first { $0.id == person.id } : nil
+        let isIn = inTeam && (waiting != nil || match.isMember(person.id))
+        let isOff = isIn ? !(match.isHost && waiting != nil) : inTeam && (match.openSeats == 0 || match.members.isEmpty)
+        return Button {
+            Haptics.ui()
+            if let waiting {
+                match.stopWaiting(for: waiting)
+            } else {
+                online { OnlineMatchmaker.shared.invite([person]) }
+            }
+        } label: {
+            Image(systemName: isIn ? "checkmark" : "plus")
+                .font(.system(size: 17, weight: .heavy))
+                .foregroundStyle(isIn ? .white : game.onAccent)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(isIn ? game.gem : game.accent))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isOff)
+        .opacity(isOff && !isIn ? 0.4 : 1)
+        .accessibilityLabel(isIn ? "\(person.name) is in the game" : "Add \(person.name) to the game")
+        .accessibilityAddTraits(isIn ? .isSelected : [])
     }
 
     // MARK: - Alone
@@ -192,7 +458,7 @@ struct ArcadeView: View {
     private var singlePlayerButton: some View {
         Button {
             Haptics.ui()
-            onSinglePlayer()
+            leavingFirst(onSinglePlayer)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "person.fill")

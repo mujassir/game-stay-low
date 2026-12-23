@@ -327,6 +327,10 @@ struct MatchPanel: View {
     let onExit: () -> Void
 
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var profile = PlayerProfile.shared
+    @State private var adding: SafetyPerson?
+    @State private var reporting: SafetyPerson?
+    @State private var blocking: SafetyPerson?
 
     private var game: GamePalette { theme.game }
 
@@ -363,6 +367,25 @@ struct MatchPanel: View {
                 }
                 .shadow(color: theme.panelShadow, radius: 24, y: 10)
         }
+        // Who's a friend already, for the "…" menus.
+        .task(id: match.profileIDs) {
+            if !match.profileIDs.isEmpty { await profile.loadFriends() }
+        }
+        .playerSafetyAlerts(
+            adding: $adding,
+            reporting: $reporting,
+            blocking: $blocking,
+            blockNote: match.isHost ? "They'll be taken off your team." : "You'll leave this team.",
+            report: { person, reason in await profile.report(person.id, for: reason) },
+            block: { person in
+                guard await profile.block(person.id) else { return false }
+                let leaves = !match.isHost && match.members.contains { match.playerIDs[$0.id] == person.id }
+                match.partWays(with: person.id)
+                // Off the team, so there's no match to go back to.
+                if leaves { onExit() }
+                return true
+            }
+        )
     }
 
     // MARK: - Waiting
@@ -642,32 +665,50 @@ struct MatchPanel: View {
                 if index > 0 {
                     Rectangle().fill(theme.divider).frame(height: 1)
                 }
-                HStack(spacing: 10) {
-                    // Best first: a trophy for the top three, then a player icon; before
-                    // the places are known, just the player's ball.
-                    let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
-                    if let place = row.place {
-                        PlaceBadge(place: place)
-                    } else if let colorIndex {
-                        NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
+                HStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        // Best first: a trophy for the top three, then a player icon; before
+                        // the places are known, just the player's ball.
+                        let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
+                        if let place = row.place {
+                            PlaceBadge(place: place)
+                        } else if let colorIndex {
+                            NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
+                        }
+                        Text(row.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.controlLabel)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(row.detail)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.mutedText)
+                            .monospacedDigit()
+                        Text(row.value)
+                            .font(.gameLabel(16))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.controlLabel)
                     }
-                    Text(row.name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(theme.controlLabel)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(row.detail)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.mutedText)
-                        .monospacedDigit()
-                    Text(row.value)
-                        .font(.gameLabel(16))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.controlLabel)
+                    .accessibilityElement(children: .combine)
+                    if row.id != "me", let id = match.profileID(of: row.id) {
+                        PlayerSafetyMenu(
+                            person: SafetyPerson(id: id, name: row.name),
+                            relation: profile.relation(with: id),
+                            isOnline: match.playerIDs[row.id] != nil,
+                            onAdd: { adding = $0 },
+                            onReport: { reporting = $0 },
+                            onBlock: { blocking = $0 }
+                        )
+                        .equatable()
+                        // The row stays as tall as one without it.
+                        .padding(.vertical, -8)
+                    } else if rows.contains(where: { $0.id != "me" && match.profileID(of: $0.id) != nil }) {
+                        // Keeps the scores in one column.
+                        Color.clear.frame(width: 36, height: 1)
+                    }
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, 12)
-                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 12)
@@ -681,75 +722,114 @@ struct MatchPanel: View {
     }
 }
 
-/// Someone nearby asks you to join their game: on Play Nearby or any menu (#39).
-struct InviteBanner: View {
-    @ObservedObject var match: NearbyMatch
-    let invite: NearbyMatch.Invite
-    /// Join: off to Play Nearby, joining the game.
-    let onJoin: () -> Void
+/// A question from another player, in the middle of the screen: a game invite or a friend request.
+struct AskPrompt: View {
+    struct Choice: Identifiable {
+        let title: String
+        var isMain = false
+        let action: () -> Void
+        var id: String { title }
+
+        init(_ title: String, isMain: Bool = false, action: @escaping () -> Void) {
+            self.title = title
+            self.isMain = isMain
+            self.action = action
+        }
+    }
+
+    let name: String
+    let avatar: String?
+    let title: String
+    let detail: String
+    let choices: [Choice]
 
     @Environment(\.appTheme) private var theme
 
     private var game: GamePalette { theme.game }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(game.accentInk)
+        VStack(spacing: 20) {
+            VStack(spacing: 8) {
+                AvatarView(avatar: avatar, name: name, size: 76)
+                    .padding(.bottom, 6)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(invite.hostName) asks you to join")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(theme.controlLabel)
-                    Text("\(invite.mode.title) · \(invite.mode.summary)")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(theme.mutedText)
-                }
-                Spacer(minLength: 0)
+                Text(title)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(theme.controlLabel)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.system(size: 15, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.mutedText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 10) {
-                Button {
-                    Haptics.ui()
-                    match.declineInvite()
-                } label: {
-                    Text("Cancel")
-                        .font(.gameLabel(14))
-                        .tracking(0.3)
-                        .textCase(.uppercase)
-                        .foregroundStyle(theme.controlLabel)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+            VStack(spacing: 12) {
+                ForEach(choices.filter(\.isMain)) { button($0) }
+                HStack(spacing: 10) {
+                    ForEach(choices.filter { !$0.isMain }) { button($0) }
                 }
-                .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
-
-                Button {
-                    Haptics.ui()
-                    onJoin()
-                } label: {
-                    Text("Join")
-                        .font(.gameLabel(14))
-                        .tracking(0.3)
-                        .textCase(.uppercase)
-                        .foregroundStyle(game.onAccent)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 12, depth: 4))
             }
         }
-        .padding(16)
+        .padding(22)
         .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(theme.panelFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(game.accent, lineWidth: 2)
-                }
                 .shadow(color: theme.panelShadow, radius: 20, y: 8)
         }
-        .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private func button(_ choice: Choice) -> some View {
+        Button {
+            Haptics.ui()
+            choice.action()
+        } label: {
+            Text(choice.title)
+                .font(.gameLabel(choice.isMain ? 17 : 14))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(choice.isMain ? game.onAccent : theme.controlLabel)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: choice.isMain ? 52 : 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: choice.isMain ? game.accent : game.key, edge: choice.isMain ? game.accentEdge : game.keyEdge, radius: 14, depth: 4))
+    }
+}
+
+/// In a run: who asked, for a moment. Nothing to tap.
+struct RunAlert: View {
+    struct Ask: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let avatar: String?
+        let text: String
+    }
+
+    let ask: Ask
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AvatarView(avatar: ask.avatar, name: ask.name, size: 24)
+            Text(ask.text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.controlLabel)
+                .lineLimit(1)
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 12)
+        .padding(.vertical, 4)
+        // See-through: the ball can be behind it.
+        .background(Capsule().fill(theme.panelFill.opacity(0.55)))
+        .overlay(Capsule().strokeBorder(theme.game.gem.opacity(0.5), lineWidth: 1))
+        // Clear of the pause button.
+        .frame(maxWidth: 250)
+        .accessibilityElement(children: .combine)
     }
 }
 

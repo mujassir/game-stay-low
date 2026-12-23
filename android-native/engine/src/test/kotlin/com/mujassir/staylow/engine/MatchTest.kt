@@ -111,6 +111,16 @@ class MatchRulesTest {
     }
 
     @Test
+    fun nobodyDrawsAlone() {
+        fun outcomes(all: List<MatchRunResult>) = all.map { me -> MatchRules.outcome(MatchMode.SURVIVE, me, all.filter { it !== me }) }
+        // The first ties the second, and beats the third, who beats the second.
+        assertEquals(listOf(WIN, LOSE, LOSE), outcomes(listOf(result(500, 31.0), result(500, 30.6), result(600, 30.4))))
+        assertEquals(listOf(LOSE, DRAW, DRAW), outcomes(listOf(result(500, 30.0), result(500, 30.4), result(500, 30.8))))
+        // Each beats the next, in a circle.
+        assertEquals(listOf(DRAW, DRAW, DRAW), outcomes(listOf(result(500, 31.0), result(700, 30.4), result(600, 30.7))))
+    }
+
+    @Test
     fun forfeitLosesAndAGroupAgrees() {
         assertEquals(LOSE, MatchRules.outcome(MatchMode.SURVIVE, result(0, 5.0, forfeit = true), result(10, 2.0)))
         val results = listOf(result(1_200, 51.3), result(1_900, 47.0), result(800, 51.1), result(50, 10.0, forfeit = true))
@@ -195,16 +205,34 @@ class MatchRunTest {
             val same = mine.getValue(bar.courseIndex)
             assertEquals(same.rings.size, bar.rings.size)
         }
-        // A ghost sits on the same bar on both.
+    }
+
+    @Test
+    fun anotherBallSitsOnThisPhonesCopyOfItsBar() {
+        val other = GameEngine(Host())
+        begin(MatchMode.SURVIVE, 77uL)
+        other.start(RunMode.Match(77uL, MatchMode.SURVIVE, 3.0), tablet)
         engine.prepareGhosts(listOf("b" to 1))
-        val ball = other.matchBall()
-        engine.receiveGhost("b", ball, 10.0)
-        engine.updateGhosts(10.05)
         val ghost = engine.ghosts.single()
+        repeat(300) { i ->
+            engine.step(DT)
+            other.step(DT)
+            // Sent only in play, as the app does.
+            if (i % 4 == 0 && other.state == RunState.PLAY) engine.receiveGhost("b", other.elapsed, other.matchBall(), 10 + i * DT)
+            engine.updateGhosts(10 + i * DT)
+        }
         assertTrue(ghost.isShown)
-        val bar = mine[ball.bar]
-        if (bar != null && bar.y < phone.playHeight) assertEquals(bar.y + ball.y, engine.ghostY(ghost), 1e-6)
-        engine.updateGhosts(12.0)
+        val bar = engine.bars.single { it.courseIndex == other.matchBall().bar }
+        assertEquals(bar.y - Tuning.BALL_RADIUS, engine.ghostY(ghost), 1e-6)
+        // Nothing heard: it rides its bar a little longer, then goes.
+        engine.updateGhosts(10 + 300 * DT + 1)
+        assertTrue(ghost.isShown)
+        engine.updateGhosts(10 + 300 * DT + 2)
+        assertFalse(ghost.isShown)
+        // On a bar only the other phone has, or on none: not drawn.
+        engine.hideGhost("b")
+        for (i in 0..9) engine.receiveGhost("b", 20 + i / 15.0, MatchBall(0.5, -200.0, null, 0.5, 0.5), 20 + i / 15.0)
+        engine.updateGhosts(20.5)
         assertFalse(ghost.isShown)
     }
 
@@ -320,5 +348,18 @@ class MatchRunTest {
         assertEquals(0.5, ball.x, 0.05)
         assertEquals(-12.1, ball.y, 0.2)
         assertTrue(host.steps > 10)
+    }
+
+    @Test
+    fun noDoubleSpeedInAMatch() {
+        val engine = GameEngine(object : RunHost {
+            override fun useAutoBurst(): String? = null
+        })
+        engine.start(RunMode.Match(1uL, MatchMode.SURVIVE, 0.0), FieldSize(393.0, 852.0))
+        repeat(30) { engine.step(1.0 / 60) }
+        assertEquals(RunState.PLAY, engine.state)
+        engine.armDoubleSpeed()
+        engine.tapDoubleSpeed()
+        assertEquals(DoubleSpeedMode.OFF, engine.doubleSpeed)
     }
 }

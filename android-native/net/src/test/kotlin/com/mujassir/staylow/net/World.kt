@@ -23,6 +23,19 @@ class World(val test: TestScope) {
     val clock: () -> Double = { test.currentTime / 1000.0 }
     var latencyMs = 40L
 
+    /** How long each message takes, when not always [latencyMs]. They still arrive in order. */
+    var travelMs: (() -> Long)? = null
+    private val arrivals = HashMap<Any, Long>()
+
+    private suspend fun travel(way: Any) {
+        val arrival = maxOf(test.currentTime + (travelMs?.invoke() ?: latencyMs), arrivals[way] ?: 0)
+        arrivals[way] = arrival
+        delay(arrival - test.currentTime)
+    }
+
+    /** Everyone gets this course instead of the captain's. */
+    var courseSeed: ULong? = null
+
     /** Phones whose messages go nowhere. */
     val cut = HashSet<String>()
     val phones = ArrayList<Phone>()
@@ -103,7 +116,7 @@ class World(val test: TestScope) {
         override fun send(line: String) {
             if (closed) return
             scope.launch {
-                delay(latencyMs)
+                travel(this@PairedWire)
                 if (owner !in cut && other.owner !in cut && !other.closed) other.listener?.onLine(line)
             }
         }
@@ -126,16 +139,34 @@ class World(val test: TestScope) {
     private val seats = HashMap<String, MutableList<Seat>>()
     private var peers = 0
     val taken = HashSet<String>()
+
+    /** Versions from before the relay copied balls to the other guests. */
+    val older = HashSet<String>()
+
+    /** The next code asked for is someone else's. */
+    var takesNext = false
     val noProfile = HashSet<String>()
+
+    /** Public player IDs by phone. */
+    val playerIds = HashMap<String, String>()
+
+    /** Invites the relay holds: who asked whom, with the code. */
+    val invites = LinkedHashMap<Pair<String, String>, String>()
+
+    /** What the relay answers to an invite; null when all is well. */
+    var inviteProblem: RelayFailure? = null
 
     inner class FakeRoom(override val code: String, val role: RoomRole, val member: String, val onEvent: (RoomEvent) -> Unit) : Room {
         var gone = false
         val lines = ArrayList<String>()
+        val got = ArrayList<String>()
 
         fun hear(event: RoomEvent) {
             scope.launch {
-                delay(latencyMs)
-                if (!gone && member !in cut) onEvent(event)
+                travel(this@FakeRoom)
+                if (gone || member in cut) return@launch
+                if (event is RoomEvent.Line) got += event.text
+                onEvent(event)
             }
         }
 
@@ -144,7 +175,13 @@ class World(val test: TestScope) {
             lines += line
             val guests = seats[code].orEmpty()
             if (role == RoomRole.HOST) guests.filter { peer == null || it.peer == peer }.forEach { it.room.hear(RoomEvent.Line(null, line)) }
-            else guests.firstOrNull { it.room === this }?.let { open[code]?.hear(RoomEvent.Line(it.peer, line)) }
+            else guests.firstOrNull { it.room === this }?.let { me ->
+                val host = open[code] ?: return
+                host.hear(RoomEvent.Line(me.peer, line))
+                if (host.member !in older && (NetMsg.decode(line) as? NetMsg.Ball)?.from == member) {
+                    guests.filter { it !== me && it.room.member !in older }.forEach { it.room.hear(RoomEvent.Line(null, line)) }
+                }
+            }
         }
 
         override fun kick(peer: String) {
@@ -180,12 +217,16 @@ class World(val test: TestScope) {
     }
 
     fun hostRoom(code: String) = open.getValue(code)
+    fun everyRoom() = open.values + seats.values.flatten().map { it.room }
 
     val relay = Rooms { code, role, member, onEvent ->
         val room = FakeRoom(code, role, member, onEvent)
         when {
             member in noProfile -> room.hear(RoomEvent.Refused("noProfile"))
-            role == RoomRole.HOST && code in taken -> room.hear(RoomEvent.Refused("taken"))
+            role == RoomRole.HOST && (takesNext || code in taken) -> {
+                takesNext = false
+                room.hear(RoomEvent.Refused("taken"))
+            }
             role == RoomRole.HOST -> {
                 open[code] = room
                 seats[code] = ArrayList()
@@ -197,8 +238,8 @@ class World(val test: TestScope) {
                 val seat = Seat(room, "g${++peers}")
                 seats.getValue(code) += seat
                 room.hear(RoomEvent.Welcome)
-                open.getValue(code).hear(RoomEvent.Join(seat.peer))
-                val ids = (seats.getValue(code).map { it.room } + open.getValue(code)).associate { it.member to "ID${it.member.takeLast(6)}" }
+                open.getValue(code).hear(RoomEvent.Join(seat.peer, copies = open.getValue(code).member !in older && member !in older))
+                val ids = (seats.getValue(code).map { it.room } + open.getValue(code)).associate { it.member to (playerIds[it.member] ?: "ID${it.member.takeLast(6)}") }
                 (seats.getValue(code).map { it.room } + open.getValue(code)).forEach { it.hear(RoomEvent.Players(ids)) }
             }
         }
@@ -207,13 +248,13 @@ class World(val test: TestScope) {
 }
 
 /** One phone: its engine, and what the app around it would do. */
-class Phone(private val world: World, name: String, val id: String, private val field: FieldSize) : MatchStage, RunHost, MatchVoice {
+class Phone(private val world: World, name: String, val id: String, private val field: FieldSize) : MatchStage, RunHost, MatchVoice, GameInvites {
     override val engine = GameEngine(this)
     override var playerName = name
     var gems = 0
     var starts = 0
     var leaves = 0
-    var multiplayerShown = 0
+    val teamShown = ArrayList<Boolean>()
     val shared = ArrayList<String>()
     val popups = ArrayList<String>()
     val voiceRooms = ArrayList<String>()
@@ -223,10 +264,13 @@ class Phone(private val world: World, name: String, val id: String, private val 
 
     /** Plays by itself; otherwise the ball rides its bar up and out. */
     var plays = false
+
+    /** Plays for it instead, once a frame. */
+    var pilot: (() -> Unit)? = null
     private var loop: Job? = null
 
     val center = MatchCenter(
-        world.scope, world.Wifi(id), world.relay, this,
+        world.scope, world.Wifi(id), world.relay, this, this,
         object : OwnCodes {
             override fun load() = codes
             override fun save(codes: List<String>) { this@Phone.codes = codes }
@@ -238,14 +282,20 @@ class Phone(private val world: World, name: String, val id: String, private val 
     override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
         starts++
         ended = null
-        engine.start(RunMode.Match(seed, mode, countdown), field)
+        engine.start(RunMode.Match(world.courseSeed ?: seed, mode, countdown), field)
         loop?.cancel()
         val bot = Bot(engine)
         loop = world.scope.launch {
+            // 60 frames a second, to the nearest millisecond.
+            val began = world.test.currentTime
+            var frames = 0L
             while (true) {
-                delay(FRAME_MS)
+                delay(began + ++frames * 1000 / 60 - world.test.currentTime)
                 if (plays && engine.state == RunState.PLAY) bot.steer()
-                engine.step(FRAME_MS / 1000.0)
+                if (engine.state == RunState.PLAY) pilot?.invoke()
+                engine.step(1.0 / 60)
+                // As the app does each frame.
+                engine.updateGhosts(world.clock())
             }
         }
     }
@@ -265,8 +315,16 @@ class Phone(private val world: World, name: String, val id: String, private val 
     override fun earnGems(count: Int) { gems += count }
     override fun buzz() {}
     override fun shareInvite(text: String) { shared += text }
-    override fun showMultiplayer() {
-        multiplayerShown++
+    override val profileId get() = world.playerIds[id]
+    override val avatar get() = "cat"
+    override suspend fun send(playerId: String, code: String) {
+        delay(world.latencyMs)
+        world.inviteProblem?.let { throw it }
+        world.invites[id to playerId] = code
+    }
+    override fun takeBack(playerId: String) { world.invites -= id to playerId }
+    override fun showTeam(online: Boolean) {
+        teamShown += online
         center.openPage()
     }
 
@@ -285,8 +343,4 @@ class Phone(private val world: World, name: String, val id: String, private val 
     override fun roomClosed() {}
     override fun peersChanged(peers: List<VoicePeer>) {}
     override fun setSilenced(member: String, silenced: Boolean) { this.silenced += member }
-
-    private companion object {
-        const val FRAME_MS = 16L
-    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
@@ -60,6 +60,21 @@ fun Sheets(together: Together, safe: SafeArea) {
             is Sheet.MakeProfile -> MakeProfile(together, sheet, safe)
             Sheet.EditPlayer -> EditPlayer(together, safe)
             Sheet.EnterCode -> EnterCode(together, ::close)
+            Sheet.PickGame -> PickGame(together, ::close)
+            is Sheet.Leave -> {
+                val match = together.match
+                Dialog(
+                    "Leave this game?", ::close,
+                    if (match.isHost && match.members.size > 1) "You’re the leader, so the game ends for everyone." else "You can join again with the code.",
+                ) {
+                    MenuButton("Leave", {
+                        close()
+                        together.center.leave()
+                        sheet.next()
+                    }, primary = true)
+                    MenuButton("Stay", ::close)
+                }
+            }
             is Sheet.Mic -> MicReason(together, sheet)
             is Sheet.Menu -> Dialog(sheet.title, ::close) {
                 Column {
@@ -114,6 +129,7 @@ fun Sheets(together: Together, safe: SafeArea) {
                 }, primary = true)
                 MenuButton("Cancel", ::close)
             }
+            is Sheet.Added -> Dialog("Add Friend", ::close, sheet.text) { MenuButton("OK", ::close, primary = true) }
             is Sheet.DidntWork -> Dialog("That didn’t work", ::close, sheet.text) { MenuButton("OK", ::close, primary = true) }
         }
     }
@@ -122,8 +138,7 @@ fun Sheets(together: Together, safe: SafeArea) {
 /** What blocking a teammate does to the team. */
 private fun blockNote(together: Together, id: String): String {
     val match = together.match
-    val member = match.playerIds.entries.firstOrNull { it.value == id }?.key
-    if (match.members.none { it.id == member }) return ""
+    if (!match.isMember(id)) return ""
     return if (match.isHost) " They’ll be taken off your team." else " You’ll leave this team."
 }
 
@@ -271,15 +286,28 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
     }
 }
 
+/** One tap picks. Closes when it's no longer ours to pick, or the game begins. */
+@Composable
+private fun PickGame(together: Together, close: () -> Unit) {
+    val match = together.match
+    LaunchedEffect(match.canPickGame) { if (!match.canPickGame) close() }
+    Dialog("Pick a Game", close) {
+        GamePicker(match) {
+            together.center.setMode(it)
+            close()
+        }
+    }
+}
+
 @Composable
 private fun EnterCode(together: Together, close: () -> Unit) = Dialog("Join with Code", close, "Enter the code your friend shared, like UYU-234.") {
     var code by remember { mutableStateOf("") }
     val ready = InviteCode.isValid(InviteCode.clean(code))
     // A whole invite link pasted here works too.
     fun type(text: String) {
-        code = InviteCode.parse(text.trim())?.let { InviteCode.formatted(it.code) } ?: text.take(12).uppercase()
+        code = InviteCode.parse(text.trim())?.let { InviteCode.formatted(it.code) } ?: InviteCode.typing(text, before = code)
     }
-    BoxedField(code, ::type, "Code", "Code", KeyboardCapitalization.Characters) { if (ready) together.join(code) }
+    CodeField(code, ::type) { if (ready) together.join(code) }
     MenuButton("Join", { together.join(code) }, primary = true, enabled = ready)
     MenuButton("Cancel", close)
 }

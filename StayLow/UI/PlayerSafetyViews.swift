@@ -9,18 +9,21 @@ struct SafetyPerson: Equatable {
 
 extension View {
     /// Asks why, or whether, then reports or blocks. `report` and `block` say if it worked.
+    /// `adding`: asks them to be friends, or accepts when they asked first.
     func playerSafetyAlerts(
+        adding: Binding<SafetyPerson?> = .constant(nil),
         reporting: Binding<SafetyPerson?>,
         blocking: Binding<SafetyPerson?>,
         blockNote: String,
         report: @escaping (SafetyPerson, PlayerProfile.ReportReason) async -> Bool,
         block: @escaping (SafetyPerson) async -> Bool
     ) -> some View {
-        modifier(PlayerSafetyAlerts(reporting: reporting, blocking: blocking, blockNote: blockNote, report: report, block: block))
+        modifier(PlayerSafetyAlerts(adding: adding, reporting: reporting, blocking: blocking, blockNote: blockNote, report: report, block: block))
     }
 }
 
 private struct PlayerSafetyAlerts: ViewModifier {
+    @Binding var adding: SafetyPerson?
     @Binding var reporting: SafetyPerson?
     @Binding var blocking: SafetyPerson?
     let blockNote: String
@@ -30,6 +33,8 @@ private struct PlayerSafetyAlerts: ViewModifier {
     /// The report is in: thanks, and an offer to block them too.
     @State private var reported: SafetyPerson?
     @State private var failed = false
+    /// What came of Add Friend.
+    @State private var addNote: String?
 
     func body(content: Content) -> some View {
         content
@@ -62,6 +67,26 @@ private struct PlayerSafetyAlerts: ViewModifier {
             } message: {
                 Text(PlayerProfile.shared.problem ?? "Try again in a moment.")
             }
+            .alert("Add Friend", isPresented: Binding(get: { addNote != nil }, set: { if !$0 { addNote = nil } }), presenting: addNote) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { note in
+                Text(note)
+            }
+            .onChange(of: adding) { _, person in
+                guard let person else { return }
+                adding = nil
+                add(person)
+            }
+    }
+
+    private func add(_ person: SafetyPerson) {
+        Task {
+            switch await PlayerProfile.shared.add(person.id) {
+            case .friends: addNote = "You and \(person.name) are friends now."
+            case .sent: addNote = "Request sent. You'll be friends once \(person.name) accepts."
+            default: addNote = PlayerProfile.shared.problem ?? "That didn't work. Try again in a moment."
+            }
+        }
     }
 
     private func runBlock(_ person: SafetyPerson) {
@@ -195,29 +220,74 @@ struct MakeProfileView: View {
     }
 }
 
-/// "…" with Report and Block, for the lobby. Equal while the player is the same, so scores
-/// and other lobby updates don't rebuild it while it's open: a rebuilt menu misses taps.
+/// "…", or on a team the player's avatar and name, with Add Friend, Report and Block, for the lobby and the match results. Equal while the player and the
+/// friendship are the same, so scores and other lobby updates don't rebuild it while it's
+/// open: a rebuilt menu misses taps.
 struct PlayerSafetyMenu: View, Equatable {
     let person: SafetyPerson
+    let relation: PlayerProfile.Relation
+    /// Report and Block are for online games: over Wi‑Fi they're in the room with you.
+    let isOnline: Bool
+    /// Shows the player instead of "…", with this avatar.
+    var showsPlayer = false
+    var avatar: String?
+    let onAdd: (SafetyPerson) -> Void
     let onReport: (SafetyPerson) -> Void
     let onBlock: (SafetyPerson) -> Void
     @Environment(\.appTheme) private var theme
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.person.id == b.person.id && a.person.name == b.person.name
+        a.person == b.person && a.relation == b.relation && a.isOnline == b.isOnline && a.avatar == b.avatar && a.showsPlayer == b.showsPlayer
     }
 
     var body: some View {
         Menu {
-            Button("Report", systemImage: "exclamationmark.bubble") { onReport(person) }
-            Button("Block", systemImage: "hand.raised", role: .destructive) { onBlock(person) }
+            friendButton
+            if isOnline {
+                Divider()
+                Button("Report", systemImage: "exclamationmark.bubble") { onReport(person) }
+                Button("Block", systemImage: "hand.raised", role: .destructive) { onBlock(person) }
+            }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .bold))
+            if !showsPlayer {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(theme.controlLabel)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 10) {
+                    AvatarView(avatar: avatar, name: person.name, size: 38)
+                    Text(person.name)
+                        .font(.system(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .opacity(0.55)
+                }
                 .foregroundStyle(theme.controlLabel)
-                .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
+            }
         }
+        // Add Friend stays first, Block last, also when it opens upwards.
+        .menuOrder(.fixed)
         .accessibilityLabel("More for \(person.name)")
+    }
+
+    @ViewBuilder
+    private var friendButton: some View {
+        switch relation {
+        case .none:
+            Button("Add Friend", systemImage: "person.badge.plus") { onAdd(person) }
+        case .received:
+            Button("Accept Friend Request", systemImage: "person.badge.plus") { onAdd(person) }
+        case .sent:
+            Button("Cancel Friend Request", systemImage: "person.badge.minus") {
+                Haptics.ui()
+                Task { await PlayerProfile.shared.remove(person.id) }
+            }
+        case .friends:
+            Button("Friends", systemImage: "person.fill.checkmark") {}.disabled(true)
+        }
     }
 }

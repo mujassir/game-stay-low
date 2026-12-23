@@ -35,6 +35,9 @@ sealed class RelayFailure(message: String) : Exception(message) {
 
     /** It said no in words meant for the player. */
     class Refused(reason: String) : RelayFailure(reason)
+
+    /** A relay older than the app: it has no such call. */
+    val isUnknownRoute: Boolean get() = this is Refused && message == "not found"
 }
 
 /** Small secrets that must survive the app being closed: never backed up in the clear. */
@@ -200,6 +203,7 @@ class RelayRooms(private val api: RelayApi, private val identity: PlayerIdentity
     private class Event(
         val t: String,
         val peer: String? = null,
+        val copies: Boolean = false,
         val error: String? = null,
         val peers: List<VoicePeer> = emptyList(),
         val players: List<Player> = emptyList(),
@@ -228,7 +232,9 @@ class RelayRooms(private val api: RelayApi, private val identity: PlayerIdentity
                 }
                 if (closed) return@launch
                 val url = api.url("v1/rooms/$code").newBuilder()
-                    .addQueryParameter("role", role.wire).addQueryParameter("member", member).build()
+                    .addQueryParameter("role", role.wire).addQueryParameter("member", member)
+                    // The other guests' balls straight from the relay, not by way of the captain.
+                    .addQueryParameter("copies", "1").build()
                 val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
                 socket = client.newWebSocket(request, Listener(token))
             }
@@ -272,7 +278,7 @@ class RelayRooms(private val api: RelayApi, private val identity: PlayerIdentity
                 when (event.t) {
                     "hosting" -> onEvent(RoomEvent.Hosting)
                     "welcome" -> onEvent(RoomEvent.Welcome)
-                    "join" -> event.peer?.let { onEvent(RoomEvent.Join(it)) }
+                    "join" -> event.peer?.let { onEvent(RoomEvent.Join(it, event.copies)) }
                     "left" -> event.peer?.let { onEvent(RoomEvent.Left(it)) }
                     "hostLeft" -> onEvent(RoomEvent.HostLeft)
                     "voice" -> onEvent(RoomEvent.Voice(event.peers))

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,18 +76,22 @@ import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.engine.StarRating
 import com.mujassir.staylow.game.burstStar
+import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.progression.Doubler
 import com.mujassir.staylow.progression.TimePass
 import kotlinx.coroutines.delay
 
 private const val BUTTON = 52
 
+/** Only what [read] takes from the match: another player's points then don't redo the caller. */
+@Composable
+fun <T> GameModel.matchPart(read: (MatchState) -> T): T = remember(this) { derivedStateOf { read(together.match) } }.value
+
 /** Everything over the playfield in a run. Paused or counting down, only the bank counts stay. */
 @Composable
 fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
-    val match = game.together.match
     // Down but not out, or watching the others.
-    val watching = game.hud.match != null && game.runState == RunState.DEAD && (match.watching || match.myRescue != null) && !match.lobbyOpen
+    val watching = game.matchPart { (it.watching || it.myRescue != null) && !it.lobbyOpen } && game.hud.match != null && game.runState == RunState.DEAD
     val playing = game.runState == RunState.PLAY || watching
     val quiet = game.runState == RunState.PAUSED || game.runState == RunState.COUNTDOWN
     if (!playing && !quiet) return
@@ -296,8 +301,8 @@ private fun BoxScope.PowerButtons(game: GameModel, safe: SafeArea, stripHeight: 
         BurstButton(hud.burstCharge, hud.burstCost, badge = hud.autoBurstBadge) { game.engine.burst() }
     }
     val speed = @Composable {
-        // Keeps its place before it is unlocked, so Burst doesn't move.
-        if (ownsDoubleSpeed) DoubleSpeedButton(hud.doubleSpeed, game.engine::tapDoubleSpeed, game.engine::armDoubleSpeed)
+        // Keeps its place before it is unlocked and in a match, so Burst doesn't move.
+        if (ownsDoubleSpeed && hud.match == null) DoubleSpeedButton(hud.doubleSpeed, game.engine::tapDoubleSpeed, game.engine::armDoubleSpeed)
         else Box(Modifier.size(BUTTON.dp, (BUTTON + 4).dp))
     }
     if (hud.hasThumbStrip) {

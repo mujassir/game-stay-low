@@ -41,8 +41,19 @@ interface MatchStage {
     /** The room for the code is open: hand the invite to WhatsApp and the like. */
     fun shareInvite(text: String)
 
-    /** Something happened that belongs on the Multiplayer page: an invite link, a team that is over. */
-    fun showMultiplayer()
+    /** Something happened that belongs on a page: an invite link, a team that is over. Online that is Arcade, else Multiplayer. */
+    fun showTeam(online: Boolean)
+
+    /** This player's public ID, for the others to add them as a friend; null without a profile. */
+    val profileId: String? get() = null
+    val avatar: String? get() = null
+}
+
+/** Asking players into an online game, by player ID, through the relay. */
+interface GameInvites {
+    /** Throws [RelayFailure] when it didn't send. */
+    suspend fun send(playerId: String, code: String)
+    fun takeBack(playerId: String)
 }
 
 /** Codes this phone shared as captain, kept between launches. */
@@ -64,6 +75,7 @@ class MatchCenter(
     private val nearby: NearbyNetwork,
     private val rooms: Rooms,
     private val voice: MatchVoice,
+    private val gameInvites: GameInvites,
     private val ownCodes: OwnCodes,
     private val appVersion: String,
     /** Seconds that only go forward. */
@@ -80,6 +92,8 @@ class MatchCenter(
         val outgoing: Boolean = false,
         /** Captain: opened to ask this player to join. */
         var invitedId: String? = null,
+        /** Captain: the relay gives this guest the other guests' balls. */
+        val copies: Boolean = false,
     ) {
         var lastHeard = clock()
         var lastPingSent = Double.NEGATIVE_INFINITY
@@ -109,6 +123,15 @@ class MatchCenter(
     private var codeIsFresh = false
     private var shareWhenOpen = false
 
+    /** Captain: friends to ask once the room is open. */
+    private var askWhenOpen = emptyList<WaitingFriend>()
+
+    /** Guest: who we invited, and whether the captain's list has had them on it. */
+    private val sentInvites = HashMap<String, Boolean>()
+
+    /** Captain: who in the team asked them. When that player goes, so does the invite. */
+    private val invitedBy = HashMap<String, String>()
+
     /** The connection an Ask to Join came in on; Join answers on it. */
     private var inviteLink: Link? = null
     private var heartbeat: Job? = null
@@ -137,6 +160,7 @@ class MatchCenter(
         if (after.phase != before.phase || after.members != before.members || after.mode != before.mode || after.hostId != before.hostId) {
             if (isListening) nearby.update(service())
         }
+        if (after.isHost && after.phase == MatchPhase.HOST_LOBBY && after.waiting.map { it.id } != before.waiting.map { it.id }) broadcastLobby()
         if (after.members != before.members) {
             set { it.copy(hasNearbyMembers = links.any { l -> l.wire != null && l.peerId != null && it.members.any { m -> m.id == l.peerId } }) }
             startVoiceIfTeamed()
@@ -278,7 +302,7 @@ class MatchCenter(
         set {
             it.copy(
                 problem = null, mode = mode, isHost = true, hostId = myId, readyIds = emptySet(), invites = emptyMap(),
-                members = listOf(MatchPlayer(myId, stage.playerName)), hostCode = code, phase = MatchPhase.HOST_LOBBY,
+                members = listOf(MatchPlayer(myId, stage.playerName, stage.profileId, stage.avatar)), hostCode = code, phase = MatchPhase.HOST_LOBBY,
             )
         }
         updateNearby()
@@ -286,7 +310,10 @@ class MatchCenter(
     }
 
     private fun broadcastLobby() = broadcast(lobby())
-    private fun lobby() = NetMsg.Lobby(now.mode, now.members, now.members.map { it.id }.filter { it in now.readyIds })
+    private fun lobby() = NetMsg.Lobby(
+        now.mode, now.members, now.members.map { it.id }.filter { it in now.readyIds },
+        now.waiting.takeIf { now.isOnlineGame }?.map { WaitingPlayer(it.id, it.publicName, it.avatar) },
+    )
 
     /** Guest: Ready, or not. */
     fun toggleReady() {
@@ -362,7 +389,7 @@ class MatchCenter(
         beginJoining(invite.hostId, invite.hostName)
         link.peerId = invite.hostId
         sayHello(link)
-        stage.showMultiplayer()
+        stage.showTeam(online = false)
     }
 
     /** No to an Ask to Join, or doing something else instead. */
@@ -376,7 +403,9 @@ class MatchCenter(
 
     /** Captain: start with whoever has joined. */
     fun startGame() {
-        if (now.canStart) beginMatch(now.members)
+        if (!now.canStart) return
+        takeBackInvites()
+        beginMatch(now.members)
     }
 
     // MARK: - Leaving
@@ -411,10 +440,12 @@ class MatchCenter(
     /** Multiplayer, with the match still going. When the team is over, the list instead. */
     fun openLobby() {
         if (!now.isInMatch) return
-        pageOpen = true
+        // Online there's nobody to look for nearby.
+        if (!now.isOnlineGame) pageOpen = true
         if (now.captainLeft) {
+            val online = now.isOnlineGame
             leave()
-            stage.showMultiplayer()
+            stage.showTeam(online)
             return
         }
         set { it.copy(lobbyOpen = true, watching = false) }
@@ -480,12 +511,18 @@ class MatchCenter(
         val progress = engine.matchProgress
         if (progress != now.myProgress) set { it.copy(myProgress = progress) }
         val time = clock()
-        if (time - lastBallSent < BALL_INTERVAL) return
+        // Half a frame early is on time: waiting for the next one would make every other gap longer.
+        if (time - lastBallSent < BALL_INTERVAL - 1.0 / 120) return
         lastBallSent = time
         val ball = engine.matchBall()
-        broadcast(
-            NetMsg.Ball(myId, engine.elapsed, ball.x, ball.y, ball.bar, engine.score, engine.level, progress, ball.screenX, ball.screenY),
-        )
+        val message = NetMsg.Ball(myId, engine.elapsed, ball.x, ball.y, ball.bar, engine.score, engine.level, progress, ball.screenX, ball.screenY)
+        val room = room
+        if (now.isHost && room != null && links.size > 1 && links.all { it.room === room }) {
+            // One for the relay to give to everyone.
+            room.send(message.encoded(), null)
+        } else {
+            broadcast(message)
+        }
     }
 
     /** A full Burst: an attack on the leading rival still in. */
@@ -564,7 +601,7 @@ class MatchCenter(
             teamGems = MatchRules.teamGems(mine.sumOf { it.score })
         } else {
             outcome = MatchRules.outcome(s.mode, me, others)
-            place = MatchRules.place(s.mode, me, others)
+            place = if (outcome == MatchOutcome.LOSE) max(2, MatchRules.place(s.mode, me, others)) else 1
         }
         val winGems = if (outcome == MatchOutcome.WIN) MatchRules.winnerGems(myBars) else 0
         val earned = winGems + teamGems
@@ -597,8 +634,13 @@ class MatchCenter(
 
     private fun receive(message: NetMsg, link: Link) {
         if (now.isHost) {
+            // Players speak only for themselves.
+            val sender = message.sender
+            if (sender != null && sender != link.peerId) return
             when (message) {
-                is NetMsg.Ball, is NetMsg.Died, is NetMsg.Rematch, is NetMsg.Down, is NetMsg.RescueProgress, is NetMsg.Revived ->
+                // The relay already gave it to those that take copies.
+                is NetMsg.Ball -> links.toList().forEach { if (it !== link && it.peerId != null && !it.copies) it.send(message) }
+                is NetMsg.Died, is NetMsg.Rematch, is NetMsg.Down, is NetMsg.RescueProgress, is NetMsg.Revived ->
                     links.toList().forEach { if (it !== link && it.peerId != null) it.send(message) }
                 is NetMsg.Attack -> if (message.to != myId) return sendTo(message.to, message)
                 is NetMsg.Assist -> if (message.to != myId) return sendTo(message.to, message)
@@ -614,6 +656,7 @@ class MatchCenter(
             is NetMsg.Hello -> welcome(message, link)
             is NetMsg.AddPlayer ->
                 if (now.isHost) now.nearby.firstOrNull { it.id == message.playerID }?.let(::invite)
+            is NetMsg.Invited -> invitedByGuest(message, link)
             is NetMsg.Ready -> {
                 if (!now.isHost || now.phase != MatchPhase.HOST_LOBBY || now.members.none { it.id == message.from }) return
                 set { it.copy(readyIds = if (message.isReady) it.readyIds + message.from else it.readyIds - message.from) }
@@ -635,9 +678,17 @@ class MatchCenter(
                 drop(link)
             }
             is NetMsg.Refused -> {
-                if (now.isHost || now.phase != MatchPhase.JOINING) return
+                // In the team already: the captain took us off it.
+                if (now.isHost || now.phase != MatchPhase.JOINING && now.phase != MatchPhase.GUEST_LOBBY && now.phase != MatchPhase.RESULTS) return
                 val isVersion = "version" in message.reason
+                val wasInMatch = now.isInMatch
+                val online = now.isOnlineGame
                 failJoining(if (isVersion) MatchProblem.VersionMismatch else MatchProblem.Refused(message.reason))
+                if (wasInMatch) {
+                    set { it.copy(watching = false, lobbyOpen = false) }
+                    stage.leaveMatch()
+                    stage.showTeam(online)
+                }
             }
             is NetMsg.Lobby -> {
                 if (now.isHost || link !in links) return
@@ -655,6 +706,7 @@ class MatchCenter(
                         phase = if (it.phase == MatchPhase.JOINING) MatchPhase.GUEST_LOBBY else it.phase,
                     )
                 }
+                message.waiting?.let(::updateWaiting)
             }
             is NetMsg.Start -> {
                 val players = checked(message.players)
@@ -668,7 +720,7 @@ class MatchCenter(
                 if (!playing) return
                 change(message.from) { it.copy(score = message.score, level = message.level, progress = message.progress) }
                 if (now.opponents.firstOrNull { it.id == message.from }?.inRun == true) {
-                    engine.receiveGhost(message.from, MatchBall(message.x, message.y, message.bar, message.sx, message.sy), clock())
+                    engine.receiveGhost(message.from, message.t, MatchBall(message.x, message.y, message.bar, message.sx, message.sy), clock())
                 }
                 if (message.from == now.partner?.id) checkRescue()
             }
@@ -733,14 +785,14 @@ class MatchCenter(
             now.phase != MatchPhase.HOST_LOBBY -> refuse(link, "That game has already started.")
             now.members.size >= MatchRules.MAX_PLAYERS || hello.id == myId -> refuse(link, "That game is full.")
             else -> {
-                // Asked by us, or came with our code: ready straight away.
-                val ready = link.invitedId == hello.id || link.room != null
+                // Joined from our Ask to Join nearby: ready straight away. Online, everyone taps Ready.
+                val ready = link.room == null && link.invitedId == hello.id
                 link.peerId = hello.id
                 link.invitedId = null
                 set {
                     it.copy(
                         invites = it.invites - hello.id,
-                        members = it.members + MatchPlayer(hello.id, PlayerName.shown(hello.name)),
+                        members = it.members + MatchPlayer(hello.id, PlayerName.shown(hello.name), hello.profile?.let(PlayerProfile::cleanId), hello.avatar),
                         readyIds = if (ready) it.readyIds + hello.id else it.readyIds,
                     )
                 }
@@ -762,7 +814,7 @@ class MatchCenter(
     }
 
     private fun checked(players: List<MatchPlayer>) =
-        players.distinctBy { it.id }.take(MatchRules.MAX_PLAYERS).map { it.copy(name = PlayerName.shown(it.name)) }
+        players.distinctBy { it.id }.take(MatchRules.MAX_PLAYERS).map { it.copy(name = PlayerName.shown(it.name), profile = it.profile?.let(PlayerProfile::cleanId)) }
 
     /** Says why, then hangs up a moment later so the reason gets there. */
     private fun refuse(link: Link, reason: String) {
@@ -789,7 +841,10 @@ class MatchCenter(
         when (now.phase) {
             MatchPhase.HOST_LOBBY, MatchPhase.GUEST_LOBBY -> {
                 set { it.copy(members = it.members.filter { m -> m.id != id }, readyIds = it.readyIds - id) }
-                if (now.isHost) broadcastLobby()
+                if (now.isHost) {
+                    broadcastLobby()
+                    dropInvites(id)
+                }
             }
             MatchPhase.PLAYING -> {
                 markGone(id)
@@ -882,8 +937,12 @@ class MatchCenter(
             else -> now.phase == MatchPhase.DISCOVERING || now.phase == MatchPhase.IDLE
         }
 
-    /** Captain: a code and its room on the relay, then the share sheet once the room is open. */
+    /** Captain: a code and its room on the relay, then the share sheet once the room is open. A guest shares the captain's code. */
     fun shareCode() {
+        now.joinCode?.let {
+            if (now.phase == MatchPhase.GUEST_LOBBY) stage.shareInvite(InviteCode.shareText(it, stage.playerName))
+            return
+        }
         val code = now.hostCode
         if (code != null) {
             if (now.roomOpen) stage.shareInvite(InviteCode.shareText(code, stage.playerName)) else shareWhenOpen = true
@@ -895,12 +954,146 @@ class MatchCenter(
         }
     }
 
+    /** Captain of a new online game. Its code is on the team card. */
+    fun createGame() {
+        if (now.hostCode == null && host(InviteCode.make())) openRoom(now.hostCode!!, fresh = true)
+    }
+
+    // MARK: - Invites to an online game
+
+    /** Asks this player into our online game, or a new one. Anyone on the team can; the captain keeps the list. */
+    fun invite(person: WaitingFriend) {
+        set { it.copy(friendsNote = null) }
+        val code = now.joinCode
+        if (code != null) {
+            if (now.phase != MatchPhase.GUEST_LOBBY) return
+            waitFor(person)
+            ask(listOf(person), code)
+            return
+        }
+        createGame()
+        val own = now.hostCode ?: return
+        if (now.phase != MatchPhase.HOST_LOBBY) return
+        waitFor(person)
+        if (now.roomOpen) ask(listOf(person), own) else askWhenOpen = askWhenOpen + person
+    }
+
+    private fun isWaiting(id: String) = now.waiting.any { it.id == id }
+
+    private fun ask(people: List<WaitingFriend>, code: String) {
+        // Not one taken off again while the room opened.
+        val still = people.filter { isWaiting(it.id) }
+        if (still.isEmpty()) return
+        scope.launch {
+            val asked = ArrayList<String>()
+            var problem: RelayFailure? = null
+            for (person in still) {
+                try {
+                    gameInvites.send(person.id, code)
+                    asked += person.name
+                    if (now.joinCode == code) tellCaptainInvited(person)
+                    else if ((now.hostCode != code || !isWaiting(person.id)) && !now.isMember(person.id)) gameInvites.takeBack(person.id)
+                } catch (e: RelayFailure) {
+                    problem = e
+                    if (now.hostCode == code || now.joinCode == code) set { s -> s.copy(waiting = s.waiting.filter { it.id != person.id }) }
+                }
+            }
+            // Gone from the game meanwhile, or nothing to say: the card lists everyone asked.
+            if (now.hostCode != code && now.joinCode != code || problem == null) return@launch
+            if (problem.isUnknownRoute) stage.shareInvite(InviteCode.shareText(code, stage.playerName))
+            else set { it.copy(friendsNote = invitesNote(asked, problem.message)) }
+        }
+    }
+
+    /** They go on the list; the captain's phone also takes them off when time is up. */
+    private fun waitFor(person: WaitingFriend) {
+        if (now.isMember(person.id)) return
+        val friend = person.copy(asked = clock())
+        set { s ->
+            s.copy(waiting = if (isWaiting(friend.id)) s.waiting.map { if (it.id == friend.id) friend else it } else s.waiting + friend)
+        }
+        if (!now.isHost) return
+        scope.launch {
+            delay(FRIEND_INVITE_MS)
+            // Not one asked again since.
+            if (friend in now.waiting) set { it.copy(waiting = it.waiting - friend) }
+        }
+    }
+
+    /** Guest: our invite went out; the captain lists it for everyone. */
+    private fun tellCaptainInvited(person: WaitingFriend) {
+        if (now.isHost || now.phase != MatchPhase.GUEST_LOBBY) return gameInvites.takeBack(person.id)
+        sentInvites[person.id] = false
+        broadcast(NetMsg.Invited(myId, WaitingPlayer(person.id, person.publicName, person.avatar)))
+    }
+
+    /** Captain: a guest invited someone. */
+    private fun invitedByGuest(message: NetMsg.Invited, link: Link) {
+        if (!now.isHost || now.phase != MatchPhase.HOST_LOBBY || !now.isOnlineGame) return
+        val sender = link.peerId ?: return
+        val id = PlayerProfile.cleanId(message.player.id) ?: return
+        // Too late: the list as it is tells them.
+        if (now.openSeats == 0) return link.send(lobby())
+        if (!isWaiting(id)) invitedBy[id] = sender
+        waitFor(WaitingFriend(id, PlayerName.shown(message.player.name), avatar = message.player.avatar))
+    }
+
+    /** Guest: the captain's list came. One of ours gone from it has joined, was taken off, or is too late: the invite goes too. */
+    private fun updateWaiting(players: List<WaitingPlayer>) {
+        val listed = players.take(MatchRules.MAX_PLAYERS).mapNotNull { player ->
+            PlayerProfile.cleanId(player.id)?.let { WaitingFriend(it, PlayerName.shown(player.name), avatar = player.avatar) }
+        }.distinctBy { it.id }
+        set { it.copy(waiting = listed) }
+        for ((id, wasListed) in sentInvites.toMap()) {
+            if (isWaiting(id)) {
+                sentInvites[id] = true
+            } else if (wasListed || now.openSeats == 0) {
+                // Full without them: someone else was asked first.
+                sentInvites -= id
+                gameInvites.takeBack(id)
+            }
+        }
+    }
+
+    /** The game starts or ends without them, or we leave it: our invites go. */
+    private fun takeBackInvites() {
+        if (now.isHost) now.waiting.forEach { gameInvites.takeBack(it.id) } else sentInvites.keys.forEach(gameInvites::takeBack)
+        sentInvites.clear()
+        invitedBy.clear()
+        if (now.waiting.isNotEmpty()) set { it.copy(waiting = emptyList()) }
+    }
+
+    /** Captain: takes the invite back. */
+    fun stopWaiting(id: String) {
+        if (!now.isHost) return
+        invitedBy -= id
+        set { s -> s.copy(waiting = s.waiting.filter { it.id != id }) }
+        gameInvites.takeBack(id)
+    }
+
+    /** Captain: whoever this player invited is off the list with them. */
+    private fun dropInvites(member: String) {
+        val theirs = invitedBy.filterValues { it == member }.keys.toSet()
+        invitedBy -= theirs
+        if (theirs.isNotEmpty()) set { s -> s.copy(waiting = s.waiting.filter { it.id !in theirs }) }
+    }
+
+    /** Captain, between games: takes a player off the team, and tells them. */
+    fun remove(id: String) {
+        if (!now.canRemovePlayers || id == myId || now.members.none { it.id == id }) return
+        links.firstOrNull { it.peerId == id }?.let { link ->
+            refuse(link, "${stage.playerName} removed you from the team.")
+            link.roomPeer?.let { room?.kick(it) }
+        }
+        playerGone(id)
+    }
+
     /** Captain of a game friends join with [code]. */
     private fun host(code: String): Boolean {
         if (!canInviteOnline || !freeForNewGame()) return false
         if (now.isHost && now.phase == MatchPhase.HOST_LOBBY) {
             if (now.hostCode != null) return false
-            set { it.copy(hostCode = code) }
+            set { it.copy(hostCode = code, problem = null) }
         } else {
             becomeCaptain(MatchMode.SURVIVE, code)
         }
@@ -926,7 +1119,9 @@ class MatchCenter(
         }
         declineInvite()
         shareWhenOpen = false
+        askWhenOpen = emptyList()
         beginJoining(ROOM_CAPTAIN, hostName ?: "game ${InviteCode.formatted(code)}")
+        set { it.copy(joinCode = code) }
         val room = openRoom(code, RoomRole.GUEST)
         links += Link(wire = null, room = room, outgoing = true)
     }
@@ -940,6 +1135,7 @@ class MatchCenter(
             return
         }
         shareWhenOpen = false
+        askWhenOpen = emptyList()
         openRoom(code, fresh = false)
     }
 
@@ -947,11 +1143,11 @@ class MatchCenter(
     fun openLink(link: String): Boolean {
         val invite = InviteCode.parse(link) ?: return false
         if (invite.code == now.hostCode || invite.code in ownCodes.load()) {
-            stage.showMultiplayer()
+            stage.showTeam(online = true)
             hostAgain(invite.code)
         } else {
             set { it.copy(linkInvite = invite.copy(from = invite.from?.let(PlayerName::shown))) }
-            stage.showMultiplayer()
+            stage.showTeam(online = true)
         }
         return true
     }
@@ -986,12 +1182,15 @@ class MatchCenter(
             RoomEvent.Hosting -> {
                 set { it.copy(roomOpen = true, online = true) }
                 startVoiceIfTeamed()
+                val people = askWhenOpen
+                askWhenOpen = emptyList()
+                ask(people, room.code)
                 if (shareWhenOpen) {
                     shareWhenOpen = false
                     stage.shareInvite(InviteCode.shareText(room.code, stage.playerName))
                 }
             }
-            is RoomEvent.Join -> if (now.isHost) links += Link(wire = null, room = room, roomPeer = event.peer)
+            is RoomEvent.Join -> if (now.isHost) links += Link(wire = null, room = room, roomPeer = event.peer, copies = event.copies)
             is RoomEvent.Left -> links.firstOrNull { it.roomPeer == event.peer }?.let(::linkLost)
             RoomEvent.Welcome -> {
                 if (now.isHost) return
@@ -1007,7 +1206,9 @@ class MatchCenter(
             RoomEvent.HostLeft -> links.firstOrNull { it.room === room }?.let(::linkLost)
             is RoomEvent.Voice -> voice.peersChanged(event.peers)
             // Whoever left stays in it: they can still be reported.
-            is RoomEvent.Players -> set { it.copy(playerIds = it.playerIds + event.ids) }
+            is RoomEvent.Players -> set { s ->
+                s.copy(playerIds = s.playerIds + event.ids, waiting = s.waiting.filter { it.id !in event.ids.values })
+            }
             is RoomEvent.Refused -> refusedByRoom(event.error, room.code)
             is RoomEvent.Closed -> roomClosed(room, event.reason)
         }
@@ -1025,6 +1226,7 @@ class MatchCenter(
                 return
             }
             shareWhenOpen = false
+            askWhenOpen = emptyList()
             val reason = notAllowed(error) ?: "That code is in use by another game. Share a new invite link."
             set { it.copy(problem = MatchProblem.Refused(reason), hostCode = null) }
             return
@@ -1061,6 +1263,7 @@ class MatchCenter(
         if (reason != null) {
             // Never got the room: offline, or the server said no.
             shareWhenOpen = false
+            askWhenOpen = emptyList()
             set { it.copy(problem = MatchProblem.Refused(reason), hostCode = null) }
             return
         }
@@ -1121,13 +1324,15 @@ class MatchCenter(
 
     private fun heard(link: Link, line: String) {
         if (link !in links) return
-        link.lastHeard = clock()
-        NetMsg.decode(line)?.let { receive(it, link) }
+        val message = NetMsg.decode(line)
+        // Another guest's ball can come without the captain: no sign that they're still there.
+        if (now.isHost || message !is NetMsg.Ball || message.from == now.members.firstOrNull()?.id) link.lastHeard = clock()
+        message?.let { receive(it, link) }
     }
 
     private fun sayHello(link: Link) {
         link.lastHeard = clock()
-        link.send(NetMsg.Hello(myId, stage.playerName, appVersion, NetMsg.PROTOCOL_VERSION))
+        link.send(NetMsg.Hello(myId, stage.playerName, appVersion, NetMsg.PROTOCOL_VERSION, stage.profileId.takeIf { link.room == null }, stage.avatar))
         // A first round trip before the start, for the countdown.
         link.send(NetMsg.Ping(clock()))
     }
@@ -1216,16 +1421,20 @@ class MatchCenter(
         links.clear()
         inviteLink = null
         shareWhenOpen = false
+        askWhenOpen = emptyList()
         closeRoom()
         set { it.copy(pendingInvite = null, reconnecting = false) }
     }
 
     /** Out of any game. The last results stay until the next match. */
-    private fun resetGame() = set {
-        it.copy(
-            isHost = false, hostId = "", members = emptyList(), readyIds = emptySet(), playerIds = emptyMap(), invites = emptyMap(),
-            meWantsRematch = false, hostCode = null,
-        )
+    private fun resetGame() {
+        takeBackInvites()
+        set {
+            it.copy(
+                isHost = false, hostId = "", members = emptyList(), readyIds = emptySet(), playerIds = emptyMap(), invites = emptyMap(),
+                meWantsRematch = false, hostCode = null, joinCode = null, friendsNote = null,
+            )
+        }
     }
 
     private companion object {
@@ -1235,6 +1444,7 @@ class MatchCenter(
         const val BALL_INTERVAL = 1.0 / 15
         const val MAX_ASSIST = 10.0
         const val INVITE_TIMEOUT_MS = 30_000L
+        const val FRIEND_INVITE_MS = 5 * 60_000L
         const val BEAT_MS = 250L
         const val PING_EVERY = 1.0
         const val CLOSE_MS = 1_000L
@@ -1246,3 +1456,13 @@ class MatchCenter(
         const val ROOM_CAPTAIN = "relay:captain"
     }
 }
+
+/** What to say when some invites didn't send. */
+internal fun invitesNote(asked: List<String>, problem: String?): String {
+    if (asked.isEmpty()) return "Couldn't send the invite. ${problem ?: "Try again in a moment."}"
+    return "Invited ${andList(asked)}. They'll see it when Stay Low is open. Some invites didn't send."
+}
+
+/** "Ana, Bo, and Cy". */
+fun andList(names: List<String>): String =
+    if (names.size < 3) names.joinToString(" and ") else names.dropLast(1).joinToString(", ") + ", and " + names.last()

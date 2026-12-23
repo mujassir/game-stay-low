@@ -2,9 +2,10 @@ import Foundation
 
 /// One WebSocket to a relay room (#62). The captain hosts the room; guests join it with its
 /// code. NetMsg lines go through unchanged: a guest's go to the captain tagged with the
-/// guest's short peer id, and the captain addresses each guest by that id.
+/// guest's short peer id, and the captain addresses each guest by that id. Not final: tests join
+/// phones through a room in memory.
 @MainActor
-final class RelayClient: NSObject {
+class RelayClient: NSObject {
     enum Role: String {
         case host
         case guest
@@ -16,7 +17,7 @@ final class RelayClient: NSObject {
         /// Guest: in the room; `peer` is how the captain knows us.
         case welcome(peer: String)
         /// Host: a guest came in.
-        case join(peer: String)
+        case join(peer: String, copies: Bool)
         /// Host: a guest left.
         case left(peer: String)
         /// Guest: the captain left, the room is closed.
@@ -117,7 +118,7 @@ final class RelayClient: NSObject {
             switch event.t {
             case "hosting": emit(.hosting)
             case "welcome": event.peer.map { emit(.welcome(peer: $0)) }
-            case "join": event.peer.map { emit(.join(peer: $0)) }
+            case "join": event.peer.map { emit(.join(peer: $0, copies: event.copies == true)) }
             case "left": event.peer.map { emit(.left(peer: $0)) }
             case "hostLeft": emit(.hostLeft)
             case "voice": emit(.voice(event.peers ?? []))
@@ -139,6 +140,7 @@ final class RelayClient: NSObject {
     private struct RelayEvent: Decodable {
         let t: String
         let peer: String?
+        let copies: Bool?
         let error: String?
         let peers: [VoicePeer]?
         let players: [Player]?

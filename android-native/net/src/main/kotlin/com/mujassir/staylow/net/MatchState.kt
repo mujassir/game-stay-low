@@ -88,6 +88,18 @@ data class Rescue(
 /** Someone asked this phone to join their game. */
 data class MatchInvite(val hostId: String, val hostName: String, val mode: MatchMode)
 
+/** Someone invited to the online team, who hasn't joined yet. */
+data class WaitingFriend(
+    /** Player ID. */
+    val id: String,
+    /** May be our nickname for them, which stays on this phone. */
+    val name: String,
+    /** What the rest of the team sees. */
+    val publicName: String = name,
+    val avatar: String? = null,
+    val asked: Double = 0.0,
+)
+
 /** Captain: where an Ask to Join stands. */
 enum class InviteAnswer { ASKED, DECLINED, NO_ANSWER }
 
@@ -140,6 +152,12 @@ data class MatchState(
 
     /** Captain: the code friends enter to join. */
     val hostCode: String? = null,
+    /** Joined, or joining, with this code. */
+    val joinCode: String? = null,
+    /** Invited by anyone on the team and still to answer. The captain keeps the list. */
+    val waiting: List<WaitingFriend> = emptyList(),
+    /** An invite that didn't send. */
+    val friendsNote: String? = null,
     /** The captain's room is open: friends with the code can join. */
     val roomOpen: Boolean = false,
     /** In a relay room, as captain or guest. */
@@ -148,6 +166,23 @@ data class MatchState(
     /** Online: public player IDs by id in the game, everyone met in this room. */
     val playerIds: Map<String, String> = emptyMap(),
 ) {
+    /** The game goes over the internet, not between phones nearby. */
+    val isOnlineGame: Boolean get() = hostCode != null || joinCode != null
+
+    /** In a team that hasn't started, or getting into one. */
+    val inTeam: Boolean get() = phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.GUEST_LOBBY || phase == MatchPhase.JOINING
+
+    /** Places left, with everyone invited in theirs. */
+    val openSeats: Int get() = maxOf(0, (mode.requiredPlayers ?: MatchRules.MAX_PLAYERS) - members.size - waiting.size)
+
+    /** A player's public ID: from the relay online, from their own phone over Wi‑Fi. */
+    fun profileId(member: String): String? = playerIds[member] ?: members.firstOrNull { it.id == member }?.profile
+
+    /** In the team already, by player ID. */
+    fun isMember(playerId: String): Boolean = members.any { profileId(it.id) == playerId }
+
+    /** The captain, between games. */
+    val canRemovePlayers: Boolean get() = canPickGame
     val isInMatch: Boolean get() = phase == MatchPhase.PLAYING || phase == MatchPhase.RESULTS
     val isReady: Boolean get() = myId in readyIds
     val hostName: String get() = members.firstOrNull()?.name ?: ""
