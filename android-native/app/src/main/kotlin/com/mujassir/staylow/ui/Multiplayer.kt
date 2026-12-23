@@ -70,7 +70,7 @@ fun MultiplayerPage(safe: SafeArea) {
     LaunchedEffect(match.phase) { picking = false }
     LaunchedEffect(Unit) { together.profile.load() }
     // Who we asked to be friends, for the "…" menus: again when someone joins.
-    LaunchedEffect(match.playerIds) { if (match.playerIds.isNotEmpty()) together.profile.loadFriends() }
+    LaunchedEffect(match.profileIds) { if (match.profileIds.isNotEmpty()) together.profile.loadFriends() }
 
     fun back() {
         when {
@@ -293,13 +293,12 @@ private fun MembersCard(together: Together, match: MatchState, lobby: Boolean) =
             if (i > 0) Rule()
             val isMe = member.id == match.myId
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlayerBall(i, isMe, 28, i + 1)
-                Label(if (isMe) "${member.name} (you)" else member.name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
+                MemberName(together, match, member, Modifier.weight(1f))
                 VoiceKey(together, member.id, isMe)
                 MemberStatus(together, match, member, i, lobby)
-                val id = match.playerIds[member.id]
-                // Nearby players are in the room with you: nothing to report to.
-                if (!isMe && id != null) SafetyMenu(together, SafetyPerson(id, member.name)) else Box(Modifier.size(4.dp))
+                val gone = match.isInMatch && match.opponents.firstOrNull { it.id == member.id }?.gone == true
+                if (match.canRemovePlayers && !isMe && !gone) RemoveKey("Remove ${member.name} from the team") { together.center.remove(member.id) }
+                else Box(Modifier.size(4.dp))
             }
         }
     }
@@ -319,7 +318,7 @@ private fun MemberStatus(together: Together, match: MatchState, member: MatchPla
         else -> them?.wantsRematch == true
     }
     val gone = lobby && !isMe && (them == null || them.gone)
-    val text = if (gone) "Left" else if (ready) "Ready" else "Not ready"
+    val text = if (gone) "Left" else if (ready) "Ready" else if (lobby) "Not ready" else "Joined"
     val team = if (match.mode == MatchMode.TAG_TEAM && !lobby) " · Team ${MatchRules.team(place, match.mode) + 1}" else ""
     Tag(text + team, if (ready && !gone) Ink.accentInk else Ink.mutedText)
 }
@@ -344,22 +343,33 @@ fun VoiceKey(together: Together, member: String, isMe: Boolean) {
     }
 }
 
-/** Add Friend, or where our request to them or theirs stands; then Report and Block. */
-fun safetyChoices(together: Together, person: SafetyPerson, relation: Relation = together.player.relation(person.id)): List<Choice> = listOfNotNull(
-    when (relation) {
+/**
+ * Add Friend, or how things stand; then Report and Block. Those two are for online games: over
+ * Wi‑Fi they're in the room with you.
+ */
+fun safetyChoices(together: Together, person: SafetyPerson, isOnline: Boolean = true): List<Choice> = listOfNotNull(
+    when (together.player.relation(person.id)) {
         Relation.NONE -> Choice("Add Friend", R.drawable.ic_person_add) { together.addFriend(person) }
         Relation.RECEIVED -> Choice("Accept Friend Request", R.drawable.ic_person_add) { together.addFriend(person) }
         Relation.SENT -> Choice("Cancel Friend Request", R.drawable.ic_person_remove) { together.act(person.id) { together.profile.remove(person.id) } }
-        Relation.FRIENDS -> null
+        Relation.FRIENDS -> Choice("Friends", R.drawable.ic_group, enabled = false) {}
     },
-    Choice("Report", R.drawable.ic_feedback) { together.sheet = Sheet.Report(person) },
-    Choice("Block", R.drawable.ic_back_hand, isDanger = true) { together.sheet = Sheet.Block(person) },
+    if (isOnline) reportChoice(together, person) else null,
+    if (isOnline) blockChoice(together, person) else null,
 )
 
-/** "…": [first], then what can be done with any player. */
+private fun reportChoice(together: Together, person: SafetyPerson) = Choice("Report", R.drawable.ic_feedback) { together.sheet = Sheet.Report(person) }
+private fun blockChoice(together: Together, person: SafetyPerson) = Choice("Block", R.drawable.ic_back_hand, isDanger = true) { together.sheet = Sheet.Block(person) }
+
+/** "…": what can be done with a player. On a friend, [first] and then Report and Block. */
 @Composable
-fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true, first: List<Choice> = emptyList()) = IconTap(
-    R.drawable.ic_more_horiz, "More for ${person.name}", { together.sheet = Sheet.Menu(person.name, first + safetyChoices(together, person)) }, enabled = enabled,
+fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true, isOnline: Boolean = true, first: List<Choice>? = null) = IconTap(
+    R.drawable.ic_more_horiz, "More for ${person.name}", {
+        together.sheet = Sheet.Menu(
+            person.name, if (first == null) safetyChoices(together, person, isOnline) else first + reportChoice(together, person) + blockChoice(together, person),
+        )
+    },
+    enabled = enabled,
 )
 
 /** The chosen game. Without a [note], the captain can tap it to change the game. */
@@ -423,26 +433,5 @@ private fun lobbyHint(match: MatchState): String {
         match.isHost -> if (waiting.isNotEmpty()) "Waiting for ${andList(waiting)} to tap Ready." else "Everyone’s ready."
         match.meWantsRematch -> "Waiting for ${match.hostName} to start."
         else -> "Tap Ready when you are. ${match.hostName} starts the game."
-    }
-}
-
-/** Opens Friends, with a red count while requests wait. */
-@Composable
-fun FriendsRow(game: GameModel, primary: Boolean = false) {
-    val together = game.together
-    val waiting = together.player.received.size
-    LaunchedEffect(Unit) { together.profile.loadFriends() }
-    Box(Modifier.fillMaxWidth()) {
-        RaisedKey(
-            { game.openFriends() }, Modifier.fillMaxWidth().heightIn(min = 54.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
-            radius = 14, depth = 4, label = if (waiting > 0) "Friends, ${count(waiting, "request")} waiting" else "Friends",
-        ) {
-            val color = if (primary) Ink.onAccent else Ink.text
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_group, 22, color)
-                Label("Friends", Type.label(15), color = color, caps = true)
-            }
-        }
-        Badge(waiting, Modifier.align(Alignment.TopEnd).offset(4.dp, (-6).dp))
     }
 }

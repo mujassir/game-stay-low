@@ -178,6 +178,9 @@ data class MatchState(
     /** A player's public ID: from the relay online, from their own phone over Wi‑Fi. */
     fun profileId(member: String): String? = playerIds[member] ?: members.firstOrNull { it.id == member }?.profile
 
+    /** Everyone's here, for whom to look up among friends. */
+    val profileIds: Set<String> get() = members.mapNotNullTo(HashSet()) { profileId(it.id) }
+
     /** In the team already, by player ID. */
     fun isMember(playerId: String): Boolean = members.any { profileId(it.id) == playerId }
 

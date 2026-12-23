@@ -31,7 +31,7 @@ import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
 
 /** One WebRTC connection to the voice server: our microphone out, everyone else's in. Nothing is recorded. */
-class WebRtcVoice(context: Context, private val main: MainThread, private val lost: () -> Unit) : PhoneVoice {
+class WebRtcVoice(context: Context, private val main: MainThread, private val onEvent: (VoiceEngine.Event) -> Unit) : PhoneVoice {
     private val app = context.applicationContext
     private val route = VoiceRoute(app)
 
@@ -55,15 +55,19 @@ class WebRtcVoice(context: Context, private val main: MainThread, private val lo
     private var gathered = CompletableDeferred<Unit>()
     private var inBackground = false
 
+    /** The open connection's; an older one's news no longer counts. Main thread. */
+    private var watcher: Watcher? = null
+
     override suspend fun start(sendMic: Boolean): VoiceEngine.Offer? {
         route.take()
+        val watcher = Watcher().also { this.watcher = it }
         return withContext(onWorker) {
             close()
             val config = PeerConnection.RTCConfiguration(listOf(PeerConnection.IceServer.builder(STUN).createIceServer())).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             }
-            val connection = factory.createPeerConnection(config, Watcher()) ?: return@withContext null
+            val connection = factory.createPeerConnection(config, watcher) ?: return@withContext null
             this@WebRtcVoice.connection = connection
             val sendOnly = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY)
             if (sendMic) {
@@ -118,6 +122,7 @@ class WebRtcVoice(context: Context, private val main: MainThread, private val lo
     }
 
     override fun stop() {
+        watcher = null
         route.giveBack()
         worker.execute(::close)
     }
@@ -142,12 +147,20 @@ class WebRtcVoice(context: Context, private val main: MainThread, private val lo
     }
 
     private inner class Watcher : PeerConnection.Observer {
+        private fun report(event: VoiceEngine.Event) = main.post { if (watcher === this) onEvent(event) }
+
+        override fun onTrack(transceiver: RtpTransceiver) = report(VoiceEngine.Event.RECEIVING)
+
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
             if (state == PeerConnection.IceGatheringState.COMPLETE) gathered.complete(Unit)
         }
 
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
-            if (state == PeerConnection.PeerConnectionState.FAILED) main.post(lost)
+            when (state) {
+                PeerConnection.PeerConnectionState.CONNECTED -> report(VoiceEngine.Event.CONNECTED)
+                PeerConnection.PeerConnectionState.FAILED -> report(VoiceEngine.Event.FAILED)
+                else -> Unit
+            }
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}

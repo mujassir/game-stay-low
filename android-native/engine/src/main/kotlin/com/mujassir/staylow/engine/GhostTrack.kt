@@ -2,6 +2,7 @@ package com.mujassir.staylow.engine
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Where to draw another player's ball, from the places their phone sent. Late messages must not
@@ -67,7 +68,7 @@ class GhostTrack {
         if (lateness.size > 45) lateness.removeFirst()
         val sorted = lateness.sorted()
         quickest = sorted.first()
-        behind = (sorted[((sorted.size - 1) * 0.9).toInt()] - quickest + 0.09).coerceIn(0.1, 0.4)
+        behind = (sorted[((sorted.size - 1) * 0.96).toInt()] - quickest + 0.09).coerceIn(0.1, 0.4)
     }
 
     /** Moves the ball to its place now. False while it's out of sight. */
@@ -78,22 +79,20 @@ class GhostTrack {
         val target = now - quickest - behind
         playing = if (abs(target - playing) < 0.4) playing + step * (1 + (target - playing) * 2).coerceIn(0.75, 1.25) else target
         if (playing - newest.time >= HOLD_TIME || !findWay(playing)) return hide()
-        var nextX = wayX
         if (isShown) {
             val most = TOP_SPEED * HURRY * step
             if (resting && wayResting && abs(y - wayY) < 0.5) {
                 // On the same bar: roll there, no faster than a ball can.
                 if (abs(wayX - x) > TOP_SPEED * 0.3) return hide(now + HIDE_TIME)
-                nextX = wayX.coerceIn(x - most, x + most)
-            } else if (abs(wayX - x) > most + 2 || abs(wayY - y) > TOP_FALL * HURRY * step + 2 || wayY < y - 2) {
+            } else if (abs(wayX - x) > most + SLIDE || abs(wayY - y) > TOP_FALL * HURRY * step + 2 || wayY < y - 2) {
                 return hide(now + HIDE_TIME)
-            } else {
-                nextX = wayX.coerceIn(x - most, x + most)
             }
+            x = wayX.coerceIn(x - most, x + most)
         } else if (now < hiddenUntil) {
             return false
+        } else {
+            x = wayX
         }
-        x = nextX
         y = wayY
         resting = wayResting
         isShown = true
@@ -123,7 +122,7 @@ class GhostTrack {
         if (after < 0) {
             // Waiting for news: a ball on a bar rides it; one in the air can't hang there.
             val last = samples.last()
-            return last.resting && found(last.x, last.y, true)
+            return if (last.resting) found(last.x, last.y, true) else fall(last, time)
         }
         if (after == 0) return false
         val a = samples[after - 1]
@@ -135,11 +134,32 @@ class GhostTrack {
         if (!a.resting) return found(x, a.y + (b.y - a.y) * share, false)
         if (b.resting && abs(b.y - a.y) < 1) return found(x, a.y, true)
         // Off its bar: over the edge first, then down.
-        if (b.y <= a.y || b.x in a.barLeft..a.barRight) return false
+        if (b.y <= a.y) return false
+        if (b.x in a.barLeft..a.barRight) {
+            // Their bar ends a little sooner than this screen's: it did go over the nearer edge.
+            val edge = if (a.barRight - b.x < b.x - a.barLeft) a.barRight else a.barLeft
+            if (abs(edge - b.x) >= EDGE_SLACK) return false
+            // As long to the edge as a ball takes, with some time left to fall.
+            val leaves = (abs(edge - a.x) / (TOP_SPEED * span)).coerceIn(0.25, 0.75)
+            if (share < leaves) return found(a.x + (edge - a.x) * share / leaves, a.y, true)
+            return found(edge, a.y + (b.y - a.y) * (share - leaves) / (1 - leaves), false)
+        }
         val edge = if (b.x > a.barRight) a.barRight else a.barLeft
         val leaves = if (b.x == a.x) 0.0 else ((edge - a.x) / (b.x - a.x)).coerceIn(0.0, 1.0)
         if (share <= leaves) return found(x, a.y, true)
         return found(x, a.y + (b.y - a.y) * (share - leaves) / max(0.001, 1 - leaves), false)
+    }
+
+    /** In the air with no news: on as it was going, for a moment. */
+    private fun fall(last: Sample, time: Double): Boolean {
+        val ahead = time - last.time
+        if (ahead >= FALL_TIME || samples.size < 2) return false
+        val before = samples[samples.size - 2]
+        val step = last.time - before.time
+        if (before.resting || step <= 0 || step >= 0.2) return false
+        val speed = min(TOP_FALL, (last.y - before.y) / step + Tuning.GRAVITY * step / 2)
+        val later = min(TOP_FALL, speed + Tuning.GRAVITY * ahead)
+        return found(last.x + (last.x - before.x) / step * ahead, last.y + (speed + later) / 2 * ahead, false)
     }
 
     companion object {
@@ -148,7 +168,16 @@ class GhostTrack {
 
         /** How much faster than a real ball it may go to catch up. */
         const val HURRY = 1.25
-        const val HIDE_TIME = 0.1
+        const val HIDE_TIME = 0.05
+
+        /** No news of a ball in the air: it falls on by itself this long. */
+        const val FALL_TIME = 0.15
+
+        /** Off its bar and still within its ends on this screen: at most this far from one. */
+        private const val EDGE_SLACK = 25.0
+
+        /** A step sideways this much too long is slid over a few frames, no faster than a ball can. */
+        private const val SLIDE = 8.0
 
         /** Longer without a place than this and the way between isn't known. */
         private const val LONGEST_GAP = 0.25

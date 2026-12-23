@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +83,7 @@ fun Sheets(together: Together, safe: SafeArea) {
                         val source = remember { MutableInteractionSource() }
                         val color = if (choice.isDanger) Ink.gameOver else Ink.text
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp).press(source) {
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (choice.enabled) 1f else 0.5f).press(source, choice.enabled) {
                                 // First, as the choice may open the next sheet.
                                 close()
                                 choice.action()
@@ -116,16 +117,6 @@ fun Sheets(together: Together, safe: SafeArea) {
                 MenuButton("Remove", {
                     close()
                     together.act(sheet.friend.id) { together.profile.remove(sheet.friend.id) }
-                }, primary = true)
-                MenuButton("Cancel", ::close)
-            }
-            Sheet.DeleteProfile -> Dialog(
-                "Delete your profile?", ::close,
-                "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
-            ) {
-                MenuButton("Delete", {
-                    close()
-                    together.scope.launch { together.profile.delete() }
                 }, primary = true)
                 MenuButton("Cancel", ::close)
             }
@@ -235,6 +226,8 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
     val me = remember { together.player.me } ?: return
     var name by remember { mutableStateOf(me.name) }
     var avatar by remember { mutableStateOf(me.avatar) }
+    var findable by remember { mutableStateOf(me.findable) }
+    var deleting by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     fun close() {
@@ -245,7 +238,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         problem = null
         together.scope.launch {
             try {
-                together.profile.saveCard(name.trim(), avatar)
+                together.profile.saveCard(name.trim(), avatar, findable)
                 together.sheet = null
                 together.center.nameChanged()
             } catch (e: RelayFailure) {
@@ -253,6 +246,17 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             } finally {
                 saving = false
             }
+        }
+    }
+    fun delete() {
+        deleting = false
+        saving = true
+        problem = null
+        together.scope.launch {
+            together.profile.delete()
+            saving = false
+            val now = together.profile.state.value
+            if (now.isDeleted) together.sheet = null else problem = now.problem
         }
     }
     FormPage("Edit Player", safe, ::close, problem, buttons = {
@@ -283,6 +287,15 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
                 }
             }
         }
+        GameCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { ToggleRow("Find me by name", findable, { findable = it }) }
+        TextLink("Delete Profile", { if (!saving) deleting = true }, Modifier.align(Alignment.CenterHorizontally), blockedRed)
+    }
+    if (deleting) Dialog(
+        "Delete your profile?", { deleting = false },
+        "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
+    ) {
+        MenuButton("Delete", ::delete, primary = true)
+        MenuButton("Cancel", { deleting = false })
     }
 }
 

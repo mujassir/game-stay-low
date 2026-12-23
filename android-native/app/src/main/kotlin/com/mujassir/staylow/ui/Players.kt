@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,6 +86,9 @@ fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Mo
         Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).background(Color.White, CircleShape).padding(2.dp).size((size * 0.27f).coerceAtLeast(11f).dp).background(onlineGreen, CircleShape))
     }
 }
+
+/** Says what the green dot shows. */
+fun Modifier.online(isOnline: Boolean) = if (isOnline) semantics { stateDescription = "Online" } else this
 
 private val onlineGreen = Color(.13f, .77f, .29f)
 
@@ -137,10 +141,10 @@ fun Spinner(modifier: Modifier = Modifier, size: Int = 20) {
 
 /** A smaller key with an icon. */
 @Composable
-fun SmallKey(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, primary: Boolean = false, enabled: Boolean = true) =
+fun SmallKey(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, primary: Boolean = false, enabled: Boolean = true, label: String? = null) =
     RaisedKey(
         onClick, modifier.heightIn(min = 48.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
-        radius = 12, depth = 4, enabled = enabled, outline = if (primary) null else Ink.keyEdge, outlineWidth = 1.5f,
+        radius = 12, depth = 4, enabled = enabled, outline = if (primary) null else Ink.keyEdge, outlineWidth = 1.5f, label = label,
     ) {
         val color = if (primary) Ink.onAccent else Ink.text
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

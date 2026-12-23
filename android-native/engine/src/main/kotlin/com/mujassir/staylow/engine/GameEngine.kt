@@ -1212,9 +1212,11 @@ class GameEngine(private val host: RunHost) {
             }
         }
         if (anchor == null) return
-        val x = anchor.x + (if (resting) ball.x.coerceIn(0.0, 1.0) else ball.x.coerceIn(-2.0, 3.0)) * anchor.w
-        if (resting) ghost.track.add(time, x, anchor.y - Tuning.BALL_RADIUS + courseScroll, now, anchor.x - 1, anchor.x + anchor.w + 1)
-        else ghost.track.add(time, x, anchor.y + ball.y + courseScroll, now)
+        val end = anchor.y - Tuning.BALL_RADIUS + courseScroll
+        val y = if (resting) end else anchor.y + ball.y + courseScroll
+        var x = anchor.x + (if (resting) ball.x.coerceIn(0.0, 1.0) else ball.x.coerceIn(-2.0, 3.0)) * anchor.w
+        if (ball.screenX != null && ball.screenY != null) x = ghost.evenOut(x, y, Tuning.BAR_MARGIN + ball.screenX * track, resting, index, end)
+        if (resting) ghost.track.add(time, x, y, now, anchor.x - 1, anchor.x + anchor.w + 1) else ghost.track.add(time, x, y, now)
     }
 
     fun hideGhost(id: String) {

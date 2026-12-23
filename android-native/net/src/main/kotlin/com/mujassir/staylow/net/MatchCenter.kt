@@ -137,9 +137,6 @@ class MatchCenter(
     private var heartbeat: Job? = null
     private var awayTimer: Job? = null
 
-    /** Voice was started in this room already: not again after a failure. */
-    private var voiceStartedIn: String? = null
-
     /** The Multiplayer page is open, or was when the game began. */
     private var pageOpen = false
     private var presenceWanted = false
@@ -1168,7 +1165,6 @@ class MatchCenter(
     private fun openRoom(code: String, role: RoomRole): Room {
         room?.close()
         voice.roomClosed()
-        voiceStartedIn = null
         set { it.copy(roomOpen = false, online = false, playerIds = emptyMap()) }
         startHeartbeat()
         lateinit var opened: Room
@@ -1251,7 +1247,6 @@ class MatchCenter(
         room?.close()
         room = null
         voice.roomClosed()
-        voiceStartedIn = null
         set { it.copy(roomOpen = false, online = false) }
     }
 
@@ -1276,11 +1271,10 @@ class MatchCenter(
         }
     }
 
-    /** Voice is on by default online: once someone else is in the room, everyone hears everyone. */
+    /** Voice is on by default online: once someone else is in the room, everyone hears everyone. Fine to call again. */
     private fun startVoiceIfTeamed() {
         val code = room?.code ?: return
-        if (!now.online || now.members.size < 2 || voiceStartedIn == code) return
-        voiceStartedIn = code
+        if (!now.online || now.members.size < 2 ) return
         voice.start(code, myId)
     }
 

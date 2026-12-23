@@ -2,27 +2,109 @@ import SwiftUI
 
 /// A picture players can pick for themselves (#71). The relay keeps only the `id`.
 struct PlayerAvatar: Identifiable {
-    let id: String
-    let symbol: String
-    let color: Color
+    enum Art {
+        /// An SF Symbol, white on a colour.
+        case symbol(String, Color)
+        /// A square picture in the asset catalog, named like the id.
+        case picture
+    }
 
-    static let all: [PlayerAvatar] = [
-        PlayerAvatar(id: "cat", symbol: "cat.fill", color: Color(red: 0.93, green: 0.45, blue: 0.13)),
-        PlayerAvatar(id: "dog", symbol: "dog.fill", color: Color(red: 0.55, green: 0.36, blue: 0.20)),
-        PlayerAvatar(id: "hare", symbol: "hare.fill", color: Color(red: 0.85, green: 0.27, blue: 0.55)),
-        PlayerAvatar(id: "tortoise", symbol: "tortoise.fill", color: Color(red: 0.16, green: 0.56, blue: 0.29)),
-        PlayerAvatar(id: "bird", symbol: "bird.fill", color: Color(red: 0.10, green: 0.51, blue: 0.86)),
-        PlayerAvatar(id: "fish", symbol: "fish.fill", color: Color(red: 0.04, green: 0.55, blue: 0.60)),
-        PlayerAvatar(id: "lizard", symbol: "lizard.fill", color: Color(red: 0.37, green: 0.55, blue: 0.06)),
-        PlayerAvatar(id: "ladybug", symbol: "ladybug.fill", color: Color(red: 0.84, green: 0.16, blue: 0.20)),
-        PlayerAvatar(id: "bear", symbol: "teddybear.fill", color: Color(red: 0.68, green: 0.42, blue: 0.10)),
-        PlayerAvatar(id: "paw", symbol: "pawprint.fill", color: Color(red: 0.40, green: 0.33, blue: 0.78)),
-        PlayerAvatar(id: "bolt", symbol: "bolt.fill", color: Color(red: 0.80, green: 0.53, blue: 0.0)),
-        PlayerAvatar(id: "flame", symbol: "flame.fill", color: Color(red: 0.90, green: 0.30, blue: 0.08)),
-        PlayerAvatar(id: "star", symbol: "star.fill", color: Color(red: 0.55, green: 0.20, blue: 0.85)),
-        PlayerAvatar(id: "crown", symbol: "crown.fill", color: Color(red: 0.72, green: 0.47, blue: 0.0)),
-        PlayerAvatar(id: "moon", symbol: "moon.stars.fill", color: Color(red: 0.20, green: 0.22, blue: 0.55)),
-        PlayerAvatar(id: "leaf", symbol: "leaf.fill", color: Color(red: 0.13, green: 0.60, blue: 0.43))
+    struct Group: Identifiable {
+        let title: String
+        let avatars: [PlayerAvatar]
+        var id: String { title }
+    }
+
+    /// Kept by the relay, which takes only a to z, 20 at most. Never change or reuse one.
+    let id: String
+    /// For VoiceOver.
+    let name: String
+    let art: Art
+
+    /// As the picker shows them, top to bottom.
+    static let groups = [
+        Group(title: "3D", avatars: toys),
+        Group(title: "2D", avatars: flat),
+        Group(title: "Objects", avatars: objects)
+    ]
+
+    static let all = groups.flatMap(\.avatars)
+    private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+
+    /// Nil when there is none, or this version of the app doesn't know it.
+    static func known(_ id: String?) -> PlayerAvatar? { id.flatMap { byID[$0] } }
+
+    private static let toys = [
+        PlayerAvatar(id: "toyhero", name: "Hero", art: .picture),
+        PlayerAvatar(id: "toywarrior", name: "Warrior girl", art: .picture),
+        PlayerAvatar(id: "toycapboy", name: "Cap boy", art: .picture),
+        PlayerAvatar(id: "toygamergirl", name: "Gamer girl", art: .picture),
+        PlayerAvatar(id: "toyviking", name: "Viking", art: .picture),
+        PlayerAvatar(id: "toyninja", name: "Ninja", art: .picture),
+        PlayerAvatar(id: "toyking", name: "King", art: .picture),
+        PlayerAvatar(id: "toypirate", name: "Pirate", art: .picture),
+        PlayerAvatar(id: "toyrobot", name: "Robot", art: .picture),
+        PlayerAvatar(id: "toydemon", name: "Demon boss", art: .picture),
+        PlayerAvatar(id: "toyskull", name: "Skull boss", art: .picture),
+        PlayerAvatar(id: "toyalien", name: "Alien", art: .picture),
+        PlayerAvatar(id: "toyprincess", name: "Princess", art: .picture),
+        PlayerAvatar(id: "toywitch", name: "Witch", art: .picture),
+        PlayerAvatar(id: "toyknight", name: "Knight", art: .picture),
+        PlayerAvatar(id: "toyicequeen", name: "Ice queen boss", art: .picture)
+    ]
+
+    private static let flat = [
+        PlayerAvatar(id: "flatman", name: "Man", art: .picture),
+        PlayerAvatar(id: "flatbeard", name: "Bearded man", art: .picture),
+        PlayerAvatar(id: "flatcap", name: "Man in a cap", art: .picture),
+        PlayerAvatar(id: "flatglasses", name: "Man in glasses", art: .picture),
+        PlayerAvatar(id: "flatwoman", name: "Woman", art: .picture),
+        PlayerAvatar(id: "flatcurly", name: "Woman with curly hair", art: .picture),
+        PlayerAvatar(id: "flathijab", name: "Woman in hijab", art: .picture),
+        PlayerAvatar(id: "flatgrandpa", name: "Grandpa", art: .picture),
+        PlayerAvatar(id: "flatboy", name: "Boy", art: .picture),
+        PlayerAvatar(id: "flatgirl", name: "Girl", art: .picture),
+        PlayerAvatar(id: "flatgamer", name: "Gamer boy", art: .picture),
+        PlayerAvatar(id: "flatbow", name: "Girl with a bow", art: .picture),
+        PlayerAvatar(id: "flatskater", name: "Skater boy", art: .picture),
+        PlayerAvatar(id: "flatredglasses", name: "Girl in glasses", art: .picture),
+        PlayerAvatar(id: "flatbaby", name: "Baby", art: .picture),
+        PlayerAvatar(id: "flatdino", name: "Dino kid", art: .picture),
+        PlayerAvatar(id: "flatninja", name: "Ninja", art: .picture),
+        PlayerAvatar(id: "flatpirate", name: "Pirate", art: .picture),
+        PlayerAvatar(id: "flatknight", name: "Knight", art: .picture),
+        PlayerAvatar(id: "flatwizard", name: "Wizard", art: .picture),
+        PlayerAvatar(id: "flatastronaut", name: "Astronaut", art: .picture),
+        PlayerAvatar(id: "flatking", name: "King", art: .picture),
+        PlayerAvatar(id: "flatqueen", name: "Queen", art: .picture),
+        PlayerAvatar(id: "flatrobot", name: "Robot", art: .picture),
+        PlayerAvatar(id: "flathorned", name: "Horned boss", art: .picture),
+        PlayerAvatar(id: "flatsaw", name: "Saw boss", art: .picture),
+        PlayerAvatar(id: "flatice", name: "Ice boss", art: .picture),
+        PlayerAvatar(id: "flatlava", name: "Lava boss", art: .picture),
+        PlayerAvatar(id: "flatcyclops", name: "One-eyed boss", art: .picture),
+        PlayerAvatar(id: "flatalien", name: "Alien boss", art: .picture),
+        PlayerAvatar(id: "flatskull", name: "Skull boss", art: .picture),
+        PlayerAvatar(id: "flatladyboss", name: "Lady boss", art: .picture)
+    ]
+
+    private static let objects = [
+        PlayerAvatar(id: "cat", name: "Cat", art: .symbol("cat.fill", Color(red: 0.93, green: 0.45, blue: 0.13))),
+        PlayerAvatar(id: "dog", name: "Dog", art: .symbol("dog.fill", Color(red: 0.55, green: 0.36, blue: 0.20))),
+        PlayerAvatar(id: "hare", name: "Hare", art: .symbol("hare.fill", Color(red: 0.85, green: 0.27, blue: 0.55))),
+        PlayerAvatar(id: "tortoise", name: "Tortoise", art: .symbol("tortoise.fill", Color(red: 0.16, green: 0.56, blue: 0.29))),
+        PlayerAvatar(id: "bird", name: "Bird", art: .symbol("bird.fill", Color(red: 0.10, green: 0.51, blue: 0.86))),
+        PlayerAvatar(id: "fish", name: "Fish", art: .symbol("fish.fill", Color(red: 0.04, green: 0.55, blue: 0.60))),
+        PlayerAvatar(id: "lizard", name: "Lizard", art: .symbol("lizard.fill", Color(red: 0.37, green: 0.55, blue: 0.06))),
+        PlayerAvatar(id: "ladybug", name: "Ladybug", art: .symbol("ladybug.fill", Color(red: 0.84, green: 0.16, blue: 0.20))),
+        PlayerAvatar(id: "bear", name: "Bear", art: .symbol("teddybear.fill", Color(red: 0.68, green: 0.42, blue: 0.10))),
+        PlayerAvatar(id: "paw", name: "Paw", art: .symbol("pawprint.fill", Color(red: 0.40, green: 0.33, blue: 0.78))),
+        PlayerAvatar(id: "bolt", name: "Bolt", art: .symbol("bolt.fill", Color(red: 0.80, green: 0.53, blue: 0.0))),
+        PlayerAvatar(id: "flame", name: "Flame", art: .symbol("flame.fill", Color(red: 0.90, green: 0.30, blue: 0.08))),
+        PlayerAvatar(id: "star", name: "Star", art: .symbol("star.fill", Color(red: 0.55, green: 0.20, blue: 0.85))),
+        PlayerAvatar(id: "crown", name: "Crown", art: .symbol("crown.fill", Color(red: 0.72, green: 0.47, blue: 0.0))),
+        PlayerAvatar(id: "moon", name: "Moon", art: .symbol("moon.stars.fill", Color(red: 0.20, green: 0.22, blue: 0.55))),
+        PlayerAvatar(id: "leaf", name: "Leaf", art: .symbol("leaf.fill", Color(red: 0.13, green: 0.60, blue: 0.43)))
     ]
 }
 
@@ -37,23 +119,9 @@ struct AvatarView: View {
     var isOnline = false
 
     var body: some View {
-        let picked = PlayerAvatar.all.first { $0.id == avatar }
-        Circle()
-            .fill(picked?.color ?? theme.secondaryStrongFill)
+        face
             .frame(width: size, height: size)
-            .overlay {
-                if let picked {
-                    Image(systemName: picked.symbol)
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(.white)
-                        .frame(width: size * 0.58, height: size * 0.58)
-                } else {
-                    Text(name.prefix(1).uppercased())
-                        .font(.system(size: size * 0.45, weight: .bold))
-                        .foregroundStyle(theme.controlLabel)
-                }
-            }
+            .clipShape(Circle())
             .overlay(alignment: .bottomTrailing) {
                 if isOnline {
                     let dot = max(11, size * 0.27)
@@ -67,6 +135,31 @@ struct AvatarView: View {
                 }
             }
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var face: some View {
+        if let picked = PlayerAvatar.known(avatar) {
+            switch picked.art {
+            case .picture:
+                Image(picked.id)
+                    .resizable()
+                    .interpolation(.high)
+            case let .symbol(symbol, color):
+                color.overlay {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(.white)
+                        .frame(width: size * 0.58, height: size * 0.58)
+                }
+            }
+        } else {
+            theme.secondaryStrongFill.overlay {
+                Text(name.prefix(1).uppercased())
+                    .font(.system(size: size * 0.45, weight: .bold))
+                    .foregroundStyle(theme.controlLabel)
+            }
+        }
     }
 }
 
@@ -189,26 +282,37 @@ struct EditPlayerView: View {
 
     private var avatarCard: some View {
         card("Avatar", note: nil) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
-                ForEach(PlayerAvatar.all) { choice in
-                    let isPicked = avatar == choice.id
-                    Button {
-                        Haptics.ui()
-                        // Tap again to go back to the first letter.
-                        avatar = isPicked ? nil : choice.id
-                    } label: {
-                        AvatarView(avatar: choice.id, name: "", size: 52)
-                            .padding(4)
-                            .overlay {
-                                Circle().strokeBorder(isPicked ? theme.controlLabel : .clear, lineWidth: 3)
-                            }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(PlayerAvatar.groups) { group in
+                    Text(group.title)
+                        .font(.gameLabel(16))
+                        .foregroundStyle(theme.controlLabel)
+                        .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+                        ForEach(group.avatars) { avatarButton($0) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(choice.id.capitalized)
-                    .accessibilityAddTraits(isPicked ? .isSelected : [])
                 }
             }
         }
+    }
+
+    private func avatarButton(_ choice: PlayerAvatar) -> some View {
+        let isPicked = avatar == choice.id
+        return Button {
+            Haptics.ui()
+            // Tap again to go back to the first letter.
+            avatar = isPicked ? nil : choice.id
+        } label: {
+            AvatarView(avatar: choice.id, name: "", size: 52)
+                .padding(4)
+                .overlay {
+                    Circle().strokeBorder(isPicked ? theme.controlLabel : .clear, lineWidth: 3)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.name)
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 
     private func card(_ title: String, note: String?, @ViewBuilder content: () -> some View) -> some View {

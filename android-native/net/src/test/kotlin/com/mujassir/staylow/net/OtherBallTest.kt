@@ -34,12 +34,15 @@ class OtherBallTest {
         var inBar = 0
         var ownInBar = 0
         var throughBar = 0
+
+        /** Times their own ball, turned back just off an edge, cut the bar's corner. Not shown here: it would go through the bar. */
+        var cutCorners = 0
         var tooFast = 0
         var floating = 0
         fun share(n: Int) = n.toDouble() / max(1, frames)
         private fun percent(n: Int) = "%.1f%%".format(100 * share(n))
         override fun toString() = "in a bar ${percent(inBar)} (their own ball ${percent(ownInBar)}), through a bar $throughBar×, too fast $tooFast×, " +
-            "floating ${percent(floating)}, hidden ${percent(hidden)} in $hides goes of $frames frames"
+            "floating ${percent(floating)}, hidden ${percent(hidden)} in $hides goes ($cutCorners cut corners) of $frames frames"
     }
 
     /** Drops to the next bar once it has ridden this high, on the side nearer to it: two players don't move alike. */
@@ -97,6 +100,8 @@ class OtherBallTest {
         while (mine.state != RunState.PLAY || theirs.state != RunState.PLAY) delay(5)
 
         var last: Pair<Double, Double>? = null
+        var theirLast: Pair<Double, Double>? = null
+        var theirBefore = emptyMap<Int, Double>()
         var before = emptyMap<Int, Double>()
         var stillFor = 0
         val began = currentTime
@@ -109,6 +114,17 @@ class OtherBallTest {
             look.frames++
             // A ball rolling off an edge dips into its corner in the game itself.
             if (isIn(theirs.bars, theirs.ballX, theirs.ballY)) look.ownInBar++
+            val theirRise = theirs.bars.firstNotNullOfOrNull { bar -> theirBefore[bar.id]?.let { it - bar.y } } ?: 0.0
+            theirBefore = theirs.bars.associate { it.id to it.y }
+            theirLast?.let { (fromX, lastY) ->
+                val fromY = lastY - theirRise
+                val cut = theirs.bars.any {
+                    val at = fromX + (theirs.ballX - fromX) * (it.y - fromY) / (theirs.ballY - fromY)
+                    fromY < it.y && theirs.ballY >= it.y && at > it.x && at < it.x + it.w
+                }
+                if (cut) look.cutCorners++
+            }
+            theirLast = theirs.ballX to theirs.ballY
             val bars = mine.bars
             val rise = bars.firstNotNullOfOrNull { bar -> before[bar.id]?.let { it - bar.y } } ?: 0.0
             before = bars.associate { it.id to it.y }
@@ -158,11 +174,13 @@ class OtherBallTest {
             // Out of sight when its way isn't known in time. These bots last twice as long as the
             // iPhone test's and drop more often, so a little more than there on mobile.
             val most = when (network) {
-                Network.GOOD -> 0.05
-                Network.MOBILE -> 0.08
-                Network.BAD -> 0.25
+                Network.GOOD -> 0.03
+                Network.MOBILE -> 0.03
+                Network.BAD -> 0.10
             }
             assertTrue("$network $look", look.share(look.hidden) < most)
+            // Also between phones of different sizes, which the odd courses have.
+            if (network == Network.GOOD) assertTrue("out of sight on a good connection: $look", look.hides <= look.cutCorners)
         }
     }
 
@@ -210,6 +228,43 @@ class OtherBallTest {
             }
         }
         return Roll(hidden, fastest, last)
+    }
+
+    /** Two places in the air, then nothing: it falls on for a moment, then goes out of sight. */
+    @Test
+    fun s7WithoutNewsABallInTheAirFallsOnForAMoment() {
+        val track = GhostTrack()
+        // From the edge of a bar at 100 points down, falling freely.
+        for (i in 0..3) (i / 15.0).let { track.add(it, 200.0, 100 + 800 * it * it, it) }
+        var lastSeen = 0.0
+        for (frame in 0 until 60) {
+            val now = frame / 60.0
+            if (!track.update(now)) continue
+            lastSeen = now
+            assertEquals(200.0, track.x, 0.01)
+            assertTrue("${track.y}", track.y < 100 + 780 * 0.4)
+        }
+        // The last news is of 0.2, played a tenth of a second behind.
+        assertEquals(0.2 + 0.1 + GhostTrack.FALL_TIME, lastSeen, 0.04)
+    }
+
+    /** Their bar ends sooner than ours: it goes over our edge, not down through the bar. */
+    @Test
+    fun s8OverTheEdgeWhenTheirBarIsNarrower() {
+        val track = GhostTrack()
+        track.add(0.0, 270.0, 100.0, 0.0, 100.0, 300.0)
+        track.add(1 / 15.0, 285.0, 100.0, 1 / 15.0, 100.0, 300.0)
+        track.add(2 / 15.0, 292.0, 112.0, 2 / 15.0)
+        track.add(3 / 15.0, 300.0, 140.0, 3 / 15.0)
+        var fell = false
+        for (frame in 7 until 18) {
+            assertTrue("out of sight at $frame", track.update(frame / 60.0))
+            if (track.y > 100.5 && !fell) {
+                fell = true
+                assertTrue("${track.x}", track.x > 290)
+            }
+        }
+        assertTrue(fell)
     }
 
     @Test
