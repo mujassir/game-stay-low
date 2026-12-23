@@ -19,9 +19,21 @@ final class PlayerProfileTests: XCTestCase {
     func testEveryAvatarHasAPictureAndANameTheRelayTakes() {
         XCTAssertEqual(Set(PlayerAvatar.all.map(\.id)).count, PlayerAvatar.all.count)
         for avatar in PlayerAvatar.all {
-            XCTAssertNotNil(UIImage(systemName: avatar.symbol), avatar.id)
+            switch avatar.art {
+            case let .symbol(symbol, _): XCTAssertNotNil(UIImage(systemName: symbol), avatar.id)
+            case .picture: XCTAssertNotNil(UIImage(named: avatar.id), avatar.id)
+            }
             XCTAssertNotNil(avatar.id.range(of: "^[a-z]{1,20}$", options: .regularExpression), avatar.id)
         }
+    }
+
+    /// Players who picked one of the first avatars keep it.
+    func testTheFirstAvatarsAreStillKnown() {
+        for id in ["cat", "dog", "hare", "tortoise", "bird", "fish", "lizard", "ladybug", "bear", "paw", "bolt", "flame", "star", "crown", "moon", "leaf"] {
+            XCTAssertNotNil(PlayerAvatar.known(id), id)
+        }
+        XCTAssertNil(PlayerAvatar.known("fromalaterversion"))
+        XCTAssertNil(PlayerAvatar.known(nil))
     }
 
     func testFriendsShowTheirNicknameFirst() throws {
