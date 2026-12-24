@@ -154,6 +154,7 @@ final class OnlineMatchmaker {
             var problem: Error?
             for person in people {
                 do {
+                    match.forgetHeard(person.id)
                     try await match.services.sendInvite(person.id, code)
                     asked.append(person.name)
                     if match.joinCode == code {

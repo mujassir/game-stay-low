@@ -88,6 +88,18 @@ struct GameOverlayView: View {
     /// A level needed a heart and none were left: the map shows the Out of hearts sheet.
     @State private var showOutOfHearts = false
 
+    /// Told to those whose invites wait here (#98), and again when it changes.
+    private struct OwnReport: Equatable {
+        let status: PlayerProfile.OwnStatus
+        let invites: [String]
+    }
+
+    private var ownReport: OwnReport? {
+        guard !profile.gameInvites.isEmpty else { return nil }
+        let status: PlayerProfile.OwnStatus = session.isInRun || nearby.phase == .playing ? .playing : nearby.canBeInvited ? .free : .team
+        return OwnReport(status: status, invites: profile.gameInvites.map { "\($0.id) \($0.code)" })
+    }
+
     private var invitePlace: PlayerProfile.InvitePlace {
         if session.isInRun { return .run }
         // Also between matches, with the team still together.
@@ -413,6 +425,9 @@ struct GameOverlayView: View {
         // Friends' games and friend requests, in a run too: told on the live line, and looked for.
         // Looking also shows us online to friends. iOS stops both in the background.
         .task { await profile.keepInviteLine() }
+        .task(id: ownReport) {
+            if let ownReport { await profile.report(ownReport.status) }
+        }
         // The line came or went: look at once, for what was missed. With it the place doesn't matter.
         .task(id: profile.invitesLive ? nil : invitePlace) {
             while !Task.isCancelled {
@@ -1788,7 +1803,7 @@ struct GameOverlayView: View {
                 name: invite.name, avatar: invite.avatar,
                 title: "\(invite.name) invites you to play",
                 detail: invite.friend == false ? "From your recent games" : "Online game",
-                choices: [.init("Not Now") { profile.answered(invite) }, .init("Join", isMain: true) {
+                choices: [.init("Not Now") { profile.answered(invite, declined: true) }, .init("Join", isMain: true) {
                     goToTeamPage(.arcade)
                     nearby.join(invite)
                 }]

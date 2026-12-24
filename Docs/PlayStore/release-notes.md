@@ -2,6 +2,21 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
+## 1.0.0 (3): not uploaded yet
+
+**For testers (Google Play text)**
+
+> When you invite a friend, you now see what they are doing: Invited, In a game, Busy, Declined or Offline.
+
+**Bug fixes**
+
+- **An invited player always showed "Waiting".** ([#98](https://github.com/mujassir/game-stay-low/issues/98))
+  - **What happened:** if you invited someone who was already playing, your screen only said "Waiting", so you couldn't tell whether to wait or ask someone else.
+  - **Fix:** the label under their name says how they stand, and changes by itself. "Busy" means they are in another team. "Declined" shows for 5 seconds, then they leave the list and you can ask again.
+  - **Also:** an invite to someone in a game or another team now waits up to 30 minutes instead of 5, and they get the full 5 minutes to answer once they are free.
+  - **Needs:** the new server version, and the new app on both phones. Until both have it, an invited player shows "Invited" or "Offline" only.
+  - **Checked:** on the staging server, between an Android emulator and an iPhone simulator, in both directions.
+
 ## 1.0.0 (2): submitted December 24, 2026, closed testing
 
 **For testers (Google Play text)**

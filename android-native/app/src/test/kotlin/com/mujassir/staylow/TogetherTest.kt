@@ -534,9 +534,20 @@ class TogetherTest : Shots() {
         play(300)
         val code = ana.together.match.hostCode!!
         assertTrue(called("""POST /v1/invites/BBBBBBB2 {"code":"$code"}"""))
-        assertTrue(showing(InviteCode.formatted(code)) && showing("Waiting"))
+        assertTrue(showing(InviteCode.formatted(code)) && showing("Invited"))
         assertNull("no share sheet", shadowOf(rule.activity.application).nextStartedActivity)
         shot("arcade-invited")
+        // How they stand, as the server hears it.
+        for ((status, label) in listOf("playing" to "In a game", "offline" to "Offline", "invited" to "Invited")) {
+            relay.waiting = """{"invites":[],"requests":[],"sent":[{"id":"BBBBBBB2","code":"$code","status":"$status"}]}"""
+            wait(label) { showing(label) }
+            play(100)
+            shot("arcade-invited-$status")
+        }
+        relay.waiting = """{"invites":[],"requests":[],"sent":[{"id":"BBBBBBB2","code":"$code","status":"team"}]}"""
+        wait("busy") { rule.onAllNodes(hasContentDescription("In another team")).fetchSemanticsNodes().isNotEmpty() }
+        play(100)
+        shot("arcade-invited-team")
         // The tick takes it back.
         tap("Bo is in the game")
         wait("taking it back") { called("DELETE /v1/invites/BBBBBBB2/sent") }
@@ -625,6 +636,7 @@ class TogetherTest : Shots() {
         play(400)
         assertTrue(showing("Dee invites you to play"))
         assertFalse(showing("Not Now"))
+        wait("Dee told") { called("""POST /v1/invites {"status":"playing"}""") }
         shot("match-note")
         play(4_500)
         assertFalse(showing("Dee invites you to play"))
@@ -638,8 +650,9 @@ class TogetherTest : Shots() {
         wait("the question") { showing("Dee invites you to play") }
         play(300)
         shot("ask-game")
+        wait("Dee told") { called("""POST /v1/invites {"status":"free"}""") }
         tap("Not Now")
-        wait("an answer") { called("DELETE /v1/invites/DDDDDDD2") }
+        wait("an answer") { called("DELETE /v1/invites/DDDDDDD2?declined=1") }
         play(300)
         assertTrue(showing("Chidi wants to be friends"))
         shot("ask-friend")

@@ -150,7 +150,13 @@ sealed interface NetMsg {
 
 /** Invited to an online team and not in it yet, by player ID. */
 @Serializable
-data class WaitingPlayer(val id: String, val name: String, val avatar: String? = null)
+data class WaitingPlayer(
+    val id: String,
+    val name: String,
+    val avatar: String? = null,
+    /** An [InviteStatus]. Older versions don't send it. */
+    val status: String? = null,
+)
 
 /** Outside [NetMsg], whose messages must be loaded before this table of them. */
 private object NetMsgFormat {

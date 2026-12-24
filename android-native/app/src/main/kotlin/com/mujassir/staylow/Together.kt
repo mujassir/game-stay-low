@@ -25,6 +25,7 @@ import com.mujassir.staylow.net.MatchCenter
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchStage
 import com.mujassir.staylow.net.OwnCodes
+import com.mujassir.staylow.net.OwnStatus
 import com.mujassir.staylow.net.Person
 import com.mujassir.staylow.net.PlayerIdentity
 import com.mujassir.staylow.net.PlayerName
@@ -124,6 +125,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
             center.state.collect { match = it }
         }
         scope.launch { profile.state.collect { player = it } }
+        profile.onSent = center::heard
         scope.launch {
             voice.state.collect {
                 talk = it
@@ -212,6 +214,17 @@ class Together(private val game: GameModel, private val context: Context, parts:
             else -> if (match.phase != MatchPhase.IDLE || game.runState == RunState.TITLE && game.screen in PLAYER_SCREENS) InvitePlace.MULTIPLAYER else InvitePlace.MENUS
         }
 
+    /** What to tell those whose invites wait here (#98), with the invites; null when there are none. */
+    private val ownReport: Pair<OwnStatus, List<String>>?
+        get() = player.gameInvites.map { "${it.id} ${it.code}" }.ifEmpty { null }?.let { invites ->
+            val status = when {
+                invitePlace == InvitePlace.RUN || match.phase == MatchPhase.PLAYING -> OwnStatus.PLAYING
+                canBeInvited -> OwnStatus.FREE
+                else -> OwnStatus.TEAM
+            }
+            status to invites
+        }
+
     private var inForeground = true
     private var looking: Job? = null
 
@@ -223,6 +236,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
         } else if (looking == null) {
             looking = scope.launch {
                 launch { profile.keepInviteLine() }
+                launch { snapshotFlow { ownReport }.collectLatest { report -> report?.let { profile.report(it.first) } } }
                 // The line came or went: look at once, for what was missed. With it the place doesn't matter.
                 combine(snapshotFlow { invitePlace }, profile.invitesLive) { place, live -> place.takeUnless { live } }
                     .distinctUntilChanged().collectLatest { place ->

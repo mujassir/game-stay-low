@@ -119,7 +119,7 @@ private fun question(game: GameModel): Ask? {
     together.player.gameInvites.firstOrNull()?.takeIf { together.canBeInvited }?.let {
         return Ask(
             it.name, it.avatar, "${it.name} invites you to play", if (it.friend == false) "From your recent games" else "Online game",
-            "Join" to { game.join(it) }, listOf("Not Now" to { together.scope.launch { profile.answered(it) } }),
+            "Join" to { game.join(it) }, listOf("Not Now" to { together.scope.launch { profile.answered(it, declined = true) } }),
         )
     }
     return together.player.newRequests.firstOrNull()?.let {

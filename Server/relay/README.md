@@ -147,10 +147,11 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `PATCH /v1/friends/<ID>` | `{nickname?, pinned?}` | Only we see these |
 | `DELETE /v1/friends/<ID>` | | Removes, declines or takes back |
 | `GET /v1/recent` | | `{players: [{id, name, avatar, relation, played, online}]}`: shared an online room in the last 30 days |
-| `POST /v1/invites/<ID>` | `{code}` | Asks a friend, or someone from an online game in the last 30 days, into the room with this code. Good for 5 minutes |
-| `GET /v1/invites` | | `{invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], slow}`: games and friend requests waiting for an answer. With `/v1/inbox` open the iPhone app asks every 30 seconds. Without it, every second on the multiplayer screens, every 2 on others and every 5 in a run; with `slow: true` (over 60,000 checks today) every 5 everywhere. This is also how the server knows who is online (for 75 seconds) |
-| `GET /v1/inbox` | WebSocket | The live line, one Durable Object per profile (`src/inbox.ts`). The relay sends `{invites, requests}` as above whenever they change; the app sends nothing but WebSocket pings. An open line alone does not show the player online |
-| `DELETE /v1/invites/<ID>` | | Answers that friend's invite |
+| `POST /v1/invites/<ID>` | `{code}` | Asks a friend, or someone from an online game in the last 30 days, into the room with this code. Good for 5 minutes, or up to 30 while they are in a game or another team and the sender is still online |
+| `GET /v1/invites` | | `{invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], sent: [{id, code, status}], slow}`: games and friend requests waiting for an answer, and how those we asked stand: `invited`, `playing`, `team`, `declined` or `offline` (#98). With `/v1/inbox` open the iPhone app asks every 30 seconds. Without it, every second on the multiplayer screens, every 2 on others and every 5 in a run; with `slow: true` (over 60,000 checks today) every 5 everywhere. This is also how the server knows who is online (for 75 seconds) |
+| `GET /v1/inbox` | WebSocket | The live line, one Durable Object per profile (`src/inbox.ts`). The relay sends `{invites, requests, sent}` as above whenever they change; the app sends nothing but WebSocket pings. An open line alone does not show the player online |
+| `POST /v1/invites` | `{status}` | `free`, `playing` or `team`: the app says it while an invite waits, whenever it changes. Only those who invited us see it |
+| `DELETE /v1/invites/<ID>` | | Answers that friend's invite. With `?declined=1` it was a no, and they are told |
 | `DELETE /v1/invites/<ID>/sent` | | Takes back our own invite to that friend |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
 | `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other, or join a room the other is in |

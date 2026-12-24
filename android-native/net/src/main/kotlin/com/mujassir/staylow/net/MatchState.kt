@@ -88,6 +88,23 @@ data class Rescue(
 /** Someone asked this phone to join their game. */
 data class MatchInvite(val hostId: String, val hostName: String, val mode: MatchMode)
 
+/** How a player asked into an online game stands (#98), as the relay says it. [title] is short: it goes under their picture. */
+enum class InviteStatus(val wire: String, val title: String, val spoken: String = title) {
+    INVITED("invited", "Invited"),
+    PLAYING("playing", "In a game"),
+    TEAM("team", "Busy", "In another team"),
+    DECLINED("declined", "Declined"),
+    OFFLINE("offline", "Offline");
+
+    /** Can't answer now: the invite waits longer. */
+    val isBusy: Boolean get() = this == PLAYING || this == TEAM
+
+    companion object {
+        /** Null for one from a later version. */
+        fun of(wire: String?): InviteStatus? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
 /** Someone invited to the online team, who hasn't joined yet. */
 data class WaitingFriend(
     /** Player ID. */
@@ -98,6 +115,7 @@ data class WaitingFriend(
     val publicName: String = name,
     val avatar: String? = null,
     val asked: Double = 0.0,
+    val status: InviteStatus = InviteStatus.INVITED,
 )
 
 /** Captain: where an Ask to Join stands. */

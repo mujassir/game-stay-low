@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +87,7 @@ fun TeamPlayers(together: Together, match: MatchState) {
     for (friend in match.waiting) if (!match.isMember(friend.id)) key(friend.id) {
         Rule()
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
-            TeamFace(friend.avatar, friend.name, Modifier.weight(1f).alpha(0.55f)) { Standing("Waiting", false) }
+            TeamFace(friend.avatar, friend.name, Modifier.weight(1f).alpha(0.55f)) { Standing(friend.status.title, false, friend.status.spoken) }
             if (match.isHost) RemoveKey("Take back the invite to ${friend.name}") { together.center.stopWaiting(friend.id) }
         }
     }
@@ -183,8 +184,10 @@ private fun TeamFace(
 }
 
 @Composable
-private fun Standing(text: String, isStrong: Boolean) =
-    Label(text, Type.text(13, FontWeight.SemiBold), color = if (isStrong) Ink.accentInk else Ink.mutedText, align = TextAlign.Start, lines = 1)
+private fun Standing(text: String, isStrong: Boolean, spoken: String = text) =
+    Label(
+        text, Type.text(13, FontWeight.SemiBold), if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken }, color = if (isStrong) Ink.accentInk else Ink.mutedText, align = TextAlign.Start, lines = 1,
+    )
 
 @Composable
 private fun UnderPill(text: String, label: String, onClick: () -> Unit) {

@@ -139,8 +139,9 @@ final class PlayerIdentity {
     }
 
     /// A call to the relay as this player (#71). An old token gets one retry with a new one.
-    func call<Reply: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = String?.none) async throws -> Reply {
-        var request = URLRequest(url: RelayConfig.baseURL.appending(path: path))
+    func call<Reply: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = String?.none) async throws -> Reply {
+        let url = RelayConfig.baseURL.appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
         request.httpMethod = method
         request.timeoutInterval = 10
         if let body {

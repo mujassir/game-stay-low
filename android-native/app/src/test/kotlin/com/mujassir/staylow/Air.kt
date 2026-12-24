@@ -199,7 +199,7 @@ class FakeRelay {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body?.utf8().orEmpty()
                 val path = request.url.encodedPath
-                synchronized(calls) { calls += "${request.method} $path $body".trim() }
+                synchronized(calls) { calls += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()} $body".trim() }
                 if (path == "/v1/inbox") {
                     if (!hasLine) return MockResponse(404)
                     return MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {

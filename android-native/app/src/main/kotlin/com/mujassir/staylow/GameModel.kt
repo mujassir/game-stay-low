@@ -362,7 +362,7 @@ class GameModel(
 
     /** Yes to a friend's invite. */
     fun join(invite: GameInvite) {
-        together.scope.launch { together.profile.answered(invite) }
+        together.scope.launch { together.profile.answered(invite, declined = false) }
         showTeam(online = true)
         together.center.joinCode(invite.code, PlayerName.shown(invite.name))
     }

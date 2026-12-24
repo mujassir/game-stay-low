@@ -3,7 +3,7 @@
 // answer goes down it the moment it changes; without the line the apps ask (GET /v1/invites).
 // Hibernatable, and messages out are free, so a quiet line costs nothing.
 //
-//   relay → client  {"invites":[…],"requests":[…]}     as GET /v1/invites, whenever it changes
+//   relay → client  {"invites":[…],"requests":[…],"sent":[…]}     as GET /v1/invites, whenever it changes
 //   client → relay  nothing (WebSocket pings only)
 
 import { DurableObject, waitUntil } from "cloudflare:workers";

@@ -2,7 +2,7 @@ import { applyD1Migrations } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
-import { FAST_CHECKS_A_DAY, INVITE_MINUTES, listInvites } from "../src/invites";
+import { BUSY_INVITE_MINUTES, FAST_CHECKS_A_DAY, INVITE_MINUTES, listInvites } from "../src/invites";
 import { ONLINE_MS } from "../src/online";
 import { forgetOld, recordPlayed } from "../src/safety";
 
@@ -138,6 +138,88 @@ describe("game invites", () => {
     for (const code of ["", "ABC23", "ABC-234", "abc234", "ABO234"]) expect((await a.invite(b, code)).status, code).toBe(400);
     a.token = "nope";
     expect((await a.invite(b)).status).toBe(401);
+  });
+});
+
+describe("how an asked player stands", () => {
+  const sent = async (p: Phone) => (await p.call("GET", "/v1/invites")).body.sent;
+  const say = (p: Phone, status: string) => p.call("POST", "/v1/invites", { status });
+  const older = (b: Phone, minutes: number) => relayEnv.DB.prepare("UPDATE invites SET sent = sent - ? WHERE profile = ?").bind(minutes * 60_000, b.id).run();
+
+  it("is offline, invited, in a game, in another team, and free again", async () => {
+    const [a, b] = await friends();
+    await a.invite(b);
+    expect(await sent(a)).toEqual([{ id: b.id, code: "ABC234", status: "offline" }]);
+    // An older app only asks.
+    await b.invites();
+    expect(await sent(a)).toMatchObject([{ status: "invited" }]);
+    for (const [said, shown] of [["playing", "playing"], ["team", "team"], ["free", "invited"]]) {
+      expect((await say(b, said)).status).toBe(200);
+      expect(await sent(a)).toMatchObject([{ status: shown }]);
+    }
+    await say(b, "playing");
+    await relayEnv.DB.prepare("UPDATE profiles SET seen = seen - ? WHERE id = ?").bind(ONLINE_MS, b.id).run();
+    expect(await sent(a)).toMatchObject([{ status: "offline" }]);
+    // Only the sender knows.
+    expect(await sent(b)).toEqual([]);
+  });
+
+  it("tells the sender of a no, until asked again; a yes just goes", async () => {
+    const [a, b] = await friends();
+    await a.invite(b);
+    await b.call("DELETE", `/v1/invites/${a.id}?declined=1`);
+    expect(await b.invites()).toEqual([]);
+    await say(b, "playing");
+    expect(await sent(a)).toMatchObject([{ status: "declined" }]);
+    await a.invite(b);
+    expect(await b.invites()).toHaveLength(1);
+    expect(await sent(a)).toMatchObject([{ status: "invited" }]);
+    await b.call("DELETE", `/v1/invites/${a.id}`);
+    expect(await sent(a)).toEqual([]);
+  });
+
+  it("waits for a game to end while the sender is there, then gives the whole time", async () => {
+    const [a, b] = await friends();
+    await a.invite(b);
+    await a.invites();
+    await b.invites();
+    await say(b, "playing");
+    await older(b, INVITE_MINUTES + 1);
+    expect(await b.invites()).toHaveLength(1);
+    expect(await sent(a)).toMatchObject([{ status: "playing" }]);
+    await forgetOld(relayEnv);
+    expect(await b.invites()).toHaveLength(1);
+    await relayEnv.DB.prepare("UPDATE profiles SET seen = seen - ? WHERE id = ?").bind(ONLINE_MS, a.id).run();
+    expect(await b.invites()).toEqual([]);
+    await a.invites();
+    await say(b, "free");
+    await older(b, INVITE_MINUTES - 1);
+    expect(await b.invites()).toHaveLength(1);
+    await older(b, 2);
+    expect(await b.invites()).toEqual([]);
+    // Too late to bring it back.
+    await say(b, "playing");
+    expect(await b.invites()).toEqual([]);
+  });
+
+  it("doesn't wait forever", async () => {
+    const [a, b] = await friends();
+    await a.invite(b);
+    await a.invites();
+    await say(b, "team");
+    await older(b, BUSY_INVITE_MINUTES + 1);
+    expect(await b.invites()).toEqual([]);
+    expect(await sent(a)).toEqual([]);
+    await forgetOld(relayEnv);
+    expect(await relayEnv.DB.prepare("SELECT count(*) AS n FROM invites WHERE profile = ?").bind(b.id).first("n")).toBe(0);
+  });
+
+  it("ends with a block, and only takes what it knows", async () => {
+    const [a, b] = await friends();
+    await a.invite(b);
+    for (const status of ["", "no", "declined", "asleep"]) expect((await say(b, status)).status, status).toBe(400);
+    await b.call("POST", `/v1/blocks/${a.id}`);
+    expect(await sent(a)).toEqual([]);
   });
 });
 
