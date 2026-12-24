@@ -5,19 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,7 +36,6 @@ import com.mujassir.staylow.Screen
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.MatchMode
-import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.net.Friend
@@ -88,7 +84,11 @@ fun MultiplayerPage(safe: SafeArea) {
             else -> "Nearby"
         },
         safe, ::back, if (inTeam && !showsPicker) "Leave team" else "Back",
-        footer = if (!inTeam || showsPicker || match.phase == MatchPhase.JOINING) null else ({ TeamButton(together, match, lobby) }),
+        footer = if (!inTeam || showsPicker || match.phase == MatchPhase.JOINING) null else ({
+            // What Start or Ready waits for, right above it.
+            Label(footerHint(match, lobby), Type.text(14), Modifier.padding(bottom = 10.dp), Ink.softText)
+            TeamButton(together, match, lobby)
+        }),
     ) {
         if (!showsPicker) Connection(match)
         when {
@@ -102,26 +102,20 @@ fun MultiplayerPage(safe: SafeArea) {
                 Label(if (name.startsWith("game ")) "Joining $name…" else "Joining $name’s game…", Type.text(16, FontWeight.SemiBold), color = Ink.softText)
             }
             lobby -> {
-                MembersCard(together, match, lobby = true)
-                Hint(lobbyHint(match))
-                ModeCard(match, if (match.canPickGame) null else if (match.isHost) "You can change the game once the match is over." else "${match.hostName} picks the game.") { picking = true }
+                TeamGameRow(match) { picking = true }
+                MembersCard(together, match)
                 if (match.reconnecting) Reconnecting()
             }
             match.phase == MatchPhase.HOST_LOBBY -> {
-                MembersCard(together, match, lobby = false)
-                Hint(startHint(match))
+                TeamGameRow(match) { picking = true }
+                MembersCard(together, match)
                 match.problem?.let { ProblemCard(it, center::dismissProblem) }
                 if (match.reconnecting) Reconnecting()
-                ModeCard(match, null) { picking = true }
                 AddPlayers(together, match)
             }
             match.phase == MatchPhase.GUEST_LOBBY -> {
-                MembersCard(together, match, lobby = false)
-                ModeCard(match, "${match.hostName} picks the game.") {}
-                Hint(
-                    if (match.isReady) "Waiting for ${match.hostName} to start. Tap again if you’re not ready."
-                    else "Tap Ready when you are. ${match.hostName} starts the game.",
-                )
+                TeamGameRow(match) {}
+                MembersCard(together, match)
                 if (match.reconnecting) Reconnecting()
                 AddPlayers(together, match)
             }
@@ -135,12 +129,12 @@ fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
     val center = together.center
     when {
         lobby && match.isHost ->
-            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.canStartAgain)
+            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.canStartAgain, greysOut = true)
         lobby -> MenuButton(
             if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, primary = !match.meWantsRematch,
-            enabled = match.canRematch && !match.meWantsRematch,
+            enabled = match.canRematch && !match.meWantsRematch, greysOut = !match.meWantsRematch,
         )
-        match.isHost -> MenuButton("Start Game", center::startGame, primary = true, enabled = match.canStart)
+        match.isHost -> MenuButton("Start Game", center::startGame, primary = true, enabled = match.canStart, greysOut = true)
         else -> MenuButton(if (match.isReady) "Ready ✓" else "Ready", center::toggleReady, primary = !match.isReady)
     }
 }
@@ -286,42 +280,13 @@ private fun AddPlayers(together: Together, match: MatchState) {
 // MARK: - The team
 
 @Composable
-private fun MembersCard(together: Together, match: MatchState, lobby: Boolean) =
-    GameCard(outline = Ink.accentEdge, padding = PaddingValues(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 6.dp), spacing = 4) {
-        Tag(if (match.mode == MatchMode.TAG_DUO) match.mode.title else "${match.mode.title} · ${match.members.size}/${MatchRules.MAX_PLAYERS}")
-        match.members.forEachIndexed { i, member ->
-            if (i > 0) Rule()
-            val isMe = member.id == match.myId
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MemberName(together, match, member, Modifier.weight(1f))
-                VoiceKey(together, member.id, isMe)
-                MemberStatus(together, match, member, i, lobby)
-                val gone = match.isInMatch && match.opponents.firstOrNull { it.id == member.id }?.gone == true
-                if (match.canRemovePlayers && !isMe && !gone) RemoveKey("Remove ${member.name} from the team") { together.center.remove(member.id) }
-                else Box(Modifier.size(4.dp))
-            }
-        }
+private fun MembersCard(together: Together, match: MatchState) = GameCard(padding = PaddingValues(horizontal = 14.dp), spacing = 0) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Tag("Players")
+        // 2-player Tag Team is always two: no count.
+        if (match.mode != MatchMode.TAG_DUO) Tag("${match.members.size}/${MatchRules.MAX_PLAYERS}")
     }
-
-@Composable
-fun MemberStatus(together: Together, match: MatchState, member: MatchPlayer, place: Int, lobby: Boolean) {
-    val isMe = member.id == match.myId
-    val them = match.opponents.firstOrNull { it.id == member.id }
-    if (lobby && match.phase == MatchPhase.PLAYING && them != null && them.result == null && !them.gone) {
-        Tag("Playing", Ink.accentInk)
-        return Pill("Watch", together.center::watch, label = "Watch ${member.name}")
-    }
-    val ready = when {
-        place == 0 || member.id == match.hostId -> true
-        !lobby -> member.id in match.readyIds
-        isMe -> match.meWantsRematch && !match.captainLeft
-        else -> them?.wantsRematch == true
-    }
-    val gone = lobby && !isMe && (them == null || them.gone)
-    val notReady = if (lobby && !match.isOnlineGame) "Not ready" else "Joined"
-    val text = if (gone) "Left" else if (ready) "Ready" else notReady
-    val team = if (match.mode == MatchMode.TAG_TEAM && !lobby) " · Team ${MatchRules.team(place, match.mode) + 1}" else ""
-    Tag(text + team, if (ready && !gone) Ink.accentInk else Ink.mutedText)
+    TeamPlayers(together, match)
 }
 
 /** The player's own microphone, or whether they hear someone on this phone. */
@@ -374,26 +339,6 @@ fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true
     enabled = enabled,
 )
 
-/** The chosen game. Without a [note], the captain can tap it to change the game. */
-@Composable
-private fun ModeCard(match: MatchState, note: String?, onPick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    GameCard(
-        if (note == null) Modifier.press(source, action = onPick) else Modifier.semantics(mergeDescendants = true) {},
-        outline = Ink.accentEdge, padding = PaddingValues(16.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Tag("Game")
-                Label(match.mode.title, Type.text(20, FontWeight.Bold), align = TextAlign.Start)
-                Label(match.mode.summary, Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
-                Label(note ?: "Tap to change the game.", Type.text(13), color = Ink.mutedText, align = TextAlign.Start)
-            }
-            if (note == null) Glyph(R.drawable.ic_chevron_right, 26, Ink.mutedText)
-        }
-    }
-}
-
 @Composable
 private fun ModePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
     for (group in ModeGroup.entries) {
@@ -411,6 +356,13 @@ private fun ModePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
             Label(if (active) match.mode.summary else group.summary, Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
         }
     }
+}
+
+private fun footerHint(match: MatchState, lobby: Boolean) = when {
+    lobby -> lobbyHint(match)
+    match.isHost -> startHint(match)
+    match.isReady -> "Waiting for ${match.hostName} to start. Tap again if you’re not ready."
+    else -> "Tap Ready when you are. ${match.hostName} starts the game."
 }
 
 private fun startHint(match: MatchState): String {

@@ -16,6 +16,8 @@ struct GamePalette {
     /// Neutral tile face and lip.
     let key: Color
     let keyEdge: Color
+    /// Face of a big button that can't be tapped yet.
+    let keyOff: Color
     let gold: Color
     let gem: Color
     let flame: Color
@@ -32,6 +34,7 @@ struct GamePalette {
         accentInk: Color(red: 0.549, green: 1.0, blue: 0.149),
         key: Color(red: 0.165, green: 0.141, blue: 0.349),
         keyEdge: Color(red: 0.094, green: 0.078, blue: 0.216),
+        keyOff: Color(red: 0.130, green: 0.110, blue: 0.285),
         gold: Color(red: 1.0, green: 0.84, blue: 0.18),
         gem: Color(red: 0.796, green: 0.510, blue: 1.0),
         flame: Color(red: 1.0, green: 0.541, blue: 0.169),
@@ -49,6 +52,7 @@ struct GamePalette {
         accentInk: Color(red: 0.231, green: 0.510, blue: 0.024),
         key: .white,
         keyEdge: Color(red: 0.776, green: 0.749, blue: 0.902),
+        keyOff: Color(red: 0.882, green: 0.863, blue: 0.949),
         gold: Color(red: 0.580, green: 0.376, blue: 0.0),
         gem: Color(red: 0.541, green: 0.122, blue: 0.839),
         flame: Color(red: 0.851, green: 0.353, blue: 0.020),

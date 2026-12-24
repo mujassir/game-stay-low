@@ -230,6 +230,9 @@ struct PlayerSafetyMenu: View, Equatable {
     /// Shows the player instead of "…", with this avatar.
     var showsPlayer = false
     var avatar: String?
+    /// With the player: a crown, and more room under the name for a button.
+    var isLeader = false
+    var tall = false
     let onAdd: (SafetyPerson) -> Void
     let onReport: (SafetyPerson) -> Void
     let onBlock: (SafetyPerson) -> Void
@@ -237,6 +240,7 @@ struct PlayerSafetyMenu: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.person == b.person && a.relation == b.relation && a.isOnline == b.isOnline && a.avatar == b.avatar && a.showsPlayer == b.showsPlayer
+            && a.isLeader == b.isLeader && a.tall == b.tall
     }
 
     var body: some View {
@@ -255,17 +259,8 @@ struct PlayerSafetyMenu: View, Equatable {
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             } else {
-                HStack(spacing: 10) {
-                    AvatarView(avatar: avatar, name: person.name, size: 38)
-                    Text(person.name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .opacity(0.55)
-                }
-                .foregroundStyle(theme.controlLabel)
-                .contentShape(Rectangle())
+                TeamFace(avatar: avatar, name: person.name, isLeader: isLeader, hasMenu: true, tall: tall)
+                    .contentShape(Rectangle())
             }
         }
         // Add Friend stays first, Block last, also when it opens upwards.

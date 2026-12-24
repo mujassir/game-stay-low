@@ -446,7 +446,7 @@ class TogetherTest : Shots() {
     @Test
     fun tagTeamRescue() {
         val ana = team("Bo")
-        tap("Tap to change the game", part = true)
+        tap("Change the game", part = true)
         shot("pick-a-game")
         tap("2 Players")
         assertEquals(MatchMode.TAG_DUO, others[0].together.match.mode)
@@ -507,6 +507,7 @@ class TogetherTest : Shots() {
         tap("Block Too")
         wait("Bo gone") { ana.together.match.members.size == 1 }
         assertTrue(synchronized(relay.calls) { relay.calls.any { it.startsWith("POST /v1/blocks/2ABCDEF3") } })
+        wait("Bo told") { bo.together.match.problem != null }
         assertEquals(MatchProblem.HostLeft, bo.together.match.problem)
     }
 

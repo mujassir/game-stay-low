@@ -48,46 +48,32 @@ struct NumberedBall: View {
     }
 }
 
-/// A finishing place on the results: gold, silver and bronze trophies, then a player icon.
-struct PlaceBadge: View {
+/// A small trophy for the top three, on a corner of the avatar.
+struct TrophyBadge: View {
     @Environment(\.appTheme) private var theme
     let place: Int
 
-    private var trophyColors: [Color]? {
+    private var colors: [Color]? {
         switch place {
         case 1: return [Color(red: 1, green: 0.86, blue: 0.3), Color(red: 0.93, green: 0.62, blue: 0.08)]
-        case 2: return [Color(red: 0.86, green: 0.88, blue: 0.92), Color(red: 0.58, green: 0.62, blue: 0.68)]
+        case 2: return [Color(red: 0.76, green: 0.78, blue: 0.82), Color(red: 0.54, green: 0.57, blue: 0.63)]
         case 3: return [Color(red: 0.93, green: 0.62, blue: 0.38), Color(red: 0.66, green: 0.38, blue: 0.18)]
         default: return nil
         }
     }
 
-    private var ordinal: String {
-        let ones = place % 10, tens = place % 100
-        let suffix = (11...13).contains(tens) ? "th" : ones == 1 ? "st" : ones == 2 ? "nd" : ones == 3 ? "rd" : "th"
-        return "\(place)\(suffix)"
-    }
-
     var body: some View {
-        HStack(spacing: 5) {
-            Group {
-                if let trophyColors {
-                    Image(systemName: "trophy.fill")
-                        .foregroundStyle(LinearGradient(colors: trophyColors, startPoint: .top, endPoint: .bottom))
-                } else {
-                    Image(systemName: "person.fill")
-                        .foregroundStyle(theme.mutedText)
+        if let colors {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+                .frame(width: 22, height: 22)
+                .background {
+                    Circle().fill(theme.game.key)
+                    Circle().strokeBorder(theme.divider, lineWidth: 1)
                 }
-            }
-            .font(.system(size: 17, weight: .semibold))
-            .frame(width: 22)
-            Text(ordinal)
-                .font(.gameLabel(14))
-                .foregroundStyle(place == 1 ? theme.game.accentInk : theme.mutedText)
-                .frame(width: 32, alignment: .leading)
+                .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ordinal)
     }
 }
 
@@ -355,7 +341,7 @@ struct MatchPanel: View {
                 waitingForOthers
             }
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 18)
         .padding(.vertical, 28)
         .frame(maxWidth: .infinity)
         .background {
@@ -500,7 +486,12 @@ struct MatchPanel: View {
                     Text(gemsNote)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(theme.controlLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 34)
+                .background { Capsule().fill(game.key) }
             }
 
             if match.winGemsMissed {
@@ -660,36 +651,14 @@ struct MatchPanel: View {
     }
 
     private func scoreCard(_ rows: [Row]) -> some View {
-        VStack(spacing: 0) {
+        let anyMenu = rows.contains { $0.id != "me" && match.profileID(of: $0.id) != nil }
+        return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 {
                     Rectangle().fill(theme.divider).frame(height: 1)
                 }
-                HStack(spacing: 6) {
-                    HStack(spacing: 10) {
-                        // Best first: a trophy for the top three, then a player icon; before
-                        // the places are known, just the player's ball.
-                        let colorIndex = row.id == "me" ? match.myIndex : row.colorIndex
-                        if let place = row.place {
-                            PlaceBadge(place: place)
-                        } else if let colorIndex {
-                            NumberedBall(colorIndex: colorIndex, number: nil, isMe: row.id == "me", size: 24)
-                        }
-                        Text(row.name)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(theme.controlLabel)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(row.detail)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(theme.mutedText)
-                            .monospacedDigit()
-                        Text(row.value)
-                            .font(.gameLabel(16))
-                            .monospacedDigit()
-                            .foregroundStyle(theme.controlLabel)
-                    }
-                    .accessibilityElement(children: .combine)
+                HStack(spacing: 0) {
+                    playerLine(row)
                     if row.id != "me", let id = match.profileID(of: row.id) {
                         PlayerSafetyMenu(
                             person: SafetyPerson(id: id, name: row.name),
@@ -700,20 +669,72 @@ struct MatchPanel: View {
                             onBlock: { blocking = $0 }
                         )
                         .equatable()
-                        // The row stays as tall as one without it.
-                        .padding(.vertical, -8)
-                    } else if rows.contains(where: { $0.id != "me" && match.profileID(of: $0.id) != nil }) {
+                    } else if anyMenu {
                         // Keeps the scores in one column.
                         Color.clear.frame(width: 36, height: 1)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 12)
+                .padding(.leading, 12)
+                .padding(.trailing, anyMenu ? 4 : 14)
+                .frame(minHeight: 66)
+                .background { if row.id == "me" { game.accent.opacity(0.14) } }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 2)
-        .background { GameCard() }
+        .background { game.key }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// Avatar with a trophy (before the places are known, their ball), then the place and time
+    /// under the name, so the score always has its own room.
+    private func playerLine(_ row: Row) -> some View {
+        let isMe = row.id == "me"
+        let avatar = isMe ? (profile.needsProfile ? nil : profile.me?.avatar) : match.members.first { $0.id == row.id }?.avatar
+        let name = isMe ? match.displayName : row.name
+        return HStack(spacing: 13) {
+            AvatarView(avatar: avatar, name: name, size: 42)
+                .overlay(alignment: .bottomTrailing) {
+                    Group {
+                        if let place = row.place {
+                            TrophyBadge(place: place)
+                        } else if let colorIndex = isMe ? match.myIndex : row.colorIndex {
+                            NumberedBall(colorIndex: colorIndex, number: nil, isMe: isMe, size: 18)
+                        }
+                    }
+                    .offset(x: 6, y: 4)
+                }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(theme.controlLabel)
+                    .lineLimit(1)
+                // One text, so it shrinks as a whole.
+                Group {
+                    if let place = row.place {
+                        Text(ordinal(place))
+                            .fontWeight(.heavy)
+                            .foregroundStyle(place == 1 ? game.accentInk : theme.mutedText)
+                            + Text(" · \(row.detail)")
+                    } else {
+                        Text(row.detail)
+                    }
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(theme.mutedText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            }
+            // On the narrowest phones a huge score gets smaller before the name and time go.
+            .frame(minWidth: 56, maxWidth: .infinity, alignment: .leading)
+            Text(row.value)
+                .font(.gameLabel(19))
+                .monospacedDigit()
+                .foregroundStyle(theme.controlLabel)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .layoutPriority(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func timeText(_ seconds: TimeInterval) -> String {
