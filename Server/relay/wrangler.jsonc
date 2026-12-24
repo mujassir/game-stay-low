@@ -85,6 +85,8 @@
       "vars": {
         "APP_ID": "KMW97A6XG2.com.mujassir.staylow",
         "ANDROID_PACKAGE": "com.mujassir.staylow",
+        // Play's app signing certificate. Android sign-in also needs the PLAY_SERVICE_ACCOUNT secret.
+        "ANDROID_CERTIFICATES": "iAk9UxHNG8qUgU1PQ-wOkjOj-MlwtRby1yHc92PSgXs",
         "ATTEST_ENVIRONMENTS": "production",
         "ALLOW_DEV_PLAYERS": "false",
         "REALTIME_APP_ID": "b55a4c48ca3a7d9bc2694f3e96de7a3a"

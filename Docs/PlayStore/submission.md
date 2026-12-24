@@ -1,0 +1,50 @@
+# Google Play submission: Stay Low 2D
+
+Prepared December 24, 2026, from `develop` at 19a894f. Submitted for review the same day: all 16 changes, with the closed test release.
+
+**Saved in Play Console on December 24:** store listing, category, contact details, privacy policy, ads, advertising ID, government, financial, health, content rating (IARC terms accepted), sign-in details, target audience, data safety. In the store listing's AI asset declaration, the icon and feature graphic are labelled as made with AI and the screenshots are not. Managed publishing is off, so the test opens by itself once approved.
+
+**Still open:** Google's review, then the steps left in the checklist below.
+
+## Proposed answers in Play Console
+
+| Form | Answer |
+|---|---|
+| Category | Game, Arcade |
+| Contact email (public) | support@mujassir.com |
+| Website | https://mujassir.com/staylow/ |
+| Privacy policy | https://mujassir.com/staylow/privacy/ |
+| Ads | No |
+| Advertising ID | Not used (the release has no `AD_ID` permission) |
+| Sign-in details | Saved: No, nothing is restricted (owner's decision, no sign-in needed). If a reviewer can't reach online play, change it to Yes and explain that it needs a second phone and a profile name |
+| Target audience | 13–15, 16–17, 18 and over. Not designed for children |
+| Government, financial, health | None |
+| Content rating | Saved. Game. Mild violence against non-humans, because Google counts avoiding hazards such as the saw: fantastical, unrealistic, often, from a distance, no blood. Users interact; block and report yes; chat moderation no; friends-only limit no. Everything else no |
+| Ratings given | ESRB Everyone, PEGI 7, USK 6, IARC 7+, Australia PG, Brazil and Korea all ages, Taiwan 6+, Saudi Arabia 7, Indonesia 13+ |
+
+## Data safety
+
+Collected: yes. Encrypted in transit: yes. Deletion can be asked for: yes, in the app and on the web page below. Shared with third parties: no (Cloudflare only works for us). Purpose: app functionality.
+
+| Data | Play's type | Optional |
+|---|---|---|
+| Player name | Personal info: Name | Yes, only with a profile |
+| Player ID | Personal info: User IDs | Yes |
+| Install ID and security key | Device or other IDs | Yes |
+| Friends, blocks, recently played, avatar, nicknames, reports, last time online | App activity: Other user-generated content / Other actions | Yes |
+| Voice | Audio: Voice or sound recordings. Processed live only, never stored | Yes |
+
+## Before the closed test
+
+Done: upload key and signed build 1 (uploaded; Closed testing - Alpha release 1 (1.0.0) in review), sign-in certificate added to `Server/relay/wrangler.jsonc` (deployed), deletion page and `assetlinks.json` live on mujassir.com (2026-12-24). The page for testers is `mujassir.com/staylow/android/`; its form works since the support service was deployed (version 09d0cf99). Closed testing - Alpha: all 178 countries, feedback link is the support page, testers are the "Stay Low testers" list (47 people, copied from Daura's list).
+
+1. Cloud project `Stay Low` (ID `stay-low`, number 1007122174808, owner azanmujassir@gmail.com): made, Play Integrity API on, linked in Play Console. Service account `staylow-relay` made by the owner; its key is the relay's `PLAY_SERVICE_ACCOUNT` secret.
+2. Project number is in `online.xml`; signed build 1 rebuilt with it (SHA-256 7e1f6f36…e2c3).
+3. Done: relay deployed to production (version d96a0871; the one before is 60f70201). A made-up integrity token is refused with "bad integrity token", so the service account reaches Google. A real sign-in is not tested yet.
+4. Done: uploaded to Closed testing - Alpha, testers chosen, submitted for review 2026-12-24. The join link (https://play.google.com/apps/testing/com.mujassir.staylow) works once approved. The internal test was dropped before it started; an empty draft release is left there.
+5. Install from Play on a real phone and test online play, voice and invite links.
+6. Send the testers the join link: at least 12 testers for 14 days in a row, then apply for production.
+
+Optional: Play Games IDs. Without them those buttons are hidden.
+
+Tests: the net tests fail now and then on this Mac. `NearbyTest` failed once and passed once; `MatchCenterTest.tagTeamRescuesAPartner` failed once, then passed three times.
