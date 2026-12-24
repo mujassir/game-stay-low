@@ -104,6 +104,10 @@ sealed interface NetMsg {
     @Serializable
     data class Rematch(val from: String) : NetMsg
 
+    /** Captain → a guest who isn't Ready: we're waiting for you. */
+    @Serializable
+    data class Nudge(val from: String) : NetMsg
+
     /** That player left; when it is the captain, the game is over. */
     @Serializable
     data class Left(@SerialName("_0") val id: String) : NetMsg
@@ -128,6 +132,7 @@ sealed interface NetMsg {
             is RescueProgress -> from
             is Revived -> from
             is Rematch -> from
+            is Nudge -> from
             is Attack -> from
             is Assist -> from
             is Left -> id
@@ -180,6 +185,7 @@ private object NetMsgFormat {
         Kind("assist", NetMsg.Assist::class.java, NetMsg.Assist.serializer()),
         Kind("attack", NetMsg.Attack::class.java, NetMsg.Attack.serializer()),
         Kind("rematch", NetMsg.Rematch::class.java, NetMsg.Rematch.serializer()),
+        Kind("nudge", NetMsg.Nudge::class.java, NetMsg.Nudge.serializer()),
         Kind("left", NetMsg.Left::class.java, NetMsg.Left.serializer()),
     )
 

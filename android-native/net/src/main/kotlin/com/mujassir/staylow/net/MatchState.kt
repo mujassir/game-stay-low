@@ -163,6 +163,10 @@ data class MatchState(
     /** In a relay room, as captain or guest. */
     val online: Boolean = false,
     val linkInvite: LinkInvite? = null,
+    /** Captain: who was just told to get ready. */
+    val nudged: Set<String> = emptySet(),
+    /** Guest: the captain is waiting for us. Counts up, so each one shows in a run too. */
+    val nudge: Int? = null,
     /** Online: public player IDs by id in the game, everyone met in this room. */
     val playerIds: Map<String, String> = emptyMap(),
 ) {
@@ -172,8 +176,24 @@ data class MatchState(
     /** In a team that hasn't started, or getting into one. */
     val inTeam: Boolean get() = phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.GUEST_LOBBY || phase == MatchPhase.JOINING
 
+    /**
+     * In an online team that hasn't started: it stays together on every screen, and a run alone
+     * ends when the game starts.
+     */
+    val isInOnlineTeam: Boolean get() = isOnlineGame && (phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.GUEST_LOBBY)
+
+    /** Captain: friends can join before a game, and online also once a match is over. */
+    val takesPlayers: Boolean get() = isHost && (phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.RESULTS && isOnlineGame)
+
+    /** Everyone for the next game: who stayed, and who joined since. */
+    val nextTeam: List<MatchPlayer> get() = if (!isInMatch) members else members.filter { m -> opponents.firstOrNull { it.id == m.id }?.gone != true }
+
+    /** Between matches: they want the next one. */
+    fun wantsNext(player: MatchPlayer): Boolean =
+        if (player.id == myId) meWantsRematch else opponents.firstOrNull { it.id == player.id }?.wantsRematch ?: (player.id in readyIds)
+
     /** Places left, with everyone invited in theirs. */
-    val openSeats: Int get() = maxOf(0, (mode.requiredPlayers ?: MatchRules.MAX_PLAYERS) - members.size - waiting.size)
+    val openSeats: Int get() = maxOf(0, (mode.requiredPlayers ?: MatchRules.MAX_PLAYERS) - nextTeam.size - waiting.size)
 
     /** A player's public ID: from the relay online, from their own phone over Wi‑Fi. */
     fun profileId(member: String): String? = playerIds[member] ?: members.firstOrNull { it.id == member }?.profile
@@ -187,6 +207,9 @@ data class MatchState(
     /** The captain, between games. */
     val canRemovePlayers: Boolean get() = canPickGame
     val isInMatch: Boolean get() = phase == MatchPhase.PLAYING || phase == MatchPhase.RESULTS
+
+    /** Out of the run, on the team page: the match goes on, or the next one waits. */
+    val inMatchLobby: Boolean get() = isInMatch && lobbyOpen
     val isReady: Boolean get() = myId in readyIds
     val hostName: String get() = members.firstOrNull()?.name ?: ""
     val everyoneReady: Boolean get() = members.drop(1).all { it.id in readyIds }
@@ -210,16 +233,19 @@ data class MatchState(
     val bothInBonus: Boolean get() = phase == MatchPhase.PLAYING && myResult == null && myRescue == null && partnerInRun
     val stillPlaying: List<Opponent> get() = opponents.filter { it.result == null && !it.gone }
     val staying: List<Opponent> get() = opponents.filter { !it.gone }
-    val everyoneWantsRematch: Boolean get() = staying.all { it.wantsRematch }
+    val everyoneWantsRematch: Boolean get() = nextTeam.all { it.id == myId || wantsNext(it) }
 
     /** Someone is left to play, and the captain is still here. */
     val canRematch: Boolean
         get() {
-            if (cancelled || staying.isEmpty()) return false
+            if (cancelled || nextTeam.size < 2) return false
             val needed = mode.requiredPlayers
-            if (needed != null && staying.size + 1 < needed) return false
+            if (needed != null && nextTeam.size < needed) return false
             return isHost || opponents.any { it.id == hostId && !it.gone }
         }
+
+    /** Captain: the next match can begin. */
+    val canStartAgain: Boolean get() = phase == MatchPhase.RESULTS && canRematch && everyoneWantsRematch
 
     /** Guest: the captain left, or the match was called off, so the team can't play on. */
     val captainLeft: Boolean get() = !isHost && (cancelled || opponents.any { it.id == hostId && it.gone })

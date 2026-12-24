@@ -176,6 +176,7 @@ struct ChallengesView: View {
 /// Red count bubble; hidden at zero.
 struct NotificationBadge: View {
     let count: Int
+    var meaning = "to claim"
 
     var body: some View {
         if count > 0 {
@@ -185,7 +186,7 @@ struct NotificationBadge: View {
                 .padding(.horizontal, 6)
                 .frame(minWidth: 22, minHeight: 22)
                 .background(Capsule().fill(Color(red: 0.90, green: 0.18, blue: 0.20)))
-                .accessibilityLabel("\(count) to claim")
+                .accessibilityLabel("\(count) \(meaning)")
         }
     }
 }

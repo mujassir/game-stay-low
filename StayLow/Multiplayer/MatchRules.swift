@@ -399,6 +399,8 @@ enum NetMsg: Codable, Equatable {
     /// A full Burst at one player.
     case attack(from: String, to: String, attack: MatchAttack)
     case rematch(from: String)
+    /// Captain → a guest who isn't Ready: we're waiting for you.
+    case nudge(from: String)
     /// That player left; from the host, the game is over.
     case left(String)
     case ping(Double)
@@ -417,7 +419,7 @@ enum NetMsg: Codable, Equatable {
         switch self {
         case let .invited(from, _), let .addPlayer(from, _), let .ready(from, _),
              let .ball(from, _, _, _, _, _, _, _, _, _), let .died(from, _), let .down(from, _, _),
-             let .rescueProgress(from, _), let .revived(from), let .rematch(from),
+             let .rescueProgress(from, _), let .revived(from), let .rematch(from), let .nudge(from),
              let .attack(from, _, _), let .assist(from, _, _, _), let .left(from):
             return from
         default:

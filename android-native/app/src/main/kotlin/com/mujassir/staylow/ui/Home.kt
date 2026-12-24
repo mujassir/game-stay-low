@@ -99,10 +99,15 @@ private fun Tiles() {
     val claimable = remember(progress.missions) { game.profile.claimableMissions() }
     val hot = remember(progress) { game.profile.forgeIsHot }
     val tile = Modifier
+    // Still in a team, which waits on Arcade.
+    val team = game.matchPart { if (it.isInOnlineTeam) it.members.size else 0 }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GameTile("Map", R.drawable.ic_map, Ink.accentInk, { game.open(Screen.MAP) }, tile.weight(1f))
-            GameTile("Arcade", R.drawable.ic_all_inclusive, Ink.gold, { game.open(Screen.ARCADE) }, tile.weight(1f))
+            GameTile(
+                "Arcade", R.drawable.ic_all_inclusive, Ink.gold, { game.open(Screen.ARCADE) }, tile.weight(1f), badge = team,
+                label = if (team > 0) "Arcade, $team in your team" else null,
+            )
             GameTile("Practice", R.drawable.ic_directions_run, Ink.sky, { game.open(Screen.PRACTICE) }, tile.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

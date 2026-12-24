@@ -68,7 +68,8 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
     }
     val inCentre = game.tutorial == null && (state == RunState.TITLE || resultSeen && !isPlaying)
 
-    val notes = player.gameInvites.map { RunNote("game ${it.id} ${it.code}", it.name, it.avatar, "${it.name} invites you to play") } +
+    val nudge = game.matchPart { m -> m.nudge?.let { RunNote("ready $it", m.hostName, m.members.firstOrNull()?.avatar, "${m.hostName} is waiting for you to get ready") } }
+    val notes = listOfNotNull(nudge) + player.gameInvites.map { RunNote("game ${it.id} ${it.code}", it.name, it.avatar, "${it.name} invites you to play") } +
         player.newRequests.map { RunNote("friend ${it.id}", it.name, it.avatar, "${it.name} wants to be friends") }
     // Each one is noted once, and not after it was asked in the middle.
     val noted = remember { HashSet<String>() }
@@ -106,6 +107,13 @@ private fun question(game: GameModel): Ask? {
         return Ask(
             it.hostName, null, "${it.hostName} invites you to play", "${it.mode.title} · ${it.mode.summary}",
             "Join" to game::acceptInvite, listOf("Not Now" to together.center::declineInvite),
+        )
+    }
+    val match = together.match
+    if (match.nudge != null) {
+        return Ask(
+            match.hostName, match.members.firstOrNull()?.avatar, "${match.hostName} is waiting for you", "Get ready to play ${match.mode.title}",
+            "I’m Ready" to { together.center.answerNudge(true) }, listOf("Not Now" to { together.center.answerNudge(false) }),
         )
     }
     together.player.gameInvites.firstOrNull()?.takeIf { together.canBeInvited }?.let {

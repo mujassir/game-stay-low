@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Arcade, in an online game before it starts: the game, who's in or invited, the code to share
-/// and Start or Ready. Everyone sees the same; only the leader (the captain) can change the
-/// game and take players off.
+/// Arcade, in an online game between its matches: the game, who's in or invited, the code to share
+/// (nobody can join while a match goes on) and Start or Ready. Everyone sees the same; only the
+/// leader (the captain) can change the game and take players off.
 struct TeamCard: View {
     @ObservedObject var match: NearbyMatch
     @Binding var adding: SafetyPerson?
     @Binding var reporting: SafetyPerson?
     @Binding var blocking: SafetyPerson?
+    let onLeave: () -> Void
     let onChangeGame: () -> Void
 
     @ObservedObject private var profile = PlayerProfile.shared
@@ -29,9 +30,21 @@ struct TeamCard: View {
                 gameRow
                 players
                 Rectangle().fill(game.gem.opacity(0.2)).frame(height: 1)
-                codeRow
+                if !match.inMatchLobby { codeRow }
                 note
                 mainButton
+                if match.isInOnlineTeam {
+                    Button("Leave Game") {
+                        Haptics.ui()
+                        onLeave()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.mutedText)
+                    .frame(minWidth: 120, minHeight: 36)
+                    .contentShape(Rectangle())
+                    .padding(.bottom, -8)
+                }
             }
         }
         .padding(14)
@@ -53,7 +66,7 @@ struct TeamCard: View {
 
     @ViewBuilder
     private var gameRow: some View {
-        if match.isHost {
+        if match.canPickGame || (match.isHost && !match.inMatchLobby) {
             Button {
                 Haptics.ui()
                 onChangeGame()
@@ -73,7 +86,7 @@ struct TeamCard: View {
             .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 14, depth: 4))
             .accessibilityHint("Opens the list of games")
         } else {
-            gameLabel("\(match.hostName) picks the game.") { EmptyView() }
+            gameLabel(match.isHost ? "You can change the game once the match is over." : "\(match.hostName) picks the game.") { EmptyView() }
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.45)))
                 .accessibilityElement(children: .combine)
         }
@@ -119,10 +132,19 @@ struct TeamCard: View {
                             .accessibilityLabel("Leader")
                     }
                     Spacer(minLength: 4)
-                    VoiceMemberButton(memberID: member.id, isMe: member.id == match.myID)
-                    let isReady = index == 0 || match.readyIDs.contains(member.id)
-                    status(teamed(isReady ? "Ready" : "Joined", index), strong: isReady)
-                    if match.canRemovePlayers, member.id != match.myID {
+                    let isGone = match.inMatchLobby && match.lobbyTag(for: member) == "Left"
+                    if !isGone { VoiceMemberButton(memberID: member.id, isMe: member.id == match.myID) }
+                    if match.inMatchLobby {
+                        afterMatch(member)
+                    } else {
+                        let isReady = index == 0 || match.readyIDs.contains(member.id)
+                        if match.isHost, !isReady {
+                            notify(member, index)
+                        } else {
+                            status(teamed(isReady ? "Ready" : "Joined", index), strong: isReady)
+                        }
+                    }
+                    if match.canRemovePlayers, member.id != match.myID, !isGone {
                         removeButton("Remove \(member.name) from the game") { match.remove(member) }
                     }
                 }
@@ -145,6 +167,54 @@ struct TeamCard: View {
                 .accessibilityElement(children: .contain)
             }
         }
+    }
+
+    /// Still in the match, with Watch, or how they stand for the next one.
+    @ViewBuilder
+    private func afterMatch(_ member: MatchPlayer) -> some View {
+        if match.phase == .playing, match.playersStillIn.contains(where: { $0.id == member.id }) {
+            status("Playing", strong: true)
+            pill("Watch") { match.showMatch() }
+                .accessibilityLabel("Watch \(member.name) play")
+        } else {
+            let tag = match.lobbyTag(for: member)
+            status(tag, strong: tag == "Ready")
+        }
+    }
+
+    /// Captain: not Ready yet. Notify shows them that we're waiting, whatever screen they're on.
+    @ViewBuilder
+    private func notify(_ member: MatchPlayer, _ index: Int) -> some View {
+        if match.nudged.contains(member.id) {
+            status(teamed("Notified", index), strong: false)
+        } else {
+            if match.mode == .tagTeam { status("Team \(MatchRules.team(ofIndex: index, mode: match.mode) + 1)", strong: false) }
+            pill("Notify", icon: "bell.fill") { match.remindToReady(member) }
+                .accessibilityLabel("Notify \(member.name) to get ready")
+        }
+    }
+
+    private func pill(_ title: String, icon: String? = nil, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
+                Text(title)
+                    .font(.gameLabel(12))
+                    .textCase(.uppercase)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(game.onAccent)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(game.accent))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// 2 v 2: which side they're on.
@@ -292,6 +362,7 @@ struct TeamCard: View {
     /// Why Start or Ready isn't the next thing to do.
     private var hint: String? {
         if match.reconnecting { return "Reconnecting…" }
+        if match.inMatchLobby { return match.lobbyHint }
         if !match.isHost { return match.isReady ? "Waiting for \(match.hostName) to start." : nil }
         if match.members.count < 2 { return nil }
         if let needed = match.mode.requiredPlayers, match.members.count != needed {
@@ -303,7 +374,12 @@ struct TeamCard: View {
 
     @ViewBuilder
     private var mainButton: some View {
-        if match.isHost {
+        if match.inMatchLobby {
+            let canTap = match.isHost ? match.canStartAgain : match.canRematch && !match.meWantsRematch
+            bigKey(match.isHost ? "Start Game" : match.meWantsRematch ? "Ready ✓" : "Ready", primary: match.isHost || !match.meWantsRematch) { match.requestRematch() }
+                .disabled(!canTap)
+                .opacity(canTap || match.meWantsRematch ? 1 : 0.45)
+        } else if match.isHost {
             bigKey("Start Game", primary: true) { match.startNow() }
                 .disabled(!match.canStart)
                 .opacity(match.canStart ? 1 : 0.45)

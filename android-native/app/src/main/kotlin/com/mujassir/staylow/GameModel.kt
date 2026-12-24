@@ -316,7 +316,10 @@ class GameModel(
     // MARK: - Matches
 
     fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+        // Whatever was on screen.
         showsGift = false
+        tutorial = null
+        whatsNew = null
         begin { session.startMatch(seed, mode, countdown, field()) }
     }
 
@@ -344,6 +347,10 @@ class GameModel(
         showsGift = false
         // Opening Arcade would end a game with players nearby.
         val nearby = together.center.state.value
+        if (online && screen == Screen.MULTIPLAYER && nearby.isInOnlineTeam) {
+            screen = Screen.ARCADE
+            return
+        }
         if (online && screen == Screen.MULTIPLAYER && nearby.inTeam && nearby.members.size != 1) return
         open(if (online) Screen.ARCADE else Screen.MULTIPLAYER)
     }

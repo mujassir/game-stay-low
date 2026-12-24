@@ -56,7 +56,7 @@ import com.mujassir.staylow.net.andList
 
 // MARK: - The page
 
-/** Finding players, the team before a game, and the team again during and after a match. */
+/** Offline games: finding players, the team before a game, and the team again during and after a match. */
 @Composable
 fun MultiplayerPage(safe: SafeArea) {
     val game = LocalGame.current
@@ -131,11 +131,11 @@ fun MultiplayerPage(safe: SafeArea) {
 }
 
 @Composable
-private fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
+fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
     val center = together.center
     when {
         lobby && match.isHost ->
-            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.phase == MatchPhase.RESULTS && match.canRematch && match.everyoneWantsRematch)
+            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.canStartAgain)
         lobby -> MenuButton(
             if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, primary = !match.meWantsRematch,
             enabled = match.canRematch && !match.meWantsRematch,
@@ -304,7 +304,7 @@ private fun MembersCard(together: Together, match: MatchState, lobby: Boolean) =
     }
 
 @Composable
-private fun MemberStatus(together: Together, match: MatchState, member: MatchPlayer, place: Int, lobby: Boolean) {
+fun MemberStatus(together: Together, match: MatchState, member: MatchPlayer, place: Int, lobby: Boolean) {
     val isMe = member.id == match.myId
     val them = match.opponents.firstOrNull { it.id == member.id }
     if (lobby && match.phase == MatchPhase.PLAYING && them != null && them.result == null && !them.gone) {
@@ -318,7 +318,8 @@ private fun MemberStatus(together: Together, match: MatchState, member: MatchPla
         else -> them?.wantsRematch == true
     }
     val gone = lobby && !isMe && (them == null || them.gone)
-    val text = if (gone) "Left" else if (ready) "Ready" else if (lobby) "Not ready" else "Joined"
+    val notReady = if (lobby && !match.isOnlineGame) "Not ready" else "Joined"
+    val text = if (gone) "Left" else if (ready) "Ready" else notReady
     val team = if (match.mode == MatchMode.TAG_TEAM && !lobby) " · Team ${MatchRules.team(place, match.mode) + 1}" else ""
     Tag(text + team, if (ready && !gone) Ink.accentInk else Ink.mutedText)
 }
@@ -424,13 +425,13 @@ private fun startHint(match: MatchState): String {
     }
 }
 
-private fun lobbyHint(match: MatchState): String {
+fun lobbyHint(match: MatchState): String {
     val still = match.stillPlaying.map { it.name }
     val waiting = match.staying.filter { !it.wantsRematch && it.id != match.hostId }.map { it.name }
     return when {
         still.isNotEmpty() ->
             "${andList(still)} still playing. " + if (match.isHost) "Start the next game once they’re out and Ready." else "Tap Ready for the next game."
-        !match.canRematch -> if (match.isHost) "No one left to play. Go back to add players." else "${match.hostName} left the team."
+        !match.canRematch -> if (match.isHost) "No one left to play. Go back to ${if (match.isOnlineGame) "start a new game" else "add players"}." else "${match.hostName} left the team."
         match.isHost -> if (waiting.isNotEmpty()) "Waiting for ${andList(waiting)} to tap Ready." else "Everyone’s ready."
         match.meWantsRematch -> "Waiting for ${match.hostName} to start."
         else -> "Tap Ready when you are. ${match.hostName} starts the game."

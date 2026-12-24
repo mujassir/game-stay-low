@@ -388,9 +388,16 @@ final class PlayerProfile: ObservableObject {
         await inviteLine.run { self.me != nil && !self.needsProfile }
     }
 
+    /// The invites to show. One answered and gone from the relay is forgotten: asked into the same
+    /// game again (taken off the team and added back, or a change of mind), it shows again.
+    nonisolated static func unanswered(_ invites: [GameInvite], _ answered: inout Set<String>) -> [GameInvite] {
+        answered.formIntersection(invites.map(\.code))
+        return invites.filter { !answered.contains($0.code) }
+    }
+
     private func take(_ waiting: Waiting) async {
         guard me != nil, !needsProfile else { return }
-        let new = waiting.invites.filter { !answeredCodes.contains($0.code) }
+        let new = Self.unanswered(waiting.invites, &answeredCodes)
         if new != gameInvites { gameInvites = new }
         // Answered and gone: a new request from them asks again.
         quietRequests.formIntersection(waiting.requests.map(\.id))

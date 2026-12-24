@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Arcade → … → Play Offline (#39), and the team page of every game: everyone nearby with a + to add them. The first to add
+/// Arcade → … → Play Offline (#39), and the team page of those games: everyone nearby with a + to add them. The first to add
 /// someone is the captain: they pick the game (Classic to begin with) and start it once
 /// the team members are Ready.
 struct NearbyView: View {
@@ -218,7 +218,7 @@ struct NearbyView: View {
             EmptyView()
         } else if inMatchLobby {
             if match.isHost {
-                MenuButton(title: "Start Game", style: .primary, isEnabled: canStartAgain) {
+                MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStartAgain) {
                     Haptics.ui()
                     match.requestRematch()
                 }
@@ -1166,7 +1166,7 @@ struct NearbyView: View {
     private var matchLobby: some View {
         VStack(spacing: 12) {
             membersCard
-            hint(matchLobbyHint)
+            hint(match.lobbyHint)
 
             if match.canPickGame {
                 Button {
@@ -1188,33 +1188,6 @@ struct NearbyView: View {
                 reconnectingLabel
             }
         }
-    }
-
-    private var canStartAgain: Bool {
-        match.phase == .results && match.canRematch && match.everyoneWantsRematch
-    }
-
-    private var matchLobbyHint: String {
-        let stillIn = match.playersStillIn.map(\.name)
-        if !stillIn.isEmpty {
-            let names = stillIn.formatted(.list(type: .and))
-            return match.isHost
-                ? "\(names) still playing. Start the next game once they're out and Ready."
-                : "\(names) still playing. Tap Ready for the next game."
-        }
-        if !match.canRematch {
-            return match.isHost ? "No one left to play. Go back to add players." : "\(match.hostName) left the team."
-        }
-        let waiting = match.opponents.filter { !$0.gone && !$0.wantsRematch && $0.id != match.hostID }.map(\.name)
-        if match.isHost {
-            if !waiting.isEmpty {
-                return "Waiting for \(waiting.formatted(.list(type: .and))) to tap Ready."
-            }
-            return "Everyone's ready."
-        }
-        return match.meWantsRematch
-            ? "Waiting for \(match.hostName) to start."
-            : "Tap Ready when you are. \(match.hostName) starts the game."
     }
 
     /// Playing + Watch, or Ready / Joined / Left.

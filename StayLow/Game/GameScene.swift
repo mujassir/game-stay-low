@@ -1110,7 +1110,7 @@ final class GameScene: SKScene {
 
     /// Starts a Play Nearby match run on the shared course, after a countdown both phones share.
     func startMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
-        finalizeRunIfNeeded()
+        endRunEarly()
         playground = nil
         mapLevel = nil
         match = MatchRun(seed: seed, mode: mode)
@@ -1568,12 +1568,17 @@ final class GameScene: SKScene {
         beginCountdown()
     }
 
-    func returnToTitle() {
-        // Quitting mid-run (Pause → Main Menu) records the run like a game over does.
+    /// Quitting mid-run (Pause → Main Menu, or a team's match starting) records the run like a
+    /// game over does.
+    private func endRunEarly() {
         if !isPlayground, gameState == .paused || gameState == .play || gameState == .countdown {
             runNeedsFinalize = true
         }
         finalizeRunIfNeeded()
+    }
+
+    func returnToTitle() {
+        endRunEarly()
         moveInput = .none
         countdownRemaining = 0
         setupTitle()

@@ -323,7 +323,7 @@ final class NearbyMatch: ObservableObject {
     /// invite is good for five minutes.
     @Published private(set) var waitingFriends: [WaitingFriend] = [] {
         didSet {
-            if isHost, phase == .hostLobby, waitingFriends.map(\.id) != oldValue.map(\.id) {
+            if takesPlayers, waitingFriends.map(\.id) != oldValue.map(\.id) {
                 broadcast(lobbyMessage)
             }
         }
@@ -613,19 +613,67 @@ final class NearbyMatch: ObservableObject {
         isHost && (phase == .hostLobby || phase == .results)
     }
 
+    /// Captain: friends can join before a game, and online also once a match is over.
+    private var takesPlayers: Bool {
+        isHost && (phase == .hostLobby || (phase == .results && isOnlineGame))
+    }
+
+    /// Everyone for the next game: who stayed, and who joined since.
+    private var nextTeam: [MatchPlayer] {
+        members.filter { member in opponents.first { $0.id == member.id }?.gone != true || !isInMatch }
+    }
+
+    /// Between matches: they want the next one.
+    private func wantsNext(_ member: MatchPlayer) -> Bool {
+        if member.id == myID { return meWantsRematch }
+        return opponents.first { $0.id == member.id }?.wantsRematch ?? readyIDs.contains(member.id)
+    }
+
     private var lobbyMessage: NetMsg {
-        .lobby(mode: mode, players: members, ready: members.map(\.id).filter { readyIDs.contains($0) },
+        let team = nextTeam
+        return .lobby(mode: mode, players: team, ready: team.filter { isInMatch ? wantsNext($0) : readyIDs.contains($0.id) }.map(\.id),
                waiting: isOnlineGame ? waitingFriends.map { WaitingPlayer(id: $0.id, name: $0.publicName, avatar: $0.avatar) } : nil)
     }
 
     var isReady: Bool { readyIDs.contains(myID) }
+
+    /// In an online team that hasn't started: it stays together on every screen, and a run alone
+    /// ends when the game starts.
+    var isInOnlineTeam: Bool { isOnlineGame && (phase == .hostLobby || phase == .guestLobby) }
+
+    /// Captain: who was just told to get ready.
+    @Published private(set) var nudged: Set<String> = []
+    /// Team member: the captain is waiting for us. Counts up, so each one shows in a run too.
+    @Published private(set) var nudge: Int?
+    private var nudges = 0
+    private static let nudgeEvery: TimeInterval = 10
+
+    /// Captain: shows a player who isn't Ready that we're waiting, whatever screen they're on.
+    func remindToReady(_ member: MatchPlayer) {
+        guard isHost, phase == .hostLobby, !readyIDs.contains(member.id), !nudged.contains(member.id),
+              let link = links.first(where: { $0.peerID == member.id })
+        else { return }
+        send(.nudge(from: myID), on: link)
+        nudged.insert(member.id)
+        services.after(Self.nudgeEvery) { [weak self] in self?.nudged.remove(member.id) }
+    }
+
+    /// The answer to the captain's reminder: Ready, or not now.
+    func answerNudge(ready: Bool) {
+        nudge = nil
+        guard ready else { return }
+        if phase == .guestLobby, !isReady { toggleReady() } else { requestRematch() }
+    }
 
     /// Team member: Ready, or not.
     func toggleReady() {
         guard !isHost, phase == .guestLobby else { return }
         let ready = !isReady
         if ready { readyIDs.insert(myID) } else { readyIDs.remove(myID) }
+        nudge = nil
         broadcast(.ready(from: myID, isReady: ready))
+        // A captain on an older version, still at the results, only knows this one.
+        if ready, afterMatch { broadcast(.rematch(from: myID)) }
         Haptics.ui()
     }
 
@@ -711,7 +759,7 @@ final class NearbyMatch: ObservableObject {
 
     /// Places left, with everyone invited in theirs.
     var openSeats: Int {
-        max(0, (mode.requiredPlayers ?? MatchRules.maxPlayers) - members.count - waitingFriends.count)
+        max(0, (mode.requiredPlayers ?? MatchRules.maxPlayers) - nextTeam.count - waitingFriends.count)
     }
 
     /// They go on the list; the captain's phone also takes them off when time is up.
@@ -864,7 +912,39 @@ final class NearbyMatch: ObservableObject {
         }
         lobbyOpen = true
         watching = false
+        regroup()
     }
+
+    /// Online, on the team's page with the match over: the team as before a first game, so
+    /// friends can be added and join. The others come when they're done with the results.
+    private func regroup() {
+        guard phase == .results, lobbyOpen, isOnlineGame, !captainLeft else { return }
+        let team = isHost ? nextTeam : nextLobby?.players ?? nextTeam
+        let ready = isHost ? Set(team.filter(wantsNext).map(\.id)) : nextLobby?.ready ?? Set(team.filter(wantsNext).map(\.id))
+        phase = isHost ? .hostLobby : .guestLobby
+        members = team
+        readyIDs = ready
+        if !isHost, meWantsRematch { readyIDs.insert(myID) }
+        opponents = []
+        meWantsRematch = false
+        nextLobby = nil
+        afterMatch = true
+        lobbyOpen = false
+        leftOnline = true
+        listRequested += 1
+        session?.requestMenu()
+        guard isHost else { return }
+        broadcast(lobbyMessage)
+        if relay == nil, let hostCode {
+            // The room closed during the match: open it again so the code works.
+            openRelay(code: hostCode, role: .host)
+        }
+    }
+
+    /// Team member, still at the results: the team as the captain has it now.
+    private var nextLobby: (players: [MatchPlayer], ready: Set<String>)?
+    /// This team has played a match already.
+    private var afterMatch = false
 
     /// Team member: the captain left (or the match was called off), so the team can't play on.
     var captainLeft: Bool {
@@ -922,13 +1002,14 @@ final class NearbyMatch: ObservableObject {
               canRematch, !meWantsRematch
         else { return }
         meWantsRematch = true
+        nudge = nil
         broadcast(.rematch(from: myID))
         startRematchIfReady()
     }
 
     /// Back in the lobby after a match: everyone staying has tapped Ready.
     var everyoneWantsRematch: Bool {
-        opponents.filter { !$0.gone }.allSatisfy(\.wantsRematch)
+        nextTeam.allSatisfy { $0.id == myID || wantsNext($0) }
     }
 
     /// A player's tag in the lobby after a match: Ready, Joined or Left.
@@ -939,10 +1020,37 @@ final class NearbyMatch: ObservableObject {
         return member.id == hostID || opponent.wantsRematch ? "Ready" : "Joined"
     }
 
+    /// Out of the run and on the team's page: the match goes on without us, or is over.
+    var inMatchLobby: Bool { isInMatch && lobbyOpen }
+
+    /// Captain, in that lobby: the next game can start.
+    var canStartAgain: Bool { phase == .results && canRematch && everyoneWantsRematch }
+
+    /// What that lobby is waiting for.
+    var lobbyHint: String {
+        let stillIn = playersStillIn.map(\.name)
+        if !stillIn.isEmpty {
+            let names = stillIn.formatted(.list(type: .and))
+            return isHost
+                ? "\(names) still playing. Start the next game once they're out and Ready."
+                : "\(names) still playing. Tap Ready for the next game."
+        }
+        if !canRematch {
+            return isHost ? "No one left to play. Go back to add players." : "\(hostName) left the team."
+        }
+        let waiting = opponents.filter { !$0.gone && !$0.wantsRematch && $0.id != hostID }.map(\.name)
+        if isHost {
+            return waiting.isEmpty ? "Everyone's ready." : "Waiting for \(waiting.formatted(.list(type: .and))) to tap Ready."
+        }
+        return meWantsRematch
+            ? "Waiting for \(hostName) to start."
+            : "Tap Ready when you are. \(hostName) starts the game."
+    }
+
     /// Someone is left to play, and the host is still here.
     var canRematch: Bool {
-        guard !cancelled, opponents.contains(where: { !$0.gone }) else { return false }
-        if let needed = mode.requiredPlayers, opponents.filter({ !$0.gone }).count + 1 < needed {
+        guard !cancelled, nextTeam.count > 1 else { return false }
+        if let needed = mode.requiredPlayers, nextTeam.count < needed {
             return false
         }
         return isHost || opponents.first { $0.id == hostID }?.gone == false
@@ -950,10 +1058,10 @@ final class NearbyMatch: ObservableObject {
 
     private func startRematchIfReady() {
         guard isHost, phase == .results, meWantsRematch else { return }
-        let staying = opponents.filter { !$0.gone }
-        guard !staying.isEmpty, staying.allSatisfy(\.wantsRematch) else { return }
-        let ids = Set(staying.map(\.id)).union([myID])
-        beginMatch(with: members.filter { ids.contains($0.id) })
+        let team = nextTeam
+        guard team.count > 1, everyoneWantsRematch else { return }
+        takeBackInvites()
+        beginMatch(with: team)
     }
 
     private func beginMatch(with players: [MatchPlayer]) {
@@ -997,6 +1105,10 @@ final class NearbyMatch: ObservableObject {
         cancelled = false
         watching = false
         lobbyOpen = false
+        nextLobby = nil
+        afterMatch = false
+        nudge = nil
+        nudged = []
         phase = .playing
         session?.scene?.prepareGhosts(opponents.map { ($0.id, $0.colorIndex) })
         session?.requestMatch(seed: seed, mode: mode, countdown: countdown)
@@ -1147,6 +1259,7 @@ final class NearbyMatch: ObservableObject {
         watching = false
         session?.scene?.stopSpectating()
         Haptics.ui()
+        regroup()
     }
 
     /// Survive: everyone else is out, so the one still playing wins now
@@ -1205,9 +1318,9 @@ final class NearbyMatch: ObservableObject {
             Self.log.notice("Captain: hello from \(name, privacy: .public) via \(Self.route(link), privacy: .public)")
             if version != NetMsg.protocolVersion {
                 refuse(link, "That phone has a different version of Stay Low.")
-            } else if phase != .hostLobby {
+            } else if !takesPlayers {
                 refuse(link, "That game has already started.")
-            } else if members.count >= MatchRules.maxPlayers {
+            } else if nextTeam.count >= MatchRules.maxPlayers {
                 refuse(link, "That game is full.")
             } else {
                 // Joined from the captain's Ask to Join nearby: Ready straight away. Online,
@@ -1216,6 +1329,8 @@ final class NearbyMatch: ObservableObject {
                 link.peerID = id
                 link.invitedID = nil
                 invites[id] = nil
+                members.removeAll { $0.id == id }
+                opponents.removeAll { $0.id == id && $0.gone }
                 members.append(MatchPlayer(id: id, name: PlayerName.shown(name), profile: profile.flatMap(PlayerProfile.cleanID), avatar: avatar))
                 if invited {
                     readyIDs.insert(id)
@@ -1229,7 +1344,7 @@ final class NearbyMatch: ObservableObject {
             else { return }
             invite(player)
         case let .invited(_, player):
-            guard isHost, phase == .hostLobby, isOnlineGame, let sender = link.peerID,
+            guard takesPlayers, isOnlineGame, let sender = link.peerID,
                   let id = PlayerProfile.cleanID(player.id)
             else { return }
             guard openSeats > 0 else {
@@ -1241,9 +1356,8 @@ final class NearbyMatch: ObservableObject {
             if !waitingFriends.contains(where: { $0.id == id }) { invitedBy[id] = sender }
             waitFor(WaitingFriend(id: id, name: name, publicName: name, avatar: player.avatar))
         case let .ready(from, isReady):
-            guard isHost, phase == .hostLobby, members.contains(where: { $0.id == from }) else { return }
-            if isReady { readyIDs.insert(from) } else { readyIDs.remove(from) }
-            broadcast(lobbyMessage)
+            guard isHost, members.contains(where: { $0.id == from }) else { return }
+            setReady(from, isReady)
         case .invite where link.relay != nil:
             // Online: the captain introducing itself; we already said hello.
             break
@@ -1276,8 +1390,16 @@ final class NearbyMatch: ObservableObject {
                 link.peerID = host.id
             }
             self.mode = mode
-            members = Self.checked(players)
-            readyIDs = Set(ready)
+            if isInMatch, isOnlineGame {
+                // Still at the results: they keep the team that played.
+                nextLobby = (Self.checked(players), Set(ready))
+                for id in players.map(\.id) where id != hostID {
+                    update(id) { $0.wantsRematch = ready.contains(id) }
+                }
+            } else {
+                members = Self.checked(players)
+                readyIDs = Set(ready)
+            }
             askedCaptain.subtract(players.map(\.id))
             if let waiting { updateWaiting(waiting) }
             if phase.isJoining {
@@ -1365,8 +1487,19 @@ final class NearbyMatch: ObservableObject {
             guard to == myID, phase == .playing, myResult == nil else { return }
             session?.scene?.receiveAttack(attack)
         case let .rematch(from):
-            update(from) { $0.wantsRematch = true }
-            startRematchIfReady()
+            if isHost {
+                setReady(from, true)
+            } else if phase == .guestLobby {
+                readyIDs.insert(from)
+            } else {
+                wantsRematch(from, true)
+            }
+        case .nudge:
+            // Out of the run, and not ready yet.
+            guard !isHost, phase == .guestLobby ? !isReady : phase == .results && !meWantsRematch else { return }
+            nudges += 1
+            nudge = nudges
+            Haptics.ui()
         case let .left(id):
             playerGone(id)
         case let .ping(t):
@@ -1375,6 +1508,21 @@ final class NearbyMatch: ObservableObject {
             let rtt = services.now() - t
             link.bestRTT = min(link.bestRTT ?? rtt, rtt)
         }
+    }
+
+    /// Captain: someone is ready for the next game, wherever we are ourselves.
+    private func setReady(_ id: String, _ isReady: Bool) {
+        wantsRematch(id, isReady)
+        if phase == .hostLobby || (takesPlayers && !opponents.contains { $0.id == id }) {
+            if isReady { readyIDs.insert(id) } else { readyIDs.remove(id) }
+        }
+        if takesPlayers { broadcast(lobbyMessage) }
+        startRematchIfReady()
+    }
+
+    /// Only from someone who's out: sent just before a match began, it was for that match.
+    private func wantsRematch(_ id: String, _ wants: Bool) {
+        update(id) { if phase != .playing || $0.result != nil { $0.wantsRematch = wants } }
     }
 
     private func update(_ id: String, _ change: (inout Opponent) -> Void) {
@@ -1418,6 +1566,16 @@ final class NearbyMatch: ObservableObject {
             decideIfDone()
         case .results:
             update(id) { $0.gone = true }
+            nextLobby?.players.removeAll { $0.id == id }
+            if isHost, isOnlineGame {
+                if !opponents.contains(where: { $0.id == id }) {
+                    // Joined since the match.
+                    members.removeAll { $0.id == id }
+                    readyIDs.remove(id)
+                }
+                dropInvites(of: id)
+                broadcast(lobbyMessage)
+            }
             startRematchIfReady()
         default:
             break
@@ -2194,6 +2352,10 @@ final class NearbyMatch: ObservableObject {
         playerIDs = [:]
         invites = [:]
         meWantsRematch = false
+        nextLobby = nil
+        afterMatch = false
+        nudge = nil
+        nudged = []
         hostCode = nil
         joinCode = nil
         friendsNote = nil

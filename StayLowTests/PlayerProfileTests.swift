@@ -74,6 +74,14 @@ final class PlayerProfileTests: XCTestCase {
         }
     }
 
+    func testAskedIntoTheSameGameAgainItShowsAgain() throws {
+        let invites = try JSONDecoder().decode([PlayerProfile.GameInvite].self, from: Data(#"[{"id":"7KQ4M2XP","name":"Ana","code":"UYU234"}]"#.utf8))
+        var answered: Set = ["UYU234"]
+        XCTAssertEqual(PlayerProfile.unanswered(invites, &answered), [], "the relay still lists it")
+        XCTAssertEqual(PlayerProfile.unanswered([], &answered), [])
+        XCTAssertEqual(PlayerProfile.unanswered(invites, &answered), invites, "asked again")
+    }
+
     func testTheInviteLineComesBack() {
         func wait(_ end: InviteLine.End, _ misses: Int = 1) -> ClosedRange<Double> {
             InviteLine.retryWait(after: end, misses: misses, chance: 0)...InviteLine.retryWait(after: end, misses: misses, chance: 1)

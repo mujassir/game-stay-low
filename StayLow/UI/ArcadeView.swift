@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Home → Arcade: the endless game alone at the top, then everyone to play with. + on a player
-/// makes an online game with them in it, on its own card above the list.
+/// makes an online game with them in it, on its own card above the list. Also where a player
+/// out of an online match waits: then only that card, as nobody can join until the match is over.
 struct ArcadeView: View {
     let best: Int
     let onNearby: () -> Void
@@ -42,7 +43,7 @@ struct ArcadeView: View {
     private var inTeam: Bool {
         switch match.phase {
         case .hostLobby, .guestLobby, .joining: return true
-        default: return false
+        default: return match.inMatchLobby
         }
     }
 
@@ -54,20 +55,21 @@ struct ArcadeView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            PageHeader(title: "Arcade") { leavingFirst(onBack) }
-                .overlay(alignment: .topTrailing) { menu }
+            // Leaving mid-match stays here, for another game.
+            PageHeader(title: "Arcade") { keepingTeam(match.inMatchLobby ? {} : onBack) }
+                .overlay(alignment: .topTrailing) { if !match.inMatchLobby { menu } }
 
             ScrollView {
                 VStack(spacing: 16) {
-                    singlePlayerButton
+                    if !match.inMatchLobby { singlePlayerButton }
                     // Also as the page fades into the countdown.
                     if inTeam || match.phase == .playing {
-                        TeamCard(match: match, adding: $adding, reporting: $reporting, blocking: $blocking) { pickingGame = true }
+                        TeamCard(match: match, adding: $adding, reporting: $reporting, blocking: $blocking, onLeave: { leavingFirst {} }) { pickingGame = true }
                             .transition(.scale(scale: 0.95).combined(with: .opacity))
                     } else if let problem = match.problem, problem != .permissionDenied {
                         problemCard(problem)
                     }
-                    playersCard
+                    if !match.inMatchLobby { playersCard }
                     if offersCode { shareCodeButton }
                 }
                 .padding(.vertical, 2)
@@ -110,7 +112,8 @@ struct ArcadeView: View {
             }
             Button("Stay", role: .cancel) { afterLeaving = nil }
         } message: {
-            Text(match.isHost && match.members.count > 1 ? "You're the leader, so the game ends for everyone." : "You can join again with the code.")
+            Text(match.isHost && match.members.count > 1 ? "You're the leader, so the game ends for everyone."
+                : match.inMatchLobby ? "You'll need a new invite to play with them again." : "You can join again with the code.")
         }
         .playerSafetyAlerts(
             adding: $adding,
@@ -126,7 +129,13 @@ struct ArcadeView: View {
         )
     }
 
-    /// Anything that goes elsewhere, with a game waiting, asks first.
+    /// Other screens and a run alone leave the team together: it's here on coming back, and the
+    /// game starts wherever everyone is.
+    private func keepingTeam(_ action: @escaping () -> Void) {
+        if match.isInOnlineTeam { action() } else { leavingFirst(action) }
+    }
+
+    /// Another game, with one waiting, asks first.
     private func leavingFirst(_ action: @escaping () -> Void) {
         guard inTeam else {
             match.problem = nil
@@ -458,7 +467,7 @@ struct ArcadeView: View {
     private var singlePlayerButton: some View {
         Button {
             Haptics.ui()
-            leavingFirst(onSinglePlayer)
+            keepingTeam(onSinglePlayer)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "person.fill")

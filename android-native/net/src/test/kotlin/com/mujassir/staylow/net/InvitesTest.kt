@@ -196,6 +196,124 @@ class InvitesTest {
         assertTrue(world.invites.isEmpty())
     }
 
+    /** Everyone's ball rides out of the screen by itself. */
+    private fun TestScope.toTheEnd(vararg team: Phone) {
+        repeat(60) { if (team.any { it.state.phase == MatchPhase.PLAYING }) seconds(1.0) }
+        assertEquals(team.map { MatchPhase.RESULTS }, team.map { it.state.phase })
+    }
+
+    @Test
+    fun aFriendJoinsBetweenMatches() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        bo.center.toggleReady()
+        seconds(0.5)
+        ana.center.startGame()
+        toTheEnd(ana, bo)
+
+        // The captain adds one; Bo is still at the results.
+        ana.center.openLobby()
+        assertEquals(MatchPhase.HOST_LOBBY, ana.state.phase)
+        assertEquals(listOf(true), ana.teamShown)
+        ana.center.invite(cy)
+        seconds(0.5)
+        assertEquals(ana.state.hostCode, world.invites[ana.id to CY])
+        val guest = join(world, "Cy", "C0000000", ana.state.hostCode!!)
+        assertEquals(listOf("Ana", "Bo", "Cy"), ana.state.members.map { it.name })
+        assertEquals(MatchPhase.RESULTS, bo.state.phase)
+        assertEquals("the results stay", listOf("Ana"), bo.state.opponents.map { it.name })
+        guest.center.toggleReady()
+        bo.center.requestRematch()
+        seconds(0.5)
+        assertTrue(ana.state.canStart)
+        ana.center.startGame()
+        seconds(0.5)
+        assertEquals(listOf("Ana", "Cy"), bo.state.opponents.map { it.name })
+        assertFalse(ana.state.opponents.any { it.wantsRematch })
+        toTheEnd(ana, bo, guest)
+
+        // Bo is there first and adds one, with the captain still at the results.
+        bo.center.openLobby()
+        assertEquals(MatchPhase.GUEST_LOBBY, bo.state.phase)
+        bo.center.invite(di)
+        seconds(0.5)
+        assertEquals(listOf("Di"), names(ana))
+        val fourth = join(world, "Di", "D0000000", ana.state.hostCode!!)
+        assertEquals(listOf("Ana", "Bo", "Cy", "Di"), bo.state.members.map { it.name })
+        ana.center.requestRematch()
+        guest.center.requestRematch()
+        bo.center.toggleReady()
+        seconds(0.5)
+        assertEquals("Di isn't ready", MatchPhase.RESULTS, ana.state.phase)
+        fourth.center.toggleReady()
+        seconds(0.5)
+        assertEquals(List(4) { MatchPhase.PLAYING }, listOf(ana, bo, guest, fourth).map { it.state.phase })
+    }
+
+    @Test
+    fun aloneAfterAMatchTheCaptainAddsSomeoneNew() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        bo.center.toggleReady()
+        seconds(0.5)
+        ana.center.startGame()
+        toTheEnd(ana, bo)
+        bo.center.leave()
+        seconds(0.5)
+        assertFalse(ana.state.canRematch)
+        ana.center.openLobby()
+        assertEquals(listOf("Ana"), ana.state.members.map { it.name })
+        join(world, "Cy", "C0000000", ana.state.hostCode!!)
+        bo.center.joinCode(ana.state.hostCode!!)
+        seconds(1.0)
+        assertEquals(listOf("Ana", "Cy", "Bo"), ana.state.members.map { it.name })
+    }
+
+    @Test
+    fun aPlayerTakenOffCanBeAddedStraightBack() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        repeat(2) {
+            ana.center.remove(bo.id)
+            seconds(1.5)
+            assertEquals(MatchPhase.IDLE, bo.state.phase)
+            ana.center.invite(WaitingFriend(BO, "Bo"))
+            seconds(0.5)
+            assertEquals(ana.state.hostCode, world.invites[ana.id to BO])
+            bo.center.joinCode(ana.state.hostCode!!)
+            seconds(1.0)
+            assertEquals(listOf("Ana", "Bo"), ana.state.members.map { it.name })
+            assertTrue(names(ana).isEmpty())
+        }
+    }
+
+    @Test
+    fun theCaptainRemindsWhoIsntReady() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        ana.center.remindToReady(bo.id)
+        seconds(0.5)
+        val first = bo.state.nudge!!
+        assertEquals(setOf(bo.id), ana.state.nudged)
+        bo.center.answerNudge(ready = false)
+        ana.center.remindToReady(bo.id)
+        seconds(0.5)
+        assertNull("not again so soon", bo.state.nudge)
+        seconds(10.0)
+        ana.center.remindToReady(bo.id)
+        seconds(0.5)
+        assertNotEquals(first, bo.state.nudge!!)
+        bo.center.answerNudge(ready = true)
+        seconds(0.5)
+        assertNull(bo.state.nudge)
+        assertTrue(ana.state.canStart)
+        ana.center.startGame()
+        toTheEnd(ana, bo)
+        ana.center.openLobby()
+        ana.center.remindToReady(bo.id)
+        seconds(0.5)
+        assertTrue("at the results", bo.state.nudge != null)
+        bo.center.answerNudge(ready = true)
+        seconds(0.5)
+        assertTrue(ana.state.canStart)
+    }
+
     @Test
     fun theStartTakesInvitesBack() = world { world ->
         val (ana, bo) = anaAndBo(world)
