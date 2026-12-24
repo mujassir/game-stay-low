@@ -4,5 +4,5 @@
     While it is empty, release builds can't sign in to the Stay Low server: nearby games work, online ones and friends don't.
 -->
 <resources>
-    <string name="play_integrity_project" translatable="false" />
+    <string name="play_integrity_project" translatable="false">1007122174808</string>
 </resources>
