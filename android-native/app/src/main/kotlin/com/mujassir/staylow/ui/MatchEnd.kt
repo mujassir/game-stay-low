@@ -9,20 +9,25 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -253,7 +259,7 @@ fun MatchEnd(game: GameModel, modifier: Modifier) {
     Scrim()
     when {
         won && !cheered -> Winner(game)
-        else -> Panel(modifier, scrolls = true) {
+        else -> Panel(modifier, padding = PaddingValues(horizontal = 18.dp, vertical = 28.dp), scrolls = true) {
             when {
                 match.cancelled -> {
                     GameTitle("Match Ended")
@@ -292,41 +298,65 @@ private fun LobbyAndExit(game: GameModel) = TouchGuard {
 private class Line(val id: String, val name: String, val ball: Int, val detail: String, val value: String, val place: Int? = null)
 
 @Composable
-private fun Table(together: Together, match: MatchState, lines: List<Line>) = GameCard(padding = PaddingValues(start = 14.dp, top = 2.dp, end = 6.dp, bottom = 2.dp), spacing = 0) {
+private fun Table(together: Together, match: MatchState, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.key)) {
     val people = lines.associate { it.id to if (it.id == ME) null else match.profileId(it.id) }
+    val anyMenu = people.values.any { it != null }
     lines.forEachIndexed { i, line ->
         if (i > 0) Rule()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (line.place != null) Place(line.place) else PlayerBall(line.ball, isMe = line.id == ME, size = 24)
-                Label(line.name, Type.text(16, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
-                Label(line.detail, Type.text(13), color = Ink.mutedText, lines = 1)
-                Label(line.value, Type.label(16), lines = 1)
-            }
+        Row(
+            Modifier.fillMaxWidth().then(if (line.id == ME) Modifier.background(Ink.accent.copy(alpha = 0.14f)) else Modifier)
+                .heightIn(min = 66.dp).padding(start = 12.dp, end = if (anyMenu) 2.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerLine(together, match, line, Modifier.weight(1f))
             val id = people[line.id]
-            when {
-                id != null -> SafetyMenu(together, SafetyPerson(id, line.name), isOnline = line.id in match.playerIds)
-                // Keeps the scores in one column.
-                people.values.any { it != null } -> Spacer(Modifier.width(40.dp))
-                else -> Spacer(Modifier.width(8.dp))
-            }
+            if (id != null) SafetyMenu(together, SafetyPerson(id, line.name), isOnline = line.id in match.playerIds)
+            // Keeps the scores in one column.
+            else if (anyMenu) Spacer(Modifier.width(40.dp))
         }
     }
 }
 
+/**
+ * Avatar with a trophy (before the places are known, their ball), then the place and time under
+ * the name, so the score always has its own room.
+ */
 @Composable
-private fun Place(place: Int) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-    val trophy = when (place) {
+private fun PlayerLine(together: Together, match: MatchState, line: Line, modifier: Modifier) = BoxWithConstraints(modifier.semantics(mergeDescendants = true) {}) {
+    // On the narrowest phones a huge score gets smaller before the name and time go.
+    val room = (maxWidth - (42 + 13 + 10 + 60).dp).coerceAtLeast(40.dp)
+    val isMe = line.id == ME
+    val member = match.members.firstOrNull { it.id == if (isMe) match.myId else line.id }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(end = 13.dp)) {
+            AvatarView(if (isMe) together.avatar else member?.avatar, member?.name ?: line.name, 42)
+            Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 4.dp)) {
+                if (line.place == null) PlayerBall(line.ball, isMe = isMe, size = 18) else TrophyBadge(line.place)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Label(line.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
+            Row {
+                if (line.place != null) Label(ordinal(line.place), Type.label(13), color = if (line.place == 1) Ink.accentInk else Ink.mutedText, lines = 1)
+                Label(if (line.place != null) " · ${line.detail}" else line.detail, Type.text(13, FontWeight.SemiBold), Modifier.weight(1f, fill = false), Ink.mutedText, TextAlign.Start, shrinkTo = 0.65f)
+            }
+        }
+        Label(line.value, Type.label(19), Modifier.padding(start = 10.dp).widthIn(max = room), align = TextAlign.End, shrinkTo = 0.5f)
+    }
+}
+
+/** A small trophy for the top three, on a corner of the avatar. */
+@Composable
+private fun TrophyBadge(place: Int) {
+    val color = when (place) {
         1 -> Color(.93f, .66f, .10f)
         2 -> Color(.62f, .66f, .72f)
         3 -> Color(.74f, .44f, .22f)
-        else -> null
+        else -> return
     }
-    Glyph(if (trophy != null) R.drawable.ic_trophy else R.drawable.ic_person, 22, trophy ?: Ink.mutedText)
-    Label(ordinal(place), Type.label(14), Modifier.width(34.dp), if (place == 1) Ink.accentInk else Ink.mutedText, TextAlign.Start, lines = 1)
+    Box(Modifier.size(22.dp).background(Ink.key, CircleShape).border(1.dp, Ink.divider, CircleShape), contentAlignment = Alignment.Center) {
+        Glyph(R.drawable.ic_trophy, 15, color)
+    }
 }
 
 @Composable
@@ -385,7 +415,10 @@ private fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome
             if (match.rescueGemsWon > 0) add("rescues")
             if (match.teamGemsWon > 0) add("team score")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.background(Ink.key, CircleShape).padding(horizontal = 16.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
             Picture(Token.GEM, 20)
             Label("+${count(match.gemsWon, "gem")} for ${andList(reasons)}", Type.text(15, FontWeight.Bold), Modifier.weight(1f, fill = false))
         }

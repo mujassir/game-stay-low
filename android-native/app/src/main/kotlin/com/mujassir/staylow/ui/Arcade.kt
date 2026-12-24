@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -32,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,7 +48,6 @@ import com.mujassir.staylow.Screen
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.MatchMode
-import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.net.Friend
@@ -313,19 +309,8 @@ private fun TeamCard(together: Together, match: MatchState) {
             }
             return@Column
         }
-        GameRow(together, match)
-        Column {
-            match.members.forEachIndexed { i, member -> key(member.id) { MemberRow(together, match, member, i) } }
-            for (friend in match.waiting) if (!match.isMember(friend.id)) key(friend.id) {
-                PlayerRow {
-                    AvatarView(friend.avatar, friend.name, 38, Modifier.alpha(0.5f))
-                    Label(friend.name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f).alpha(0.65f), align = TextAlign.Start, lines = 1)
-                    Tag("Waiting")
-                    if (match.isHost) RemoveKey("Take back the invite to ${friend.name}") { together.center.stopWaiting(friend.id) }
-                }
-            }
-        }
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Ink.gem.copy(alpha = 0.2f)))
+        TeamGameRow(match) { together.sheet = Sheet.PickGame }
+        GameCard(padding = PaddingValues(horizontal = 12.dp), spacing = 0) { TeamPlayers(together, match) }
         if (!lobby) CodeRow(together, match)
         val problem = match.problem
         (problem?.text ?: match.friendsNote ?: if (lobby && !match.reconnecting) lobbyHint(match) else teamHint(match))?.let {
@@ -333,79 +318,6 @@ private fun TeamCard(together: Together, match: MatchState) {
         }
         TeamButton(together, match, lobby)
         if (match.isInOnlineTeam) TextLink("Leave Game", { together.leavingFirst {} })
-    }
-}
-
-private val ModeGroup.icon: Int
-    get() = when (this) {
-        ModeGroup.SURVIVE -> R.drawable.ic_shield
-        ModeGroup.SPRINT -> R.drawable.ic_timer
-        ModeGroup.TEAM -> R.drawable.ic_group
-    }
-
-@Composable
-private fun GameRow(together: Together, match: MatchState) {
-    val note = if (match.canPickGame) null else if (match.isHost) "You can change the game once the match is over." else "${match.hostName} picks the game."
-    val content = @Composable {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(match.mode.group.icon, 24, Ink.accentInk)
-            Column(Modifier.weight(1f)) {
-                Label(match.mode.title, Type.text(16, FontWeight.Bold), align = TextAlign.Start, shrinkTo = 0.8f)
-                Label(note ?: match.mode.summary, Type.text(13), color = Ink.mutedText, align = TextAlign.Start, lines = 2)
-            }
-            if (note == null) {
-                Label("Change", Type.label(12), color = Ink.gem, caps = true)
-                Glyph(R.drawable.ic_chevron_right, 18, Ink.gem)
-            }
-        }
-    }
-    if (note == null) RaisedKey({ together.sheet = Sheet.PickGame }, Modifier.fillMaxWidth(), radius = 14, depth = 4, label = "Change the game, ${match.mode.title}") { content() }
-    else Box(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).semantics(mergeDescendants = true) {}) { content() }
-}
-
-/** Avatar and name. Someone else's opens Add Friend, and in online games Report and Block. */
-@Composable
-fun MemberName(together: Together, match: MatchState, member: MatchPlayer, modifier: Modifier) {
-    val isMe = member.id == match.myId
-    val id = if (isMe) null else match.profileId(member.id)
-    val source = remember { MutableInteractionSource() }
-    val menu = if (id == null) Modifier else {
-        val person = SafetyPerson(id, member.name)
-        Modifier.press(source) { together.sheet = Sheet.Menu(member.name, safetyChoices(together, person, isOnline = member.id in match.playerIds)) }
-            .semantics { contentDescription = "More for ${member.name}" }
-    }
-    Row(modifier.heightIn(min = 48.dp).then(menu), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        AvatarView(if (isMe) together.avatar else member.avatar, member.name, 38)
-        Label(if (isMe) "${member.name} (you)" else member.name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
-        if (match.members.firstOrNull()?.id == member.id) Glyph(R.drawable.ic_crown, 16, Ink.gold, label = "Leader")
-        if (id != null) Glyph(R.drawable.ic_chevron_right, 16, Ink.mutedText, Modifier.rotate(90f))
-    }
-}
-
-@Composable
-private fun MemberRow(together: Together, match: MatchState, member: MatchPlayer, place: Int) = PlayerRow {
-    val isMe = member.id == match.myId
-    MemberName(together, match, member, Modifier.weight(1f))
-    val gone = match.isInMatch && !isMe && match.opponents.firstOrNull { it.id == member.id }?.gone != false
-    if (!gone) VoiceKey(together, member.id, isMe)
-    if (match.isInOnlineTeam && match.isHost && place > 0 && member.id !in match.readyIds) Notify(together, match, member, place)
-    else MemberStatus(together, match, member, place, match.inMatchLobby)
-    if (match.canRemovePlayers && !isMe && !gone) RemoveKey("Remove ${member.name} from the game") { together.center.remove(member.id) }
-}
-
-/** Captain: not Ready yet. Notify shows them that we're waiting, whatever screen they're on. */
-@Composable
-private fun Notify(together: Together, match: MatchState, member: MatchPlayer, place: Int) {
-    if (match.mode == MatchMode.TAG_TEAM) Tag("Team ${MatchRules.team(place, match.mode) + 1}")
-    if (member.id in match.nudged) Tag("Notified")
-    else Pill("Notify", { together.center.remindToReady(member.id) }, label = "Notify ${member.name} to get ready")
-}
-
-@Composable
-fun RemoveKey(label: String, onRemove: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(Modifier.size(40.dp, 44.dp).press(source, action = onRemove).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(28.dp).background(Color.White.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_close, 16, Ink.mutedText) }
     }
 }
 

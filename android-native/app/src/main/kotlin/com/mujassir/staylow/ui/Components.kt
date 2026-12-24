@@ -210,14 +210,17 @@ fun MenuButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     enabled: Boolean = true,
+    /** Plain grey while disabled, instead of faded. */
+    greysOut: Boolean = false,
     label: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) = RaisedKey(
     onClick,
     modifier.fillMaxWidth().heightIn(min = 59.dp),
-    fill = if (primary) Ink.accent else Ink.key,
-    edge = if (primary) Ink.accentEdge else Ink.keyEdge,
+    fill = if (greysOut && !enabled) Ink.keyOff else if (primary) Ink.accent else Ink.key,
+    edge = if (primary && !(greysOut && !enabled)) Ink.accentEdge else Ink.keyEdge,
     enabled = enabled,
+    dimmed = if (greysOut) 1f else 0.38f,
     label = label,
 ) {
     Row(
@@ -225,7 +228,7 @@ fun MenuButton(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(text, Type.display(16), Modifier.weight(1f, fill = false), if (primary) Ink.onAccent else Ink.text, shrinkTo = 0.6f, caps = true)
+        Label(text, Type.display(16), Modifier.weight(1f, fill = false), if (greysOut && !enabled) Ink.mutedText else if (primary) Ink.onAccent else Ink.text, shrinkTo = 0.6f, caps = true)
         trailing?.invoke()
     }
 }

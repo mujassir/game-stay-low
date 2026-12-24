@@ -66,6 +66,9 @@ struct VoiceMemberButton: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(silenced ? "Hear this player" : "Stop hearing this player")
             }
+        } else if !voice.inVoice.isEmpty {
+            // Keeps everyone's buttons in one column.
+            Color.clear.frame(width: 36, height: 1)
         }
     }
 }

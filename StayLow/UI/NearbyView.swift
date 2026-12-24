@@ -56,7 +56,10 @@ struct NearbyView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
 
-            bottomButton
+            VStack(spacing: 12) {
+                if let bottomHint { hint(bottomHint) }
+                bottomButton
+            }
         }
         .padding(.vertical, 16)
         // The keyboard covers the bottom instead of pushing Back up under the thumb.
@@ -211,6 +214,20 @@ struct NearbyView: View {
         }
     }
 
+    /// What Start or Ready waits for, right above it.
+    private var bottomHint: String? {
+        if showingPicker { return nil }
+        if inMatchLobby { return match.lobbyHint }
+        switch match.phase {
+        case .hostLobby: return startHint
+        case .guestLobby:
+            return match.isReady
+                ? "Waiting for \(match.hostName) to start. Tap again if you're not ready."
+                : "Tap Ready when you are. \(match.hostName) starts the game."
+        default: return nil
+        }
+    }
+
     /// Start Game for the captain, Ready for the team, Exit on the list during a match.
     @ViewBuilder
     private var bottomButton: some View {
@@ -218,7 +235,7 @@ struct NearbyView: View {
             EmptyView()
         } else if inMatchLobby {
             if match.isHost {
-                MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStartAgain) {
+                MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStartAgain, greysOut: true) {
                     Haptics.ui()
                     match.requestRematch()
                 }
@@ -226,7 +243,8 @@ struct NearbyView: View {
                 MenuButton(
                     title: match.meWantsRematch ? "Ready ✓" : "Ready",
                     style: match.meWantsRematch ? .secondary : .primary,
-                    isEnabled: match.canRematch && !match.meWantsRematch
+                    isEnabled: match.canRematch && !match.meWantsRematch,
+                    greysOut: !match.meWantsRematch
                 ) {
                     Haptics.ui()
                     match.requestRematch()
@@ -241,7 +259,7 @@ struct NearbyView: View {
                 onBack()
             }
         } else if match.phase == .hostLobby {
-            MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStart) {
+            MenuButton(title: "Start Game", style: .primary, isEnabled: match.canStart, greysOut: true) {
                 Haptics.ui()
                 match.startNow()
             }
@@ -902,23 +920,14 @@ struct NearbyView: View {
 
     private var hostLobby: some View {
         VStack(spacing: 12) {
+            TeamGameRow(match: match) { pickingGame = true }
             membersCard
-            hint(startHint)
             if let problem = match.problem { problemCard(problem) }
             if let note = match.friendsNote { hint(note) }
 
             if match.reconnecting {
                 reconnectingLabel
             }
-
-            Button {
-                Haptics.ui()
-                pickingGame = true
-            } label: {
-                gameInfoCard(note: "Tap to change the game.", showsChevron: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the list of games")
 
             if roomForMore {
                 // A team is one or the other: online, or phones nearby. Without a code after a
@@ -944,37 +953,6 @@ struct NearbyView: View {
     private var roomForMore: Bool {
         let size = match.mode.requiredPlayers ?? MatchRules.maxPlayers
         return match.members.count < size
-    }
-
-    /// The chosen game, the same card for the captain (tap to change) and the team.
-    private func gameInfoCard(note: String, showsChevron: Bool) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                label("Game")
-                Text(match.mode.title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(theme.controlLabel)
-                Text(match.mode.summary)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(note)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
-                    .padding(.top, 2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(theme.mutedText)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(16)
-        .contentShape(Rectangle())
-        .background { GameCard(outline: game.accent) }
-        .animation(.easeInOut(duration: 0.2), value: match.mode)
     }
 
     /// The captain's list of games: tapping one picks it and goes back.
@@ -1005,14 +983,8 @@ struct NearbyView: View {
 
     private var guestLobby: some View {
         VStack(spacing: 12) {
+            TeamGameRow(match: match) {}
             membersCard
-
-            // The captain's pick; only they can change it.
-            gameInfoCard(note: "\(match.hostName) picks the game.", showsChevron: false)
-
-            hint(match.isReady
-                ? "Waiting for \(match.hostName) to start. Tap again if you're not ready."
-                : "Tap Ready when you are. \(match.hostName) starts the game.")
 
             if match.reconnecting {
                 reconnectingLabel
@@ -1032,200 +1004,32 @@ struct NearbyView: View {
         }
     }
 
-    private func memberTag(_ index: Int) -> String {
-        // The captain is always ready: they start the game.
-        var role = "Ready"
-        if index > 0, index < match.members.count {
-            role = match.readyIDs.contains(match.members[index].id) ? "Ready" : "Joined"
-        }
-        guard match.mode == .tagTeam else { return role }
-        return "\(role) · Team \(MatchRules.team(ofIndex: index, mode: match.mode) + 1)"
-    }
-
     private var membersCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 0) {
             HStack {
-                // 2-player Tag Team is always two: no count.
-                label(match.mode == .tagDuo ? match.mode.title : "\(match.mode.title) · \(match.members.count)/\(MatchRules.maxPlayers)")
+                label("Players")
                 Spacer()
+                // 2-player Tag Team is always two: no count.
+                if match.mode != .tagDuo { label("\(match.members.count)/\(MatchRules.maxPlayers)") }
             }
-            .padding(.horizontal, 4)
-            .padding(.top, 8)
-
-            ForEach(Array(match.members.enumerated()), id: \.element.id) { index, member in
-                if index > 0 {
-                    Rectangle().fill(theme.divider).frame(height: 1)
-                }
-                HStack(spacing: 10) {
-                    memberName(member)
-                    Spacer(minLength: 4)
-                    VoiceMemberButton(memberID: member.id, isMe: member.id == match.myID)
-                    if inMatchLobby {
-                        matchMemberTrailing(index, member)
-                    } else {
-                        statusText(memberTag(index), strong: index == 0 || match.readyIDs.contains(member.id))
-                    }
-                    if canRemove(member) {
-                        removeButton("Remove \(member.name) from the team") { match.remove(member) }
-                    }
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 10)
-                .accessibilityElement(children: .contain)
-            }
-
-            if match.phase == .hostLobby {
-                ForEach(match.waitingFriends) { friend in
-                    Rectangle().fill(theme.divider).frame(height: 1)
-                    HStack(spacing: 10) {
-                        AvatarView(avatar: friend.avatar, name: friend.name, size: 38)
-                            .opacity(0.5)
-                        nameText(friend.name)
-                            .opacity(0.6)
-                        Spacer(minLength: 4)
-                        statusText("Waiting", strong: false)
-                        removeButton("Take back the invite to \(friend.name)") { match.stopWaiting(for: friend) }
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .contain)
-                }
-            }
+            .padding(.top, 10)
+            TeamPlayers(match: match, adding: $adding, reporting: $reporting, blocking: $blocking)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background { GameCard(outline: game.accent) }
-    }
-
-    /// Avatar and name. Tapping someone else's opens Add Friend, and online Report and Block.
-    @ViewBuilder
-    private func memberName(_ member: MatchPlayer) -> some View {
-        if member.id == match.myID {
-            AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: member.name, size: 38)
-            nameText("\(member.name) (you)")
-        } else if let id = match.profileID(of: member.id) {
-            PlayerSafetyMenu(
-                person: SafetyPerson(id: id, name: member.name),
-                relation: profile.relation(with: id),
-                isOnline: match.playerIDs[member.id] != nil,
-                showsPlayer: true,
-                avatar: member.avatar,
-                onAdd: { adding = $0 },
-                onReport: { reporting = $0 },
-                onBlock: { blocking = $0 }
-            )
-            .equatable()
-        } else {
-            AvatarView(avatar: member.avatar, name: member.name, size: 38)
-            nameText(member.name)
-        }
-    }
-
-    private func nameText(_ name: String) -> some View {
-        Text(name)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(theme.controlLabel)
-            .lineLimit(1)
-    }
-
-    private func statusText(_ status: String, strong: Bool) -> some View {
-        Text(status)
-            .font(.gameLabel(12))
-            .tracking(0.3)
-            .textCase(.uppercase)
-            .foregroundStyle(strong ? game.accentInk : theme.mutedText)
-            .lineLimit(1)
-            .fixedSize()
-    }
-
-    private func canRemove(_ member: MatchPlayer) -> Bool {
-        match.canRemovePlayers && member.id != match.myID
-            && match.opponents.first { $0.id == member.id && match.isInMatch }?.gone != true
-    }
-
-    private func removeButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.ui()
-            withAnimation(.easeInOut(duration: 0.2), action)
-        } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(theme.mutedText)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(theme.secondaryStrongFill))
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .padding(.horizontal, 14)
+        .background { GameCard() }
     }
 
     // MARK: - Lobby during and after a match
 
-    /// The team page again: the same game card, with Watch for anyone still playing.
+    /// The team page again, with Watch for anyone still playing.
     private var matchLobby: some View {
         VStack(spacing: 12) {
+            TeamGameRow(match: match) { pickingGame = true }
             membersCard
-            hint(match.lobbyHint)
-
-            if match.canPickGame {
-                Button {
-                    Haptics.ui()
-                    pickingGame = true
-                } label: {
-                    gameInfoCard(note: "Tap to change the game.", showsChevron: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the list of games")
-            } else {
-                gameInfoCard(
-                    note: match.isHost ? "You can change the game once the match is over." : "\(match.hostName) picks the game.",
-                    showsChevron: false
-                )
-            }
 
             if match.reconnecting {
                 reconnectingLabel
             }
-        }
-    }
-
-    /// Playing + Watch, or Ready / Joined / Left.
-    @ViewBuilder
-    private func matchMemberTrailing(_ index: Int, _ member: MatchPlayer) -> some View {
-        let opponent = match.opponents.first { $0.id == member.id }
-        if let opponent, opponent.result == nil, !opponent.gone, match.phase == .playing {
-            HStack(spacing: 8) {
-                Text("Playing")
-                    .font(.gameLabel(12))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(game.accentInk)
-                Button {
-                    Haptics.ui()
-                    match.showMatch()
-                } label: {
-                    Text("Watch")
-                        .font(.gameLabel(13))
-                        .tracking(0.3)
-                        .textCase(.uppercase)
-                        .foregroundStyle(game.onAccent)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(game.accent))
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Watches \(member.name) play")
-            }
-        } else {
-            let tag = match.lobbyTag(for: member)
-            Text(tag)
-                .font(.gameLabel(12))
-                .tracking(0.3)
-                .textCase(.uppercase)
-                .foregroundStyle(tag == "Ready" ? game.accentInk : theme.mutedText)
         }
     }
 

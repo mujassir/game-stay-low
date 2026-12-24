@@ -2499,7 +2499,11 @@ struct MenuButton: View {
     let title: String
     var style: MenuButtonStyle = .secondary
     var isEnabled: Bool = true
+    /// Plain grey while disabled, instead of faded.
+    var greysOut = false
     let action: () -> Void
+
+    private var isGrey: Bool { greysOut && !isEnabled }
 
     var body: some View {
         Button(action: action) {
@@ -2508,15 +2512,15 @@ struct MenuButton: View {
                 .textCase(.uppercase)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
+                .foregroundStyle(isGrey ? theme.mutedText : style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 54)
         }
         .buttonStyle(GameKeyStyle(
-            fill: style == .primary ? theme.game.accent : theme.game.key,
-            edge: style == .primary ? theme.game.accentEdge : theme.game.keyEdge
+            fill: isGrey ? theme.game.keyOff : style == .primary ? theme.game.accent : theme.game.key,
+            edge: isGrey ? theme.game.keyEdge : style == .primary ? theme.game.accentEdge : theme.game.keyEdge
         ))
-        .opacity(isEnabled ? 1 : 0.38)
+        .opacity(isEnabled || greysOut ? 1 : 0.38)
         .disabled(!isEnabled)
     }
 }

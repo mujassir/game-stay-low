@@ -28,6 +28,9 @@ object Ink {
     val accentInk = Color(0xFF3B8206)
     val key = Color.White
     val keyEdge = Color(0xFFC6BFE6)
+
+    /** Face of a big button that can't be tapped yet. */
+    val keyOff = Color(0xFFE1DCF2)
     val gold = Color(0xFF946000)
     val gem = Color(0xFF8A1FD6)
     val flame = Color(0xFFD95A05)
