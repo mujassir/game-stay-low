@@ -80,6 +80,13 @@ final class PlayerProfile: ObservableObject {
         var friend: Bool?
     }
 
+    /// One we asked into a game, and how they stand: an `InviteStatus`.
+    struct SentInvite: Decodable, Equatable {
+        let id: String
+        let code: String
+        let status: String
+    }
+
     /// Someone asks to be friends.
     struct FriendRequest: Decodable, Equatable, Identifiable {
         let id: String
@@ -373,6 +380,8 @@ final class PlayerProfile: ObservableObject {
     struct Waiting: Decodable {
         let invites: [GameInvite]
         let requests: [FriendRequest]
+        /// Nil from an older relay.
+        var sent: [SentInvite]?
         /// Only when asked.
         let slow: Bool?
     }
@@ -399,6 +408,7 @@ final class PlayerProfile: ObservableObject {
         guard me != nil, !needsProfile else { return }
         let new = Self.unanswered(waiting.invites, &answeredCodes)
         if new != gameInvites { gameInvites = new }
+        if let sent = waiting.sent { NearbyMatch.shared.heard(sent) }
         // Answered and gone: a new request from them asks again.
         quietRequests.formIntersection(waiting.requests.map(\.id))
         let requests = waiting.requests.filter { !quietRequests.contains($0.id) }
@@ -444,12 +454,31 @@ final class PlayerProfile: ObservableObject {
         }
     }
 
-    /// Yes or no: it goes away here at once, then on the relay.
-    func answered(_ invite: GameInvite) {
+    /// What the player is doing, for those whose invites wait here.
+    enum OwnStatus: String {
+        case free, playing, team
+    }
+
+    /// Tells those who invited us. Quiet: tried a few times, until the task is cancelled.
+    func report(_ status: OwnStatus) async {
+        for _ in 0..<3 where !Task.isCancelled {
+            do {
+                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites", body: ["status": status.rawValue])
+                return
+            } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
+                return
+            } catch {
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// Yes or no: it goes away here at once, then on the relay, which tells the sender of a no.
+    func answered(_ invite: GameInvite, declined: Bool) {
         answeredCodes.insert(invite.code)
         gameInvites.removeAll { $0.id == invite.id }
         Task {
-            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(invite.id)")
+            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(invite.id)", query: declined ? [.init(name: "declined", value: "1")] : [])
         }
     }
 

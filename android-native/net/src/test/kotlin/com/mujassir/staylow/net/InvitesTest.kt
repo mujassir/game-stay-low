@@ -165,6 +165,66 @@ class InvitesTest {
         assertTrue(InviteCode.formatted(ana.state.hostCode!!) in bo.shared.single())
     }
 
+    private fun TestScope.tell(phone: Phone, status: String, code: String? = null) {
+        phone.center.heard(listOf(SentInvite(CY, code ?: phone.state.hostCode ?: phone.state.joinCode!!, status)))
+        seconds(0.5)
+    }
+
+    private fun stands(vararg phones: Phone) = phones.map { phone -> phone.state.waiting.map { it.status } }
+
+    @Test
+    fun everyoneSeesHowAnInvitedPlayerStands() {
+        for (byCaptain in listOf(true, false)) world { world ->
+            val (ana, bo) = anaAndBo(world)
+            val sender = if (byCaptain) ana else bo
+            sender.center.invite(cy)
+            seconds(0.5)
+            for (status in listOf(InviteStatus.OFFLINE, InviteStatus.PLAYING, InviteStatus.TEAM, InviteStatus.INVITED)) {
+                tell(sender, status.wire)
+                assertEquals(listOf(listOf(status), listOf(status)), stands(ana, bo))
+            }
+            // About another game, or from a later version.
+            tell(sender, "playing", code = "ZZZ999")
+            tell(sender, "asleep")
+            assertEquals(listOf(listOf(InviteStatus.INVITED), listOf(InviteStatus.INVITED)), stands(ana, bo))
+
+            tell(sender, "declined")
+            assertEquals(listOf(listOf(InviteStatus.DECLINED), listOf(InviteStatus.DECLINED)), stands(ana, bo))
+            seconds(6.0)
+            assertTrue(names(ana).isEmpty() && names(bo).isEmpty() && world.invites.isEmpty())
+            // Asked again, the old no doesn't count.
+            sender.center.invite(cy)
+            seconds(7.0)
+            assertEquals(listOf(listOf(InviteStatus.INVITED), listOf(InviteStatus.INVITED)), stands(ana, bo))
+        }
+    }
+
+    @Test
+    fun anInviteWaitsForAGameToEndButNotForever() {
+        for (byCaptain in listOf(true, false)) world { world ->
+            val (ana, bo) = anaAndBo(world)
+            val sender = if (byCaptain) ana else bo
+            sender.center.invite(cy)
+            seconds(0.5)
+            tell(sender, "playing")
+            seconds(8 * 60.0)
+            assertEquals(1, names(ana).size)
+            tell(sender, "invited")
+            seconds(4 * 60.0)
+            assertEquals("the whole five minutes again", 1, names(ana).size)
+            seconds(2 * 60.0)
+            assertTrue(names(ana).isEmpty() && names(bo).isEmpty())
+
+            sender.center.invite(cy)
+            seconds(0.5)
+            tell(sender, "team")
+            seconds(29 * 60.0)
+            assertEquals(1, names(ana).size)
+            seconds(3 * 60.0)
+            assertTrue(names(ana).isEmpty() && world.invites.isEmpty())
+        }
+    }
+
     @Test
     fun aGuestsInviteToAFullGameIsTakenBack() = world { world ->
         val (ana, bo) = anaAndBo(world)

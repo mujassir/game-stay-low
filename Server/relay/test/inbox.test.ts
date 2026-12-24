@@ -68,6 +68,21 @@ describe("the live line", () => {
     expect((await b.next()).invites).toEqual([]);
   });
 
+  it("tells the sender how the asked player stands", async () => {
+    const [a, b] = await friends();
+    await a.listen();
+    await b.call("GET", "/v1/invites");
+    await a.call("POST", `/v1/invites/${b.id}`, { code: "ABC234" });
+    expect((await a.next()).sent).toEqual([{ id: b.id, code: "ABC234", status: "invited" }]);
+    await b.call("POST", "/v1/invites", { status: "playing" });
+    expect((await a.next()).sent).toMatchObject([{ status: "playing" }]);
+    // The same again is no news.
+    await b.call("POST", "/v1/invites", { status: "playing" });
+    await b.call("DELETE", `/v1/invites/${a.id}?declined=1`);
+    expect((await a.next()).sent).toMatchObject([{ status: "declined" }]);
+    expect(a.heard).toEqual([]);
+  });
+
   it("brings friend requests, and their going", async () => {
     const [a, b] = [await phone("Ann"), await phone("Bob")];
     await b.listen();

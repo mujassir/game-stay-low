@@ -66,7 +66,9 @@ class RelayApi(baseUrl: String, val client: OkHttpClient = httpClient()) {
     @Serializable
     private class Problem(val error: String)
 
-    fun url(path: String): HttpUrl = base.newBuilder().addPathSegments(path).build()
+    /** [path] may end in a query. */
+    fun url(path: String): HttpUrl =
+        base.newBuilder().addPathSegments(path.substringBefore('?')).apply { if ('?' in path) query(path.substringAfter('?')) }.build()
 
     suspend fun challenge(): String = signInCall("GET", "v1/challenge", null, Challenge.serializer()).challenge
 

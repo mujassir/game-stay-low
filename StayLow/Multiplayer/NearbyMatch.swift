@@ -317,19 +317,24 @@ final class NearbyMatch: ObservableObject {
         let publicName: String
         let avatar: String?
         var asked = Date()
+        var status = InviteStatus.invited
     }
 
     /// Invited by anyone on the team and still to answer; the captain keeps the list. An
-    /// invite is good for five minutes.
+    /// invite is good for five minutes, and longer while they're in a game or another team.
     @Published private(set) var waitingFriends: [WaitingFriend] = [] {
         didSet {
-            if takesPlayers, waitingFriends.map(\.id) != oldValue.map(\.id) {
+            if takesPlayers, waitingFriends.map(\.id) != oldValue.map(\.id) || waitingFriends.map(\.status) != oldValue.map(\.status) {
                 broadcast(lobbyMessage)
             }
         }
     }
     /// Team member: who we invited, and whether the captain's list has had them on it.
     private var sentInvites: [String: Bool] = [:]
+    /// Team member: how those we invited stand, as we told the captain.
+    private var toldStatus: [String: InviteStatus] = [:]
+    /// The relay's last word on our invites: it can come before the captain's list has them.
+    private var lastHeard: [PlayerProfile.SentInvite] = []
     /// Captain: who in the team asked them. When that player goes, so does the invite.
     private var invitedBy: [String: String] = [:]
 
@@ -339,6 +344,10 @@ final class NearbyMatch: ObservableObject {
     }
 
     private static let friendInviteTime: TimeInterval = 5 * 60
+    /// After that, while they can't answer (BUSY_INVITE_MINUTES on the relay).
+    private static let busyInviteTime: TimeInterval = 25 * 60
+    /// How long "Declined" shows.
+    private static let declinedTime: TimeInterval = 5
 
     /// Captain: an invite that didn't send.
     @Published var friendsNote: String?
@@ -632,7 +641,7 @@ final class NearbyMatch: ObservableObject {
     private var lobbyMessage: NetMsg {
         let team = nextTeam
         return .lobby(mode: mode, players: team, ready: team.filter { isInMatch ? wantsNext($0) : readyIDs.contains($0.id) }.map(\.id),
-               waiting: isOnlineGame ? waitingFriends.map { WaitingPlayer(id: $0.id, name: $0.publicName, avatar: $0.avatar) } : nil)
+               waiting: isOnlineGame ? waitingFriends.map { WaitingPlayer(id: $0.id, name: $0.publicName, avatar: $0.avatar, status: $0.status.rawValue) } : nil)
     }
 
     var isReady: Bool { readyIDs.contains(myID) }
@@ -770,10 +779,67 @@ final class NearbyMatch: ObservableObject {
         } else {
             waitingFriends.append(friend)
         }
+        timeInvite(friend)
+    }
+
+    private func timeInvite(_ friend: WaitingFriend) {
         guard isHost else { return }
         services.after(Self.friendInviteTime) { [weak self] in
-            // Not one asked again since.
-            self?.waitingFriends.removeAll { $0 == friend }
+            self?.inviteTimeUp(friend, busyTime: Self.busyInviteTime)
+        }
+    }
+
+    private func inviteTimeUp(_ friend: WaitingFriend, busyTime: TimeInterval) {
+        // Not one asked again since.
+        guard isHost, let now = waitingFriends.first(where: { $0.id == friend.id && $0.asked == friend.asked }) else { return }
+        if now.status.isBusy, busyTime > 0 {
+            services.after(60) { [weak self] in self?.inviteTimeUp(friend, busyTime: busyTime - 60) }
+        } else {
+            stopWaiting(for: now)
+        }
+    }
+
+    /// How those we asked stand, from the relay. A team member passes it to the captain, who
+    /// keeps the list.
+    func heard(_ sent: [PlayerProfile.SentInvite]) {
+        lastHeard = sent
+        guard let code = isHost ? hostCode : joinCode else { return }
+        for invite in sent where invite.code == code {
+            guard let status = InviteStatus(rawValue: invite.status),
+                  let friend = waitingFriends.first(where: { $0.id == invite.id })
+            else { continue }
+            if isHost {
+                setStatus(status, of: friend.id)
+            } else if phase == .guestLobby, sentInvites[friend.id] != nil, toldStatus[friend.id, default: .invited] != status {
+                toldStatus[friend.id] = status
+                broadcast(.invited(from: myID, player: WaitingPlayer(id: friend.id, name: friend.publicName, avatar: friend.avatar, status: status.rawValue)))
+            }
+        }
+    }
+
+    /// They're asked again: what we heard before is old.
+    func forgetHeard(_ id: String) {
+        lastHeard.removeAll { $0.id == id }
+        toldStatus[id] = nil
+    }
+
+    /// Captain.
+    private func setStatus(_ status: InviteStatus, of id: String) {
+        guard isHost, let index = waitingFriends.firstIndex(where: { $0.id == id }) else { return }
+        var friend = waitingFriends[index]
+        let before = friend.status
+        guard before != status else { return }
+        friend.status = status
+        // Back from a game: the whole time to answer.
+        if before.isBusy, !status.isBusy { friend.asked = Date() }
+        waitingFriends[index] = friend
+        if status == .declined {
+            services.after(Self.declinedTime) { [weak self] in
+                guard let self, self.isHost, self.waitingFriends.contains(friend) else { return }
+                self.stopWaiting(for: friend)
+            }
+        } else if before.isBusy, !status.isBusy {
+            timeInvite(friend)
         }
     }
 
@@ -795,7 +861,9 @@ final class NearbyMatch: ObservableObject {
         waitingFriends = waiting.prefix(MatchRules.maxPlayers).compactMap { player in
             PlayerProfile.cleanID(player.id).map {
                 let name = PlayerName.shown(player.name)
-                return WaitingFriend(id: $0, name: name, publicName: name, avatar: player.avatar, asked: .distantPast)
+                // An older captain doesn't say how they stand: we know of our own.
+                let status = player.status.flatMap(InviteStatus.init) ?? toldStatus[$0] ?? .invited
+                return WaitingFriend(id: $0, name: name, publicName: name, avatar: player.avatar, asked: .distantPast, status: status)
             }
         }
         for (id, wasListed) in sentInvites {
@@ -807,6 +875,7 @@ final class NearbyMatch: ObservableObject {
                 services.takeBackInvite(id)
             }
         }
+        heard(lastHeard)
     }
 
     /// The game starts or ends without them, or we leave it: our invites go.
@@ -1347,6 +1416,11 @@ final class NearbyMatch: ObservableObject {
             guard takesPlayers, isOnlineGame, let sender = link.peerID,
                   let id = PlayerProfile.cleanID(player.id)
             else { return }
+            if let status = player.status {
+                // Not an invite: how one stands. Only from who sent it.
+                if invitedBy[id] == sender, let status = InviteStatus(rawValue: status) { setStatus(status, of: id) }
+                return
+            }
             guard openSeats > 0 else {
                 // Too late: the list as it is tells them.
                 send(lobbyMessage, on: link)
@@ -1786,7 +1860,7 @@ final class NearbyMatch: ObservableObject {
 
     /// Yes to a friend's invite.
     func join(_ invite: PlayerProfile.GameInvite) {
-        PlayerProfile.shared.answered(invite)
+        PlayerProfile.shared.answered(invite, declined: false)
         matchmaker.join(code: invite.code, hostName: PlayerName.shown(invite.name))
     }
 

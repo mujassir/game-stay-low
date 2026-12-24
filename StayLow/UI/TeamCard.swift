@@ -258,6 +258,8 @@ struct TeamPlayers: View {
     /// What's under a player's name.
     private struct Standing {
         var text: String?
+        /// When it's more than the text.
+        var spoken: String?
         var isStrong = false
         var button: Button?
 
@@ -274,7 +276,7 @@ struct TeamPlayers: View {
                 divider
                 HStack(spacing: 0) {
                     TeamFace(avatar: friend.avatar, name: friend.name)
-                        .overlay(alignment: .bottomLeading) { under(Standing(text: "Waiting")) }
+                        .overlay(alignment: .bottomLeading) { under(Standing(text: friend.status.title, spoken: friend.status.spoken)) }
                         .opacity(0.55)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if match.isHost {
@@ -371,6 +373,7 @@ struct TeamPlayers: View {
                     Text(text)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
+                        .accessibilityLabel(standing.spoken ?? text)
                 }
                 .foregroundStyle(standing.isStrong ? game.accentInk : theme.mutedText)
                 .allowsHitTesting(false)

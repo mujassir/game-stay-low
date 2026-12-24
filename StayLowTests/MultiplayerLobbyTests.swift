@@ -308,6 +308,96 @@ final class MultiplayerLobbyTests: XCTestCase {
         XCTAssertEqual(team.map(waiting), [[], []])
     }
 
+    private func status(_ phone: MatchLab.Phone) -> [InviteStatus] { phone.match.waitingFriends.map(\.status) }
+
+    /// The relay tells `phone` how `friend`, whom it asked, stands.
+    private func tell(_ phone: MatchLab.Phone, _ friend: MatchLab.Phone, _ status: String, code: String? = nil) {
+        phone.match.heard([.init(id: friend.profile, code: code ?? phone.match.hostCode ?? phone.match.joinCode ?? "", status: status)])
+        lab.settle()
+    }
+
+    func testS1_EveryoneSeesHowAnInvitedPlayerStands() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        for sender in [0, 1] {
+            let team = lab.team("Ana", "Bo", "Cy")
+            let dee = lab.phone("Dee")
+            team[sender].match.matchmaker.invite([person(dee)])
+            await lab.settleAsync()
+            XCTAssertEqual(team.map(status), [[.invited], [.invited], [.invited]])
+            for new in [InviteStatus.offline, .playing, .team, .invited] {
+                tell(team[sender], dee, new.rawValue)
+                XCTAssertEqual(team.map(status), [[new], [new], [new]])
+            }
+            // About another game, from a later version, or from one who didn't ask them.
+            tell(team[sender], dee, "playing", code: "ZZZ999")
+            tell(team[sender], dee, "asleep")
+            tell(team[2], dee, "playing")
+            XCTAssertEqual(team.map(status), [[.invited], [.invited], [.invited]])
+        }
+    }
+
+    func testS2_DeclinedShowsThenMakesRoom() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        for sender in [0, 1] {
+            let team = lab.team("Ana", "Bo")
+            let cy = lab.phone("Cy")
+            team[sender].match.matchmaker.invite([person(cy)])
+            await lab.settleAsync()
+            tell(team[sender], cy, "declined")
+            XCTAssertEqual(team.map(status), [[.declined], [.declined]])
+            lab.advance(6)
+            XCTAssertEqual(team.map(waiting), [[], []])
+            XCTAssertTrue(team[sender].takenBack.contains(cy.profile))
+            // Asked again, the old no doesn't count.
+            team[sender].match.matchmaker.invite([person(cy)])
+            await lab.settleAsync()
+            lab.advance(6)
+            XCTAssertEqual(team.map(status), [[.invited], [.invited]])
+        }
+    }
+
+    func testS3_AnInviteWaitsForAGameToEnd() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        for sender in [0, 1] {
+            let team = lab.team("Ana", "Bo")
+            let cy = lab.phone("Cy")
+            team[sender].match.matchmaker.invite([person(cy)])
+            await lab.settleAsync()
+            tell(team[sender], cy, "playing")
+            lab.advance(8 * 60, step: 1)
+            XCTAssertEqual(team.map(status), [[.playing], [.playing]])
+            tell(team[sender], cy, "invited")
+            lab.advance(4 * 60, step: 1)
+            XCTAssertEqual(team.map(status), [[.invited], [.invited]], "the whole five minutes again")
+            lab.advance(2 * 60, step: 1)
+            XCTAssertEqual(team.map(waiting), [[], []])
+        }
+    }
+
+    func testS4_ButNotForever() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        let ana = lab.phone("Ana"), bo = lab.phone("Bo")
+        ana.match.matchmaker.invite([person(bo)])
+        await lab.settleAsync()
+        tell(ana, bo, "team")
+        lab.advance(29 * 60, step: 1)
+        XCTAssertEqual(status(ana), [.team])
+        lab.advance(3 * 60, step: 1)
+        XCTAssertEqual(waiting(ana), [])
+        XCTAssertEqual(ana.takenBack, [bo.profile])
+    }
+
+    func testS5_TheWordCanComeBeforeTheCaptainsList() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        let team = lab.team("Ana", "Bo")
+        let cy = lab.phone("Cy")
+        team[1].match.matchmaker.invite([person(cy)])
+        for _ in 0..<4 { await Task.yield() }
+        tell(team[1], cy, "playing")
+        await lab.settleAsync()
+        XCTAssertEqual(team.map(status), [[.playing], [.playing]])
+    }
+
     func testI8_InvitedPlayersHoldTheirPlaces() async {
         continueAfterFailure = true // stopping an async test hangs XCTest
         let team = lab.team("Ana", "Bo")

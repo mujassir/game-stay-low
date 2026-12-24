@@ -216,6 +216,29 @@ struct WaitingPlayer: Codable, Equatable {
     let id: String
     let name: String
     var avatar: String? = nil
+    /// An `InviteStatus`. Older versions don't send it.
+    var status: String? = nil
+}
+
+/// How a player asked into an online game stands (#98), as the relay says it.
+enum InviteStatus: String {
+    case invited, playing, team, declined, offline
+
+    /// Can't answer now: the invite waits longer.
+    var isBusy: Bool { self == .playing || self == .team }
+
+    /// Short: it goes under their picture.
+    var title: String {
+        switch self {
+        case .invited: return "Invited"
+        case .playing: return "In a game"
+        case .team: return "Busy"
+        case .declined: return "Declined"
+        case .offline: return "Offline"
+        }
+    }
+
+    var spoken: String { self == .team ? "In another team" : title }
 }
 
 enum MatchRules {

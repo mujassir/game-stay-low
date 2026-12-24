@@ -129,6 +129,12 @@ class MatchCenter(
     /** Guest: who we invited, and whether the captain's list has had them on it. */
     private val sentInvites = HashMap<String, Boolean>()
 
+    /** Guest: how those we invited stand, as we told the captain. */
+    private val toldStatus = HashMap<String, InviteStatus>()
+
+    /** The relay's last word on our invites: it can come before the captain's list has them. */
+    private var lastHeard = emptyList<SentInvite>()
+
     /** Captain: who in the team asked them. When that player goes, so does the invite. */
     private val invitedBy = HashMap<String, String>()
 
@@ -157,7 +163,7 @@ class MatchCenter(
         if (after.phase != before.phase || after.members != before.members || after.mode != before.mode || after.hostId != before.hostId) {
             if (isListening) nearby.update(service())
         }
-        if (after.takesPlayers && after.waiting.map { it.id } != before.waiting.map { it.id }) broadcastLobby()
+        if (after.takesPlayers && after.waiting.map { it.id to it.status } != before.waiting.map { it.id to it.status }) broadcastLobby()
         if (after.members != before.members) {
             set { it.copy(hasNearbyMembers = links.any { l -> l.wire != null && l.peerId != null && it.members.any { m -> m.id == l.peerId } }) }
             startVoiceIfTeamed()
@@ -309,7 +315,7 @@ class MatchCenter(
     private fun broadcastLobby() = broadcast(lobby())
     private fun lobby() = NetMsg.Lobby(
         now.mode, now.nextTeam, now.nextTeam.filter { if (now.isInMatch) now.wantsNext(it) else it.id in now.readyIds }.map { it.id },
-        now.waiting.takeIf { now.isOnlineGame }?.map { WaitingPlayer(it.id, it.publicName, it.avatar) },
+        now.waiting.takeIf { now.isOnlineGame }?.map { WaitingPlayer(it.id, it.publicName, it.avatar, it.status.wire) },
     )
 
     /** Guest: Ready, or not. */
@@ -1090,6 +1096,9 @@ class MatchCenter(
             var problem: RelayFailure? = null
             for (person in still) {
                 try {
+                    // Asked again: what we heard before is old.
+                    lastHeard = lastHeard.filter { it.id != person.id }
+                    toldStatus -= person.id
                     gameInvites.send(person.id, code)
                     asked += person.name
                     if (now.joinCode == code) tellCaptainInvited(person)
@@ -1113,12 +1122,53 @@ class MatchCenter(
         set { s ->
             s.copy(waiting = if (isWaiting(friend.id)) s.waiting.map { if (it.id == friend.id) friend else it } else s.waiting + friend)
         }
+        timeInvite(friend)
+    }
+
+    /** Captain. Longer while they can't answer (BUSY_INVITE_MINUTES on the relay). */
+    private fun timeInvite(friend: WaitingFriend) {
         if (!now.isHost) return
         scope.launch {
-            delay(FRIEND_INVITE_MS)
             // Not one asked again since.
-            if (friend in now.waiting) set { it.copy(waiting = it.waiting - friend) }
+            fun current() = now.waiting.firstOrNull { it.id == friend.id && it.asked == friend.asked }
+            delay(FRIEND_INVITE_MS)
+            var minutes = BUSY_INVITE_MINUTES
+            while (current()?.status?.isBusy == true && minutes-- > 0) delay(60_000)
+            if (current() != null) stopWaiting(friend.id)
         }
+    }
+
+    /** How those we asked stand, from the relay. A guest passes it to the captain, who keeps the list. */
+    fun heard(sent: List<SentInvite>) {
+        lastHeard = sent
+        val code = (if (now.isHost) now.hostCode else now.joinCode) ?: return
+        for (invite in sent) {
+            if (invite.code != code) continue
+            val status = InviteStatus.of(invite.status) ?: continue
+            val friend = now.waiting.firstOrNull { it.id == invite.id } ?: continue
+            if (now.isHost) {
+                setStatus(friend.id, status)
+            } else if (now.phase == MatchPhase.GUEST_LOBBY && friend.id in sentInvites && (toldStatus[friend.id] ?: InviteStatus.INVITED) != status) {
+                toldStatus[friend.id] = status
+                broadcast(NetMsg.Invited(myId, WaitingPlayer(friend.id, friend.publicName, friend.avatar, status.wire)))
+            }
+        }
+    }
+
+    /** Captain. */
+    private fun setStatus(id: String, status: InviteStatus) {
+        val before = now.waiting.firstOrNull { it.id == id } ?: return
+        if (before.status == status) return
+        // Back from a game: the whole time to answer.
+        val isBack = before.status.isBusy && !status.isBusy
+        val friend = before.copy(status = status, asked = if (isBack) clock() else before.asked)
+        set { s -> s.copy(waiting = s.waiting.map { if (it.id == id) friend else it }) }
+        if (status == InviteStatus.DECLINED) {
+            scope.launch {
+                delay(DECLINED_MS)
+                if (friend in now.waiting) stopWaiting(id)
+            }
+        } else if (isBack) timeInvite(friend)
     }
 
     /** Guest: our invite went out; the captain lists it for everyone. */
@@ -1133,6 +1183,11 @@ class MatchCenter(
         if (!now.takesPlayers || !now.isOnlineGame) return
         val sender = link.peerId ?: return
         val id = PlayerProfile.cleanId(message.player.id) ?: return
+        if (message.player.status != null) {
+            // Not an invite: how one stands. Only from who sent it.
+            if (invitedBy[id] == sender) InviteStatus.of(message.player.status)?.let { setStatus(id, it) }
+            return
+        }
         // Too late: the list as it is tells them.
         if (now.openSeats == 0) return link.send(lobby())
         if (!isWaiting(id)) invitedBy[id] = sender
@@ -1142,7 +1197,11 @@ class MatchCenter(
     /** Guest: the captain's list came. One of ours gone from it has joined, was taken off, or is too late: the invite goes too. */
     private fun updateWaiting(players: List<WaitingPlayer>) {
         val listed = players.take(MatchRules.MAX_PLAYERS).mapNotNull { player ->
-            PlayerProfile.cleanId(player.id)?.let { WaitingFriend(it, PlayerName.shown(player.name), avatar = player.avatar) }
+            PlayerProfile.cleanId(player.id)?.let {
+                // An older captain doesn't say how they stand: we know of our own.
+                val status = InviteStatus.of(player.status) ?: toldStatus[it] ?: InviteStatus.INVITED
+                WaitingFriend(it, PlayerName.shown(player.name), avatar = player.avatar, status = status)
+            }
         }.distinctBy { it.id }
         set { it.copy(waiting = listed) }
         for ((id, wasListed) in sentInvites.toMap()) {
@@ -1154,6 +1213,7 @@ class MatchCenter(
                 gameInvites.takeBack(id)
             }
         }
+        heard(lastHeard)
     }
 
     /** The game starts or ends without them, or we leave it: our invites go. */
@@ -1546,6 +1606,10 @@ class MatchCenter(
         const val MAX_ASSIST = 10.0
         const val INVITE_TIMEOUT_MS = 30_000L
         const val FRIEND_INVITE_MS = 5 * 60_000L
+        /** After that, while they can't answer. */
+        const val BUSY_INVITE_MINUTES = 25
+        /** How long "Declined" shows. */
+        const val DECLINED_MS = 5_000L
         const val BEAT_MS = 250L
         const val PING_EVERY = 1.0
         const val CLOSE_MS = 1_000L

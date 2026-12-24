@@ -6,6 +6,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,6 +124,13 @@ data class GameInvite(
 @Serializable
 data class FriendRequest(val id: String, val name: String, val avatar: String? = null)
 
+/** One we asked into a game, and how they stand: an [InviteStatus]. */
+@Serializable
+data class SentInvite(val id: String, val code: String, val status: String)
+
+/** What the player is doing, for those whose invites wait here. */
+enum class OwnStatus(val wire: String) { FREE("free"), PLAYING("playing"), TEAM("team") }
+
 enum class ReportReason(val wire: String, val title: String) {
     NAME("name", "Offensive name"),
     VOICE("voice", "Abusive voice chat"),
@@ -222,15 +230,23 @@ class PlayerProfile(
     private class Code(val code: String)
 
     @Serializable
+    private class Status(val status: String)
+
+    @Serializable
     private class WaitingReply(
         val invites: List<GameInvite> = emptyList(),
         val requests: List<FriendRequest> = emptyList(),
+        /** Null from an older relay. */
+        val sent: List<SentInvite>? = null,
         val slow: Boolean = false,
     )
 
     /** The server asks for fewer looks for invites, until tomorrow. */
     var invitesSlow = false
         private set
+
+    /** How those we asked into a game stand. */
+    var onSent: (List<SentInvite>) -> Unit = {}
 
     /** Codes answered here: the relay may still list them for a moment. */
     private val answeredCodes = HashSet<String>()
@@ -427,15 +443,29 @@ class PlayerProfile(
                 newRequests = reply.requests.filter { it.id !in quietRequests },
             )
         }
+        reply.sent?.let(onSent)
         return now.newRequests != before
     }
 
-    /** Yes or no: it goes away here at once, then on the relay. */
-    suspend fun answered(invite: GameInvite) {
+    /** Tells those who invited us what we're doing. Quiet: tried a few times, until cancelled. */
+    suspend fun report(status: OwnStatus) {
+        repeat(3) {
+            try {
+                identity.call("POST", "v1/invites", Empty.serializer(), RelayApi.json.encodeToString(Status.serializer(), Status(status.wire)))
+                return
+            } catch (e: RelayFailure) {
+                if (e.isUnknownRoute) return
+                delay(5_000)
+            }
+        }
+    }
+
+    /** Yes or no: it goes away here at once, then on the relay, which tells the sender of a no. */
+    suspend fun answered(invite: GameInvite, declined: Boolean) {
         answeredCodes += invite.code
         _state.update { s -> s.copy(gameInvites = s.gameInvites.filter { it.id != invite.id }) }
         try {
-            identity.call("DELETE", "v1/invites/${invite.id}", Empty.serializer())
+            identity.call("DELETE", "v1/invites/${invite.id}" + if (declined) "?declined=1" else "", Empty.serializer())
         } catch (_: RelayFailure) {
             // It runs out by itself.
         }

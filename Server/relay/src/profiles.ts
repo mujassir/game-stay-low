@@ -7,7 +7,7 @@ import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
 import { openInbox, ring } from "./inbox";
-import { clearInvite, invite, listInvites, takeBackInvite } from "./invites";
+import { clearInvite, invite, listInvites, reportStatus, takeBackInvite } from "./invites";
 import { cleanName, isOffensive, nameKey } from "./names";
 import { isOnline } from "./online";
 import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
@@ -84,6 +84,10 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
   if (path === "/v1/recent" && request.method === "GET") return listRecent(env, me.id);
   if (path === "/v1/blocks" && request.method === "GET") return listBlocks(env, me.id);
   if (path === "/v1/invites" && request.method === "GET") return listInvites(env, me.id);
+  if (path === "/v1/invites" && request.method === "POST") {
+    for (const sender of await reportStatus(request, env, me.id)) ring(env, sender);
+    return json({});
+  }
   if (path === "/v1/inbox" && request.method === "GET") {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return problem("expected a WebSocket", 426);
     return openInbox(request, env, player, me.id);
@@ -103,10 +107,15 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
     // What waits for them may have changed; an answered invite goes from our other phones.
     if (response?.ok && ["POST friends", "DELETE friends", "POST blocks", "POST invites"].includes(call)) ring(env, id);
     if (response?.ok && call === "DELETE invites") ring(env, me.id);
+    // The sender hears how the one they asked stands, or that it was a no.
+    if (response?.ok && call === "POST invites") ring(env, me.id);
+    if (response?.ok && call === "DELETE invites" && declined(request)) ring(env, id);
     if (response) return response;
   }
   return problem("not found", 404);
 }
+
+const declined = (request: Request) => new URL(request.url).searchParams.get("declined") === "1";
 
 /** A call about one other player; null when there's no such call. */
 async function about(call: string, request: Request, env: Env, me: string, id: string): Promise<Response | null> {
@@ -117,7 +126,7 @@ async function about(call: string, request: Request, env: Env, me: string, id: s
     case "POST blocks": return block(env, me, id);
     case "DELETE blocks": return unblock(env, me, id);
     case "POST invites": return invite(request, env, me, id);
-    case "DELETE invites": return clearInvite(env, me, id);
+    case "DELETE invites": return clearInvite(env, me, id, declined(request));
     case "POST reports": return report(request, env, me, id);
     default: return null;
   }
