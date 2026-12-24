@@ -9,6 +9,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -102,7 +103,7 @@ class RelayTest {
             if (request.headers["Authorization"] == "Bearer token1") reply("""{"error":"sign in again"}""", 401)
             else reply("""{"friends":[]}""")
         }
-        val profile = PlayerProfile(identity, MemorySecrets(), MemoryProfileStore().apply { savedProfile = ME }, { "Ana" }, {})
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore().apply { savedProfile = ME }, { "Ana" }, {})
         onMain { profile.loadFriends() }
         assertTrue(profile.state.value.friendsLoaded)
         assertNull(profile.state.value.problem)
@@ -124,7 +125,7 @@ class RelayTest {
     @Test
     fun nothingIsSentBeforeThePlayerAgrees() {
         val secrets = MemorySecrets()
-        val profile = PlayerProfile(identity, secrets, MemoryProfileStore(), { "Ana" }, {})
+        val profile = PlayerProfile(identity, InviteLine(api, identity), secrets, MemoryProfileStore(), { "Ana" }, {})
         onMain {
             profile.load()
             profile.loadFriends()
@@ -141,7 +142,7 @@ class RelayTest {
         val secrets = MemorySecrets()
         val store = MemoryProfileStore()
         var name = ""
-        val profile = PlayerProfile(identity, secrets, store, { name }, { name = it })
+        val profile = PlayerProfile(identity, InviteLine(api, identity), secrets, store, { name }, { name = it })
         assertEquals("That name isn’t allowed. Pick another.", failure { profile.make("shit", true) }.message)
         assertTrue(calls.isEmpty())
         answer = { _, _ -> reply(ME) }
@@ -153,7 +154,7 @@ class RelayTest {
         assertTrue(calls.last(), calls.last() == """POST /v1/profile {"secret":"$secret","name":"Ana","findable":true}""")
 
         // A reinstall: only the secret is left.
-        val again = PlayerProfile(identity, secrets, MemoryProfileStore(), { "" }, { name = "back: $it" })
+        val again = PlayerProfile(identity, InviteLine(api, identity), secrets, MemoryProfileStore(), { "" }, { name = "back: $it" })
         onMain { again.load() }
         assertEquals("7KQ4M2XP", again.state.value.me!!.id)
         assertEquals("back: Ana", name)
@@ -170,7 +171,7 @@ class RelayTest {
 
     @Test
     fun friendsBlockAndReport() {
-        val profile = PlayerProfile(identity, MemorySecrets(), MemoryProfileStore().apply { savedProfile = ME }, { "Ana" }, {})
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore().apply { savedProfile = ME }, { "Ana" }, {})
         answer = { request, _ ->
             when (request.url.encodedPath) {
                 "/v1/friends" -> reply(
@@ -342,6 +343,77 @@ class RelayTest {
         onMain { RelayRooms(api, identity, scope).open("UYU234", RoomRole.GUEST, "m") { events.trySend(it) } }
         val closed = runBlocking { withTimeout(10_000) { events.receive() } } as RoomEvent.Closed
         assertTrue(closed.reason!!.startsWith("The Stay Low server had a problem"))
+    }
+
+    private fun waitFor(what: String, done: () -> Boolean) = runBlocking {
+        withTimeout(10_000) { while (!withContext(scope.coroutineContext) { done() }) delay(10) }
+        what
+    }
+
+    /** Refused once, told, dropped and back again; gone when nobody keeps it or the profile goes. */
+    @Test
+    fun invitesComeOnTheLiveLine() {
+        val lines = Channel<ServerSide>(Channel.UNLIMITED)
+        val asked = ArrayList<String?>()
+        var look: () -> String = { "{}" }
+        answer = { request, _ ->
+            when (request.url.encodedPath) {
+                "/v1/inbox" -> {
+                    asked += request.headers["Authorization"]
+                    if (asked.size == 1) reply("""{"error":"sign in again"}""", 401)
+                    else MockResponse.Builder().webSocketUpgrade(ServerSide().also { lines.trySend(it) }).build()
+                }
+                "/v1/invites" -> reply(look())
+                "/v1/friends" -> reply("""{"friends":[]}""")
+                else -> reply("{}")
+            }
+        }
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore().apply { savedProfile = ME }, { "Ana" }, {})
+        fun state() = profile.state.value
+        val keeping = scope.launch { profile.keepInviteLine() }
+        fun line() = runBlocking { withTimeout(10_000) { lines.receive().also { assertEquals("open", it.heard.receive()) } } }
+
+        val first = line()
+        assertEquals(listOf("Bearer token1", "Bearer token2"), asked)
+        waitFor("live") { profile.invitesLive.value }
+        first.socket.send("not for us")
+        first.socket.send("""{"invites":[{"id":"BBBBBBB2","name":"Bo","code":"ABC234","friend":true}],"requests":[{"id":"CCCCCCC2","name":"Cy"}]}""")
+        waitFor("told") { state().gameInvites.map { it.code } == listOf("ABC234") && state().newRequests.map { it.name } == listOf("Cy") }
+        waitFor("the count on Friends") { state().friendsLoaded }
+
+        // An answer from before the line said something is older news.
+        look = {
+            first.socket.send("""{"invites":[{"id":"BBBBBBB2","name":"Bo","code":"XYZ234"}],"requests":[]}""")
+            waitFor("told meanwhile") { state().gameInvites.any { it.code == "XYZ234" } }
+            """{"invites":[],"requests":[],"slow":true}"""
+        }
+        assertTrue(onMain { profile.checkWaiting() })
+        assertEquals(listOf("XYZ234"), state().gameInvites.map { it.code })
+        assertTrue(profile.invitesSlow)
+
+        // Dropped, as by a relay update.
+        first.socket.close(1012, "restart")
+        waitFor("not live") { !profile.invitesLive.value }
+        val second = line()
+        waitFor("live again") { profile.invitesLive.value }
+        // The profile goes, and the line with it.
+        onMain { profile.delete() }
+        assertEquals("closing 1000", runBlocking { withTimeout(10_000) { second.heard.receive() } })
+        waitFor("closed") { !profile.invitesLive.value }
+        keeping.cancel()
+    }
+
+    /** The app goes to the background. */
+    @Test
+    fun theLiveLineClosesWhenNobodyKeepsIt() {
+        val there = ServerSide()
+        answer = { _, _ -> MockResponse.Builder().webSocketUpgrade(there).build() }
+        val line = InviteLine(api, identity)
+        val keeping = scope.launch { line.keep {} }
+        waitFor("open") { line.isOpen.value }
+        keeping.cancel()
+        runBlocking { withTimeout(10_000) { assertEquals(listOf("open", "closing 1000"), List(2) { there.heard.receive() }) } }
+        waitFor("closed") { !line.isOpen.value }
     }
 
     // MARK: Voice

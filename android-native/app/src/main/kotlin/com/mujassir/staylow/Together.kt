@@ -19,6 +19,7 @@ import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.GameInvites
+import com.mujassir.staylow.net.InviteLine
 import com.mujassir.staylow.net.InvitePlace
 import com.mujassir.staylow.net.MatchCenter
 import com.mujassir.staylow.net.MatchPhase
@@ -44,6 +45,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Who a report or a block is about, by public player ID. */
@@ -92,7 +95,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
     val clock = parts.clock
 
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
-    val profile = PlayerProfile(identity, parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
+    val profile = PlayerProfile(identity, InviteLine(parts.api, identity), parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
     private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)
     val center = MatchCenter(
@@ -212,19 +215,22 @@ class Together(private val game: GameModel, private val context: Context, parts:
     private var inForeground = true
     private var looking: Job? = null
 
-    /** Friends' games and friend requests, in a run too. This also shows us online to friends. */
+    /** Friends' games and friend requests, in a run too: told on the live line, and looked for. Looking also shows us online to friends. */
     private fun lookForWaiting() {
         if (!inForeground) {
             looking?.cancel()
             looking = null
         } else if (looking == null) {
             looking = scope.launch {
-                snapshotFlow { invitePlace }.collectLatest { place ->
-                    while (true) {
-                        val answered = profile.checkWaiting()
-                        delay(inviteWait(place, answered, profile.invitesSlow) * 1000L)
+                launch { profile.keepInviteLine() }
+                // The line came or went: look at once, for what was missed. With it the place doesn't matter.
+                combine(snapshotFlow { invitePlace }, profile.invitesLive) { place, live -> place.takeUnless { live } }
+                    .distinctUntilChanged().collectLatest { place ->
+                        while (true) {
+                            val answered = profile.checkWaiting()
+                            delay(inviteWait(place ?: InvitePlace.MENUS, answered, profile.invitesSlow, live = place == null) * 1000L)
+                        }
                     }
-                }
             }
         }
     }

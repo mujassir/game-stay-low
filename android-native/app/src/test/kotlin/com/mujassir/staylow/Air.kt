@@ -22,6 +22,9 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 /** The Wi‑Fi and the relay between the games in one test. */
 class Air {
@@ -187,12 +190,26 @@ class FakeRelay {
 
     /** Who asks this player into a game or to be friends. */
     var waiting = "{}"
+
+    /** Tells phones of [waiting] itself, on [line]. Off, it is an older relay. */
+    @Volatile var hasLine = false
+    @Volatile var line: WebSocket? = null
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body?.utf8().orEmpty()
                 val path = request.url.encodedPath
                 synchronized(calls) { calls += "${request.method} $path $body".trim() }
+                if (path == "/v1/inbox") {
+                    if (!hasLine) return MockResponse(404)
+                    return MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) { line = webSocket }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            line = null
+                            webSocket.close(1000, null)
+                        }
+                    }).build()
+                }
                 return MockResponse(body = answer(request.method, path, body))
             }
         }

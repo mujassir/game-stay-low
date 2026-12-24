@@ -18,12 +18,27 @@ import org.junit.Test
 class InvitesTest {
     @Test
     fun howOftenInvitesAreLookedFor() {
-        fun wait(place: InvitePlace, answered: Boolean = true, slow: Boolean = false) = inviteWait(place, answered, slow)
+        fun wait(place: InvitePlace, answered: Boolean = true, slow: Boolean = false, live: Boolean = false) =
+            inviteWait(place, answered, slow, live)
         assertEquals(listOf(1, 2, 5), InvitePlace.entries.map { wait(it) })
         for (place in InvitePlace.entries) {
             assertEquals("past the day's limit", 5, wait(place, slow = true))
             assertEquals("offline or a busy server", 5, wait(place, answered = false))
+            assertEquals("told on the live line", 30, wait(place, live = true))
+            assertEquals(30, wait(place, slow = true, live = true))
+            assertEquals(5, wait(place, answered = false, live = true))
         }
+    }
+
+    @Test
+    fun theInviteLineComesBack() {
+        fun wait(end: InviteLine.End, misses: Int = 1) =
+            InviteLine.retryWait(end, misses, 0.0)..InviteLine.retryWait(end, misses, 1.0)
+        assertEquals("soon, but not every phone at once", 0.5..4.5, wait(InviteLine.End.Dropped, 0))
+        assertEquals(1.0..2.0, wait(InviteLine.End.Refused(null)))
+        assertEquals("never longer", 15.0..30.0, wait(InviteLine.End.Refused(500), 20))
+        assertEquals("with a new token", 1.0..2.0, wait(InviteLine.End.Refused(401)))
+        assertEquals("an older relay", 60.0..90.0, wait(InviteLine.End.Refused(404)))
     }
 
     private val cy = WaitingFriend(CY, "Cyril", publicName = "Cy", avatar = "dog")
