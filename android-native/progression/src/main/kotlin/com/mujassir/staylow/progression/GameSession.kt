@@ -127,6 +127,8 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
 
     /** A match: rings and missions count, but its score stays off the leaderboard. */
     fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, field: FieldSize) {
+        // The team's game starts over a run alone, which counts as far as it got.
+        if (engine.match == null && engine.isInRun && !engine.isPractice) needsRecording = true
         settleRun()
         chargedLevel = null
         begin(RunMode.Match(seed, mode, countdown), field, seed)

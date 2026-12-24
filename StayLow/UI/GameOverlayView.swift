@@ -239,12 +239,18 @@ struct GameOverlayView: View {
                             .background { pausePanelBackground }
                             .modifier(MenuScale(scale: session.menuScale))
                     case .dead where session.matchMode != nil && nearby.lobbyOpen:
-                        // Play Nearby over the match, which goes on underneath.
-                        NearbyView(match: nearby) {
-                            menuScreen = .root
+                        // The team over the match, which goes on underneath: Arcade's card, or
+                        // Play Nearby's page.
+                        Group {
+                            if nearby.isOnlineGame {
+                                // As wide as on the menus.
+                                Deferred { arcadeMenu }.padding(.horizontal, 4)
+                            } else {
+                                NearbyView(match: nearby) { menuScreen = .root }
+                            }
                         }
                         .modifier(MenuScale(scale: session.menuScale))
-                        // Leaving the team from here lands on Multiplayer, not Home.
+                        // Put out of the team, that page stays.
                         .onAppear { menuScreen = nearby.isOnlineGame ? .arcade : .nearby }
                     case .dead where session.matchMode != nil:
                         if nearby.myRescue != nil {
@@ -401,6 +407,7 @@ struct GameOverlayView: View {
             if !Task.isCancelled { runAlert = nil }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.pendingInvite)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.nudge)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.gameInvites)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
         // Friends' games and friend requests, in a run too: told on the live line, and looked for.
@@ -454,6 +461,13 @@ struct GameOverlayView: View {
             if !nearby.leftOnline { nearby.startDiscovery() }
         }
         .onChange(of: nearby.phase) { _, phase in
+            if phase == .playing {
+                // The team's game starts whatever was on screen.
+                showTutorial = false
+                whatsNewRelease = nil
+                welcomeBackOffer = nil
+                suggestingControls = false
+            }
             // In an online game by code or link: its card is on Arcade.
             if menuScreen == .nearby, session.state == .title, nearby.isOnlineGame, phase == .hostLobby || phase == .guestLobby {
                 menuScreen = .arcade
@@ -1201,7 +1215,8 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     menuScreen = .map
                 }
-                GameTile(palette: game, title: "Arcade", icon: "infinity", tint: game.gold) {
+                GameTile(palette: game, title: "Arcade", icon: "infinity", tint: game.gold,
+                         badge: nearby.isInOnlineTeam ? nearby.members.count : 0, badgeMeaning: "in your team") {
                     Haptics.ui()
                     menuScreen = .arcade
                 }
@@ -1756,6 +1771,18 @@ struct GameOverlayView: View {
                 }]
             )
         }
+        if nearby.nudge != nil {
+            let host = nearby.members.first
+            return AskPrompt(
+                name: nearby.hostName, avatar: host?.avatar,
+                title: "\(nearby.hostName) is waiting for you",
+                detail: "Get ready to play \(nearby.mode.title)",
+                choices: [
+                    .init("Not Now") { nearby.answerNudge(ready: false) },
+                    .init("I'm Ready", isMain: true) { nearby.answerNudge(ready: true) }
+                ]
+            )
+        }
         if nearby.canBeInvited, let invite = profile.gameInvites.first {
             return AskPrompt(
                 name: invite.name, avatar: invite.avatar,
@@ -1789,7 +1816,8 @@ struct GameOverlayView: View {
 
     /// Everyone waiting for an answer, for the note in a run.
     private var asks: [RunAlert.Ask] {
-        profile.gameInvites.map { .init(id: "game \($0.id) \($0.code)", name: $0.name, avatar: $0.avatar, text: "\($0.name) invites you to play") }
+        (nearby.nudge.map { [.init(id: "ready \($0)", name: nearby.hostName, avatar: nearby.members.first?.avatar, text: "\(nearby.hostName) is waiting for you to get ready")] } ?? [])
+            + profile.gameInvites.map { .init(id: "game \($0.id) \($0.code)", name: $0.name, avatar: $0.avatar, text: "\($0.name) invites you to play") }
             + profile.newRequests.map { .init(id: "friend \($0.id)", name: $0.name, avatar: $0.avatar, text: "\($0.name) wants to be friends") }
     }
 

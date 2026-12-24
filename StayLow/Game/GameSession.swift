@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Combine
 
 enum DoubleSpeedMode: String, Equatable {
@@ -152,6 +153,10 @@ final class GameSession: ObservableObject {
     func requestMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
         clearMove()
         bottomInset = nextRunBottomInset
+        // The team may start while this player has a sheet or a question open somewhere.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.rootViewController?.dismiss(animated: false) }
+        }
         scene?.startMatch(seed: seed, mode: mode, countdown: countdown)
     }
 

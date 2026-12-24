@@ -146,9 +146,10 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
     Scaled(size.menuScale) {
         val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
         val lobbyOpen = game.matchPart { it.lobbyOpen }
+        val isOnline = game.matchPart { it.isOnlineGame }
         when {
             !inRun -> Menu(game, menuSafe)
-            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTaps()) { MultiplayerPage(menuSafe) }
+            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTaps()) { if (isOnline) ArcadePage(menuSafe) else MultiplayerPage(menuSafe) }
             else -> RunPanels(game, menuSafe)
         }
 
@@ -184,7 +185,7 @@ private fun BackActions(game: GameModel) {
             Screen.FORGE -> ({ game.open(game.forgeReturn) })
             Screen.FRIENDS -> ({ game.open(game.friendsReturn) })
             Screen.MULTIPLAYER -> ({ game.open(Screen.ARCADE) })
-            Screen.ARCADE -> ({ game.together.leavingFirst { game.open(Screen.HOME) } })
+            Screen.ARCADE -> ({ game.together.keepingTeam { game.open(Screen.HOME) } })
             else -> ({ game.open(Screen.HOME) })
         }
         RunState.PLAY, RunState.COUNTDOWN -> game::pause

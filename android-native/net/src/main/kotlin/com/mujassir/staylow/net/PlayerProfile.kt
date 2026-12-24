@@ -385,6 +385,8 @@ class PlayerProfile(
         invitesSlow = reply.slow
         // Answered and gone: a new request from them asks again.
         quietRequests.retainAll(reply.requests.map { it.id }.toSet())
+        // The same for a game: taken off the team and added back, or a change of mind.
+        answeredCodes.retainAll(reply.invites.map { it.code }.toSet())
         val before = now.newRequests
         _state.update { s ->
             s.copy(

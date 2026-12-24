@@ -253,13 +253,19 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     /** Anything that goes elsewhere, with a game waiting, asks first. */
     fun leavingFirst(action: () -> Unit) {
-        if (center.state.value.inTeam) {
+        if (center.state.value.let { it.inTeam || it.inMatchLobby }) {
             sheet = Sheet.Leave(action)
         } else {
             center.dismissProblem()
             action()
         }
     }
+
+    /**
+     * Other screens and a run alone leave the team together: it's on Arcade on coming back, and the
+     * game starts wherever everyone is.
+     */
+    fun keepingTeam(action: () -> Unit) = if (center.state.value.isInOnlineTeam) action() else leavingFirst(action)
 
     // MARK: - Asking players into a game
 

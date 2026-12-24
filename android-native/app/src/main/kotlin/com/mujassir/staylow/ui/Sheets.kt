@@ -67,7 +67,8 @@ fun Sheets(together: Together, safe: SafeArea) {
                 val match = together.match
                 Dialog(
                     "Leave this game?", ::close,
-                    if (match.isHost && match.members.size > 1) "You’re the leader, so the game ends for everyone." else "You can join again with the code.",
+                    if (match.isHost && match.members.size > 1) "You’re the leader, so the game ends for everyone."
+                    else if (match.inMatchLobby) "You’ll need a new invite to play with them again." else "You can join again with the code.",
                 ) {
                     MenuButton("Leave", {
                         close()

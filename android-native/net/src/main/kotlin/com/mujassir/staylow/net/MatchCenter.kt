@@ -157,7 +157,7 @@ class MatchCenter(
         if (after.phase != before.phase || after.members != before.members || after.mode != before.mode || after.hostId != before.hostId) {
             if (isListening) nearby.update(service())
         }
-        if (after.isHost && after.phase == MatchPhase.HOST_LOBBY && after.waiting.map { it.id } != before.waiting.map { it.id }) broadcastLobby()
+        if (after.takesPlayers && after.waiting.map { it.id } != before.waiting.map { it.id }) broadcastLobby()
         if (after.members != before.members) {
             set { it.copy(hasNearbyMembers = links.any { l -> l.wire != null && l.peerId != null && it.members.any { m -> m.id == l.peerId } }) }
             startVoiceIfTeamed()
@@ -308,7 +308,7 @@ class MatchCenter(
 
     private fun broadcastLobby() = broadcast(lobby())
     private fun lobby() = NetMsg.Lobby(
-        now.mode, now.members, now.members.map { it.id }.filter { it in now.readyIds },
+        now.mode, now.nextTeam, now.nextTeam.filter { if (now.isInMatch) now.wantsNext(it) else it.id in now.readyIds }.map { it.id },
         now.waiting.takeIf { now.isOnlineGame }?.map { WaitingPlayer(it.id, it.publicName, it.avatar) },
     )
 
@@ -316,9 +316,30 @@ class MatchCenter(
     fun toggleReady() {
         if (now.isHost || now.phase != MatchPhase.GUEST_LOBBY) return
         val ready = !now.isReady
-        set { it.copy(readyIds = if (ready) it.readyIds + myId else it.readyIds - myId) }
+        set { it.copy(readyIds = if (ready) it.readyIds + myId else it.readyIds - myId, nudge = null) }
         broadcast(NetMsg.Ready(myId, ready))
+        // A captain on an older version, still at the results, only knows this one.
+        if (ready && afterMatch) broadcast(NetMsg.Rematch(myId))
         stage.buzz()
+    }
+
+    /** Captain: shows a player who isn't Ready that we're waiting, whatever screen they're on. */
+    fun remindToReady(id: String) {
+        val s = now
+        if (!s.isHost || s.phase != MatchPhase.HOST_LOBBY || id in s.readyIds || id in s.nudged) return
+        (links.firstOrNull { it.peerId == id } ?: return).send(NetMsg.Nudge(myId))
+        set { it.copy(nudged = it.nudged + id) }
+        scope.launch {
+            delay(NUDGE_MS)
+            set { it.copy(nudged = it.nudged - id) }
+        }
+    }
+
+    /** The answer to the captain's reminder: Ready, or not now. */
+    fun answerNudge(ready: Boolean) {
+        set { it.copy(nudge = null) }
+        if (!ready) return
+        if (now.phase == MatchPhase.GUEST_LOBBY && !now.isReady) toggleReady() else requestRematch()
     }
 
     /** The + on a player nearby: the first to add someone becomes captain. A guest asks the captain to. */
@@ -447,13 +468,48 @@ class MatchCenter(
         }
         set { it.copy(lobbyOpen = true, watching = false) }
         updateNearby()
+        regroup()
     }
+
+    /**
+     * Online, on the team's page with the match over: the team as before a first game, so friends
+     * can be added and join. The others come when they're done with the results.
+     */
+    private fun regroup() {
+        val s = now
+        if (s.phase != MatchPhase.RESULTS || !s.lobbyOpen || !s.isOnlineGame || s.captainLeft) return
+        val lobby = nextLobby.takeIf { !s.isHost }
+        val team = lobby?.players ?: s.nextTeam
+        val ready = lobby?.ready?.toSet() ?: team.filter(s::wantsNext).map { it.id }.toSet()
+        nextLobby = null
+        afterMatch = true
+        set {
+            it.copy(
+                phase = if (it.isHost) MatchPhase.HOST_LOBBY else MatchPhase.GUEST_LOBBY, members = team,
+                readyIds = if (!it.isHost && it.meWantsRematch) ready + myId else ready,
+                opponents = emptyList(), meWantsRematch = false, lobbyOpen = false,
+            )
+        }
+        updateNearby()
+        stage.leaveMatch()
+        stage.showTeam(online = true)
+        if (!now.isHost) return
+        broadcastLobby()
+        // The room closed during the match: open it again so the code works.
+        now.hostCode?.let { if (room == null) openRoom(it, fresh = false) }
+    }
+
+    /** Guest, still at the results: the team as the captain has it now. */
+    private var nextLobby: NetMsg.Lobby? = null
+
+    /** This team has played a match already. */
+    private var afterMatch = false
 
     fun requestRematch() {
         val s = now
         val out = s.phase == MatchPhase.RESULTS || s.phase == MatchPhase.PLAYING && s.myResult != null && s.myRescue == null
         if (!out || !s.canRematch || s.meWantsRematch) return
-        set { it.copy(meWantsRematch = true) }
+        set { it.copy(meWantsRematch = true, nudge = null) }
         broadcast(NetMsg.Rematch(myId))
         startRematchIfReady()
     }
@@ -461,8 +517,8 @@ class MatchCenter(
     private fun startRematchIfReady() {
         val s = now
         if (!s.isHost || s.phase != MatchPhase.RESULTS || !s.meWantsRematch || !s.canRematch || !s.everyoneWantsRematch) return
-        val ids = s.staying.map { it.id } + myId
-        beginMatch(s.members.filter { it.id in ids })
+        takeBackInvites()
+        beginMatch(s.nextTeam)
     }
 
     // MARK: - The match
@@ -478,6 +534,8 @@ class MatchCenter(
         rescuesMade = 0
         myBars = 0
         lastBallSent = 0.0
+        nextLobby = null
+        afterMatch = false
         set { s ->
             s.copy(
                 members = players,
@@ -487,6 +545,7 @@ class MatchCenter(
                 phase = MatchPhase.PLAYING, readyIds = emptySet(), myResult = null, myRescue = null, askedCaptain = emptySet(),
                 teamRescues = 0, teamGemsWon = 0, rescueGemsWon = 0, myProgress = 0, outcome = null, place = 1, gemsWon = 0,
                 winGemsMissed = false, meWantsRematch = false, cancelled = false, watching = false, lobbyOpen = false, problem = null,
+                nudge = null, nudged = emptySet(),
             )
         }
         updateNearby()
@@ -614,6 +673,7 @@ class MatchCenter(
         }
         engine.stopSpectating()
         stage.buzz()
+        regroup()
     }
 
     /** Everyone else is out (in 2 v 2, the other team): the one still playing wins now. */
@@ -655,9 +715,7 @@ class MatchCenter(
                 if (now.isHost) now.nearby.firstOrNull { it.id == message.playerID }?.let(::invite)
             is NetMsg.Invited -> invitedByGuest(message, link)
             is NetMsg.Ready -> {
-                if (!now.isHost || now.phase != MatchPhase.HOST_LOBBY || now.members.none { it.id == message.from }) return
-                set { it.copy(readyIds = if (message.isReady) it.readyIds + message.from else it.readyIds - message.from) }
-                broadcastLobby()
+                if (now.isHost && now.members.any { it.id == message.from }) setReady(message.from, message.isReady)
             }
             is NetMsg.Invite -> {
                 // Online the captain only introduces itself; we already said hello.
@@ -696,7 +754,18 @@ class MatchCenter(
                     link.peerId = host.id
                     set { it.copy(hostId = host.id) }
                 }
-                set {
+                if (now.isInMatch && now.isOnlineGame) {
+                    // Still at the results: they keep the team that played.
+                    nextLobby = message.copy(players = players)
+                    set { s ->
+                        s.copy(
+                            mode = message.mode,
+                            opponents = s.opponents.map {
+                                if (it.id == s.hostId || players.none { p -> p.id == it.id }) it else it.copy(wantsRematch = it.id in message.ready)
+                            },
+                        )
+                    }
+                } else set {
                     it.copy(
                         mode = message.mode, members = players, readyIds = message.ready.toSet(),
                         askedCaptain = it.askedCaptain - players.map { p -> p.id }.toSet(),
@@ -760,8 +829,18 @@ class MatchCenter(
             }
             is NetMsg.Attack -> if (message.to == myId && inRun) engine.receiveAttack(message.attack)
             is NetMsg.Rematch -> {
-                change(message.from) { it.copy(wantsRematch = true) }
-                startRematchIfReady()
+                when {
+                    now.isHost -> setReady(message.from, true)
+                    now.phase == MatchPhase.GUEST_LOBBY -> set { it.copy(readyIds = it.readyIds + message.from) }
+                    else -> wantsRematch(message.from, true)
+                }
+            }
+            is NetMsg.Nudge -> {
+                // Out of the run, and not ready yet.
+                val s = now
+                if (s.isHost || !(s.phase == MatchPhase.GUEST_LOBBY && !s.isReady || s.phase == MatchPhase.RESULTS && !s.meWantsRematch)) return
+                set { it.copy(nudge = ++nudges) }
+                stage.buzz()
             }
             is NetMsg.Left -> if (!now.isHost || message.id == link.peerId) playerGone(message.id)
             is NetMsg.Ping -> link.send(NetMsg.Pong(message.time))
@@ -772,15 +851,31 @@ class MatchCenter(
         }
     }
 
+    private var nudges = 0
+
+    /** Only from someone who's out: sent just before a match began, it was for that match. */
+    private fun wantsRematch(id: String, wants: Boolean) =
+        change(id) { if (now.phase != MatchPhase.PLAYING || it.result != null) it.copy(wantsRematch = wants) else it }
+
+    /** Captain: someone is ready for the next game, wherever we are ourselves. */
+    private fun setReady(id: String, isReady: Boolean) {
+        wantsRematch(id, isReady)
+        if (now.phase == MatchPhase.HOST_LOBBY || now.takesPlayers && now.opponents.none { it.id == id }) {
+            set { it.copy(readyIds = if (isReady) it.readyIds + id else it.readyIds - id) }
+        }
+        if (now.takesPlayers) broadcastLobby()
+        startRematchIfReady()
+    }
+
     /** Captain: someone wants in. */
     private fun welcome(hello: NetMsg.Hello, link: Link) {
         if (!now.isHost || link.peerId != null) return
         // Back after losing the connection, before we noticed.
-        if (now.phase == MatchPhase.HOST_LOBBY && hello.id != myId && now.members.any { it.id == hello.id }) playerGone(hello.id)
+        if (now.takesPlayers && hello.id != myId && now.nextTeam.any { it.id == hello.id }) playerGone(hello.id)
         when {
             hello.protocolVersion != NetMsg.PROTOCOL_VERSION -> refuse(link, "That phone has a different version of Stay Low.")
-            now.phase != MatchPhase.HOST_LOBBY -> refuse(link, "That game has already started.")
-            now.members.size >= MatchRules.MAX_PLAYERS || hello.id == myId -> refuse(link, "That game is full.")
+            !now.takesPlayers -> refuse(link, "That game has already started.")
+            now.nextTeam.size >= MatchRules.MAX_PLAYERS || hello.id == myId -> refuse(link, "That game is full.")
             else -> {
                 // Joined from our Ask to Join nearby: ready straight away. Online, everyone taps Ready.
                 val ready = link.room == null && link.invitedId == hello.id
@@ -789,7 +884,9 @@ class MatchCenter(
                 set {
                     it.copy(
                         invites = it.invites - hello.id,
-                        members = it.members + MatchPlayer(hello.id, PlayerName.shown(hello.name), hello.profile?.let(PlayerProfile::cleanId), hello.avatar),
+                        // Back after leaving the last match.
+                        opponents = it.opponents.filter { o -> o.id != hello.id },
+                        members = it.members.filter { m -> m.id != hello.id } + MatchPlayer(hello.id, PlayerName.shown(hello.name), hello.profile?.let(PlayerProfile::cleanId), hello.avatar),
                         readyIds = if (ready) it.readyIds + hello.id else it.readyIds,
                     )
                 }
@@ -849,6 +946,13 @@ class MatchCenter(
             }
             MatchPhase.RESULTS -> {
                 change(id) { it.copy(gone = true) }
+                nextLobby = nextLobby?.let { l -> l.copy(players = l.players.filter { it.id != id }) }
+                if (now.takesPlayers) {
+                    // Joined since the match.
+                    if (now.opponents.none { it.id == id }) set { it.copy(members = it.members.filter { m -> m.id != id }, readyIds = it.readyIds - id) }
+                    broadcastLobby()
+                    dropInvites(id)
+                }
                 startRematchIfReady()
             }
             else -> Unit
@@ -1026,7 +1130,7 @@ class MatchCenter(
 
     /** Captain: a guest invited someone. */
     private fun invitedByGuest(message: NetMsg.Invited, link: Link) {
-        if (!now.isHost || now.phase != MatchPhase.HOST_LOBBY || !now.isOnlineGame) return
+        if (!now.takesPlayers || !now.isOnlineGame) return
         val sender = link.peerId ?: return
         val id = PlayerProfile.cleanId(message.player.id) ?: return
         // Too late: the list as it is tells them.
@@ -1423,10 +1527,13 @@ class MatchCenter(
     /** Out of any game. The last results stay until the next match. */
     private fun resetGame() {
         takeBackInvites()
+        nextLobby = null
+        afterMatch = false
         set {
             it.copy(
                 isHost = false, hostId = "", members = emptyList(), readyIds = emptySet(), playerIds = emptyMap(), invites = emptyMap(),
                 meWantsRematch = false, hostCode = null, joinCode = null, friendsNote = null,
+                nudge = null, nudged = emptySet(),
             )
         }
     }
@@ -1443,6 +1550,7 @@ class MatchCenter(
         const val PING_EVERY = 1.0
         const val CLOSE_MS = 1_000L
         const val REOPEN_MS = 1_000L
+        const val NUDGE_MS = 10_000L
         const val MAX_WAITING = 8
         const val OWN_CODES = 20
 

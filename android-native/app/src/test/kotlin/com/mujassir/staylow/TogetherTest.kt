@@ -294,16 +294,16 @@ class TogetherTest : Shots() {
         assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
         play(4_000)
         touch("Lobby")
-        assertTrue(ana.together.match.lobbyOpen)
+        assertEquals(MatchPhase.GUEST_LOBBY, ana.together.match.phase)
         touch("Ready")
-        assertTrue(ana.together.match.meWantsRematch)
+        assertTrue(ana.together.match.isReady)
         zed.together.center.requestRematch()
         play(400)
         assertEquals(RunState.COUNTDOWN, ana.runState)
     }
 
     @Test
-    fun theLobbyShowsWhenTheCaptainLeft() {
+    fun arcadeSaysWhenTheCaptainLeftAfterAMatch() {
         shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val zed = player("Zed").also { others += it }
         zed.together.center.createGame()
@@ -318,10 +318,129 @@ class TogetherTest : Shots() {
         touch("Ready")
         zed.together.center.leave()
         play(400)
-        assertTrue(ana.together.match.lobbyOpen)
-        rule.onNode(hasText("Left", ignoreCase = true)).assertExists()
-        rule.onNode(hasText("Not ready", ignoreCase = true)).assertExists()
-        rule.onNode(hasText("Zed left the team.")).assertExists()
+        assertEquals(RunState.TITLE to Screen.ARCADE, ana.runState to ana.screen)
+        assertEquals(MatchPhase.IDLE, ana.together.match.phase)
+        rule.onNode(hasText("The host left the game.")).assertExists()
+    }
+
+    /** Online, the lobby is Arcade with only the team's card. */
+    @Test
+    fun theLobbyOnlineIsArcade() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        fun single() = rule.onAllNodes(hasContentDescription("Single Player", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        val ana = friendly()
+        ana.together.center.createGame()
+        play(200)
+        val (zed, bo) = listOf("Zed", "Bo").map { name ->
+            player(name).also {
+                others += it
+                it.together.join(ana.together.match.hostCode!!)
+                play(400)
+                it.together.center.toggleReady()
+                play(300)
+            }
+        }
+        assertTrue(single())
+        tap("Start Game")
+        val pilots = others.map { Bot(it.engine) }
+        // Until she's out and the buttons work.
+        var tries = 0
+        while (ana.runState != RunState.DEAD && tries++ < 200) play(100) { pilots.forEach(Bot::steer) }
+        play(1_500) { pilots.forEach(Bot::steer) }
+        assertEquals(RunState.DEAD to MatchPhase.PLAYING, ana.runState to ana.together.match.phase)
+        tap("Lobby")
+        assertTrue(showing("Arcade") && showing("still playing") && showing("once the match is over"))
+        assertFalse(showing("Your Team") || single() || showing("Recently Played"))
+        rule.onNode(hasContentDescription("Share game code")).assertDoesNotExist()
+        shot("lobby-online-playing")
+        tap("Watch Zed")
+        assertTrue(ana.together.match.watching)
+        play(25_000)
+        assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
+        tap("Lobby")
+        assertEquals(RunState.TITLE to Screen.ARCADE, ana.runState to ana.screen)
+        assertTrue("more can be added", showing("Recently Played") && ana.together.match.isInOnlineTeam)
+        rule.onNode(hasContentDescription("Share game code")).assertExists()
+        assertTrue(showing("to tap Ready."))
+        assertFalse(ana.together.match.canStart)
+        zed.together.center.requestRematch()
+        play(300)
+        assertTrue(showing("Waiting for Bo to tap Ready."))
+        bo.together.center.requestRematch()
+        play(300)
+        assertTrue(ana.together.match.canStart)
+        shot("lobby-online-ready")
+
+        tap("Leave Game")
+        assertTrue(showing("Leave this game?"))
+        tap("Stay")
+        assertTrue(ana.together.match.isInOnlineTeam)
+        tap("Leave Game")
+        tap("Leave")
+        assertEquals(RunState.TITLE to Screen.ARCADE, ana.runState to ana.screen)
+        assertTrue(single())
+        assertTrue(zed.together.match.captainLeft)
+    }
+
+    /** The team stays together on every screen, and its game starts over whatever is there. */
+    @Test
+    fun aTeamPlayerElsewhereIsRemindedAndPlays() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val zed = player("Zed").also { others += it }
+        zed.together.center.createGame()
+        play(200)
+        val ana = friendly()
+        ana.together.join(zed.together.match.hostCode!!)
+        play(400)
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        play(300)
+        assertEquals(Screen.HOME, ana.screen)
+        assertNull("nothing is asked", ana.together.sheet)
+        assertEquals(2, zed.together.match.members.size)
+        rule.onNode(hasContentDescription("Arcade, 2 in your team")).assertExists()
+        shot("home-in-team")
+
+        ana.open(Screen.SHOP)
+        play(300)
+        zed.together.center.remindToReady(ana.together.match.myId)
+        play(600)
+        assertTrue(showing("Zed is waiting for you"))
+        shot("get-ready")
+        tap("I’m Ready")
+        assertTrue(zed.together.match.canStart)
+
+        // In a run alone, which the team's game ends.
+        ana.startArcade()
+        play(5_000)
+        assertEquals(RunState.PLAY, ana.runState)
+        val rounds = ana.progress
+        zed.together.center.startGame()
+        play(400)
+        assertEquals(RunState.COUNTDOWN, ana.runState)
+        assertEquals(MatchPhase.PLAYING, ana.together.match.phase)
+        assertTrue("the run alone is kept", ana.progress != rounds)
+        play(17_000)
+        assertEquals(MatchPhase.RESULTS, ana.together.match.phase)
+    }
+
+    /** The captain's side: Notify by whoever isn't Ready. */
+    @Test
+    fun theCaptainNotifies() {
+        shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val ana = friendly()
+        ana.together.center.createGame()
+        play(200)
+        val zed = player("Zed").also { others += it }
+        zed.together.join(ana.together.match.hostCode!!)
+        play(400)
+        shot("team-notify")
+        tap("Notify Zed to get ready")
+        assertTrue(zed.together.match.nudge != null)
+        assertTrue(showing("Notified"))
+        zed.together.center.answerNudge(ready = true)
+        play(300)
+        assertTrue(ana.together.match.canStart)
+        assertFalse(showing("Notif"))
     }
 
     @Test
@@ -429,7 +548,7 @@ class TogetherTest : Shots() {
         val guest = player("Zed").also { others += it }
         guest.together.center.joinCode(code)
         play(500)
-        assertTrue(showing("Joined"))
+        assertTrue(showing("Notify"))
         assertFalse(ana.together.match.canStart)
         assertEquals(listOf("Farid"), guest.together.match.waiting.map { it.name })
         tap("Change the game", part = true)
@@ -444,9 +563,13 @@ class TogetherTest : Shots() {
         play(200)
         assertTrue(ana.together.match.canStart)
 
-        // Going back leaves the game, so it asks.
+        // Going back keeps the team; leaving it asks.
         rule.activity.onBackPressedDispatcher.onBackPressed()
         play(200)
+        assertEquals(Screen.HOME, ana.screen)
+        ana.open(Screen.ARCADE)
+        play(200)
+        tap("Leave Game")
         assertTrue(showing("the game ends for everyone"))
         shot("leave-this-game")
         tap("Stay")
@@ -454,9 +577,9 @@ class TogetherTest : Shots() {
         tap("Remove Zed from the game")
         assertEquals(1, ana.together.match.members.size)
         assertEquals(MatchProblem.Refused("Ana removed you from the team."), guest.together.match.problem)
-        tap("Back")
+        tap("Leave Game")
         tap("Leave")
-        assertEquals(Screen.HOME, ana.screen)
+        assertEquals(Screen.ARCADE, ana.screen)
         assertEquals(MatchPhase.IDLE, ana.together.match.phase)
         wait("Farid's invite taken back") { called("DELETE /v1/invites/FFFFFFF2/sent") }
     }

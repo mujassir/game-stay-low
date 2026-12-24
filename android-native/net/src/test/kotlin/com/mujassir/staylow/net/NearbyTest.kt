@@ -58,7 +58,8 @@ class NearbyTest {
             override fun onLine(line: String) = heard.put(line)
             override fun onClosed() = heard.put("closed")
         }
-        bo.browse { seen = it }
+        // Real phones on this Wi‑Fi may have the game open too.
+        bo.browse { all -> seen = all.filter { it.txt["id"] == "A1" } }
         ana.listen(NearbyService("Ana Büyük", mapOf("id" to "A1", "s" to "home"))) { wire ->
             wire.open(object : WireListener {
                 override fun onReady() = wire.send("welcome")

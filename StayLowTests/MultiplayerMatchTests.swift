@@ -184,7 +184,7 @@ final class MultiplayerMatchTests: XCTestCase {
         lab.end(team[2], score: 8, at: 9)
         lab.end(team[0], score: 9, at: 12, finished: true)
         XCTAssertEqual(outcomes(team), [.win, .lose, .lose])
-        XCTAssertTrue(team[1].match.lobbyOpen, "stays there")
+        XCTAssertEqual(team[1].match.phase, .guestLobby, "with the team, for the next one")
     }
 
     // MARK: - Leaving a match
@@ -394,19 +394,199 @@ final class MultiplayerMatchTests: XCTestCase {
         XCTAssertEqual(team.dropLast().map(\.match.canRematch), [false, false, false])
     }
 
-    func testA3_TheLobbyShowsWhenTheCaptainLeft() {
+    func testA3_TheLobbyAfterAMatchIsTheTeamAgain() {
         let team = playing(["Ana", "Bo"])
         for phone in team { lab.end(phone, score: 10, at: 5) }
-        let bo = team[1].match!
-        let tags = { bo.members.map { bo.lobbyTag(for: $0) } }
+        let (ana, bo) = (team[0].match!, team[1].match!)
         bo.openLobby()
-        XCTAssertEqual(tags(), ["Ready", "Joined"], "the captain is always ready")
-        bo.requestRematch()
-        XCTAssertEqual(tags(), ["Ready", "Ready"])
-        team[0].match.leave()
+        XCTAssertEqual(bo.phase, .guestLobby)
+        XCTAssertEqual(bo.members.map(\.name), ["Ana", "Bo"])
+        XCTAssertTrue(bo.leftOnline)
+        XCTAssertEqual(bo.listRequested, 1, "Arcade opens")
+        // The captain, still at the results, hears it as wanting a rematch, and not any more.
+        bo.toggleReady()
         lab.settle()
-        XCTAssertTrue(bo.lobbyOpen)
-        XCTAssertEqual(tags(), ["Left", "Joined"], "nothing to be ready for")
+        XCTAssertTrue(ana.everyoneWantsRematch)
+        bo.toggleReady()
+        lab.settle()
+        XCTAssertFalse(ana.everyoneWantsRematch)
+        bo.toggleReady()
+        lab.settle()
+        ana.openLobby()
+        lab.settle()
+        XCTAssertEqual(ana.phase, .hostLobby)
+        XCTAssertTrue(ana.canStart)
+        ana.startNow()
+        lab.settle()
+        XCTAssertEqual(team.map(\.match.phase), [.playing, .playing])
+        XCTAssertFalse(ana.opponents[0].wantsRematch, "that was for this match")
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        bo.openLobby()
+        ana.leave()
+        lab.settle()
+        XCTAssertEqual(bo.phase, .idle)
+        XCTAssertEqual(bo.problem, .hostLeft)
+    }
+
+    func testA3_AFriendJoinsBetweenMatches() async {
+        let team = playing(["Ana", "Bo"])
+        let (ana, bo) = (team[0].match!, team[1].match!)
+        let cy = lab.phone("Cy"), dee = lab.phone("Dee"), eli = lab.phone("Eli")
+        lab.join(cy, team[0])
+        XCTAssertEqual(cy.match.phase, .idle, "not mid-match")
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+
+        // The captain in the lobby adds one; Bo is still at the results.
+        ana.openLobby()
+        ana.matchmaker.invite([.init(id: cy.profile, name: "Cy", publicName: "Cy", avatar: nil)])
+        await lab.settleAsync()
+        XCTAssertEqual(team[0].invited.map(\.id), [cy.profile])
+        XCTAssertEqual(ana.waitingFriends.map(\.name), ["Cy"])
+        lab.join(cy, team[0])
+        XCTAssertEqual(ana.members.map(\.name), ["Ana", "Bo", "Cy"])
+        XCTAssertEqual(bo.phase, .results)
+        XCTAssertEqual(bo.opponents.map(\.name), ["Ana"], "the results stay as they were")
+        cy.match.toggleReady()
+        bo.requestRematch()
+        lab.settle()
+        XCTAssertTrue(ana.canStart)
+        ana.startNow()
+        lab.settle()
+        XCTAssertEqual((team + [cy]).map(\.match.phase), [.playing, .playing, .playing])
+        XCTAssertEqual(bo.opponents.map(\.name), ["Ana", "Cy"])
+
+        // Now Bo is there first and adds one, with the captain still at the results.
+        for phone in team + [cy] { lab.end(phone, score: 10, at: 5) }
+        bo.openLobby()
+        bo.matchmaker.invite([.init(id: dee.profile, name: "Dee", publicName: "Dee", avatar: nil)])
+        await lab.settleAsync()
+        XCTAssertEqual(ana.waitingFriends.map(\.name), ["Dee"])
+        lab.join(dee, team[0])
+        XCTAssertEqual(bo.members.map(\.name), ["Ana", "Bo", "Cy", "Dee"])
+        lab.join(eli, team[0])
+        XCTAssertEqual(eli.match.phase, .idle, "full")
+        XCTAssertEqual(ana.phase, .results)
+        ana.requestRematch()
+        cy.match.requestRematch()
+        bo.toggleReady()
+        lab.settle()
+        XCTAssertEqual(ana.phase, .results, "Dee isn't ready")
+        dee.match.toggleReady()
+        lab.settle()
+        XCTAssertEqual((team + [cy, dee]).map(\.match.phase), Array(repeating: .playing, count: 4))
+        XCTAssertEqual(ana.opponents.map(\.name), ["Bo", "Cy", "Dee"])
+    }
+
+    func testA3_AloneAfterAMatchTheCaptainAddsSomeoneNew() {
+        let team = playing(["Ana", "Bo"])
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        team[1].match.leave()
+        lab.settle()
+        let ana = team[0].match!
+        XCTAssertFalse(ana.canRematch)
+        ana.openLobby()
+        XCTAssertEqual(ana.members.map(\.name), ["Ana"])
+        let cy = lab.phone("Cy")
+        lab.join(cy, team[0])
+        XCTAssertEqual(ana.members.map(\.name), ["Ana", "Cy"])
+        // Bo changed their mind.
+        lab.join(team[1], team[0])
+        XCTAssertEqual(ana.members.map(\.name), ["Ana", "Cy", "Bo"])
+    }
+
+    func testA3_TheLobbyWaitsWhileOthersPlay() {
+        let team = playing(["Ana", "Bo", "Cy"])
+        let (ana, bo) = (team[0].match!, team[1].match!)
+        XCTAssertFalse(ana.inMatchLobby)
+        lab.end(team[0], score: 5, at: 5)
+        lab.end(team[1], score: 6, at: 6)
+        ana.openLobby()
+        bo.openLobby()
+        XCTAssertTrue(ana.inMatchLobby)
+        XCTAssertEqual(ana.lobbyHint, "Cy still playing. Start the next game once they're out and Ready.")
+        XCTAssertEqual(bo.lobbyHint, "Cy still playing. Tap Ready for the next game.")
+        XCTAssertFalse(ana.canPickGame)
+        bo.requestRematch()
+        lab.settle()
+
+        lab.end(team[2], score: 8, at: 9, finished: true)
+        XCTAssertEqual(team.map(\.match.phase), [.hostLobby, .guestLobby, .results])
+        XCTAssertEqual(ana.notReady.map(\.name), ["Cy"])
+        XCTAssertTrue(bo.isReady)
+        team[2].match.leave()
+        lab.settle()
+        XCTAssertTrue(ana.canStart)
+        XCTAssertEqual(bo.members.map(\.name), ["Ana", "Bo"])
+    }
+
+    func testL2_APlayerTakenOffCanBeAddedStraightBack() async {
+        let team = lab.team("Ana", "Bo")
+        let (ana, bo) = (team[0].match!, team[1].match!)
+        let friend = NearbyMatch.WaitingFriend(id: team[1].profile, name: "Bo", publicName: "Bo", avatar: nil)
+        for round in 1...2 {
+            ana.remove(ana.members[1])
+            lab.settle()
+            XCTAssertEqual(bo.phase, .idle)
+            XCTAssertEqual(bo.problem, .refused("Ana removed you from the team."))
+            XCTAssertTrue(bo.canBeInvited)
+            ana.matchmaker.invite([friend])
+            await lab.settleAsync()
+            XCTAssertEqual(team[0].invited.count, round)
+            XCTAssertEqual(team[0].invited.last?.code, ana.hostCode)
+            lab.join(team[1], team[0])
+            XCTAssertEqual(ana.members.map(\.name), ["Ana", "Bo"])
+            XCTAssertEqual(ana.waitingFriends, [])
+            XCTAssertNil(bo.problem)
+        }
+    }
+
+    func testL1_TheCaptainRemindsWhoIsntReady() {
+        let team = lab.team("Ana", "Bo", "Cy")
+        let (ana, bo, cy) = (team[0].match!, team[1].match!, team[2].match!)
+        XCTAssertTrue(team.allSatisfy(\.match.isInOnlineTeam))
+        cy.toggleReady()
+        lab.settle()
+        ana.remindToReady(ana.members[1])
+        ana.remindToReady(ana.members[2])
+        lab.settle()
+        XCTAssertNotNil(bo.nudge)
+        XCTAssertNil(cy.nudge, "ready already")
+        XCTAssertEqual(ana.nudged, [bo.myID])
+        let first = bo.nudge
+        bo.answerNudge(ready: false)
+        ana.remindToReady(ana.members[1])
+        lab.settle()
+        XCTAssertNil(bo.nudge, "not again so soon")
+        lab.advance(10.5)
+        XCTAssertEqual(ana.nudged, [])
+        ana.remindToReady(ana.members[1])
+        lab.settle()
+        XCTAssertNotNil(bo.nudge)
+        XCTAssertNotEqual(bo.nudge, first, "shows in a run again")
+        bo.answerNudge(ready: true)
+        lab.settle()
+        XCTAssertNil(bo.nudge)
+        XCTAssertTrue(ana.canStart)
+
+        // Still at the results of the last match.
+        ana.startNow()
+        lab.settle()
+        for phone in team { lab.end(phone, score: 10, at: 5) }
+        ana.openLobby()
+        ana.remindToReady(ana.members[1])
+        lab.settle()
+        XCTAssertNotNil(bo.nudge)
+        bo.answerNudge(ready: true)
+        lab.settle()
+        XCTAssertEqual(ana.notReady.map(\.name), ["Cy"])
+        // A guest can't, and leaving clears it.
+        bo.remindToReady(bo.members[0])
+        ana.remindToReady(ana.members[2])
+        lab.settle()
+        XCTAssertNil(ana.nudge)
+        XCTAssertNotNil(cy.nudge)
+        cy.leave()
+        XCTAssertNil(cy.nudge)
     }
 
     func testA4_BetweenMatchesTheCaptainChangesTheGameAndRemovesPlayers() {
@@ -509,6 +689,28 @@ final class MultiplayerMatchTests: XCTestCase {
         XCTAssertEqual(team.map(\.match.phase), [.results, .results])
         XCTAssertGreaterThan(team[1].heard.filter { if case .ball = $0 { true } else { false } }.count, 10)
         XCTAssertEqual(outcomes(team).filter { $0 == .lose }.count, outcomes(team).filter { $0 == .win }.count)
+    }
+
+    func testG3_TheTeamsGameStartsOverARunAlone() {
+        let team = lab.team("Ana", "Bo")
+        let (scene, session) = scene(for: team[1])
+        team[1].match.toggleReady()
+        scene.startPlay()
+        var time = 0.0
+        while scene.debugState != .play, time < 10 { time += 1.0 / 60; scene.update(time) }
+        XCTAssertEqual(scene.debugState, .play)
+        XCTAssertEqual(team[0].match.members.count, 2, "still in the team")
+        lab.settle()
+        team[0].match.startNow()
+        lab.settle()
+        XCTAssertEqual(scene.debugState, .countdown)
+        XCTAssertEqual(team.map(\.match.phase), [.playing, .playing])
+        time += 1.0 / 60
+        scene.update(time)
+        RunLoop.main.run(until: Date() + 0.05) // the scene tells the screen just after
+        XCTAssertEqual(session.matchMode, .survive)
+        while scene.debugState != .play, time < 20 { time += 1.0 / 60; scene.update(time) }
+        XCTAssertEqual(scene.debugState, .play)
     }
 
     func testG2_NoDoubleSpeedInMatches() {
