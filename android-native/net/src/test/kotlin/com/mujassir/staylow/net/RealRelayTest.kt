@@ -41,7 +41,7 @@ class RealRelayTest {
         val vault = MemoryVault()
         val api = RelayApi(url!!)
         val identity = PlayerIdentity(api, DevSignIn(vault), vault, scope)
-        val profile = PlayerProfile(identity, MemorySecrets(), MemoryProfileStore(), { name }, {})
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore(), { name }, {})
         val rooms = RelayRooms(api, identity, scope)
         val events = ArrayList<RoomEvent>()
         val name = name
@@ -134,6 +134,38 @@ class RealRelayTest {
         }
         assertTrue(ana.profile.state.value.isDeleted)
         assertEquals(null, ana.profile.state.value.problem)
+    }
+
+    /** Invites and friend requests reach the other phone by themselves; it never looks. */
+    @Test
+    fun invitesComeOnTheLiveLine() {
+        assumeTrue("no relay to test against", url != null)
+        val ana = Player("Ana")
+        val bo = Player("Bo${System.nanoTime() % 100_000}")
+        onMain {
+            ana.profile.make(ana.name, findable = false)
+            bo.profile.make(bo.name, findable = false)
+        }
+        val keeping = scope.launch { bo.profile.keepInviteLine() }
+        waitFor("live") { bo.profile.invitesLive.value }
+        fun timed(what: String, act: suspend () -> Unit, done: (ProfileState) -> Boolean) {
+            onMain { act() }
+            val start = System.nanoTime()
+            waitFor(what) { done(bo.profile.state.value) }
+            println("LIVE $what: ${(System.nanoTime() - start) / 1_000_000} ms after the call")
+        }
+        timed("friend request", { ana.profile.add(bo.id) }) { s -> s.newRequests.map { it.id } == listOf(ana.id) }
+        onMain { bo.profile.add(ana.id) }
+        val code = InviteCode.make()
+        timed("invite", { ana.profile.invite(bo.id, code) }) { s -> s.gameInvites.map { it.code } == listOf(code) }
+        timed("taken back", { ana.profile.takeBackInvite(bo.id) }) { it.gameInvites.isEmpty() }
+        timed("asked again", { ana.profile.invite(bo.id, code) }) { it.gameInvites.isNotEmpty() }
+        keeping.cancel()
+        waitFor("closed") { !bo.profile.invitesLive.value }
+        onMain {
+            ana.profile.delete()
+            bo.profile.delete()
+        }
     }
 
     /** The relay gives a guest's ball to the other guest itself, once. */

@@ -814,6 +814,28 @@ class TogetherTest : Shots() {
         assertTrue("${looks() - quick}", looks() - quick <= 2)
     }
 
+    /** On the live line an invite shows without a look, also in a run; the line is gone in the background. */
+    @Test
+    fun invitesComeAtOnceOnTheLiveLine() {
+        relay.hasLine = true
+        val ana = friendly()
+        val looks = { synchronized(relay.calls) { relay.calls.count { it == "GET /v1/invites" } } }
+        wait("live") { ana.together.profile.invitesLive.value && relay.line != null }
+        play(600)
+        val before = looks()
+        ana.open(Screen.SHOP)
+        play(5_000)
+        assertEquals("nothing to look for", before, looks())
+        relay.line!!.send("""{"invites":[{"id":"DDDDDDD2","name":"Dee","code":"ABC234","friend":true}],"requests":[]}""")
+        wait("the question") { showing("Dee invites you to play") }
+        assertEquals(before, looks())
+        ana.together.enterBackground()
+        wait("closed") { relay.line == null }
+        assertFalse(ana.together.profile.invitesLive.value)
+        ana.together.enterForeground()
+        wait("live again") { ana.together.profile.invitesLive.value && relay.line != null }
+    }
+
     /** Nearby players have profiles too: friends can be made, but there's nobody to report to. */
     @Test
     fun addAFriendOverWifiAndAfterAMatch() {

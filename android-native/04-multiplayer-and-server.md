@@ -546,7 +546,8 @@ All calls need the bearer token. Bodies are JSON up to 32 KB. Errors are `{"erro
 
 Details that affect the client:
 
-- `GET /v1/invites` (invites and requests, in `Server/relay/README.md`): ask every second on Arcade, Multiplayer, Friends and with a team, every 2 on other menus, every 5 in a run. Every 5 everywhere after `slow: true` or no answer (`inviteWait`).
+- `GET /v1/invites` (invites and requests, in `Server/relay/README.md`): ask every second on Arcade, Multiplayer, Friends and with a team, every 2 on other menus, every 5 in a run. Every 5 everywhere after `slow: true` or no answer, and every 30 with the live line open (`inviteWait`).
+- `GET /v1/inbox` (WebSocket): the live line. It is open while the app is on screen and there is a profile, and the relay sends the invites and requests whenever they change (`InviteLine`).
 - `POST /v1/profile` creates, recovers or updates; it is safe to repeat. An offensive name isn't an error: the old name (or "Player") stays and `nameRefused: true` comes back.
 - New profiles are not findable by name unless `findable: true` is sent. The ID always finds them.
 - `avatar`: `""` clears it. At most 20 letters, a to z. Values: the IDs of `Avatar` in `Players.kt`, the same as `PlayerAvatar` on iPhone. Show the first letter of the name for one you don't know.

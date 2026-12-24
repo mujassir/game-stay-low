@@ -9,7 +9,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -47,10 +51,13 @@ enum class Relation {
 enum class InvitePlace { MULTIPLAYER, MENUS, RUN }
 
 /**
- * Seconds until the next look: quickest where players wait for each other. Slower everywhere once
- * the server has had enough for today, or when it doesn't answer.
+ * Seconds until the next look. With the live line ([InviteLine]) only now and then, in case it
+ * missed something and to show us online (the relay's 75 seconds allow two misses). Else quickest
+ * where players wait for each other. Slower everywhere once the server has had enough for today,
+ * or when it doesn't answer.
  */
-fun inviteWait(place: InvitePlace, answered: Boolean, slow: Boolean): Int = when {
+fun inviteWait(place: InvitePlace, answered: Boolean, slow: Boolean, live: Boolean): Int = when {
+    live && answered -> 30
     !answered || slow || place == InvitePlace.RUN -> 5
     place == InvitePlace.MULTIPLAYER -> 1
     else -> 2
@@ -176,6 +183,7 @@ interface SecretKeeper {
  */
 class PlayerProfile(
     private val identity: PlayerIdentity,
+    private val inviteLine: InviteLine,
     private val secrets: SecretKeeper,
     private val store: ProfileStore,
     /** The name used in games, nearby ones too. */
@@ -232,6 +240,12 @@ class PlayerProfile(
      * next opened; the request stays on the Friends page.
      */
     private val quietRequests = HashSet<String>()
+
+    /** Invites and friend requests come by themselves now. */
+    val invitesLive: StateFlow<Boolean> get() = inviteLine.isOpen
+
+    /** How often the line said something: an answer asked for before that is older news. */
+    private var saidOnLine = 0
 
     /** This relay doesn't know invites yet: don't keep asking. */
     private var invitesUnknown = false
@@ -370,12 +384,24 @@ class PlayerProfile(
         }
     }
 
+    /** Hears of friends' games and friend requests at once, until cancelled. */
+    suspend fun keepInviteLine() = coroutineScope {
+        state.map { it.me != null && !it.needsProfile }.distinctUntilChanged().collectLatest { wanted ->
+            if (wanted) inviteLine.keep { text ->
+                val said = runCatching { RelayApi.json.decodeFromString(WaitingReply.serializer(), text) }.getOrNull() ?: return@keep
+                saidOnLine++
+                if (take(said)) launch { loadFriends() }
+            }
+        }
+    }
+
     /**
      * Friends' games and friend requests. Quiet: the next look may work. False when there was
      * nobody to ask or no answer.
      */
     suspend fun checkWaiting(): Boolean {
         if (now.me == null || now.needsProfile || invitesUnknown) return false
+        val said = saidOnLine
         val reply = try {
             identity.call("GET", "v1/invites", WaitingReply.serializer())
         } catch (e: RelayFailure) {
@@ -383,6 +409,13 @@ class PlayerProfile(
             return false
         }
         invitesSlow = reply.slow
+        if (said == saidOnLine && take(reply)) loadFriends()
+        return true
+    }
+
+    /** True when the friend requests changed: the count on Friends is old. */
+    private fun take(reply: WaitingReply): Boolean {
+        if (now.me == null || now.needsProfile) return false
         // Answered and gone: a new request from them asks again.
         quietRequests.retainAll(reply.requests.map { it.id }.toSet())
         // The same for a game: taken off the team and added back, or a change of mind.
@@ -394,9 +427,7 @@ class PlayerProfile(
                 newRequests = reply.requests.filter { it.id !in quietRequests },
             )
         }
-        // The count on Friends.
-        if (now.newRequests != before) loadFriends()
-        return true
+        return now.newRequests != before
     }
 
     /** Yes or no: it goes away here at once, then on the relay. */
