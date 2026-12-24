@@ -36,7 +36,7 @@ Collected: yes. Encrypted in transit: yes. Deletion can be asked for: yes, in th
 
 ## Before the closed test
 
-Done: upload key and signed build 1 (uploaded; Closed testing - Alpha release 1 (1.0.0) in review), sign-in certificate added to `Server/relay/wrangler.jsonc` (deployed), deletion page and `assetlinks.json` live on mujassir.com (2026-12-24). The page for testers is `mujassir.com/staylow/android/`; its form works since the support service was deployed (version 09d0cf99). Closed testing - Alpha: all 178 countries, feedback link is the support page, testers are the "Stay Low testers" list (47 people, copied from Daura's list).
+Done: upload key and signed build 1 (uploaded; Closed testing - Alpha release 1 (1.0.0) live, release 2 (1.0.0) submitted 2026-12-24), sign-in certificate added to `Server/relay/wrangler.jsonc` (deployed), deletion page and `assetlinks.json` live on mujassir.com (2026-12-24). The page for testers is `mujassir.com/staylow/android/`; its form works since the support service was deployed (version 09d0cf99). Closed testing - Alpha: all 178 countries, feedback link is the support page, testers are the Google Groups `mujassir-app-testers@googlegroups.com` (ours) and `testers-community@googlegroups.com`, in place of the 47-person "Stay Low testers" email list. Someone must be in a group before they can join the test.
 
 1. Cloud project `Stay Low` (ID `stay-low`, number 1007122174808, owner azanmujassir@gmail.com): made, Play Integrity API on, linked in Play Console. Service account `staylow-relay` made by the owner; its key is the relay's `PLAY_SERVICE_ACCOUNT` secret.
 2. Project number is in `online.xml`; signed build 1 rebuilt with it (SHA-256 7e1f6f36…e2c3).

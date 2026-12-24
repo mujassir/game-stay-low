@@ -2,7 +2,7 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
-## 1.0.0 (2): ready to upload
+## 1.0.0 (2): submitted December 24, 2026, closed testing
 
 **For testers (Google Play text)**
 
