@@ -7,6 +7,15 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 **For testers (Google Play text)**
 
 > When you invite a friend, you now see what they are doing: Invited, In a game, Busy, Declined or Offline.
+>
+> New look: Arcade is now set in a gear works, and every multiplayer match takes place in one of five steel rooms.
+
+**Improvements**
+
+- **Five steel rooms behind Arcade and matches.** ([#99](https://github.com/mujassir/game-stay-low/issues/99))
+  - **Playing alone:** Arcade and Practice are always in Gear works. Map levels keep their own scenes.
+  - **Matches:** each one is in Steel panels, Factory hall, Pipe room, Gear works or Vault, picked at random. Everyone in the match sees the same room, on Android and iPhone. A player on an older version still sees the plain background.
+  - **Tablets:** each room has its own drawing for the wider screen.
 
 **Bug fixes**
 

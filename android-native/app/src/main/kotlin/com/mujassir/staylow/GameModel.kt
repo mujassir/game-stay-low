@@ -18,6 +18,7 @@ import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.device.Sounds
 import com.mujassir.staylow.device.phoneParts
 import com.mujassir.staylow.engine.Board
+import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
@@ -76,6 +77,7 @@ class Hud {
     var inDanger by mutableStateOf(false)
 
     var mapLevel by mutableStateOf<Int?>(null)
+    var room by mutableStateOf(ArcadeRoom.solo)
     var barsPassed by mutableIntStateOf(0)
     var ringPercent by mutableIntStateOf(100)
     var ringShare by mutableDoubleStateOf(1.0)
@@ -465,6 +467,7 @@ class GameModel(
         h.countdown = ceil(e.countdownRemaining).toInt()
         h.inDanger = e.inDanger && e.state == RunState.PLAY
         h.mapLevel = e.mapLevel?.number
+        h.room = e.room
         h.barsPassed = e.levelBarsPassed
         h.ringShare = e.levelRingShare
         h.ringPercent = (e.levelRingShare * 100).toInt()

@@ -1,0 +1,27 @@
+<!-- Made by Docs/Art/arcade_backgrounds.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="206dp" android:height="330dp" android:viewportWidth="206" android:viewportHeight="330">
+    <path android:pathData="M0 0h206v330h-206z" android:fillColor="#E3E6EA" />
+    <path android:pathData="M45.5 34h115v98h-115z" android:fillColor="#F3F6F8" />
+    <path android:pathData="M45.5 34v98M68.5 34v98M91.5 34v98M114.5 34v98M137.5 34v98M160.5 34v98M45.5 34h115M45.5 58h115M45.5 83h115M45.5 108h115M45.5 132h115" android:strokeColor="#C5CBD3" android:strokeWidth="2" />
+    <path android:pathData="M45.5 132H160.5L206 252v78H0v-78z" android:fillColor="#EDF0F2" />
+    <path android:pathData="M68.5 132h23l-6 198h-77.5z" android:fillColor="#F6F8F9" />
+    <path android:pathData="M114.5 132h23l59.5 198h-62z" android:fillColor="#F6F8F9" />
+    <path android:pathData="M0 0h206v10h-206z" android:fillColor="#C2C8D0" />
+    <path android:pathData="M0 0h18v330h-18z" android:fillColor="#C2C8D0" />
+    <path android:pathData="M188 0h18v330h-18z" android:fillColor="#C2C8D0" />
+    <path android:pathData="M3 0h3v330h-3z" android:fillColor="#D3D8DE" />
+    <path android:pathData="M200 0h3v330h-3z" android:fillColor="#D3D8DE" />
+    <path android:pathData="M18 10l21.25 18l21.25 -18l21.25 18l21.25 -18l21.25 18l21.25 -18l21.25 18l21.25 -18" android:strokeColor="#B4BBC5" android:strokeWidth="3" />
+    <path android:pathData="M0 26h206v5h-206z" android:fillColor="#B4BBC5" />
+    <path android:pathData="M45.32 30v20" android:strokeColor="#8A919C" android:strokeWidth="1.5" />
+    <path android:pathData="M34.32 60q1 -10 11 -10t11 10z" android:fillColor="#A3AAB4" />
+    <path android:pathData="M36.32 60h18l-2 3h-14z" android:fillColor="#FFF4CF" />
+    <path android:pathData="M103 30v20" android:strokeColor="#8A919C" android:strokeWidth="1.5" />
+    <path android:pathData="M92 60q1 -10 11 -10t11 10z" android:fillColor="#A3AAB4" />
+    <path android:pathData="M94 60h18l-2 3h-14z" android:fillColor="#FFF4CF" />
+    <path android:pathData="M160.68 30v20" android:strokeColor="#8A919C" android:strokeWidth="1.5" />
+    <path android:pathData="M149.68 60q1 -10 11 -10t11 10z" android:fillColor="#A3AAB4" />
+    <path android:pathData="M151.68 60h18l-2 3h-14z" android:fillColor="#FFF4CF" />
+    <path android:pathData="M0 296h206v34h-206z" android:fillColor="#D5DADF" />
+    <path android:pathData="M0 296h206" android:strokeColor="#BCC3CC" android:strokeWidth="2" />
+</vector>

@@ -63,6 +63,8 @@ final class GameSession: ObservableObject {
     @Published var practiceAutoBurst = false
     /// The run is a Play Nearby match (#50); nil otherwise.
     @Published var matchMode: MatchMode?
+    /// The room behind the run: the match's own, or the one for playing alone.
+    @Published private(set) var room = ArcadeRoom.solo
     /// An opponent's attack is about to hit: its warning shows.
     @Published var incomingAttack: MatchAttack?
     /// The map level being played; nil in Arcade, Practice and matches.
@@ -126,6 +128,7 @@ final class GameSession: ObservableObject {
     func requestStart() {
         LastPlayed.mode = .arcade
         levelResult = nil
+        publish(\.room, .solo)
         bottomInset = nextRunBottomInset
         scene?.startPlay()
     }
@@ -145,6 +148,7 @@ final class GameSession: ObservableObject {
     /// Starts Playground practice with these options, and remembers them.
     func requestPlayground(_ options: PlaygroundOptions) {
         options.save()
+        publish(\.room, .solo)
         bottomInset = nextRunBottomInset
         scene?.startPlay(playground: options)
     }
@@ -157,6 +161,7 @@ final class GameSession: ObservableObject {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows { window.rootViewController?.dismiss(animated: false) }
         }
+        publish(\.room, .match(seed: seed))
         scene?.startMatch(seed: seed, mode: mode, countdown: countdown)
     }
 
