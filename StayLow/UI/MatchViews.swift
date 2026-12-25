@@ -170,6 +170,7 @@ struct MatchHUD: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(theme.controlLabel)
                         .lineLimit(1)
+                        .modifier(LightEdge(color: game.key))
                     Spacer(minLength: 2)
                     Text(entry.value)
                         .font(.gameLabel(13))
@@ -177,6 +178,7 @@ struct MatchHUD: View {
                         .foregroundStyle(entry.isMe ? game.accentInk : theme.controlLabel)
                         .lineLimit(1)
                         .fixedSize()
+                        .modifier(LightEdge(color: game.key))
                 }
                 .opacity(entry.isIn ? 1 : 0.5)
                 .accessibilityElement(children: .ignore)
@@ -186,7 +188,6 @@ struct MatchHUD: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: 136)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(game.key.opacity(0.86)))
     }
 
     private var sides: ([Entry], [Entry]) {
@@ -1001,5 +1002,18 @@ struct LowGroundWarning: View {
         .padding(.vertical, 10)
         .background(Capsule().fill(theme.game.flame))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Bars pass right behind the names: a light edge around the letters keeps them readable.
+private struct LightEdge: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: color, radius: 0, x: 1.2)
+            .shadow(color: color, radius: 0, x: -1.2)
+            .shadow(color: color, radius: 0, y: 1.2)
+            .shadow(color: color, radius: 0, y: -1.2)
     }
 }
