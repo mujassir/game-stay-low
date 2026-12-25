@@ -14,7 +14,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Draws a run. Reads the engine only while drawing, and allocates nothing per frame. Units are game points. */
-class Playfield(private val engine: GameEngine, private val effects: Effects, private val text: FieldText) {
+class Playfield(private val engine: GameEngine, private val effects: Effects, private val text: FieldText, private val showsOthers: () -> Boolean = { true }) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val brush = SpriteBrush()
     private val random = Random(7)
@@ -43,7 +43,8 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         effects.draw(canvas, 0..9)
 
         val ghosts = engine.ghosts
-        for (i in ghosts.indices) {
+        // Hidden by choice; while watching there's nothing else to see.
+        if (ghosts.isNotEmpty() && (engine.isSpectating || showsOthers())) for (i in ghosts.indices) {
             val ghost = ghosts[i]
             if (!ghost.isShown) continue
             brush.draw(canvas, Sprites.playerBall(ghost.colorIndex), engine.ghostX(ghost).toFloat(), engine.ghostY(ghost, part).toFloat(), Tuning.BALL_RADIUS.toFloat() * 2)

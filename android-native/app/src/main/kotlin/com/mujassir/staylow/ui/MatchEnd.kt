@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,15 +39,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,11 +65,13 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.SafetyPerson
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.HapticCue
+import com.mujassir.staylow.engine.MatchMeasure
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchRules
-import com.mujassir.staylow.engine.MatchRunResult
+import com.mujassir.staylow.engine.MatchVerdict
 import com.mujassir.staylow.engine.ModeGroup
+import com.mujassir.staylow.engine.measure
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.net.VoiceState
@@ -99,10 +111,10 @@ fun BoxScope.MatchHud(game: GameModel, playing: Boolean) {
     val mode = hud.match ?: return
     val match = game.together.match
     Column(
-        Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 12.dp, end = 12.dp),
+        Modifier.align(Alignment.TopCenter).padding(top = 58.dp, start = 10.dp, end = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        MatchChip(game, mode, match)
+        Players(game, mode, match)
         val pop = scaleIn(swing(0.3f, 0.7f), 0.6f) + fadeIn()
         val attack = hud.attack
         AnimatedVisibility(playing && attack != null, enter = pop, exit = fadeOut() + scaleOut()) {
@@ -126,85 +138,99 @@ private fun Warning(icon: Int, text: String, speak: Boolean = false) = Row(
     Label(text, Type.label(15), color = Color.White, lines = 1, caps = true)
 }
 
+/** Shows or hides the other players' balls on this phone. */
 @Composable
-private fun MatchChip(game: GameModel, mode: MatchMode, match: MatchState) = Row(
-    Modifier.background(Ink.key.copy(alpha = 0.92f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-) {
+fun OthersBallsKey(game: GameModel) = Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+    val shown = game.progress.settings.showsOthers
+    RaisedKey(
+        { game.profile.changeSettings { copy(showsOthers = !showsOthers) } }, Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), radius = 13, depth = 3,
+        label = if (shown) "Hide other players’ balls" else "Show other players’ balls",
+    ) {
+        Box(
+            Modifier.size(28.dp).drawBehind {
+                val back = Offset(center.x + 5.5.dp.toPx(), center.y - 4.dp.toPx())
+                if (shown) drawCircle(Ink.sky, 7.5.dp.toPx(), back)
+                else drawCircle(Ink.mutedText, 6.7.dp.toPx(), back, style = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.8.dp.toPx(), 2.2.dp.toPx()))))
+                val front = Offset(center.x - 4.dp.toPx(), center.y + 3.dp.toPx())
+                drawCircle(Ink.key, 9.8.dp.toPx(), front)
+                drawCircle(ownBall, 8.dp.toPx(), front)
+            },
+        )
+    }
+}
+
+private class Entry(val name: String, val ball: Int, val isMe: Boolean, val value: String, val isIn: Boolean, val spoken: String)
+
+/**
+ * Everyone's name and the number this game is about, up to two lines on each side. You are first
+ * on the left; in 2 v 2 your team is on the left. In the middle: the time left, or ×1.2 while
+ * both partners are in.
+ */
+@Composable
+private fun Players(game: GameModel, mode: MatchMode, match: MatchState) {
     val hud = game.hud
-    @Composable
-    fun Line() = Spacer(Modifier.size(1.dp, 16.dp).background(Ink.divider))
-    val target = mode.target
-    if (target != null) {
-        val unit = when (mode) {
-            MatchMode.RINGS_100 -> "rings"
-            MatchMode.BARS_100 -> "bars"
-            else -> "pts"
-        }
-        Label("${minOf(hud.matchProgress, target)}/$target $unit", Type.label(14), color = Ink.accentInk, lines = 1)
-        Line()
+    val amIn = match.myResult == null && match.myRescue == null
+    fun value(score: Int, progress: Int, isIn: Boolean, isDown: Boolean, left: Boolean, lasted: Double?) = when {
+        left -> "Left"
+        isDown -> "Down"
+        // "10,000/10K" is too long here.
+        mode.measure == MatchMeasure.SCORE -> number(if (mode.target == null) score else progress)
+        mode.measure != MatchMeasure.TIME -> mode.shown(score, progress)
+        lasted != null -> MatchVerdict.clock(lasted)
+        // This phone's clock stops when its own run does.
+        amIn -> MatchVerdict.clock(hud.seconds.toDouble())
+        else -> if (isIn) "Still in" else "Out"
     }
-    if (mode.timeLimit != null) {
-        Label(clock(hud.timeLeft.toLong()), Type.label(14), color = if (hud.timeLeft < 10) Ink.flame else Ink.text, lines = 1)
-        Line()
+    val mine = value(hud.score, hud.matchProgress, amIn, match.myRescue != null, false, match.myResult?.elapsed)
+    val me = Entry("You", match.myIndex, true, mine, amIn, "You, $mine")
+    fun entry(player: Opponent): Entry {
+        val shown = value(player.score, player.progress, player.inRun, player.rescue != null, player.gone, player.result?.elapsed)
+        val out = if (player.inRun || player.gone || player.rescue != null) "" else ", out"
+        return Entry(player.name, player.colorIndex, false, shown, player.inRun, "${player.name}, $shown$out")
     }
-    val partner = match.partner
-    val only = match.opponents.singleOrNull()
-    when {
-        match.reconnecting -> Label("Reconnecting…", Type.label(13), color = Ink.flame, lines = 1, caps = true)
-        mode == MatchMode.TAG_TEAM -> {
-            val ours = hud.score + (partner?.score ?: 0)
-            Label("Team ${number(ours)}", Type.label(14), color = Ink.accentInk, lines = 1)
-            if (match.bothInBonus) Bonus()
-            Line()
-            Label("Them ${number(match.opponents.filter { it.team != match.myTeam }.sumOf { it.score })}", Type.label(14), lines = 1)
-        }
-        mode == MatchMode.TAG_DUO && partner != null -> {
-            if (match.bothInBonus) {
-                Bonus()
-                Line()
-            }
-            PlayerBall(partner.colorIndex)
-            val text = when {
-                partner.gone -> "${partner.name} left"
-                partner.rescue != null -> "${partner.name} is down"
-                !partner.alive -> "${partner.name} is out"
-                else -> "With ${partner.name}"
-            }
-            Label(text, Type.label(13), Modifier.weight(1f, fill = false), if (partner.inRun) Ink.mutedText else Ink.flame, lines = 1, caps = true)
-        }
-        only != null -> {
-            PlayerBall(only.colorIndex)
-            Label(standing(only, mode), Type.label(13), Modifier.weight(1f, fill = false), if (only.alive) Ink.mutedText else Ink.accentInk, lines = 1, caps = true)
-            Label(mode.shown(only.score, only.progress), Type.label(14), lines = 1)
-        }
-        else -> for (player in match.opponents) {
-            val shown = mode.shown(player.score, player.progress)
-            Row(
-                Modifier.alpha(if (player.inRun) 1f else 0.45f)
-                    .clearAndSetSemantics { contentDescription = "${player.name}, $shown" + if (player.alive) "" else ", out" },
-                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerBall(player.colorIndex)
-                Label(shown, Type.label(14), lines = 1)
-            }
+    val left: List<Entry>
+    val right: List<Entry>
+    if (mode == MatchMode.TAG_TEAM) {
+        val (us, them) = match.opponents.partition { it.team == match.myTeam }
+        left = listOf(me) + us.map(::entry)
+        right = them.map(::entry)
+    } else {
+        val all = listOf(me) + match.opponents.map(::entry)
+        left = all.take((all.size + 1) / 2)
+        right = all.drop(left.size)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { Side(left) }
+        val middle = Modifier.background(Ink.key.copy(alpha = 0.92f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp)
+        if (mode.timeLimit != null) {
+            Label(clock(hud.timeLeft.toLong()), Type.label(15), middle, if (hud.timeLeft < 10) Ink.flame else Ink.text, lines = 1)
+        } else if (match.bothInBonus) Bonus(middle)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopEnd) { Side(right) }
+    }
+    if (match.reconnecting) {
+        Label("Reconnecting…", Type.label(13), Modifier.background(Ink.key.copy(alpha = 0.92f), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), Ink.flame, lines = 1, caps = true)
+    }
+}
+
+@Composable
+private fun Side(entries: List<Entry>) = Column(
+    Modifier.widthIn(max = 136.dp).background(Ink.key.copy(alpha = 0.86f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+    verticalArrangement = Arrangement.spacedBy(3.dp),
+) {
+    for (entry in entries) {
+        Row(
+            Modifier.fillMaxWidth().alpha(if (entry.isIn) 1f else 0.5f).clearAndSetSemantics { contentDescription = entry.spoken },
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerBall(entry.ball, isMe = entry.isMe, size = 11)
+            Label(entry.name, Type.text(12, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
+            Label(entry.value, Type.label(13), color = if (entry.isMe) Ink.accentInk else Ink.text, lines = 1)
         }
     }
 }
 
 @Composable
-private fun Bonus() = Label("×1.2", Type.label(12), Modifier.semantics { contentDescription = "Points times 1.2" }, Ink.gold, lines = 1)
-
-private fun standing(player: Opponent, mode: MatchMode): String {
-    val survive = mode.group == ModeGroup.SURVIVE
-    return when {
-        player.gone -> "${player.name} left"
-        player.rescue != null -> "${player.name} is down!"
-        player.alive -> "vs ${player.name}"
-        player.result?.finished == true -> if (survive) "${player.name} wins!" else "${player.name} finished!"
-        else -> if (survive) "${player.name} is out!" else "${player.name} done"
-    }
-}
+private fun Bonus(modifier: Modifier) = Label("×1.2", Type.label(12), modifier.semantics { contentDescription = "Points times 1.2" }, Ink.gold, lines = 1)
 
 /** Tag Team: fills as the partner collects rings. Both partners see the same heart. */
 @Composable
@@ -258,7 +284,7 @@ fun MatchEnd(game: GameModel, modifier: Modifier) {
     LaunchedEffect(match.profileIds) { if (match.profileIds.isNotEmpty()) game.together.profile.loadFriends() }
     Scrim()
     when {
-        won && !cheered -> Winner(game)
+        won && !cheered -> Winner(game, MatchVerdict(mode, match.runs(mode)).title)
         else -> Panel(modifier, padding = PaddingValues(horizontal = 18.dp, vertical = 28.dp), scrolls = true) {
             when {
                 match.cancelled -> {
@@ -275,15 +301,16 @@ fun MatchEnd(game: GameModel, modifier: Modifier) {
 }
 
 @Composable
-private fun Winner(game: GameModel) {
+private fun Winner(game: GameModel, reason: String) {
     val size = remember { Animatable(if (game.reduceMotion) 1f else 0.4f) }
     LaunchedEffect(Unit) { size.animateTo(1f, spring(0.5f, 200f)) }
     Column(
         Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }.semantics { liveRegion = LiveRegionMode.Assertive },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Glyph(R.drawable.ic_trophy, 110, Ink.ringGold)
+        PlaceTrophy(1, 110)
         BlockText("YOU WIN!", 52, Ink.accent, Ink.accentEdge, 5)
+        Label(reason, Type.label(17), Modifier.padding(horizontal = 24.dp), caps = true)
     }
 }
 
@@ -295,14 +322,21 @@ private fun LobbyAndExit(game: GameModel) = TouchGuard {
     }
 }
 
-private class Line(val id: String, val name: String, val ball: Int, val detail: String, val value: String, val place: Int? = null)
+private class Line(val id: String, val name: String, val ball: Int, val detail: String?, val value: String, val place: Int? = null)
 
 @Composable
-private fun Table(together: Together, match: MatchState, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.key)) {
+private fun Table(together: Together, match: MatchState, mode: MatchMode, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.key)) {
     val people = lines.associate { it.id to if (it.id == ME) null else match.profileId(it.id) }
     val anyMenu = people.values.any { it != null }
-    lines.forEachIndexed { i, line ->
-        if (i > 0) Rule()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = if (anyMenu) 42.dp else 14.dp, top = 7.dp, bottom = 7.dp).clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Label("Player", Type.label(11), color = Ink.mutedText, lines = 1, caps = true)
+        Label(mode.measure.title, Type.label(11), color = Ink.mutedText, lines = 1, caps = true)
+    }
+    lines.forEach { line ->
+        Rule()
         Row(
             Modifier.fillMaxWidth().then(if (line.id == ME) Modifier.background(Ink.accent.copy(alpha = 0.14f)) else Modifier)
                 .heightIn(min = 66.dp).padding(start = 12.dp, end = if (anyMenu) 2.dp else 14.dp),
@@ -317,46 +351,56 @@ private fun Table(together: Together, match: MatchState, lines: List<Line>) = Co
     }
 }
 
-/**
- * Avatar with a trophy (before the places are known, their ball), then the place and time under
- * the name, so the score always has its own room.
- */
+/** Their cup, avatar (with their ball until the places are known) and name, then the game's number. */
 @Composable
 private fun PlayerLine(together: Together, match: MatchState, line: Line, modifier: Modifier) = BoxWithConstraints(modifier.semantics(mergeDescendants = true) {}) {
-    // On the narrowest phones a huge score gets smaller before the name and time go.
-    val room = (maxWidth - (42 + 13 + 10 + 60).dp).coerceAtLeast(40.dp)
+    // On the narrowest phones a huge score gets smaller before the name goes.
+    val room = (maxWidth - ((if (line.place == null) 0 else 40) + 40 + 10 + 10 + 60).dp).coerceAtLeast(40.dp)
     val isMe = line.id == ME
     val member = match.members.firstOrNull { it.id == if (isMe) match.myId else line.id }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.padding(end = 13.dp)) {
-            AvatarView(if (isMe) together.avatar else member?.avatar, member?.name ?: line.name, 42)
-            Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 4.dp)) {
-                if (line.place == null) PlayerBall(line.ball, isMe = isMe, size = 18) else TrophyBadge(line.place)
-            }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (line.place != null) PlaceTrophy(line.place, 30)
+        Box {
+            AvatarView(if (isMe) together.avatar else member?.avatar, member?.name ?: line.name, 40)
+            if (line.place == null) Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 4.dp)) { PlayerBall(line.ball, isMe = isMe, size = 18) }
         }
         Column(Modifier.weight(1f)) {
             Label(line.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
-            Row {
-                if (line.place != null) Label(ordinal(line.place), Type.label(13), color = if (line.place == 1) Ink.accentInk else Ink.mutedText, lines = 1)
-                Label(if (line.place != null) " · ${line.detail}" else line.detail, Type.text(13, FontWeight.SemiBold), Modifier.weight(1f, fill = false), Ink.mutedText, TextAlign.Start, shrinkTo = 0.65f)
+            val detail = listOfNotNull(line.place?.let(::ordinal), line.detail).joinToString(" · ")
+            if (detail.isNotEmpty()) {
+                Label(detail, Type.text(13, FontWeight.SemiBold), color = if (line.place == 1) Ink.accentInk else Ink.mutedText, align = TextAlign.Start, shrinkTo = 0.65f)
             }
         }
-        Label(line.value, Type.label(19), Modifier.padding(start = 10.dp).widthIn(max = room), align = TextAlign.End, shrinkTo = 0.5f)
+        Label(line.value, Type.label(19), Modifier.widthIn(max = room), align = TextAlign.End, shrinkTo = 0.5f)
     }
 }
 
-/** A small trophy for the top three, on a corner of the avatar. */
+/** The cup for a place: gold, silver or bronze with its number, and just the number after that. */
 @Composable
-private fun TrophyBadge(place: Int) {
-    val color = when (place) {
-        1 -> Color(.93f, .66f, .10f)
-        2 -> Color(.62f, .66f, .72f)
-        3 -> Color(.74f, .44f, .22f)
-        else -> return
+private fun PlaceTrophy(place: Int, size: Int) = Box(Modifier.size(size.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    val colors = when (place) {
+        1 -> listOf(Color(1f, .82f, .24f), Color(.90f, .56f, .04f))
+        2 -> listOf(Color(.74f, .77f, .82f), Color(.48f, .52f, .59f))
+        3 -> listOf(Color(.90f, .58f, .34f), Color(.62f, .34f, .15f))
+        else -> null
     }
-    Box(Modifier.size(22.dp).background(Ink.key, CircleShape).border(1.dp, Ink.divider, CircleShape), contentAlignment = Alignment.Center) {
-        Glyph(R.drawable.ic_trophy, 15, color)
+    // Sized with the cup, so a large font setting can't push the number out of the cup.
+    val digit = with(LocalDensity.current) { (size * if (colors == null) 0.62f else 0.40f).dp.toSp() }
+    if (colors != null) {
+        Glyph(
+            R.drawable.ic_trophy, size, Color.White,
+            Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(Brush.verticalGradient(colors), blendMode = BlendMode.SrcIn)
+                },
+        )
     }
+    BasicText(
+        "$place",
+        if (colors == null) Modifier else Modifier.align(Alignment.TopCenter).offset(y = (size * 0.13f).dp),
+        TextStyle(color = if (colors == null) Ink.mutedText else Color.White, fontSize = digit, lineHeight = digit, fontWeight = FontWeight.Black),
+    )
 }
 
 @Composable
@@ -382,11 +426,11 @@ private fun Waiting(game: GameModel, match: MatchState, mode: MatchMode) {
         Type.text(15, FontWeight.SemiBold), color = Ink.softText,
     )
     Table(
-        game.together, match,
-        listOf(Line(ME, "You", match.myIndex, time(mine?.elapsed ?: game.hud.seconds.toDouble()), mode.shown(mine?.score ?: game.hud.score, mine?.progress ?: 0))) +
+        game.together, match, mode,
+        listOf(Line(ME, "You", match.myIndex, "Out", soFar(mode, mine?.score ?: game.hud.score, mine?.progress ?: 0, mine?.elapsed ?: game.hud.seconds.toDouble()))) +
             match.opponents.map {
-                val detail = it.result?.let { result -> time(result.elapsed) } ?: if (it.gone) "Left" else if (match.reconnecting) "Reconnecting…" else "Playing"
-                Line(it.id, it.name, it.colorIndex, detail, mode.shown(it.score, it.progress))
+                val detail = if (it.gone) "Left" else if (it.result != null) "Out" else if (match.reconnecting) "Reconnecting…" else "Playing"
+                Line(it.id, it.name, it.colorIndex, detail, soFar(mode, it.score, it.progress, it.result?.elapsed))
             },
     )
     Spinner()
@@ -394,26 +438,40 @@ private fun Waiting(game: GameModel, match: MatchState, mode: MatchMode) {
     LobbyAndExit(game)
 }
 
+/** While others play on: the game's number so far. A time only counts once it has stopped. */
+private fun soFar(mode: MatchMode, score: Int, progress: Int, elapsed: Double?) =
+    if (mode.measure == MatchMeasure.TIME) elapsed?.let(MatchVerdict::clock) ?: "–" else mode.shown(score, progress)
+
 @Composable
-private fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome: MatchOutcome) {
+internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome: MatchOutcome) {
+    val runs = remember(match.opponents, match.myResult, mode) { match.runs(mode) }
+    val verdict = remember(runs) { MatchVerdict(mode, runs) }
     val duo = mode == MatchMode.TAG_DUO
     val headline = when (outcome) {
         MatchOutcome.WIN -> if (mode == MatchMode.TAG_TEAM) "Your Team Wins!" else "You Win!"
         MatchOutcome.DRAW -> if (duo) "Game Over" else "Draw"
-        MatchOutcome.LOSE -> if (mode == MatchMode.TAG_TEAM) "Your Team Lost" else if (match.opponents.size > 1) "${ordinal(match.place)} Place" else "You Lose"
+        MatchOutcome.LOSE -> if (mode == MatchMode.TAG_TEAM) "Your Team Lost" else if (verdict.isLast) "You Lose" else "${ordinal(match.place)} Place"
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        verdict.lines.first().place?.takeIf { it <= 3 }?.let { PlaceTrophy(it, 72) }
         GameTitle(headline, size = 34, color = if (outcome == MatchOutcome.WIN) Ink.accentInk else Ink.text)
         Tag(mode.title)
     }
-    val mine = match.myResult ?: MatchRunResult(game.hud.score, game.hud.seconds.toDouble(), atBottom = false)
-    Table(game.together, match, ranked(match, mode, mine))
-    if (mode.isTeam) Label(teamSummary(match, mode, mine), Type.text(15, FontWeight.SemiBold), color = Ink.softText)
+    // Why it ended this way, so a winner with fewer rings makes sense.
+    Column(
+        Modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Label(verdict.title, Type.label(15), caps = true)
+        if (verdict.detail.isNotEmpty()) Label(verdict.detail, Type.text(14, FontWeight.SemiBold), color = Ink.softText)
+    }
+    Table(game.together, match, mode, ranked(match, mode, runs, verdict))
+    if (mode.isTeam) Label("Your team made ${count(match.teamRescues, "rescue")}.", Type.text(15, FontWeight.SemiBold), color = Ink.softText)
     if (match.gemsWon > 0) {
         val reasons = buildList {
             if (match.gemsWon > match.teamGemsWon + match.rescueGemsWon) add("the win")
             if (match.rescueGemsWon > 0) add("rescues")
-            if (match.teamGemsWon > 0) add("team score")
+            if (match.teamGemsWon > 0) add("a team score of ${number(runs.filter { it.team == runs[0].team }.sumOf { it.result.score })}")
         }
         Row(
             Modifier.background(Ink.key, CircleShape).padding(horizontal = 16.dp, vertical = 7.dp),
@@ -434,35 +492,13 @@ private fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcome
     LobbyAndExit(game)
 }
 
-/** Everyone, best first. Every phone ranks the same way. */
-private fun ranked(match: MatchState, mode: MatchMode, mine: MatchRunResult): List<Line> {
-    class Entry(val id: String, val name: String, val ball: Int, val team: Int, val result: MatchRunResult)
-
-    val entries = listOf(Entry(ME, "You", match.myIndex, match.myTeam, mine)) + match.opponents.map {
-        Entry(it.id, it.name, it.colorIndex, it.team, it.result ?: MatchRunResult(it.score, 0.0, atBottom = false, forfeit = true))
-    }
-    return entries.map { entry ->
-        var place = MatchRules.place(mode, entry.result, entries.filter { it !== entry }.map { it.result })
-        var detail = if (entry.result.forfeit) "Left" else time(entry.result.elapsed)
-        if (mode == MatchMode.TAG_TEAM) {
-            val (us, them) = entries.partition { it.team == entry.team }
-            place = if (MatchRules.teamOutcome(us.map { it.result }, them.map { it.result }) == MatchOutcome.LOSE) 2 else 1
-            detail = "Team ${entry.team + 1} · $detail"
-        }
-        Line(entry.id, entry.name, entry.ball, detail, mode.shown(entry.result.score, entry.result.progress), place)
-    }.sortedBy { it.place }
-}
-
-private fun teamSummary(match: MatchState, mode: MatchMode, mine: MatchRunResult): String {
-    fun score(players: List<Opponent>) = players.sumOf { it.result?.score ?: it.score }
-    val (us, them) = match.opponents.partition { it.team == match.myTeam }
-    val rescues = count(match.teamRescues, "rescue")
-    if (mode == MatchMode.TAG_DUO) {
-        val lasted = (match.opponents.mapNotNull { it.result?.elapsed } + mine.elapsed).max()
-        return "Team score ${number(mine.score + score(us))} · Lasted ${time(lasted)} · $rescues"
-    }
-    return "Your team ${number(mine.score + score(us))} · Them ${number(score(them))} · $rescues"
-}
+/** Best first. Every phone ranks the same way. */
+private fun ranked(match: MatchState, mode: MatchMode, runs: List<MatchVerdict.Player>, verdict: MatchVerdict): List<Line> =
+    runs.zip(verdict.lines).mapIndexed { i, (run, line) ->
+        val player = match.opponents.getOrNull(i - 1)
+        val detail = if (mode == MatchMode.TAG_TEAM) listOfNotNull("Team ${run.team + 1}", line.status).joinToString(" · ") else line.status
+        Line(player?.id ?: ME, run.name, player?.colorIndex ?: match.myIndex, detail, line.value, line.place)
+    }.sortedBy { it.place ?: 0 }
 
 private fun rematchNote(match: MatchState): String? {
     val (gone, staying) = match.opponents.partition { it.gone }
@@ -477,8 +513,6 @@ private fun rematchNote(match: MatchState): String? {
         else -> null
     }
 }
-
-private fun time(seconds: Double) = clock(seconds.toLong())
 
 @Composable
 private fun WatchingBar(together: Together, modifier: Modifier) {

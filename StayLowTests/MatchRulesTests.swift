@@ -199,4 +199,104 @@ final class MatchRulesTests: XCTestCase {
         let player = #"{"id":"a1","name":"Ana"}"#
         XCTAssertEqual(try JSONDecoder().decode(MatchPlayer.self, from: Data(player.utf8)), MatchPlayer(id: "a1", name: "Ana"))
     }
+
+    // MARK: - The reason on the results (the same cases as Android's MatchVerdictTest)
+
+    private func run(_ score: Int, _ elapsed: Double, progress: Int = 0, finished: Bool = false, left: Bool = false) -> MatchRunResult {
+        MatchRunResult(score: score, elapsed: elapsed, atBottom: false, forfeit: left, progress: progress, finished: finished)
+    }
+
+    private func verdict(_ mode: MatchMode, _ results: MatchRunResult...) -> MatchVerdict {
+        let names = ["You", "Ana", "Bo", "Cy"]
+        return MatchVerdict(mode: mode, players: results.enumerated().map { i, result in
+            .init(name: names[i], team: MatchRules.team(ofIndex: i, mode: mode), result: result)
+        })
+    }
+
+    /// Title, detail, then "place status value" for each player.
+    private func check(_ verdict: MatchVerdict, _ title: String, _ detail: String, _ lines: String..., line: UInt = #line) {
+        XCTAssertEqual(verdict.title, title, line: line)
+        XCTAssertEqual(verdict.detail, detail, line: line)
+        XCTAssertEqual(verdict.lines.map { "\($0.place.map(String.init) ?? "-") \($0.status ?? "-") \($0.value)" }, lines, line: line)
+    }
+
+    func testSurviveShowsTimesOnly() {
+        check(verdict(.survive, run(100, 84.2, finished: true), run(9_000, 62)),
+              "Last One Standing", "You lasted the longest: 1:24.", "1 Still in 1:24", "2 Out 1:02")
+        check(verdict(.suddenDeath, run(9_000, 62), run(100, 84.2, finished: true), run(50, 20)),
+              "Last One Standing", "Ana lasted the longest: 1:24.", "2 Out 1:02", "1 Still in 1:24", "3 Out 0:20")
+    }
+
+    func testSurviveTimesNeverContradictTheResult() {
+        // The winner's phone started a moment later: it shows no less than the one it outlasted.
+        check(verdict(.survive, run(100, 61.9, finished: true), run(9_000, 62.1)),
+              "Last One Standing", "You lasted the longest: 1:02.", "1 Still in 1:02", "2 Out 1:02")
+        // The same second: tenths tell them apart.
+        check(verdict(.survive, run(100, 62.9), run(9_000, 62.1)),
+              "Last One Standing", "You lasted the longest: 1:02.9.", "1 Still in 1:02.9", "2 Out 1:02.1")
+    }
+
+    func testOutTogetherIsDecidedByScore() {
+        check(verdict(.survive, run(1_240, 30.0), run(980, 30.2)),
+              "Decided by Score", "The last two went out together, so the score decided it: 1,240 to 980.", "1 Out 0:30.0", "2 Out 0:30.2")
+    }
+
+    func testRacesShowOnlyRingsOrBars() {
+        check(verdict(.rings100, run(5_000, 70, progress: 100, finished: true), run(9_000, 70.1, progress: 87), run(400, 12, progress: 9)),
+              "First to 100 Rings", "You got there in 1:10.", "1 - 100/100", "2 - 87/100", "3 Out early 9/100")
+        check(verdict(.bars100, run(9_000, 70, progress: 87), run(5_000, 70, progress: 100, finished: true)),
+              "First to 100 Bars", "Ana got there in 1:10.", "2 - 87/100", "1 - 100/100")
+    }
+
+    func testLastOneInWinsARaceWithFewerRings() {
+        check(verdict(.rings100, run(500, 40, progress: 31, finished: true), run(9_000, 39, progress: 62)),
+              "Last One Standing", "Everyone else was out, so you win. The rings didn’t decide it.", "1 Still in 31/100", "2 Out 62/100")
+        check(verdict(.bars100, run(9_000, 39, progress: 62), run(500, 40, progress: 31, finished: true)),
+              "Last One Standing", "Everyone else was out, so Ana wins. The bars didn’t decide it.", "2 Out 62/100", "1 Still in 31/100")
+    }
+
+    func testTimedSprints() {
+        check(verdict(.sprint60, run(3_000, 60), run(2_000, 41)),
+              "Best Score", "You had the most points when time was up.", "1 - 3,000", "2 Out early 2,000")
+        check(verdict(.sprint60, run(2_000, 41), run(900, 42, finished: true)),
+              "Last One Standing", "Everyone else was out, so Ana wins. The score didn’t decide it.", "2 Out early 2,000", "1 Still in 900")
+    }
+
+    func testTeams() {
+        check(verdict(.tagTeam, run(100, 130), run(9_000, 100), run(100, 90), run(9_000, 115)),
+              "Lasted Longer", "Your team lasted 2:10, the other team 1:55.", "1 - 2:10", "2 - 1:40", "1 - 1:30", "2 - 1:55")
+        check(verdict(.tagTeam, run(300, 100), run(100, 100.2), run(300, 90), run(100, 80)),
+              "Decided by Score", "Both teams went out together, so the team score decided it: 600 to 200.",
+              "1 - 1:40.0", "2 - 1:40.2", "1 - 1:30.0", "2 - 1:20.0")
+        check(verdict(.tagDuo, run(300, 134), run(100, 120)), "You Lasted 2:14", "", "- - 2:14", "- - 2:00")
+    }
+
+    func testLeavingAndTies() {
+        check(verdict(.survive, run(300, 30, finished: true), run(100, 0, left: true)),
+              "Ana Left", "There was no one left to beat.", "1 - 0:30", "2 Left –")
+        check(verdict(.survive, run(0, 3), run(0, 3)), "Nobody Scored", "No one got a point, so no one wins.", "- Out 0:03", "- Out 0:03")
+        check(verdict(.sprint60, run(500, 60), run(500, 60)), "Too Close to Call", "First place is a tie.", "1 - 500", "1 - 500")
+    }
+
+    func testOnlyTheLastPlayerLoses() {
+        let (first, second, third, fourth) = (run(9, 80, finished: true), run(9, 60), run(9, 40), run(9, 20))
+        XCTAssertFalse(verdict(.survive, second, first, third, fourth).isLast)
+        XCTAssertFalse(verdict(.survive, third, first, second, fourth).isLast)
+        XCTAssertTrue(verdict(.survive, fourth, first, second, third).isLast)
+        XCTAssertTrue(verdict(.survive, second, first).isLast)
+    }
+
+    func testTheReasonAlwaysMatchesTheWinner() {
+        let results = [run(0, 5), run(400, 30, progress: 40), run(900, 30.3, progress: 40), run(200, 31, progress: 20, finished: true),
+                       run(700, 60, progress: 100, finished: true), run(700, 0, progress: 10, left: true)]
+        for mode in MatchMode.allCases where !mode.isTeam {
+            for a in results { for b in results { for c in results {
+                let story = verdict(mode, a, b, c)
+                let outcomes = [MatchRules.outcome(mode: mode, me: a, others: [b, c]), MatchRules.outcome(mode: mode, me: b, others: [a, c]),
+                                MatchRules.outcome(mode: mode, me: c, others: [a, b])]
+                XCTAssertEqual(outcomes.contains(.win), story.reason != .level && story.reason != .nobodyScored, "\(mode) \(a) \(b) \(c)")
+                XCTAssertFalse(story.title.isEmpty)
+            } } }
+        }
+    }
 }

@@ -5,6 +5,7 @@ import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MatchRunResult
+import com.mujassir.staylow.engine.MatchVerdict
 
 enum class MatchPhase {
     IDLE,
@@ -242,6 +243,18 @@ data class MatchState(
     val canPickGame: Boolean get() = isHost && (phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.RESULTS)
     val myIndex: Int get() = members.indexOfFirst { it.id == myId }.coerceAtLeast(0)
     val myTeam: Int get() = MatchRules.team(myIndex, mode)
+
+    /**
+     * Everyone's run once the match is decided, this player first, then as in [opponents].
+     * [played]: its mode; the captain may have picked the next one already.
+     */
+    fun runs(played: MatchMode): List<MatchVerdict.Player> {
+        fun left(score: Int, progress: Int) = MatchRunResult(score, 0.0, atBottom = false, forfeit = true, progress = progress)
+        // The place no one else has: the team list may have changed since the match.
+        val mine = (0..opponents.size).first { place -> opponents.none { it.colorIndex == place } }
+        return listOf(MatchVerdict.Player("You", MatchRules.team(mine, played), myResult ?: left(0, myProgress))) +
+            opponents.map { MatchVerdict.Player(it.name, MatchRules.team(it.colorIndex, played), it.result ?: left(it.score, it.progress)) }
+    }
 
     /** Tag Team: the other player on this team. */
     val partner: Opponent? get() = if (mode.isTeam) opponents.firstOrNull { it.team == myTeam } else null

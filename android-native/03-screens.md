@@ -1117,19 +1117,17 @@ Joining shows a spinner with "Joining {name}'s game…", or "Joining game ABC-12
 
 ### 11.7 Match HUD
 
-- **Chip**, 64 from the top, on `key` at 92%. Its parts, by mode:
+- **Players**, 58 from the top, on `key` at 86%: up to two lines on each side, each with the ball, name and the one number the game is about. You are first on the left. Two players: one each side. Three: two left, one right. 2 v 2: your team left, the other right. 50% when out, down or gone.
 
-| Mode | Shows |
+| Mode | The number |
 |---|---|
-| Two players | Their ball, "vs {name}", their score |
-| Three or four | A ball and score for each; 45% when out |
-| Timed Sprint | Time left first, flame under 10 s |
-| Race Sprint | "{n}/100 rings", "{n}/100 bars", "{n}/10000 pts" first |
-| Tag Team, 2 players | "With {name}", "{name} is down", "{name} is out", "{name} left"; plus "Team {n}", and "×1.2" while both are in |
-| Tag Team, 2 v 2 | "Team {n}", "×1.2", "Them {n}" |
-| Connection trouble | "Reconnecting…" |
+| Survive, Tag Team | The time so far; then how long they lasted. Once you are out: "Still in" |
+| 100 Rings, 100 Bars | "{n}/100" |
+| Timed Sprint, 10K Score | Points |
+| Down, or left | "Down", "Left" |
 
-- One-opponent endings: "{name} is out!", "{name} wins!", "{name} done", "{name} finished!", "{name} is down!", "{name} left".
+- **In the middle:** a timed Sprint's time left (flame under 10 s), or "×1.2" while both partners are in. Below: "Reconnecting…".
+- **Balls button**, top left after the microphone: shows or hides the other players' balls on this phone. Two balls; the back one is a dashed ring when they are hidden. The choice is kept. While watching, the balls always show.
 - **Attack warning** (flame capsule, 1.5 s before it hits): "Speed spike incoming!", "Cold bars incoming!", "Saw creep incoming!". Springs in (.3/.7).
 - **Low Ground warning:** "Get low! 2.9", counting down from 3.0.
 - **Rescue heart** (Tag Team), 112 from the top on the right: a heart filling from the bottom, and "{got}/{need}". Accessibility: "You're down, {name} is collecting rings. …" or "Rescue {name}, pick up rings. …"
@@ -1139,20 +1137,22 @@ Joining shows a spinner with "Joining {name}'s game…", or "Joining game ABC-12
 
 (`MatchPanel`) Appears 700 ms after dying. In Tag Team, no panel shows while a rescue is possible.
 
-**Waiting:** "You're Out", "Time's Up", "Finished!", "Last One Standing!" or "Race Over". Then "{name} is still playing.", "{n} players are still playing." or "Finishing…"; a table of everyone with time, Playing, Left or Reconnecting…; a spinner; **Watch** (primary), **Lobby**, **Exit**.
+**Waiting:** "You're Out", "Time's Up", "Finished!", "Last One Standing!" or "Race Over". Then "{name} is still playing.", "{n} players are still playing." or "Finishing…"; a table of everyone with Out, Playing, Left or Reconnecting…, and the number the game is about ("–" for a time still running); a spinner; **Watch** (primary), **Lobby**, **Exit**.
 
 **Watching:** the panel is replaced by a bar at the bottom: "Watching {name}", "Watching · {n} still in" or "Finishing…", with **Options** to bring the panel back.
 
 **Results:**
 
-- Headline 34: "You Win!" (lime), "Draw", "You Lose" (two players) or "2nd Place". 2 v 2: "Your Team Wins!", "Your Team Lost". 2-player Tag Team: "Game Over".
-- The mode's name, then a ranked table: gold, silver and bronze trophies for the top three; place, name, time (or "Left"; "Team 1 · 1:24" in 2 v 2), and score.
-- Teams: "Team score {n} · Lasted {m:ss} · {k} rescues" or "Your team {n} · Them {n} · {k} rescues".
-- Gems won: "+{n} gems for the win, rescues, and team score" (only the parts that apply), or "Clear 15 bars to earn gems for a win."
+- A big gold, silver or bronze trophy with your place on it.
+- Headline 34: "You Win!" (lime), "Draw", "2nd Place" or "3rd Place"; "You Lose" only in last place. 2 v 2: "Your Team Wins!", "Your Team Lost". 2-player Tag Team: "Game Over".
+- The mode's name, then **why it ended this way** (`MatchVerdict`, the same words on both platforms): a title and a sentence. "Last One Standing", "First to 100 Rings", "Best Score", "Most Rings", "Decided by Score", "Lasted Longer", "{name} Left", "Nobody Scored", "Too Close to Call". When the last one in wins a Sprint: "Everyone else was out, so {name} wins. The rings didn’t decide it."
+- A ranked table with a numbered trophy for the top three, place, name, "Still in", "Out", "Out early" or "Left" ("Team 1" in 2 v 2), and **one number only**: Time in Survive and Tag Team, Rings or Bars in those races, Score in the others.
+- Teams: "Your team made {k} rescues."
+- Gems won: "+{n} gems for the win, rescues, and a team score of {n}" (only the parts that apply), or "Clear 15 bars to earn gems for a win."
 - Rematch note: "{names} want a rematch!", "{names} left.", "{name} left the match.", "Everyone else left." or "The host left the match."
 - **Rematch** (then "Waiting…"), **Lobby**, **Exit**.
 
-**Winner:** first a trophy and "You Win!" 52 with confetti for 2.4 s, then the results.
+**Winner:** first a trophy, "You Win!" 52 and the reason, with confetti for 2.4 s, then the results.
 
 **Cancelled:** "Match Ended", "The host left, so this match doesn't count.", Lobby and Exit.
 

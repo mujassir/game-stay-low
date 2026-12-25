@@ -382,6 +382,278 @@ enum MatchRules {
     }
 }
 
+/// The one thing a game is about, and so the only number its results show.
+enum MatchMeasure: Equatable {
+    case time, score, rings, bars
+
+    /// Heads the column of numbers.
+    var title: String {
+        switch self {
+        case .time: return "Time"
+        case .score: return "Score"
+        case .rings: return "Rings"
+        case .bars: return "Bars"
+        }
+    }
+
+    /// In a sentence: "so the rings didn't count".
+    var noun: String { title.lowercased() }
+}
+
+extension MatchMode {
+    var measure: MatchMeasure {
+        switch self {
+        case .rings100: return .rings
+        case .bars100: return .bars
+        case .sprint60, .sprint120, .score10k: return .score
+        default: return .time
+        }
+    }
+}
+
+/// Why a match went the way it did, and what to show for each player. Worked out from the
+/// same results as the winner, with the same words on iPhone and Android.
+struct MatchVerdict: Equatable {
+    enum Reason: Equatable {
+        /// Everyone else left the game.
+        case othersLeft
+        /// Still in when everyone else was out.
+        case lastStanding
+        case reachedTarget
+        case bestScore
+        /// Everyone was out before the target: the most rings, bars or points.
+        case furthest
+        /// Level on what the game is about, so the score decided it.
+        case tieBreak
+        /// Nobody won.
+        case nobodyScored, level
+        /// Tag Team for two: no one to beat.
+        case together
+    }
+
+    struct Player: Equatable {
+        let name: String
+        var team = 0
+        let result: MatchRunResult
+    }
+
+    struct Line: Equatable {
+        /// nil when places mean nothing: two players together, or nobody scored.
+        let place: Int?
+        /// "Still in", "Out", "Out early" or "Left"; nil when there's nothing to add.
+        let status: String?
+        /// Time, score, rings or bars.
+        let value: String
+    }
+
+    let reason: Reason
+    /// Short: "Last One Standing".
+    let title: String
+    /// One sentence that explains it; empty when the title says it all.
+    let detail: String
+    /// In the players' order.
+    let lines: [Line]
+
+    /// Nobody finished below this phone's player: "You Lose" rather than "2nd Place".
+    var isLast: Bool {
+        guard let mine = lines.first?.place else { return false }
+        return !lines.contains { ($0.place ?? 0) > mine }
+    }
+
+    /// `players`: this phone's player first.
+    init(mode: MatchMode, players: [Player]) {
+        let results = players.map(\.result)
+        let shownTimes = Self.lasted(results)
+        let clocks = Self.clocks(shownTimes, of: results)
+
+        // Places, and who won if one player or team did.
+        var places = players.indices.map { i in
+            MatchRules.place(mode: mode, of: results[i], among: results.indices.filter { $0 != i }.map { results[$0] })
+        }
+        var winner: Int?
+        if mode == .tagTeam {
+            let outcomes = players.indices.map { i in
+                MatchRules.teamOutcome(
+                    us: players.filter { $0.team == players[i].team }.map(\.result),
+                    them: players.filter { $0.team != players[i].team }.map(\.result)
+                )
+            }
+            places = outcomes.map { $0 == .lose ? 2 : 1 }
+            winner = outcomes.firstIndex(of: .win)
+        } else if mode != .tagDuo {
+            winner = players.indices.first { i in
+                MatchRules.outcome(mode: mode, me: results[i], others: results.indices.filter { $0 != i }.map { results[$0] }) == .win
+            }
+        }
+
+        let reason = Self.reason(mode: mode, players: players, winner: winner, places: places)
+        self.reason = reason
+        title = reason == .together
+            ? "You Lasted \(Self.clock(shownTimes.max() ?? 0))"
+            : Self.title(reason, mode: mode, players: players)
+        detail = Self.detail(reason, mode: mode, players: players, winner: winner, places: places, clocks: clocks)
+
+        let ranks = reason != .together && reason != .nobodyScored
+        lines = players.indices.map { i in
+            let result = results[i]
+            let value = mode.measure == .time
+                ? (result.forfeit ? "–" : clocks[i])
+                : mode.shown(score: result.score, progress: result.progress)
+            return Line(
+                place: ranks ? places[i] : nil,
+                status: Self.status(of: i, reason: reason, mode: mode, results: results, winner: winner),
+                value: value
+            )
+        }
+    }
+
+    private static func reason(mode: MatchMode, players: [Player], winner: Int?, places: [Int]) -> Reason {
+        if mode == .tagDuo { return .together }
+        let results = players.map(\.result)
+        guard let winner else {
+            return results.allSatisfy { $0.score == 0 || $0.forfeit } ? .nobodyScored : .level
+        }
+        let rivals = players.indices.filter { $0 != winner && (mode != .tagTeam || players[$0].team != players[winner].team) }
+        if rivals.allSatisfy({ results[$0].forfeit }) { return .othersLeft }
+
+        if mode == .tagTeam {
+            let times = teamTimes(players, winner: winner)
+            return times.gap >= MatchRules.sameTimeWindow ? .lastStanding : .tieBreak
+        }
+        let best = results[winner]
+        let next = results[runnerUp(rivals, results: results, places: places)]
+        if let target = mode.target {
+            if best.finished { return best.progress >= target ? .reachedTarget : .lastStanding }
+            return best.progress > next.progress ? .furthest : .tieBreak
+        }
+        if best.finished { return .lastStanding }
+        if mode.timeLimit != nil { return .bestScore }
+        return best.elapsed - next.elapsed >= MatchRules.sameTimeWindow ? .lastStanding : .tieBreak
+    }
+
+    private static func title(_ reason: Reason, mode: MatchMode, players: [Player]) -> String {
+        switch reason {
+        case .othersLeft:
+            if mode == .tagTeam { return players[0].result.forfeit ? "Your Team Left" : "The Other Team Left" }
+            if players[0].result.forfeit { return "You Left" }
+            return players.count == 2 ? "\(players[1].name) Left" : "Everyone Else Left"
+        case .lastStanding: return mode == .tagTeam ? "Lasted Longer" : "Last One Standing"
+        case .reachedTarget: return mode == .score10k ? "First to 10,000" : "First to 100 \(mode.measure.title)"
+        case .bestScore: return "Best Score"
+        case .furthest: return mode.measure == .score ? "Best Score" : "Most \(mode.measure.title)"
+        case .tieBreak: return "Decided by Score"
+        case .nobodyScored: return "Nobody Scored"
+        case .level: return "Too Close to Call"
+        case .together: return ""
+        }
+    }
+
+    private static func detail(
+        _ reason: Reason, mode: MatchMode, players: [Player], winner: Int?, places: [Int], clocks: [String]
+    ) -> String {
+        let results = players.map(\.result)
+        switch reason {
+        case .together: return ""
+        case .nobodyScored: return "No one got a point, so no one wins."
+        case .level: return "First place is a tie."
+        default: break
+        }
+        guard let winner else { return "" }
+        let isMe = winner == 0
+        let who = isMe ? "You" : players[winner].name
+        let rivals = players.indices.filter { $0 != winner && (mode != .tagTeam || players[$0].team != players[winner].team) }
+
+        if mode == .tagTeam {
+            let won = players[winner].team == players[0].team
+            if reason == .othersLeft { return won ? "There was no one left to beat." : "So the other team wins." }
+            if reason == .tieBreak {
+                let score = { (team: Int) in players.filter { $0.team == team }.map(\.result.score).reduce(0, +) }
+                let ours = score(players[winner].team)
+                let theirs = players.map(\.result.score).reduce(0, +) - ours
+                return "Both teams went out together, so the team score decided it: \(ours.formatted()) to \(theirs.formatted())."
+            }
+            let team = teamTimes(players, winner: winner)
+            let (long, short) = (clock(team.won), clock(team.lost))
+            // Less than a second apart.
+            if long == short { return won ? "Your team stayed in a moment longer." : "The other team stayed in a moment longer." }
+            return won ? "Your team lasted \(long), the other team \(short)." : "The other team lasted \(long), your team \(short)."
+        }
+
+        switch reason {
+        case .othersLeft:
+            return players[0].result.forfeit ? "So \(who) \(isMe ? "win" : "wins")." : "There was no one left to beat."
+        case .lastStanding:
+            if mode.measure == .time { return "\(who) lasted the longest: \(clocks[winner])." }
+            return "Everyone else was out, so \(isMe ? "you win" : "\(who) wins"). The \(mode.measure.noun) didn’t decide it."
+        case .reachedTarget:
+            return "\(who) got there in \(clock(results[winner].elapsed))."
+        case .bestScore:
+            return "\(who) had the most points when time was up."
+        case .furthest:
+            let what = mode.measure == .score ? "points" : mode.measure.noun
+            return "Nobody reached the target. \(who) had the most \(what)."
+        case .tieBreak:
+            let next = results[runnerUp(rivals, results: results, places: places)]
+            let level = mode.measure == .time ? "The last two went out together" : "The top two were level on \(mode.measure == .score ? "points" : mode.measure.noun)"
+            return "\(level), so the score decided it: \(results[winner].score.formatted()) to \(next.score.formatted())."
+        default:
+            return ""
+        }
+    }
+
+    private static func status(of i: Int, reason: Reason, mode: MatchMode, results: [MatchRunResult], winner: Int?) -> String? {
+        let result = results[i]
+        if result.forfeit { return "Left" }
+        // Everyone goes out in the end: the times say it all.
+        if mode.isTeam { return nil }
+        if i == winner, reason == .lastStanding { return "Still in" }
+        if i == winner, reason == .othersLeft { return nil }
+        if mode.measure == .time { return "Out" }
+        if let limit = mode.timeLimit {
+            return result.elapsed < limit - MatchRules.sameTimeWindow ? "Out early" : nil
+        }
+        // A race: the others stop when someone gets there, so an earlier end was a fall.
+        if reason == .reachedTarget, let winner {
+            return i != winner && result.elapsed < results[winner].elapsed - MatchRules.sameTimeWindow ? "Out early" : nil
+        }
+        return "Out"
+    }
+
+    /// The best of the others who stayed.
+    private static func runnerUp(_ rivals: [Int], results: [MatchRunResult], places: [Int]) -> Int {
+        rivals.filter { !results[$0].forfeit }.min { places[$0] < places[$1] } ?? rivals[0]
+    }
+
+    /// How long each team's last player stayed in.
+    private static func teamTimes(_ players: [Player], winner: Int) -> (won: Double, lost: Double, gap: Double) {
+        func longest(_ isWinners: Bool) -> Double {
+            players.filter { ($0.team == players[winner].team) == isWinners && !$0.result.forfeit }.map(\.result.elapsed).max() ?? 0
+        }
+        let (won, lost) = (longest(true), longest(false))
+        return (won, lost, won - lost)
+    }
+
+    /// Phones start a moment apart, so the last one in can report a shorter time than the
+    /// player they outlasted. They never show less.
+    private static func lasted(_ results: [MatchRunResult]) -> [Double] {
+        let longest = results.filter { !$0.forfeit }.map(\.elapsed).max() ?? 0
+        return results.map { $0.finished ? longest : $0.elapsed }
+    }
+
+    /// "1:24", with tenths when two players would otherwise show the same time.
+    private static func clocks(_ times: [Double], of results: [MatchRunResult]) -> [String] {
+        let whole = times.map { clock($0) }
+        let tenths = times.map { "\(clock($0)).\(Int($0 * 10) % 10)" }
+        let staying = results.indices.filter { !results[$0].forfeit }
+        let clash = Set(staying.map { whole[$0] }).count < staying.count
+        return clash && Set(staying.map { tenths[$0] }).count > Set(staying.map { whole[$0] }).count ? tenths : whole
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+}
+
 /// Messages between phones, one JSON object per line. Guests talk only to the host,
 /// which passes their news on to the others.
 enum NetMsg: Codable, Equatable {

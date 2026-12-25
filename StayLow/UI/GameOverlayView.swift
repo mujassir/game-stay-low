@@ -184,7 +184,7 @@ struct GameOverlayView: View {
             if let mode = session.matchMode,
                session.state == .play || session.state == .countdown || (session.state == .dead && watchingMatch) {
                 VStack(spacing: 10) {
-                    MatchHUDChip(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress, myScore: session.score)
+                    MatchHUD(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress, myScore: session.score)
                     if let attack = session.incomingAttack {
                         AttackWarning(attack: attack)
                             .transition(.scale.combined(with: .opacity))
@@ -194,7 +194,7 @@ struct GameOverlayView: View {
                     }
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.7), value: session.incomingAttack)
-                .padding(.top, 64)
+                .padding(.top, 58)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .modifier(HUDScale(scale: session.hudScale))
                 .allowsHitTesting(false)
@@ -356,7 +356,8 @@ struct GameOverlayView: View {
             }
 
             if celebratingWin {
-                WinCelebration()
+                let mode = session.matchMode ?? .survive
+                WinCelebration(reason: MatchVerdict(mode: mode, players: nearby.runs(mode: mode)).title)
                     .transition(.opacity)
                     .zIndex(30)
             }
@@ -742,9 +743,15 @@ struct GameOverlayView: View {
                         // Online match with voice: the mic toggle in its place.
                         if session.matchMode != nil {
                             VoiceMicButton()
+                            OthersBallsButton(match: nearby)
                         }
 
                         bankHeader
+                    }
+
+                    // The players' names and numbers are here (MatchHUD).
+                    if session.matchMode != nil {
+                        Color.clear.frame(width: 1, height: 44)
                     }
 
                     if session.magnetActive {

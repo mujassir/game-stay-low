@@ -1,21 +1,43 @@
 package com.mujassir.staylow
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.MatchMode
+import com.mujassir.staylow.engine.MatchOutcome
+import com.mujassir.staylow.engine.MatchPlayer
+import com.mujassir.staylow.engine.MatchRules
+import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.net.MatchPhase
+import com.mujassir.staylow.net.MatchState
+import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.ui.GameRoot
 import com.mujassir.staylow.ui.LocalGame
+import com.mujassir.staylow.ui.Panel
 import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
+import com.mujassir.staylow.ui.Results
 import com.mujassir.staylow.ui.SafeArea
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -183,6 +205,48 @@ class RunShots : Shots() {
     }
 
     @Test fun matchRooms() = rooms("room")
+
+    /** How each kind of match ends: the winner's reason, and only the number the game is about. */
+    @Test
+    fun matchResults() {
+        fun run(score: Int, elapsed: Double, progress: Int = 0, finished: Boolean = false, left: Boolean = false) =
+            MatchRunResult(score, elapsed, atBottom = false, forfeit = left, progress = progress, finished = finished)
+        val ends = listOf(
+            Triple("survive", MatchMode.SURVIVE, listOf(run(1_240, 84.2, finished = true), run(9_310, 62.0))),
+            Triple("rings", MatchMode.RINGS_100, listOf(run(5_000, 70.0, 100, finished = true), run(9_000, 70.0, 87), run(4_000, 31.0, 40), run(400, 12.0, 9))),
+            Triple("third", MatchMode.RINGS_100, listOf(run(4_000, 31.0, 40), run(5_000, 70.0, 100, finished = true), run(9_000, 70.0, 87), run(400, 12.0, 9))),
+            Triple("bars-last-in", MatchMode.BARS_100, listOf(run(9_000, 39.0, 62), run(500, 40.0, 31, finished = true))),
+            Triple("sprint", MatchMode.SPRINT_60, listOf(run(12_480, 60.0), run(12_310, 60.0), run(3_000, 21.0))),
+            Triple("teams", MatchMode.TAG_TEAM, listOf(run(100, 130.0), run(9_000, 100.0), run(100, 90.0), run(9_000, 115.0))),
+            Triple("duo", MatchMode.TAG_DUO, listOf(run(6_000, 134.0), run(5_200, 120.0))),
+            Triple("tie-break", MatchMode.SURVIVE, listOf(run(980, 30.2), run(1_240, 30.0))),
+        )
+        val game = testGame { experienced() }
+        val names = listOf("Ana", "Bo", "Chidi", "Dana")
+        var shown by mutableStateOf(ends[0])
+        rule.setContent {
+            CompositionLocalProvider(LocalGame provides game) {
+                Box(Modifier.fillMaxSize().background(ComposeColor(.87f, .89f, .91f)), contentAlignment = Alignment.Center) {
+                    val (_, mode, runs) = shown
+                    val outcome = if (mode.isTeam) MatchRules.teamOutcome(runs.filterIndexed { i, _ -> i % 2 == 0 }, runs.filterIndexed { i, _ -> i % 2 == 1 })
+                    else MatchRules.outcome(mode, runs[0], runs.drop(1))
+                    val match = MatchState(
+                        "0", MatchPhase.RESULTS, mode = mode, members = runs.indices.map { MatchPlayer("$it", names[it]) }, myResult = runs[0],
+                        opponents = runs.indices.drop(1).map { Opponent("$it", names[it], it, MatchRules.team(it, mode), runs[it].score, result = runs[it]) },
+                        outcome = if (mode == MatchMode.TAG_DUO) MatchOutcome.DRAW else outcome,
+                        place = MatchRules.place(mode, runs[0], runs.drop(1)), teamRescues = if (mode.isTeam) 3 else 0,
+                        gemsWon = if (outcome == MatchOutcome.WIN) 3 else 0,
+                    )
+                    Panel(Modifier.width(361.dp), padding = PaddingValues(horizontal = 18.dp, vertical = 28.dp), scrolls = true) { Results(game, match, mode, match.outcome!!) }
+                }
+            }
+        }
+        for (end in ends) {
+            shown = end
+            pass(400)
+            shot("results-${end.first}")
+        }
+    }
     @Test fun mapRun() { run("run-map", 8.0) { startLevel(3) } }
     @Test fun mapRunIce() { run("run-map-17", 6.0) { startLevel(17) } }
 
