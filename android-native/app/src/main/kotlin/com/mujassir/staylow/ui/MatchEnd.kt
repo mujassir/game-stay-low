@@ -214,7 +214,7 @@ private fun Players(game: GameModel, mode: MatchMode, match: MatchState) {
 
 @Composable
 private fun Side(entries: List<Entry>) = Column(
-    Modifier.widthIn(max = 136.dp).background(Ink.key.copy(alpha = 0.86f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+    Modifier.widthIn(max = 136.dp).background(Ink.key.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {
     for (entry in entries) {

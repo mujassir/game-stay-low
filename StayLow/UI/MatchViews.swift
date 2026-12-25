@@ -186,7 +186,7 @@ struct MatchHUD: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: 136)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(game.key.opacity(0.86)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(game.key.opacity(0.5)))
     }
 
     private var sides: ([Entry], [Entry]) {
