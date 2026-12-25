@@ -18,14 +18,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mujassir.staylow.R
 
 /** Notes shown once after an update. */
 object WhatsNew {
     class Item(@param:DrawableRes val icon: Int, val title: String, val text: String)
     class Release(val version: String, val items: List<Item>)
 
-    /** Newest first. The first Android release has nothing to compare with, so this starts empty. */
-    val releases: List<Release> = emptyList()
+    /** Newest first. 1.0.0 lists what changed during its test, so it covers only the builds testers had. */
+    val releases: List<Release> = listOf(
+        Release(
+            "1.0.0",
+            listOf(
+                Item(R.drawable.ic_trophy, "Clearer Matches", "See everyone’s progress, and why the winner won."),
+                Item(R.drawable.ic_visibility, "Hide Other Balls", "A new button in matches shows or hides the other players’ balls."),
+                Item(R.drawable.ic_settings, "New Arcade Theme", "A new look for Arcade, and five rooms for matches."),
+            ),
+        ),
+    )
 
     /** The notes for [version], or the newest before it. */
     fun current(version: String, all: List<Release> = releases): Release? = all.firstOrNull { compare(it.version, version) <= 0 }

@@ -39,6 +39,7 @@ import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
 import com.mujassir.staylow.ui.Results
 import com.mujassir.staylow.ui.SafeArea
+import com.mujassir.staylow.ui.WhatsNew
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -84,6 +85,13 @@ abstract class Shots {
         shot(name)
     }
 
+    protected fun whatsNew(name: String) {
+        val game = testGame { experienced() }
+        game.whatsNew = WhatsNew.current("1.0.0")
+        show(game)
+        shot(name)
+    }
+
     protected fun run(name: String, seconds: Double, setUp: GameModel.() -> Unit): GameModel {
         val game = testGame { experienced() }
         show(game, 100)
@@ -113,6 +121,7 @@ abstract class Shots {
 class MenuShots : Shots() {
     @Test fun home() = screen(Screen.HOME)
     @Test fun arcade() = screen(Screen.ARCADE)
+    @Test fun whatsNew() = whatsNew("whats-new")
     @Test fun practice() = screen(Screen.PRACTICE)
     @Test fun missions() = screen(Screen.MISSIONS)
     @Test fun inventory() = screen(Screen.INVENTORY)
@@ -338,6 +347,7 @@ class TabletShots : Shots() {
     @Test fun home() = screen(Screen.HOME, "tablet-home")
     @Test fun map() = screen(Screen.MAP, "tablet-map")
     @Test fun matchRooms() = rooms("tablet-room")
+    @Test fun whatsNew() = whatsNew("tablet-whats-new")
     @Test fun arcadeRun() { run("tablet-run-arcade", 8.0) { startArcade() } }
 }
 
