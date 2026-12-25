@@ -4,8 +4,8 @@ A Cloudflare Worker for online multiplayer. It gives each phone an anonymous pla
 
 | | |
 |---|---|
-| Production | `https://relay.mujassir.com` (Release builds) |
-| Staging | `https://relay-staging.mujassir.com` (Debug builds; simulators may use the dev sign-in) |
+| Production | `https://relay.staylow.io` (Release builds); `https://relay.mujassir.com` for older versions |
+| Staging | `https://relay-staging.staylow.io`, also `https://relay-staging.mujassir.com` (Debug builds; simulators may use the dev sign-in) |
 | Local | `npm run dev`, then launch the app with `-relayURL http://127.0.0.1:8787` |
 
 ## Develop
@@ -34,7 +34,7 @@ npm run deploy:staging
 npm run deploy:production
 ```
 
-`routes` in `wrangler.jsonc` add the `relay(-staging).mujassir.com` custom domains, with DNS on Cloudflare. Changing `TOKEN_SECRET` signs every player out once; their next connection signs in again without them noticing.
+`routes` in `wrangler.jsonc` add the `relay(-staging).mujassir.com` custom domains, and the same names on `staylow.io`, with DNS on Cloudflare. Both names reach the same relay, players and rooms. Older versions of the apps use mujassir.com, so keep those. To change only the domains, without restarting the relay and cutting off games, run `npx wrangler triggers deploy --env production`. Changing `TOKEN_SECRET` signs every player out once; their next connection signs in again without them noticing.
 
 ## HTTP API
 

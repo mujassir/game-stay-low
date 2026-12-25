@@ -504,7 +504,7 @@ class TogetherTest : Shots() {
         shot("team-online")
         val sent = shadowOf(rule.activity.application).nextStartedActivity
         val text = sent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!
-        assertTrue(text, text.contains("https://mujassir.com/staylow/join/?code=${InviteCode.formatted(code)}&from=Ana"))
+        assertTrue(text, text.contains("https://staylow.io/join/?code=${InviteCode.formatted(code)}&from=Ana"))
 
         // Bo opens the link.
         val bo = player("Bo").also { others += it }

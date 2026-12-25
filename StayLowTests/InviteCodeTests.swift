@@ -38,7 +38,7 @@ final class InviteCodeTests: XCTestCase {
 
     func testInviteLinksCarryTheCodeAndTheCaptain() throws {
         let link = OnlineMatchmaker.inviteLink("UYU234", from: "Alpha Team")
-        XCTAssertEqual(link.absoluteString, "https://mujassir.com/staylow/join/?code=UYU-234&from=Alpha%20Team")
+        XCTAssertEqual(link.absoluteString, "https://staylow.io/join/?code=UYU-234&from=Alpha%20Team")
         let invite = try XCTUnwrap(OnlineMatchmaker.invite(in: link))
         XCTAssertEqual(invite.code, "UYU234")
         XCTAssertEqual(invite.from, "Alpha Team")
@@ -47,7 +47,16 @@ final class InviteCodeTests: XCTestCase {
         XCTAssertNil(app.from)
     }
 
+    func testLinksFromOlderVersionsStillOpen() throws {
+        let invite = try XCTUnwrap(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "https://mujassir.com/staylow/join/?code=UYU-234&from=Alpha%20Team"))))
+        XCTAssertEqual(invite.code, "UYU234")
+        XCTAssertEqual(invite.from, "Alpha Team")
+    }
+
     func testOtherLinksAreIgnored() throws {
+        for other in ["https://staylow.io/?code=UYU-234", "https://staylow.io/joined?code=UYU-234", "https://staylow.io.example.com/join/?code=UYU-234"] {
+            XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: other))), other)
+        }
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "https://mujassir.com/staylow/?code=UYU-234"))))
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "https://example.com/staylow/join/?code=UYU-234"))))
         XCTAssertNil(OnlineMatchmaker.invite(in: try XCTUnwrap(URL(string: "staylow://join?code=ABC"))))

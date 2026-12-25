@@ -39,9 +39,12 @@
   "env": {
     "staging": {
       "name": "staylow-relay-staging",
-      // Only the custom domain: no workers.dev address.
+      // Only the custom domains: no workers.dev address.
       "workers_dev": false,
-      "routes": [{ "pattern": "relay-staging.mujassir.com", "custom_domain": true }],
+      "routes": [
+        { "pattern": "relay-staging.mujassir.com", "custom_domain": true },
+        { "pattern": "relay-staging.staylow.io", "custom_domain": true }
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },
@@ -67,7 +70,12 @@
     "production": {
       "name": "staylow-relay",
       "workers_dev": false,
-      "routes": [{ "pattern": "relay.mujassir.com", "custom_domain": true }],
+      "routes": [
+        // Installed apps use this one: keep it.
+        { "pattern": "relay.mujassir.com", "custom_domain": true },
+        // The same relay, players and rooms.
+        { "pattern": "relay.staylow.io", "custom_domain": true }
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "ROOMS", "class_name": "Room" },

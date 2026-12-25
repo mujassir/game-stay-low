@@ -110,12 +110,15 @@ class NamesAndCodesTest {
     @Test
     fun links() {
         val link = InviteCode.link("UYU234", "Alpha Team")
-        assertEquals("https://mujassir.com/staylow/join/?code=UYU-234&from=Alpha%20Team", link)
+        assertEquals("https://staylow.io/join/?code=UYU-234&from=Alpha%20Team", link)
         assertEquals(LinkInvite("UYU234", "Alpha Team"), InviteCode.parse(link))
+        // From older versions.
+        assertEquals(LinkInvite("UYU234", "Alpha Team"), InviteCode.parse("https://mujassir.com/staylow/join/?code=UYU-234&from=Alpha%20Team"))
         assertEquals(LinkInvite("UYU234", null), InviteCode.parse("staylow://join?code=uyu-234"))
         for (other in listOf(
             "https://mujassir.com/staylow/?code=UYU-234", "https://example.com/staylow/join/?code=UYU-234", "staylow://join?code=ABC",
             "https://mujassir.com/staylow/joined?code=UYU-234", "not a link", "",
+            "https://staylow.io/?code=UYU-234", "https://staylow.io/joined?code=UYU-234", "https://staylow.io.example.com/join/?code=UYU-234",
         )) assertNull(other, InviteCode.parse(other))
     }
 

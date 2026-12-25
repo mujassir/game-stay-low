@@ -82,9 +82,9 @@ targets:
       # A launch argument `-relayURL http://localhost:8787` points a run at `wrangler dev`.
       configs:
         Debug:
-          RELAY_URL: https://relay-staging.mujassir.com
+          RELAY_URL: https://relay-staging.staylow.io
         Release:
-          RELAY_URL: https://relay.mujassir.com
+          RELAY_URL: https://relay.staylow.io
     entitlements:
       path: StayLow/StayLow.entitlements
       properties:
@@ -95,8 +95,10 @@ targets:
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
         # App Attest: the relay's anonymous player sign-in (#62). Production in every build.
         com.apple.developer.devicecheck.appattest-environment: production
-        # Invite links (https://mujassir.com/staylow/join/?code=…) open the game.
+        # Invite links (https://staylow.io/join/?code=…) open the game. Older versions send
+        # https://mujassir.com/staylow/join/?code=…: keep both.
         com.apple.developer.associated-domains:
+          - applinks:staylow.io
           - applinks:mujassir.com
     scheme:
       testTargets:

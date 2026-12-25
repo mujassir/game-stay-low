@@ -47,6 +47,13 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="staylow.io" android:pathPrefix="/join" />
+            </intent-filter>
+            <!-- Invite links from older versions. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="mujassir.com" android:pathPrefix="/staylow/join" />
             </intent-filter>
             <intent-filter>
