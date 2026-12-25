@@ -25,7 +25,7 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Why the winner won:** for example "First to 100 Rings", or "Last One Standing" when the winner had fewer rings but everyone else was out.
   - **One number for each game:** time in Survive and Tag Team, rings or bars in those races, points in the others.
   - **Headline:** "You Lose" is only for last place. Others see "2nd Place" or "3rd Place".
-- **Everyone's name and progress during a match,** two on the left and two on the right. There is no box behind them; a thin white outline keeps them readable when a bar passes.
+- **Everyone's name and progress during a match,** two on the left and two on the right, on half see-through white boxes.
 - **A button to show or hide the other players' balls.** It only changes your own screen, and your choice is kept. While you watch after going out, the balls always show.
 
 **Bug fixes**

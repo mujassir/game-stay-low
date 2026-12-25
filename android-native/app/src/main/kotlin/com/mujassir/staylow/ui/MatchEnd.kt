@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -215,7 +214,7 @@ private fun Players(game: GameModel, mode: MatchMode, match: MatchState) {
 
 @Composable
 private fun Side(entries: List<Entry>) = Column(
-    Modifier.widthIn(max = 136.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+    Modifier.widthIn(max = 136.dp).background(Ink.key.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {
     for (entry in entries) {
@@ -224,18 +223,10 @@ private fun Side(entries: List<Entry>) = Column(
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerBall(entry.ball, isMe = entry.isMe, size = 11)
-            Outlined(entry.name, Type.text(12, FontWeight.SemiBold), Modifier.weight(1f))
-            Outlined(entry.value, Type.label(13), color = if (entry.isMe) Ink.accentInk else Ink.text)
+            Label(entry.name, Type.text(12, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
+            Label(entry.value, Type.label(13), color = if (entry.isMe) Ink.accentInk else Ink.text, lines = 1)
         }
     }
-}
-
-/** Bars pass right behind the names: a light edge around the letters keeps them readable. */
-@Composable
-private fun Outlined(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Ink.text) = Box(modifier) {
-    val edge = with(LocalDensity.current) { 3.dp.toPx() }
-    Label(text, style.copy(drawStyle = Stroke(edge, join = StrokeJoin.Round)), color = Ink.key, align = TextAlign.Start, lines = 1)
-    Label(text, style, color = color, align = TextAlign.Start, lines = 1)
 }
 
 @Composable

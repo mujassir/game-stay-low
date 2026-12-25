@@ -1117,7 +1117,7 @@ Joining shows a spinner with "Joining {name}'s game…", or "Joining game ABC-12
 
 ### 11.7 Match HUD
 
-- **Players**, 58 from the top, with no background and a `key` outline of about 1.5 around the letters: up to two lines on each side, each with the ball, name and the one number the game is about. You are first on the left. Two players: one each side. Three: two left, one right. 2 v 2: your team left, the other right. 50% when out, down or gone.
+- **Players**, 58 from the top, on `key` at 50% (the text is solid): up to two lines on each side, each with the ball, name and the one number the game is about. You are first on the left. Two players: one each side. Three: two left, one right. 2 v 2: your team left, the other right. 50% when out, down or gone.
 
 | Mode | The number |
 |---|---|
