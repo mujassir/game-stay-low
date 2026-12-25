@@ -41,7 +41,7 @@ object InviteCode {
 
     /** Opens the game on Multiplayer with a Join card, or a page about it on a phone without the game. */
     fun link(code: String, from: String): String =
-        "https://mujassir.com/staylow/join/?code=${formatted(code)}&from=${encode(from.take(MAX_NAME))}"
+        "https://staylow.io/join/?code=${formatted(code)}&from=${encode(from.take(MAX_NAME))}"
 
     fun shareText(code: String, from: String): String =
         "Race me in Stay Low! Tap to join my game: ${link(code, from)}\n\n" +
@@ -52,8 +52,14 @@ object InviteCode {
         val uri = runCatching { URI(link) }.getOrNull() ?: return null
         val scheme = uri.scheme?.lowercase(Locale.ROOT)
         val host = uri.host?.lowercase(Locale.ROOT)
-        val isWeb = (scheme == "https" || scheme == "http") && host == "mujassir.com" &&
-            uri.path.orEmpty().lowercase(Locale.ROOT).let { it == "/staylow/join" || it.startsWith("/staylow/join/") }
+        val page = when (host) {
+            "staylow.io" -> "/join"
+            // Older versions send these.
+            "mujassir.com" -> "/staylow/join"
+            else -> null
+        }
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val isWeb = (scheme == "https" || scheme == "http") && page != null && (path == page || path.startsWith("$page/"))
         val isApp = scheme == "staylow" && host == "join"
         if (!isWeb && !isApp) return null
         val query = uri.rawQuery.orEmpty().split('&').associate { it.substringBefore('=') to decode(it.substringAfter('=', "")) }

@@ -2,6 +2,15 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
+## 1.0.0 (4): not uploaded yet
+
+**Improvements**
+
+- **Stay Low's own address, staylow.io.** Invite links, the support, privacy and terms pages, and the server for online games now use it.
+  - **Old invites still work:** links to mujassir.com/staylow from older versions open the game as before.
+  - **Players on older versions:** a staylow.io invite opens the web page first, where they tap Open Stay Low.
+  - **Nothing is lost:** both addresses reach the same server, so friends, profiles and games are shared.
+
 ## 1.0.0 (3): submitted December 25, 2026, closed testing
 
 **For testers (Google Play text)**

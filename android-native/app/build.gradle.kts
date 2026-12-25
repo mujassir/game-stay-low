@@ -24,7 +24,7 @@ android {
         versionCode = 3
         versionName = "1.0.0"
         // Online play and friends: see Server/relay.
-        buildConfigField("String", "RELAY_URL", "\"https://relay.mujassir.com\"")
+        buildConfigField("String", "RELAY_URL", "\"https://relay.staylow.io\"")
     }
 
     signingConfigs {
@@ -41,7 +41,7 @@ android {
     buildTypes {
         debug {
             // Staging takes test phones without Google Play. -Prelay=http://10.0.2.2:8787 for one on your computer.
-            val relay = providers.gradleProperty("relay").orNull ?: "https://relay-staging.mujassir.com"
+            val relay = providers.gradleProperty("relay").orNull ?: "https://relay-staging.staylow.io"
             buildConfigField("String", "RELAY_URL", "\"$relay\"")
         }
         release {

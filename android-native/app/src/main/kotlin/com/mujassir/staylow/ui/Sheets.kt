@@ -215,8 +215,8 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
         }
         Label("By making a profile you agree to the Terms of Use: no offensive names, abuse or cheating. See also the Privacy Policy.", Type.text(13), Modifier.fillMaxWidth(), Ink.softText)
         if (activity != null) Row(Modifier.align(Alignment.CenterHorizontally)) {
-            TextLink("Terms of Use", { PlayStore.open(activity, "https://mujassir.com/staylow/terms/") }, color = Ink.sky)
-            TextLink("Privacy Policy", { PlayStore.open(activity, "https://mujassir.com/staylow/privacy/") }, color = Ink.sky)
+            TextLink("Terms of Use", { PlayStore.open(activity, "https://staylow.io/terms/") }, color = Ink.sky)
+            TextLink("Privacy Policy", { PlayStore.open(activity, "https://staylow.io/privacy/") }, color = Ink.sky)
         }
     }
 }

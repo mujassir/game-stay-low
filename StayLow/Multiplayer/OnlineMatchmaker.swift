@@ -62,7 +62,7 @@ final class OnlineMatchmaker {
     /// Opens Stay Low on Multiplayer with a Join card (or a page with the App Store
     /// link, without the game). Carries the captain's name for the card.
     static func inviteLink(_ code: String, from name: String) -> URL {
-        var components = URLComponents(string: "https://mujassir.com/staylow/join/")!
+        var components = URLComponents(string: "https://staylow.io/join/")!
         components.queryItems = [
             URLQueryItem(name: "code", value: formatted(code)),
             URLQueryItem(name: "from", value: String(name.prefix(24)))
@@ -72,7 +72,13 @@ final class OnlineMatchmaker {
 
     /// An invite link's code, and who sent it, if it is one.
     static func invite(in url: URL) -> (code: String, from: String?)? {
-        let isWeb = url.host?.lowercased() == "mujassir.com" && url.path.lowercased().hasPrefix("/staylow/join")
+        // Older versions send mujassir.com links.
+        let path = url.path.lowercased()
+        let isWeb = switch url.host?.lowercased() {
+        case "staylow.io": path == "/join" || path.hasPrefix("/join/")
+        case "mujassir.com": path.hasPrefix("/staylow/join")
+        default: false
+        }
         let isApp = url.scheme?.lowercased() == "staylow" && url.host?.lowercased() == "join"
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard isWeb || isApp, let value = items.first(where: { $0.name == "code" })?.value else { return nil }

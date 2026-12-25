@@ -167,9 +167,9 @@ fun SettingsPage(safe: SafeArea) {
             if (activity != null) {
                 UpdateRow(activity)
                 WhatsNew.current(BuildConfig.VERSION_NAME)?.let { LinkRow("What’s New") { game.whatsNew = it } }
-                LinkRow("Send Feedback") { PlayStore.open(activity, "https://mujassir.com/staylow/support/") }
-                LinkRow("Privacy Policy") { PlayStore.open(activity, "https://mujassir.com/staylow/privacy/") }
-                LinkRow("Terms of Use") { PlayStore.open(activity, "https://mujassir.com/staylow/terms/") }
+                LinkRow("Send Feedback") { PlayStore.open(activity, "https://staylow.io/support/") }
+                LinkRow("Privacy Policy") { PlayStore.open(activity, "https://staylow.io/privacy/") }
+                LinkRow("Terms of Use") { PlayStore.open(activity, "https://staylow.io/terms/") }
             }
             LinkRow("Licences") { licences = true }
         }

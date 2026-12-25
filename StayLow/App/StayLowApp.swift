@@ -16,7 +16,8 @@ struct StayLowApp: App {
                 .environmentObject(leaderboard)
                 .preferredColorScheme(.light)
                 .statusBarHidden(true)
-                // Invite links: https://mujassir.com/staylow/join/?code=… or staylow://join?code=…
+                // Invite links: https://staylow.io/join/?code=… or staylow://join?code=…,
+                // and https://mujassir.com/staylow/join/?code=… from older versions.
                 .onOpenURL { url in
                     NearbyMatch.shared.openInviteLink(url)
                 }
