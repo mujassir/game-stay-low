@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.mujassir.staylow.engine.ArcadeRoom
+import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.ui.GameRoot
@@ -15,6 +17,7 @@ import com.mujassir.staylow.ui.LocalGame
 import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
 import com.mujassir.staylow.ui.SafeArea
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -57,6 +60,31 @@ abstract class Shots {
         game.screen = screen
         show(game)
         shot(name)
+    }
+
+    protected fun run(name: String, seconds: Double, setUp: GameModel.() -> Unit): GameModel {
+        val game = testGame { experienced() }
+        show(game, 100)
+        game.setUp()
+        pass(700)
+        game.autoplay(seconds)
+        pass(50)
+        shot(name)
+        return game
+    }
+
+    /** Every room behind a match (#99): the seed picks it. */
+    protected fun rooms(prefix: String) {
+        val game = testGame { experienced() }
+        show(game, 100)
+        for (room in ArcadeRoom.entries) {
+            game.startMatch(room.ordinal.toULong(), MatchMode.SURVIVE, 0.1)
+            assertEquals(room, game.hud.room)
+            pass(700)
+            game.autoplay(6.0)
+            pass(50)
+            shot("$prefix-${room.name.lowercase()}")
+        }
     }
 }
 
@@ -134,17 +162,6 @@ class MapShots : Shots() {
 }
 
 class RunShots : Shots() {
-    private fun run(name: String, seconds: Double, setUp: GameModel.() -> Unit): GameModel {
-        val game = testGame { experienced() }
-        show(game, 100)
-        game.setUp()
-        pass(700)
-        game.autoplay(seconds)
-        pass(50)
-        shot(name)
-        return game
-    }
-
     @Test
     fun arcadeRun() {
         val game = run("run-arcade", 12.0) { startArcade() }
@@ -165,6 +182,7 @@ class RunShots : Shots() {
         shot("game-over")
     }
 
+    @Test fun matchRooms() = rooms("room")
     @Test fun mapRun() { run("run-map", 8.0) { startLevel(3) } }
     @Test fun mapRunIce() { run("run-map-17", 6.0) { startLevel(17) } }
 
@@ -255,6 +273,8 @@ class TutorialShots : Shots() {
 class TabletShots : Shots() {
     @Test fun home() = screen(Screen.HOME, "tablet-home")
     @Test fun map() = screen(Screen.MAP, "tablet-map")
+    @Test fun matchRooms() = rooms("tablet-room")
+    @Test fun arcadeRun() { run("tablet-run-arcade", 8.0) { startArcade() } }
 }
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")

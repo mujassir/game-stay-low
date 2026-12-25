@@ -13,7 +13,11 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            PlayBackdrop(zone: session.mapLevel.map(LevelMap.zoneNumber(ofLevel:)), isLight: colorScheme == .light)
+            PlayBackdrop(
+                zone: session.mapLevel.map(LevelMap.zoneNumber(ofLevel:)),
+                room: session.state == .title ? nil : session.room,
+                isLight: colorScheme == .light
+            )
                 .ignoresSafeArea()
 
             GameCanvasView(session: session)

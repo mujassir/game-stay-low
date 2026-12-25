@@ -53,6 +53,19 @@ data class BarRolls(
     }
 }
 
+/** The steel rooms behind Arcade, Practice and matches (#99). The order is shared with iPhone: it decides which room a match gets. */
+enum class ArcadeRoom {
+    STEEL_PANELS, FACTORY_HALL, PIPE_ROOM, GEAR_WORKS, VAULT;
+
+    companion object {
+        /** Playing alone. */
+        val solo = GEAR_WORKS
+
+        /** A random room for each match. It comes from the course's seed, so every player sees the same one. */
+        fun match(seed: ULong): ArcadeRoom = entries[(seed % entries.size.toULong()).toInt()]
+    }
+}
+
 object Course {
     /** Bars made at the start of a run, before any rise. */
     const val START_BARS = 10

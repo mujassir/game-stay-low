@@ -832,12 +832,14 @@ private struct LockedFog: View {
     }
 }
 
-/// Behind the play screen: the plain playfield, or in a map level a soft version of its
-/// zone's scene, so the level feels like the place on the map. Kept faint, and the scenery
+/// Behind the play screen: a steel room, or in a map level a soft version of its zone's
+/// scene, so the level feels like the place on the map. Kept faint, and a zone's scenery
 /// stays along the edges, so bars, rings and pickups read the same as anywhere else.
 struct PlayBackdrop: View {
     /// The map zone being played; nil in Arcade, Practice and battles.
     let zone: Int?
+    /// The room without a zone; nil while no run is on.
+    let room: ArcadeRoom?
     let isLight: Bool
 
     var body: some View {
@@ -848,9 +850,18 @@ struct PlayBackdrop: View {
                 if let zone {
                     zoneScene(zone, size: geo.size)
                         .transition(.opacity)
+                } else if let room {
+                    Image(room.image(for: geo.size))
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .id(room)
+                        .transition(.opacity)
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: zone)
+            .animation(.easeInOut(duration: 0.35), value: room)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

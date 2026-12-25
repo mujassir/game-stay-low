@@ -51,6 +51,7 @@ class GameEngine(private val host: RunHost) {
     val practice: PracticeOptions? get() = (mode as? RunMode.Practice)?.options
     val isPractice: Boolean get() = mode is RunMode.Practice
     val match: MatchMode? get() = (mode as? RunMode.Match)?.match
+    val room: ArcadeRoom get() = (mode as? RunMode.Match)?.let { ArcadeRoom.match(it.seed) } ?: ArcadeRoom.solo
 
     /** Speed level. It never shows during play; it drives music, pickups, missions and records. */
     val level: Int

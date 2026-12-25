@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Small, fast, seedable generator. The same seed gives the same numbers on every device.
@@ -39,6 +40,29 @@ struct BarRolls: Equatable {
 
     /// For bars made without rolls (start and rescue bars): nothing spawns.
     static let none = BarRolls(width: 0.5, x: 0.5, gap: 0.5, rings: 1, gem: 1, magnet: 1, slowdown: 1)
+}
+
+/// The steel rooms behind Arcade, Practice and matches (#99). Drawn by Docs/Art/arcade_backgrounds.py.
+enum ArcadeRoom: String, CaseIterable {
+    // The order is shared with Android: it decides which room a match gets.
+    case steelPanels = "steel-panels"
+    case factoryHall = "factory-hall"
+    case pipeRoom = "pipe-room"
+    case gearWorks = "gear-works"
+    case vault
+
+    /// Playing alone.
+    static let solo = ArcadeRoom.gearWorks
+
+    /// A random room for each match. It comes from the course's seed, so every player sees the same one.
+    static func match(seed: UInt64) -> ArcadeRoom {
+        allCases[Int(seed % UInt64(allCases.count))]
+    }
+
+    /// The drawing for a screen this shape: iPads have their own.
+    func image(for size: CGSize) -> String {
+        size.width > size.height * 0.56 ? "\(rawValue)-ipad" : rawValue
+    }
 }
 
 enum Course {

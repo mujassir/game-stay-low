@@ -3,6 +3,7 @@ package com.mujassir.staylow.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,9 +21,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
+import com.mujassir.staylow.engine.ArcadeRoom
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -161,4 +164,27 @@ fun ZoneBackdrop(zone: Int) {
             }
         },
     )
+}
+
+/** The steel room behind Arcade, Practice and matches (#99). [wide]: the drawing for tablets. */
+@Composable
+fun RoomBackdrop(room: ArcadeRoom, wide: Boolean) {
+    val shown = remember(room) { Animatable(0f) }
+    LaunchedEffect(room) { shown.animateTo(1f, tween(350)) }
+    Image(
+        painterResource(roomDrawing(room, wide)),
+        contentDescription = null,
+        Modifier.fillMaxSize().graphicsLayer { alpha = shown.value },
+        contentScale = ContentScale.Crop,
+    )
+}
+
+/** Made by Docs/Art/arcade_backgrounds.py. */
+@DrawableRes
+private fun roomDrawing(room: ArcadeRoom, wide: Boolean): Int = when (room) {
+    ArcadeRoom.STEEL_PANELS -> if (wide) R.drawable.arcade_steel_panels_tablet else R.drawable.arcade_steel_panels
+    ArcadeRoom.FACTORY_HALL -> if (wide) R.drawable.arcade_factory_hall_tablet else R.drawable.arcade_factory_hall
+    ArcadeRoom.PIPE_ROOM -> if (wide) R.drawable.arcade_pipe_room_tablet else R.drawable.arcade_pipe_room
+    ArcadeRoom.GEAR_WORKS -> if (wide) R.drawable.arcade_gear_works_tablet else R.drawable.arcade_gear_works
+    ArcadeRoom.VAULT -> if (wide) R.drawable.arcade_vault_tablet else R.drawable.arcade_vault
 }

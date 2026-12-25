@@ -36,7 +36,7 @@ UI specification taken from the iOS code at version 1.5.3 (build 6). It covers w
 
 The app has no navigation controller. One root view stacks three layers (`App/ContentView.swift`):
 
-1. `PlayBackdrop`: plain playfield colour, or a faint zone scene in a map level (§7.9).
+1. `PlayBackdrop`: a steel room (#99), or a faint zone scene in a map level (§7.9).
 2. The game canvas (SpriteKit).
 3. `GameOverlayView` (`UI/GameOverlayView.swift`): every menu, the HUD and every overlay.
 
@@ -753,7 +753,7 @@ At the end of the road, a night-sky band (420) with a 92 trophy and a plaque car
 
 ### 7.9 Play backdrop in map levels
 
-(`PlayBackdrop`, lines 847–914) The zone's scene behind the playfield, kept faint: sky at 50%, 8 scenery items along the edges at 30% (sizes 22–36), hills 90 and 62 high at 28% and 40%. Fades over 0.35 s when the zone changes. Arcade, Practice and matches use the plain playfield colour.
+(`PlayBackdrop`, lines 847–914) The zone's scene behind the playfield, kept faint: sky at 50%, 8 scenery items along the edges at 30% (sizes 22–36), hills 90 and 62 high at 28% and 40%. Fades over 0.35 s when the zone changes. Arcade and Practice show the Gear works room; a match shows one of five rooms, picked from its seed so everyone sees the same (#99). Drawings: `Docs/Art/arcade_backgrounds.py`.
 
 ---
 

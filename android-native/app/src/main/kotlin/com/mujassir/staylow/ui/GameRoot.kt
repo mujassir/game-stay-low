@@ -70,7 +70,9 @@ fun GameRoot(game: GameModel) = CompositionLocalProvider(LocalGame provides game
 
             FrameLoop(game)
             val zone = game.hud.mapLevel?.let(LevelMap::zoneNumber)
-            if (zone != null && game.runState != RunState.TITLE) ZoneBackdrop(zone)
+            if (game.runState != RunState.TITLE) {
+                if (zone != null) ZoneBackdrop(zone) else RoomBackdrop(game.hud.room, wide = maxWidth > maxHeight * 0.56f)
+            }
             PlayfieldView(game)
             Overlay(game, size, safe)
         }

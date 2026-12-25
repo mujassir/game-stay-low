@@ -35,6 +35,23 @@ final class CourseTests: XCTestCase {
         }
     }
 
+    func testMatchRoomComesFromTheSeedAndIsSharedWithAndroid() {
+        // The same numbers as in Android's CourseRoomTest: both phones in a match must agree.
+        XCTAssertEqual((0..<5).map { ArcadeRoom.match(seed: $0) }, [.steelPanels, .factoryHall, .pipeRoom, .gearWorks, .vault])
+        XCTAssertEqual(ArcadeRoom.match(seed: (1 << 53) - 1), .factoryHall)
+        XCTAssertEqual(Set((0..<200).map { _ in ArcadeRoom.match(seed: Course.newSeed()) }), Set(ArcadeRoom.allCases))
+    }
+
+    func testEveryRoomHasADrawingForPhonesAndIPads() {
+        for room in ArcadeRoom.allCases {
+            for size in [CGSize(width: 402, height: 874), CGSize(width: 375, height: 667), CGSize(width: 1032, height: 1376), CGSize(width: 744, height: 1133)] {
+                XCTAssertNotNil(UIImage(named: room.image(for: size)), "\(room) \(size)")
+            }
+        }
+        XCTAssertEqual(ArcadeRoom.solo.image(for: CGSize(width: 402, height: 874)), "gear-works")
+        XCTAssertEqual(ArcadeRoom.solo.image(for: CGSize(width: 744, height: 1133)), "gear-works-ipad")
+    }
+
     func testKnownValueIsStableAcrossBuilds() {
         // Both phones must agree: a change to the generator would split matches between versions.
         var rng = SplitMix64(seed: 0)
