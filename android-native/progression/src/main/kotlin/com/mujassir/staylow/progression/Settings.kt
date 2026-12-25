@@ -35,6 +35,8 @@ data class Settings(
     val slideArea: SlideArea = SlideArea.THUMB_STRIP,
     /** The player's own choice; null follows the control style. */
     val buttonsOnRightChoice: Boolean? = null,
+    /** In a match, the other players' balls are drawn. */
+    val showsOthers: Boolean = true,
     override val updatedAt: Long = 0,
     override val updatedBy: String = "",
 ) : Stamped {

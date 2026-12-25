@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.InviteCode
@@ -216,6 +217,30 @@ class TogetherTest : Shots() {
         println("PERF all: ${runs.entries.sortedByDescending { it.value }.take(16)}")
         assertTrue("$whole", whole.filterKeys { it != "MatchHud" }.values.all { it < 0.5 })
         assertTrue("$busy", busy / seconds < 15)
+    }
+
+    /** Two names on each side, with the game's number, and a button that hides the others' balls. */
+    @Test
+    fun everyonesNumberAndHidingTheirBalls() {
+        val ana = team("Bo", "Chidi", "Dana")
+        ana.together.center.setMode(MatchMode.RINGS_100)
+        go(ana)
+        play(3_300)
+        val pilots = listOf(Bot(ana.engine)) + others.map { Bot(it.engine) }
+        play(6_000) { pilots.forEach(Bot::steer) }
+        for (name in listOf("You", "Bo", "Chidi", "Dana")) {
+            val spoken = rule.onAllNodes(hasContentDescription("$name, ", substring = true)).fetchSemanticsNodes().single()
+                .config[SemanticsProperties.ContentDescription].single()
+            assertTrue(spoken, spoken.matches(Regex("$name, \\d+/100(, out)?")))
+        }
+        shot("match-four-rings")
+        touch("Hide other players’ balls")
+        play(300) { pilots.forEach(Bot::steer) }
+        assertFalse(ana.progress.settings.showsOthers)
+        shot("match-four-hidden")
+        touch("Show other players’ balls")
+        play(300) { pilots.forEach(Bot::steer) }
+        assertTrue(ana.progress.settings.showsOthers)
     }
 
     @Test

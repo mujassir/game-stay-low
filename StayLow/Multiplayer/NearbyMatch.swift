@@ -226,6 +226,10 @@ final class NearbyMatch: ObservableObject {
     /// Out of the run, on Play Nearby while the match goes on underneath.
     @Published private(set) var lobbyOpen = false
 
+    /// The other players' balls are drawn on this phone. Kept for the next matches.
+    @Published var showsOthers = UserDefaults.standard.object(forKey: "match.showsOthers.v1") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsOthers, forKey: "match.showsOthers.v1") }
+    }
     @Published var playerName: String {
         didSet { services.defaults.set(playerName, forKey: Self.nameKey) }
     }
@@ -1329,6 +1333,19 @@ final class NearbyMatch: ObservableObject {
         session?.scene?.stopSpectating()
         Haptics.ui()
         regroup()
+    }
+
+    /// Everyone's run once the match is decided, this player first, then as in `opponents`.
+    /// `mode`: the one played; the captain may have picked the next one already.
+    func runs(mode: MatchMode) -> [MatchVerdict.Player] {
+        func left(_ score: Int, _ progress: Int) -> MatchRunResult {
+            MatchRunResult(score: score, elapsed: 0, atBottom: false, forfeit: true, progress: progress)
+        }
+        // The place no one else has: the team list may have changed since the match.
+        let taken = Set(opponents.map(\.colorIndex))
+        let mine = (0...opponents.count).first { !taken.contains($0) } ?? 0
+        return [.init(name: "You", team: MatchRules.team(ofIndex: mine, mode: mode), result: myResult ?? left(0, myProgress))]
+            + opponents.map { .init(name: $0.name, team: MatchRules.team(ofIndex: $0.colorIndex, mode: mode), result: $0.result ?? left($0.score, $0.progress)) }
     }
 
     /// Survive: everyone else is out, so the one still playing wins now

@@ -1326,7 +1326,8 @@ final class GameScene: SKScene {
             }
             ghost.last = place
             // Back onto this phone's course: the same bar, wherever it is on this screen.
-            ghost.node.isHidden = false
+            // Hidden by choice; while watching there's nothing else to see.
+            ghost.node.isHidden = !matchEngine.showsOthers && spectateClock == nil
             ghost.node.position = CGPoint(x: min(ballMaxX, max(ballMinX, place.x)), y: size.height - (place.y - courseScroll))
         }
     }

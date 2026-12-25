@@ -9,6 +9,10 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 > When you invite a friend, you now see what they are doing: Invited, In a game, Busy, Declined or Offline.
 >
 > New look: Arcade is now set in a gear works, and every multiplayer match takes place in one of five steel rooms.
+>
+> Clearer match results: a proper trophy, why the winner won, and only the number that game is about.
+>
+> During a match you see everyone's name and progress, and a new button hides the other players' balls.
 
 **Improvements**
 
@@ -16,6 +20,13 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Playing alone:** Arcade and Practice are always in Gear works. Map levels keep their own scenes.
   - **Matches:** each one is in Steel panels, Factory hall, Pipe room, Gear works or Vault, picked at random. Everyone in the match sees the same room, on Android and iPhone. A player on an older version still sees the plain background.
   - **Tablets:** each room has its own drawing for the wider screen.
+- **Match results that explain themselves.**
+  - **Trophy:** a big gold, silver or bronze cup with your place on it, and one for each of the top three in the list.
+  - **Why the winner won:** for example "First to 100 Rings", or "Last One Standing" when the winner had fewer rings but everyone else was out.
+  - **One number for each game:** time in Survive and Tag Team, rings or bars in those races, points in the others.
+  - **Headline:** "You Lose" is only for last place. Others see "2nd Place" or "3rd Place".
+- **Everyone's name and progress during a match,** two on the left and two on the right.
+- **A button to show or hide the other players' balls.** It only changes your own screen, and your choice is kept. While you watch after going out, the balls always show.
 
 **Bug fixes**
 

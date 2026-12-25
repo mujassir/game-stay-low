@@ -98,6 +98,35 @@ final class MultiplayerPerformanceTests: XCTestCase {
 
     // MARK: - The other player's ball
 
+    func testTheOtherBallCanBeHidden() async {
+        lab = MatchLab()
+        let size = CGSize(width: 402, height: 874)
+        let games = await play(.good, sizes: [size, size])
+        let bo = games[1].phone.match.myID
+        defer { games[0].phone.match.showsOthers = true }
+        /// How often Bo's ball is drawn over the next second.
+        func drawn() async -> Int {
+            var count = 0
+            for _ in 0..<60 {
+                await frame(games)
+                if games[0].scene.debugGhost(bo) != nil { count += 1 }
+            }
+            return count
+        }
+        games[0].phone.match.showsOthers = true
+        for _ in 0..<240 { await frame(games) }
+        let shown = await drawn()
+        XCTAssertGreaterThan(shown, 40)
+        games[0].phone.match.showsOthers = false
+        await frame(games)
+        let hidden = await drawn()
+        XCTAssertEqual(hidden, 0)
+        games[0].phone.match.showsOthers = true
+        await frame(games)
+        let again = await drawn()
+        XCTAssertGreaterThan(again, 40)
+    }
+
     /// What a player would see wrong with the other ball, frame by frame.
     struct Look {
         var frames = 0, hidden = 0, inBar = 0, ownInBar = 0, hides = 0, throughBar = 0, tooFast = 0, floating = 0, stalls = 0

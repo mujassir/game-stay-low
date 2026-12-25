@@ -140,7 +140,7 @@ class GameModel(
         },
     )
     val engine get() = session.engine
-    val playfield = Playfield(engine, effects, fieldText)
+    val playfield = Playfield(engine, effects, fieldText) { progress.settings.showsOthers }
     val artist = Artist(fieldText)
     val hud = Hud()
     val steering = Steering(this)

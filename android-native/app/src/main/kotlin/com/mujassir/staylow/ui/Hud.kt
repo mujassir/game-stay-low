@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,9 +104,14 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Nobody can pause a match: the microphone has the place.
-                if (game.hud.match != null) MicKey(game.together) else PauseKey(game::pause)
+                if (game.hud.match != null) {
+                    MicKey(game.together)
+                    if (!watching) OthersBallsKey(game)
+                } else PauseKey(game::pause)
                 Counts(game)
             }
+            // The players' names and numbers are here (MatchHud).
+            if (game.hud.match != null) Spacer(Modifier.height(44.dp))
             if (!watching) Timers(game)
         }
         if (game.hud.match != null) MatchHud(game, playing = !watching)

@@ -227,7 +227,7 @@ private fun Picture(avatar: String?, name: String, size: Int) {
     }
 }
 
-private val ownBall = Color(1f, .55f, .12f)
+internal val ownBall = Color(1f, .55f, .12f)
 
 /** A player's ball in the match's colours. [place] counts from 0, the captain; the player's own ball is orange. */
 @Composable
