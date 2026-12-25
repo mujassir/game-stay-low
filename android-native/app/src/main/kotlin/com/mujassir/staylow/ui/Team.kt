@@ -41,6 +41,7 @@ import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
+import com.mujassir.staylow.net.Relation
 
 // A team's game and players, for Arcade and Play Nearby.
 
@@ -114,7 +115,8 @@ private fun TeamRow(together: Together, match: MatchState, member: MatchPlayer, 
     val notifies = reminds && !nudged
 
     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
-        val id = if (isMe) null else match.profileId(member.id)
+        // A friend has no menu here (#107): theirs is in the Friends list.
+        val id = if (isMe) null else match.profileId(member.id)?.takeIf { together.player.relation(it) != Relation.FRIENDS }
         TeamFace(
             if (isMe) together.avatar else member.avatar, if (isMe) "${member.name} (you)" else member.name,
             Modifier.weight(1f).alpha(if (gone) 0.55f else 1f), isLeader = place == 0, tall = playing || notifies,

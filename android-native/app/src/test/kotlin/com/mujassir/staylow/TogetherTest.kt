@@ -908,6 +908,38 @@ class TogetherTest : Shots() {
         wait("the request") { called("POST /v1/friends/HHHHHHH2") }
     }
 
+    /** A friend has no menu in the team or after a match; the others keep theirs, until they're friends (#107). */
+    @Test
+    fun aFriendHasNoMenuInTheTeamOrAfterAMatch() {
+        val ana = start { changeTogether { copy(profile = profileOf("7KQ4M2XP", "Ana")) } }
+        ana.open(Screen.MULTIPLAYER)
+        for ((name, id) in listOf("Bo" to "BBBBBBB2", "Chidi" to "CCCCCCC2")) {
+            player(name) { changeTogether { copy(profile = profileOf(id, name)) } }.also { others += it }.open(Screen.MULTIPLAYER)
+        }
+        play(400)
+        for (guest in others) {
+            tap("Add ${guest.together.playerName}")
+            guest.acceptInvite()
+            play(400)
+        }
+        fun hasMenu(name: String) = rule.onAllNodes(hasContentDescription("More for $name")).fetchSemanticsNodes().isNotEmpty()
+        wait("the friends") { ana.together.player.friendsLoaded }
+        play(200)
+        shot("team-friend-no-menu")
+        assertEquals(listOf(false, true), listOf(hasMenu("Bo"), hasMenu("Chidi")))
+        go(ana)
+        play(16_000)
+        wait("a result") { ana.together.match.outcome != null }
+        play(4_500)
+        shot("match-friend-no-menu")
+        assertEquals(listOf(false, true), listOf(hasMenu("Bo"), hasMenu("Chidi")))
+        tap("More for Chidi")
+        tap("Accept Friend Request")
+        wait("friends with Chidi") { !hasMenu("Chidi") }
+        play(200)
+        shot("match-friends-no-menu")
+    }
+
     @Test
     fun blockingTheHostAfterAMatchLeavesIt() {
         shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
