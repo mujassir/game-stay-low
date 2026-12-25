@@ -21,6 +21,33 @@ enum WhatsNew {
     /// Newest first. Each entry lists what changed since the version before it.
     /// Add an item here as each feature for that version is finished.
     static let releases: [Release] = [
+        // Lists everything since 1.5.3, the last version players had.
+        Release(
+            version: "1.5.4",
+            headline: "New in Stay Low",
+            items: [
+                Item(
+                    symbol: "person.3.fill",
+                    title: "Teams Stay Together",
+                    detail: "Your online team stays for the next match."
+                ),
+                Item(
+                    symbol: "trophy.fill",
+                    title: "Clearer Matches",
+                    detail: "See everyone's progress, and why the winner won."
+                ),
+                Item(
+                    symbol: "gearshape.2.fill",
+                    title: "New Arcade Theme",
+                    detail: "A new look for Arcade, and five rooms for matches."
+                ),
+                Item(
+                    symbol: "person.crop.circle.fill",
+                    title: "New Avatars",
+                    detail: "Over 60 new characters for your profile."
+                )
+            ]
+        ),
         // Lists everything since 1.5.2.
         Release(
             version: "1.5.3",
