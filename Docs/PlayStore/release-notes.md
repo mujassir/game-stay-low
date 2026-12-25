@@ -10,6 +10,7 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Old invites still work:** links to mujassir.com/staylow from older versions open the game as before.
   - **Players on older versions:** a staylow.io invite opens the web page first, where they tap Open Stay Low.
   - **Nothing is lost:** both addresses reach the same server, so friends, profiles and games are shared.
+- **No menu for friends in a team or after a match.** ([#107](https://github.com/mujassir/game-stay-low/issues/107)) A friend's menu there only held Report and Block, so it is gone. Both are still in the Friends list, and other players keep their menu.
 
 ## 1.0.0 (3): submitted December 25, 2026, closed testing
 

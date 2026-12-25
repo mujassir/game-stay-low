@@ -318,12 +318,12 @@ struct TeamPlayers: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Someone else's opens Add Friend, Report and Block.
+    /// Someone else's opens Add Friend, Report and Block; a friend's opens nothing (#107).
     @ViewBuilder
     private func face(of member: MatchPlayer, isLeader: Bool, tall: Bool) -> some View {
         if member.id == match.myID {
             TeamFace(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: "\(member.name) (you)", isLeader: isLeader, tall: tall)
-        } else if let id = match.profileID(of: member.id) {
+        } else if let id = match.profileID(of: member.id), profile.relation(with: id) != .friends {
             PlayerSafetyMenu(
                 person: SafetyPerson(id: id, name: member.name),
                 relation: profile.relation(with: id),

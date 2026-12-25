@@ -704,8 +704,14 @@ struct MatchPanel: View {
         return formatter.string(from: NSNumber(value: place)) ?? "\(place)"
     }
 
+    /// Whose "…" to show: not your own, and not a friend's (#107). Theirs is in the Friends list.
+    private func menuID(_ row: Row) -> String? {
+        guard row.id != "me", let id = match.profileID(of: row.id), profile.relation(with: id) != .friends else { return nil }
+        return id
+    }
+
     private func scoreCard(_ rows: [Row]) -> some View {
-        let anyMenu = rows.contains { $0.id != "me" && match.profileID(of: $0.id) != nil }
+        let anyMenu = rows.contains { menuID($0) != nil }
         return VStack(spacing: 0) {
             HStack {
                 Text("Player")
@@ -727,7 +733,7 @@ struct MatchPanel: View {
                 }
                 HStack(spacing: 0) {
                     playerLine(row)
-                    if row.id != "me", let id = match.profileID(of: row.id) {
+                    if let id = menuID(row) {
                         PlayerSafetyMenu(
                             person: SafetyPerson(id: id, name: row.name),
                             relation: profile.relation(with: id),

@@ -74,6 +74,7 @@ import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.engine.measure
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Opponent
+import com.mujassir.staylow.net.Relation
 import com.mujassir.staylow.net.VoiceState
 import com.mujassir.staylow.net.andList
 import kotlinx.coroutines.delay
@@ -326,7 +327,10 @@ private class Line(val id: String, val name: String, val ball: Int, val detail: 
 
 @Composable
 private fun Table(together: Together, match: MatchState, mode: MatchMode, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.key)) {
-    val people = lines.associate { it.id to if (it.id == ME) null else match.profileId(it.id) }
+    // Whose "…" to show: not your own, and not a friend's (#107). Theirs is in the Friends list.
+    val people = lines.associate { line ->
+        line.id to if (line.id == ME) null else match.profileId(line.id)?.takeIf { together.player.relation(it) != Relation.FRIENDS }
+    }
     val anyMenu = people.values.any { it != null }
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = if (anyMenu) 42.dp else 14.dp, top = 7.dp, bottom = 7.dp).clearAndSetSemantics {},
