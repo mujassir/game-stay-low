@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,7 +58,9 @@ import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Person
 import com.mujassir.staylow.net.ProfileState
+import com.mujassir.staylow.net.TeamState
 import com.mujassir.staylow.net.andList
+import com.mujassir.staylow.net.team
 import kotlinx.coroutines.delay
 
 /** How often the green dots are looked up again. */
@@ -245,7 +248,7 @@ private fun FriendRow(together: Together, match: MatchState, friend: Friend) = P
     val isOnline = friend.online == true
     AvatarView(friend.avatar, friend.shownName, 40, isOnline = isOnline)
     Label(friend.shownName, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f).online(isOnline), align = TextAlign.Start, lines = 1)
-    PlusKey(together, match, friend)
+    AddKey(together, match, friend)
 }
 
 /** + asks them into the game, as with a friend; "…" has Add Friend, Report and Block. */
@@ -257,8 +260,45 @@ private fun RecentRow(together: Together, match: MatchState, person: Found) = Pl
         Label(person.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
         Label(ago(person.played), Type.text(13), color = Ink.mutedText, align = TextAlign.Start, lines = 1)
     }
-    PlusKey(together, match, person)
+    AddKey(together, match, person)
     SafetyMenu(together, SafetyPerson(person.id, person.name), person.id !in together.busy)
+}
+
+/** Someone in a team already, while we're in none: ask to join them. */
+@Composable
+private fun AddKey(together: Together, match: MatchState, person: Person) {
+    val team = person.team
+    if (team == null || match.inTeam || match.isInMatch) PlusKey(together, match, person) else JoinKey(together, person, team)
+}
+
+/** The group with a + asks, the hourglass waits (and takes it back), and a lock shows a full team. */
+@Composable
+private fun JoinKey(together: Together, person: Person, team: TeamState) {
+    val asking = together.player.asking?.takeIf { it.id == person.id }
+    val name = person.shownName
+    val isFull = asking == null && team == TeamState.FULL
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(48.dp).press(source, !isFull) { if (asking == null) together.askToJoin(person) else together.stopAsking() }.semantics {
+            contentDescription = when {
+                isFull -> "$name’s team is full"
+                asking == null -> "Ask to join $name’s team"
+                else -> "Asked to join $name’s team. Take it back"
+            }
+            if (asking?.waitsForMatch ?: (team == TeamState.PLAYING)) stateDescription = "In a match"
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val fill = if (isFull) Ink.softText.copy(alpha = 0.16f) else if (asking == null) Ink.sky else Ink.gem
+        Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(if (asking == null) R.drawable.ic_groups else R.drawable.ic_hourglass_top, if (asking == null) 26 else 24, if (isFull) Ink.mutedText else Color.White)
+        }
+        if (asking == null) {
+            Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(if (isFull) Ink.softText else Ink.accent, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(if (isFull) R.drawable.ic_lock else R.drawable.ic_add, if (isFull) 11 else 14, if (isFull) Color.White else Ink.onAccent)
+            }
+        }
+    }
 }
 
 /**

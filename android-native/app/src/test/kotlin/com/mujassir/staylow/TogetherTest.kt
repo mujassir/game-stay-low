@@ -29,6 +29,7 @@ import com.mujassir.staylow.net.MatchProblem
 import com.mujassir.staylow.net.VoiceState
 import com.mujassir.staylow.progression.Profile
 import java.time.Duration
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -545,6 +546,64 @@ class TogetherTest : Shots() {
     }
 
     private fun called(call: String) = synchronized(relay.calls) { relay.calls.any { it.startsWith(call) } }
+
+    @Test
+    fun theGroupAsksToJoinAFriendsTeam() {
+        relay.game = "\"full\""
+        val ana = friendly()
+        assertTrue(rule.onAllNodes(hasContentDescription("Bo’s team is full")).fetchSemanticsNodes().isNotEmpty())
+        shot("arcade-join-full")
+        relay.game = "\"open\""
+        ana.together.scope.launch { ana.together.profile.refresh() }
+        wait("a place") { rule.onAllNodes(hasContentDescription("Ask to join Bo’s team")).fetchSemanticsNodes().isNotEmpty() }
+        play(100)
+        shot("arcade-join")
+        tap("Ask to join Bo’s team")
+        wait("the ask") { called("POST /v1/asks/BBBBBBB2") }
+        val asked = { status: String -> relay.waiting = """{"invites":[],"requests":[],"asked":[{"id":"BBBBBBB2","status":"$status"}]}""" }
+        asked("asked")
+        wait("listed") { ana.together.player.asking?.isListed == true }
+        play(100)
+        shot("arcade-join-asked")
+        relay.game = "\"full\""
+        asked("full")
+        wait("full") { showing("Their team is full now.") }
+        wait("the lock") { rule.onAllNodes(hasContentDescription("Bo’s team is full")).fetchSemanticsNodes().isNotEmpty() }
+        wait("taken back") { called("DELETE /v1/asks/BBBBBBB2/sent") }
+        play(400)
+        shot("arcade-join-filled")
+
+        val bo = player("Bo").also { others += it }
+        bo.together.center.createGame()
+        play(500)
+        val code = bo.together.match.hostCode!!
+        // A place again. The yes is an invite, taken without a question.
+        relay.waiting = """{"invites":[],"requests":[]}"""
+        relay.game = "\"open\""
+        ana.together.scope.launch { ana.together.profile.refresh() }
+        wait("a place again") { rule.onAllNodes(hasContentDescription("Ask to join Bo’s team")).fetchSemanticsNodes().isNotEmpty() }
+        tap("Ask to join Bo’s team")
+        wait("sent") { ana.together.player.asking?.isSending == false }
+        relay.waiting = """{"invites":[{"id":"BBBBBBB2","name":"Bo","code":"$code","friend":true}],"requests":[]}"""
+        wait("joining") { bo.together.match.members.size == 2 }
+        assertFalse(showing("Bo invites you to play"))
+        assertNull(ana.together.player.asking)
+    }
+
+    @Test
+    fun aFriendAsksToJoinOurTeam() {
+        val ana = friendly()
+        ana.together.createGame()
+        wait("friends told") { called("""POST /v1/game {"game":"open"}""") }
+        relay.waiting = """{"invites":[],"requests":[],"asks":[{"id":"DDDDDDD2","name":"Dee","publicName":"Dee","friend":true}]}"""
+        wait("the question") { showing("Dee wants to join your team") }
+        play(300)
+        shot("ask-join")
+        tap("Let Them In")
+        wait("the yes") { called("DELETE /v1/asks/DDDDDDD2?answer=yes") }
+        wait("the invite") { called("POST /v1/invites/DDDDDDD2") }
+        assertEquals(listOf("Dee"), ana.together.match.waiting.map { it.name })
+    }
 
     @Test
     fun plusOnAFriendMakesTheTeam() {

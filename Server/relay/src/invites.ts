@@ -1,6 +1,7 @@
 // Friends asked into a game, in D1. The apps hear of them on their live line (inbox.ts) or ask;
 // a phone without the game open gets a push notification (push.ts).
 
+import { askLookups, shownAsk } from "./asks";
 import { DAY_MS, RECENT_DAYS } from "./safety";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
@@ -10,10 +11,10 @@ import { push } from "./push";
 
 /** After this the captain has most likely gone. */
 export const INVITE_MINUTES = 5;
-const INVITE_MS = INVITE_MINUTES * 60 * 1000;
+export const INVITE_MS = INVITE_MINUTES * 60 * 1000;
 /** For someone who can't answer now, in a game or another team, as long as the sender is still there. */
 export const BUSY_INVITE_MINUTES = 30;
-const BUSY_INVITE_MS = BUSY_INVITE_MINUTES * 60 * 1000;
+export const BUSY_INVITE_MS = BUSY_INVITE_MINUTES * 60 * 1000;
 
 /** What the asked player's phone says of itself (#98). Only the sender sees it, and only for their invite. */
 const STATUSES = ["free", "playing", "team"];
@@ -38,12 +39,12 @@ const CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{3}[2-9]{3}$/;
  * `from` may ask `to` into a game: friends, or in an online game together lately, unless one
  * blocked the other. SQL, given placeholders or columns.
  */
-const mayInvite = (from: string, to: string, since: string) => `(
+export const mayInvite = (from: string, to: string, since: string) => `(
   EXISTS (SELECT 1 FROM friends WHERE profile = ${from} AND friend = ${to} AND state = 'friends')
   OR (EXISTS (SELECT 1 FROM devices a JOIN recent r ON r.pid = a.pid JOIN devices b ON b.pid = r.other
               WHERE a.profile = ${from} AND b.profile = ${to} AND r.played >= ${since})
       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (profile = ${from} AND blocked = ${to}) OR (profile = ${to} AND blocked = ${from}))))`;
-const recentSince = (now: number) => now - RECENT_DAYS * DAY_MS;
+export const recentSince = (now: number) => now - RECENT_DAYS * DAY_MS;
 
 /** POST /v1/invites/<ID> {code}: asks a friend or recent player into the room with this code. */
 export async function invite(request: Request, env: Env, me: string, other: string): Promise<Response> {
@@ -59,32 +60,36 @@ export async function invite(request: Request, env: Env, me: string, other: stri
     .bind(other, me, code, now, recentSince(now))
     .run();
   if (saved.meta.changes === 0) return problem("You can only invite friends and players from your recent games.", 403);
+  // The yes to their ask, if they had one.
+  await env.DB.prepare("DELETE FROM asks WHERE profile = ? AND sender = ?").bind(me, other).run();
   push(env, other, me, "invite", now + INVITE_MS);
   return json({});
 }
 
 /**
- * GET /v1/invites → {invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], sent: [{id, code, status}], slow}, newest first.
+ * GET /v1/invites → {invites: [{id, name, avatar, code, friend}], requests: [{id, name, avatar}], sent: [{id, code, status}],
+ * asks: [{id, name, publicName, avatar, friend}], asked: [{id, status}], slow}, newest first.
  * What waits for an answer, in one call as the apps ask every few seconds: games
  * (`name` is our nickname for a friend, if any) and friend requests. `sent`: how those we asked stand.
+ * `asks`: who wants to join our team, first come first; `asked`: how the one whose team we asked stands.
  */
 export async function listInvites(env: Env, me: string, now = Date.now(), counts = Math.random() < 1 / COUNT_EVERY): Promise<Response> {
   const day = Math.floor(now / DAY_MS);
   const today = env.DB.prepare("SELECT count FROM checks WHERE day = ?").bind(day);
   const count = env.DB.prepare("INSERT INTO checks (day, count) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET count = count + ?2").bind(day, COUNT_EVERY);
-  const [games, people, sent, checks] = await env.DB.batch<Row & { count?: number }>([
+  const [games, people, sent, asks, asked, checks] = await env.DB.batch<Row & { count?: number }>([
     ...lookups(env, me, now),
     today,
     saveSeen(env, me, now),
     ...(counts ? [count] : []),
   ]);
-  return json({ ...lists(games.results, people.results, sent.results, now), slow: (checks.results[0]?.count ?? 0) >= FAST_CHECKS_A_DAY });
+  return json({ ...lists(games.results, people.results, sent.results, asks.results, asked.results, now), slow: (checks.results[0]?.count ?? 0) >= FAST_CHECKS_A_DAY });
 }
 
 /** The same lists for the live line (inbox.ts), which doesn't show anyone online. */
 export async function waiting(env: Env, me: string, now = Date.now()) {
-  const [games, people, sent] = await env.DB.batch<Row>(lookups(env, me, now));
-  return lists(games.results, people.results, sent.results, now);
+  const [games, people, sent, asks, asked] = await env.DB.batch<Row>(lookups(env, me, now));
+  return lists(games.results, people.results, sent.results, asks.results, asked.results, now);
 }
 
 interface Row {
@@ -93,12 +98,15 @@ interface Row {
   code?: string;
   status?: string | null;
   seen?: number;
+  game?: string | null;
 }
 
-const lists = (games: Row[], requests: Row[], sent: Row[], now: number) => ({
+const lists = (games: Row[], requests: Row[], sent: Row[], asks: Row[], asked: Row[], now: number) => ({
   invites: games.map((game) => ({ ...game, friend: game.friend === 1 })),
   requests,
   sent: sent.map(({ id, code, status, seen }) => ({ id, code, status: shown(status ?? null, isOnline(seen ?? 0, now)) })),
+  asks: asks.map((ask) => ({ ...ask, friend: ask.friend === 1 })),
+  asked: asked.map(({ id, status, game, seen }) => ({ id, status: shownAsk(status ?? null, game ?? null, seen ?? 0) })),
 });
 
 function shown(status: string | null, online: boolean): Shown {
@@ -107,7 +115,7 @@ function shown(status: string | null, online: boolean): Shown {
   return status === "playing" || status === "team" ? status : "invited";
 }
 
-function lookups(env: Env, me: string, now: number): [D1PreparedStatement, D1PreparedStatement, D1PreparedStatement] {
+function lookups(env: Env, me: string, now: number): D1PreparedStatement[] {
   const invites = env.DB.prepare(
     `SELECT p.id, coalesce(f.nickname, p.name) AS name, p.avatar, i.code, f.friend IS NOT NULL AS friend FROM invites i
      JOIN profiles p ON p.id = i.sender
@@ -124,7 +132,7 @@ function lookups(env: Env, me: string, now: number): [D1PreparedStatement, D1Pre
     `SELECT p.id, p.name, p.avatar FROM friends f JOIN profiles p ON p.id = f.friend
      WHERE f.profile = ? AND f.state = 'received' ORDER BY f.since DESC LIMIT 20`,
   ).bind(me);
-  return [invites, requests, sent];
+  return [invites, requests, sent, ...askLookups(env, me, now)];
 }
 
 /**

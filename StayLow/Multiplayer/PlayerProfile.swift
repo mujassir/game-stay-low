@@ -38,7 +38,10 @@ final class PlayerProfile: ObservableObject {
         let state: Relation
         /// Has the game open now. Nil from an older relay.
         var online: Bool?
+        /// A `TeamState`, for `team`. Nil: in no online team.
+        var game: String?
 
+        var team: TeamState? { game.flatMap(TeamState.init) }
         var shownName: String { nickname ?? name }
         var invitee: NearbyMatch.WaitingFriend { .init(id: id, name: shownName, publicName: name, avatar: avatar) }
     }
@@ -59,7 +62,9 @@ final class PlayerProfile: ObservableObject {
         /// Milliseconds since 1970.
         let played: Double
         var online: Bool?
+        var game: String?
 
+        var team: TeamState? { game.flatMap(TeamState.init) }
         var date: Date { Date(timeIntervalSince1970: played / 1000) }
         var invitee: NearbyMatch.WaitingFriend { .init(id: id, name: name, publicName: name, avatar: avatar) }
     }
@@ -85,6 +90,42 @@ final class PlayerProfile: ObservableObject {
         let id: String
         let code: String
         let status: String
+    }
+
+    /// The online team someone is in: a place is free, a match is on with a place in the next one,
+    /// or full.
+    enum TeamState: String {
+        case open, playing, full
+    }
+
+    /// Someone asks to join our team.
+    struct JoinAsk: Decodable, Equatable, Identifiable {
+        let id: String
+        /// Our nickname for them, if any.
+        let name: String
+        let publicName: String
+        let avatar: String?
+        let friend: Bool
+
+        var invitee: NearbyMatch.WaitingFriend { .init(id: id, name: name, publicName: publicName, avatar: avatar) }
+    }
+
+    /// How the one whose team we asked to join stands, as the relay says it.
+    struct Asked: Decodable, Equatable {
+        let id: String
+        let status: String
+    }
+
+    /// Whose team we asked to join.
+    struct Asking: Equatable {
+        let id: String
+        let name: String
+        /// Not at the relay yet.
+        var isSending = true
+        /// The relay has listed it: once gone from there, it's over.
+        var isListed = false
+        /// Their match is on: they're asked after it.
+        var waitsForMatch = false
     }
 
     /// Someone asks to be friends.
@@ -120,6 +161,14 @@ final class PlayerProfile: ObservableObject {
     @Published private(set) var gameInvites: [GameInvite] = []
     /// Friend requests to ask about now, newest first: not answered, nor put off with Later.
     @Published private(set) var newRequests: [FriendRequest] = []
+    /// Who wants to join our team, first come first, without the answered ones.
+    @Published private(set) var joinAsks: [JoinAsk] = []
+    /// Answered here, while the relay still lists them.
+    private var answeredAsks: Set<String> = []
+    /// We asked to join this player's team. Their yes is an invite, taken without asking us again.
+    @Published private(set) var asking: Asking?
+    /// Why that came to nothing.
+    @Published var askNote: String?
     /// Answered or put off here, while the relay still lists them. Later lasts until the
     /// app is next opened; the request stays on the Friends page.
     private var quietRequests: Set<String> = []
@@ -144,12 +193,20 @@ final class PlayerProfile: ObservableObject {
     /// Online play and friends wait for `make`.
     var needsProfile: Bool { isDeleted || !hasAgreed }
 
-    var friends: [Friend] { people.filter { $0.state == .friends } }
+    /// Online first, then as in `people`.
+    var friends: [Friend] { Self.onlineFirst(people.filter { $0.state == .friends }) { $0.online == true } }
     var received: [Friend] { people.filter { $0.state == .received } }
     var sent: [Friend] { people.filter { $0.state == .sent } }
 
-    /// Recent players who aren't friends: those have their own list.
-    var recentStrangers: [Recent] { Self.strangers(in: recent, people: friendsLoaded ? people : nil) }
+    /// Recent players who aren't friends: those have their own list. Online first, then newest.
+    var recentStrangers: [Recent] {
+        Self.onlineFirst(Self.strangers(in: recent, people: friendsLoaded ? people : nil)) { $0.online == true }
+    }
+
+    /// Players to play with now on top; otherwise the order stays.
+    static func onlineFirst<Player>(_ players: [Player], isOnline: (Player) -> Bool) -> [Player] {
+        players.filter(isOnline) + players.filter { !isOnline($0) }
+    }
 
     /// The friends list knows better than the older answer that came with `recent`.
     static func strangers(in recent: [Recent], people: [Friend]?) -> [Recent] {
@@ -246,6 +303,8 @@ final class PlayerProfile: ObservableObject {
             self.recent = []
             self.blocked = []
             self.gameInvites = []
+            self.joinAsks = []
+            self.asking = nil
             self.newRequests = []
             self.friendsLoaded = false
         }
@@ -323,14 +382,19 @@ final class PlayerProfile: ObservableObject {
     /// Keeps the green dots right while a page with players is open. Quiet: a problem with this
     /// is no news. `recent`: that list too.
     func followOnline(recent withRecent: Bool = false) async {
-        struct RecentReply: Decodable { let players: [Recent] }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(15))
-            guard !Task.isCancelled, me != nil, !needsProfile else { continue }
-            try? await fetchFriends()
-            if withRecent, let reply: RecentReply = try? await PlayerIdentity.shared.call("GET", "v1/recent"), reply.players != recent {
-                recent = reply.players
-            }
+            guard !Task.isCancelled else { return }
+            await refresh(recent: withRecent)
+        }
+    }
+
+    private func refresh(recent withRecent: Bool) async {
+        struct RecentReply: Decodable { let players: [Recent] }
+        guard me != nil, !needsProfile else { return }
+        try? await fetchFriends()
+        if withRecent, let reply: RecentReply = try? await PlayerIdentity.shared.call("GET", "v1/recent"), reply.players != recent {
+            recent = reply.players
         }
     }
 
@@ -385,6 +449,8 @@ final class PlayerProfile: ObservableObject {
         let requests: [FriendRequest]
         /// Nil from an older relay.
         var sent: [SentInvite]?
+        var asks: [JoinAsk]?
+        var asked: [Asked]?
         /// Only when asked.
         let slow: Bool?
     }
@@ -412,6 +478,20 @@ final class PlayerProfile: ObservableObject {
         let new = Self.unanswered(waiting.invites, &answeredCodes)
         if new != gameInvites { gameInvites = new }
         if let sent = waiting.sent { NearbyMatch.shared.heard(sent) }
+        let asks = waiting.asks ?? []
+        answeredAsks.formIntersection(asks.map(\.id))
+        let newAsks = asks.filter { !answeredAsks.contains($0.id) }
+        if newAsks != joinAsks { joinAsks = newAsks }
+        if let before = asking {
+            let (now, note) = Self.next(before, asked: waiting.asked ?? [], invited: new.contains { $0.id == before.id })
+            if now != before { asking = now }
+            if let note {
+                askNote = note
+                takeBackAsk(before.id)
+                // Their button goes with what we just said.
+                Task { await refresh(recent: true) }
+            }
+        }
         // Answered and gone: a new request from them asks again.
         quietRequests.formIntersection(waiting.requests.map(\.id))
         let requests = waiting.requests.filter { !quietRequests.contains($0.id) }
@@ -479,9 +559,91 @@ final class PlayerProfile: ObservableObject {
     /// Yes or no: it goes away here at once, then on the relay, which tells the sender of a no.
     func answered(_ invite: GameInvite, declined: Bool) {
         answeredCodes.insert(invite.code)
+        if asking?.id == invite.id { asking = nil }
         gameInvites.removeAll { $0.id == invite.id }
         Task {
             let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(invite.id)", query: declined ? [.init(name: "declined", value: "1")] : [])
+        }
+    }
+
+    // MARK: - Asking to join a team
+
+    /// May we join their team? One at a time: asking another takes the last one back.
+    func askToJoin(_ id: String, name: String) {
+        askNote = nil
+        asking = Asking(id: id, name: name)
+        Task {
+            do {
+                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/asks/\(id)")
+                if asking?.id == id { asking?.isSending = false } else if asking == nil { takeBackAsk(id) }
+            } catch {
+                guard asking?.id == id else { return }
+                asking = nil
+                askNote = error.localizedDescription
+                // Their team changed since the lists came.
+                await refresh(recent: true)
+            }
+        }
+    }
+
+    /// Not any more: a change of mind, or another game.
+    func stopAsking() {
+        guard let asking else { return }
+        self.asking = nil
+        takeBackAsk(asking.id)
+    }
+
+    private func takeBackAsk(_ id: String) {
+        Task {
+            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/asks/\(id)/sent")
+        }
+    }
+
+    /// What we asked, after the relay's latest word, and what to tell the player when it's over.
+    nonisolated static func next(_ asking: Asking, asked: [Asked], invited: Bool) -> (Asking?, note: String?) {
+        // Their yes. Lists from before the relay had our ask say nothing about it.
+        if invited || asking.isSending { return (asking, nil) }
+        guard let status = asked.first(where: { $0.id == asking.id })?.status else {
+            return asking.isListed ? (nil, "\(asking.name) didn't answer.") : (asking, nil)
+        }
+        switch status {
+        case "declined": return (nil, "\(asking.name) said not now.")
+        case "full": return (nil, "Their team is full now.")
+        case "gone": return (nil, "\(asking.name) isn't in a team any more.")
+        default:
+            var now = asking
+            now.isListed = true
+            now.waitsForMatch = status == "playing"
+            return (now, nil)
+        }
+    }
+
+    /// Yes or no to someone who wants to join. After a yes comes our invite. True once the relay has it.
+    func answer(_ ask: JoinAsk, yes: Bool) async -> Bool {
+        answeredAsks.insert(ask.id)
+        joinAsks.removeAll { $0.id == ask.id }
+        do {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/asks/\(ask.id)", query: [.init(name: "answer", value: yes ? "yes" : "no")])
+            return true
+        } catch {
+            // It asks again.
+            answeredAsks.remove(ask.id)
+            return false
+        }
+    }
+
+    /// Tells friends and recent players which team we're in, if any. Quiet: until the relay has it
+    /// or the task is cancelled.
+    func report(team: TeamState?) async {
+        while !Task.isCancelled {
+            do {
+                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/game", body: ["game": team?.rawValue ?? "none"])
+                return
+            } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
+                return
+            } catch {
+                try? await Task.sleep(for: .seconds(10))
+            }
         }
     }
 

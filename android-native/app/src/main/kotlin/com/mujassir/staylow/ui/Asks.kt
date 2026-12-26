@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.Notifications
@@ -51,6 +53,7 @@ import kotlinx.coroutines.launch
 /** After a run its result comes first. */
 private const val RESULT_MS = 2_600L
 private const val NOTE_MS = 3_500L
+private const val ALERT_MS = 4_000L
 
 /** A question from another player, or one of our own: yes, and one or more ways to say no. The first [others] is also Back. */
 private class Ask(val name: String, val avatar: String?, val title: String, val detail: String, val yes: Pair<String, () -> Unit>, val others: List<Pair<String, () -> Unit>>,
@@ -80,6 +83,7 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
 
     val nudge = game.matchPart { m -> m.nudge?.let { RunNote("ready $it", m.hostName, m.members.firstOrNull()?.avatar, "${m.hostName} is waiting for you to get ready") } }
     val notes = listOfNotNull(nudge) + player.gameInvites.map { RunNote("game ${it.id} ${it.code}", it.name, it.avatar, "${it.name} invites you to play") } +
+        listOfNotNull(together.joinAsk?.let { RunNote("join ${it.id}", it.name, it.avatar, "${it.name} wants to join your team") }) +
         player.newRequests.map { RunNote("friend ${it.id}", it.name, it.avatar, "${it.name} wants to be friends") }
     // Each one is noted once, and not after it was asked in the middle.
     val noted = remember { HashSet<String>() }
@@ -107,6 +111,33 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
         !inCentre && note != null, Modifier.align(Alignment.TopCenter).padding(top = (safe.top + 8).dp),
         enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
     ) { lastNote[0]?.let { NotePill(it) } }
+
+    // What came of asking to join a team, on any screen.
+    val told = player.askNote
+    LaunchedEffect(told) {
+        if (told == null) return@LaunchedEffect
+        delay(ALERT_MS)
+        together.profile.askNoteSeen()
+    }
+    val lastTold = remember { arrayOfNulls<String>(1) }
+    if (told != null) lastTold[0] = told
+    AnimatedVisibility(
+        told != null, Modifier.align(Alignment.TopCenter).padding(top = (safe.top + 8).dp, start = 20.dp, end = 20.dp),
+        enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
+    ) { lastTold[0]?.let { TopAlert(it) } }
+}
+
+@Composable
+private fun TopAlert(text: String) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.widthIn(max = 340.dp).background(Ink.canvas, shape).border(1.5.dp, Ink.sky.copy(alpha = 0.5f), shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(R.drawable.ic_groups, 22, Ink.sky)
+        Label(text, Type.text(15, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start)
+    }
 }
 
 /** The player tapped an invite's notification, and comes back to a paused run. */
@@ -136,7 +167,13 @@ private fun question(game: GameModel): Ask? {
             "I’m Ready" to { together.center.answerNudge(true) }, listOf("Not Now" to { together.center.answerNudge(false) }),
         )
     }
-    together.player.gameInvites.run { firstOrNull { it.id == notifications.tappedInvite } ?: firstOrNull() }?.takeIf { together.canBeInvited }?.let {
+    together.joinAsk?.let {
+        return Ask(
+            it.name, it.avatar, "${it.name} wants to join your team", if (it.friend) match.mode.title else "From your recent games",
+            "Let Them In" to { together.letIn(it) }, listOf("Not Now" to { together.scope.launch { profile.answer(it, yes = false) } }),
+        )
+    }
+    if (together.acceptedInvite == null) together.player.gameInvites.run { firstOrNull { it.id == notifications.tappedInvite } ?: firstOrNull() }?.takeIf { together.canBeInvited }?.let {
         return Ask(
             it.name, it.avatar, "${it.name} invites you to play", if (it.friend == false) "From your recent games" else "Online game",
             "Join" to { game.join(it) }, listOf("Not Now" to { together.scope.launch { profile.answered(it, declined = true) } }),

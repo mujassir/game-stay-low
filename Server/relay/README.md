@@ -153,6 +153,10 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `POST /v1/invites` | `{status}` | `free`, `playing` or `team`: the app says it while an invite waits, whenever it changes. Only those who invited us see it |
 | `DELETE /v1/invites/<ID>` | | Answers that friend's invite. With `?declined=1` it was a no, and they are told |
 | `DELETE /v1/invites/<ID>/sent` | | Takes back our own invite to that friend |
+| `POST /v1/game` | `{game}` | `open`, `playing` (a match is on, with a place in the next one), `full` or `none`: the online team this player is in, said when the app starts and whenever it changes. Friends and recent players see it as `game` in `/v1/friends` and `/v1/recent`, while the player is online |
+| `POST /v1/asks/<ID>` | | Asks to join that player's team, one at a time. Good for 5 minutes, or up to 30 while their match is on. 409 when the team is full or gone; 429 for a minute after a no. `GET /v1/invites` and the live line then have `asks: [{id, name, publicName, avatar, friend}]` for them and `asked: [{id, status}]` for us: `asked`, `playing`, `accepted`, `declined`, `full` or `gone` |
+| `DELETE /v1/asks/<ID>?answer=yes` | | Our answer to that player, `yes` or `no`. After a yes the app sends them an ordinary invite, which ends the ask |
+| `DELETE /v1/asks/<ID>/sent` | | Takes back our own ask |
 | `PUT /v1/push` | `{platform, token, invites, friends, strangers}` | Where to reach this phone (`apns`, `apns-sandbox` or `fcm`) and what its player wants: friends' invites, friend requests and answers, invites from recent players who aren't friends |
 | `DELETE /v1/push` | | No more notifications on this phone |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |

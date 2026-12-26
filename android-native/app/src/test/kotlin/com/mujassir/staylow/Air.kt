@@ -193,6 +193,10 @@ class FakeRelay {
     /** Who asks this player into a game or to be friends. */
     var waiting = "{}"
 
+    /** The team Bo is in, as JSON. */
+    @Volatile
+    var game = "null"
+
     /** Tells phones of [waiting] itself, on [line]. Off, it is an older relay. */
     @Volatile var hasLine = false
     @Volatile var line: WebSocket? = null
@@ -227,7 +231,7 @@ class FakeRelay {
             profile
         }
         path == "/v1/friends" -> """{"friends":[
-            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"flathijab","pinned":true,"state":"friends","online":true},
+            {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"flathijab","pinned":true,"state":"friends","online":true,"game":$game},
             {"id":"DDDDDDD2","name":"Dee","state":"friends"},{"id":"EEEEEEE2","name":"Esra","avatar":"moon","state":"sent"}
             ${if (received.isEmpty()) "" else ",$received"}]}"""
         path == "/v1/recent" -> """{"players":[{"id":"FFFFFFF2","name":"Farid","avatar":"toyviking","relation":"none","played":${System.currentTimeMillis() - 7_300_000},"online":true},

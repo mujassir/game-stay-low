@@ -775,6 +775,17 @@ final class NearbyMatch: ObservableObject {
         max(0, (mode.requiredPlayers ?? MatchRules.maxPlayers) - nextTeam.count - waitingFriends.count)
     }
 
+    /// The online team we're in, for friends who may want to join it.
+    var teamState: PlayerProfile.TeamState? {
+        guard isOnlineGame, isInMatch || isInOnlineTeam, !captainLeft else { return nil }
+        return openSeats == 0 ? .full : isInMatch ? .playing : .open
+    }
+
+    /// Someone who wants to join can: also one with a place kept already.
+    func hasPlace(for playerID: String) -> Bool {
+        isInOnlineTeam && !isMember(playerID) && (openSeats > 0 || waitingFriends.contains { $0.id == playerID })
+    }
+
     /// They go on the list; the captain's phone also takes them off when time is up.
     func waitFor(_ friend: WaitingFriend) {
         guard !isMember(friend.id) else { return }

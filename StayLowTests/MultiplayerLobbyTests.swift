@@ -32,6 +32,30 @@ final class MultiplayerLobbyTests: XCTestCase {
         }
     }
 
+    // MARK: - Asking to join a team
+
+    func testFriendsSeeWhetherATeamHasAPlace() async {
+        continueAfterFailure = true // stopping an async test hangs XCTest
+        let ana = lab.phone("Ana")
+        XCTAssertNil(ana.match.teamState)
+        let team = lab.team("Bo", "Cy", "Dee")
+        let eli = lab.phone("Eli")
+        XCTAssertEqual(team.map(\.match.teamState), [.open, .open, .open])
+        XCTAssertTrue(team[1].match.hasPlace(for: eli.profile))
+        XCTAssertFalse(team[1].match.hasPlace(for: team[0].profile), "in it already")
+        // Let in by a member: the place is kept, and the team is full for others.
+        team[1].match.matchmaker.invite([person(eli)])
+        await lab.settleAsync()
+        XCTAssertEqual(team.map(\.match.teamState), [.full, .full, .full])
+        XCTAssertTrue(team[0].match.hasPlace(for: eli.profile), "theirs")
+        XCTAssertFalse(team[0].match.hasPlace(for: ana.profile))
+        // Someone leaves: there is a place again.
+        team[2].match.leave()
+        await lab.settleAsync()
+        XCTAssertEqual(team[0].match.teamState, .open)
+        XCTAssertTrue(team[0].match.hasPlace(for: ana.profile))
+    }
+
     // MARK: - Create and share
 
     func testC1_ShareGameCodeMakesAGameWithOnlyMeAndOpensTheShareSheetOnce() {

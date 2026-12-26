@@ -167,7 +167,8 @@ class MatchCenterTest {
         assertEquals(10, bo.state.opponents.single().rescue!!.need)
         assertTrue("Partner down! Get rings!" in bo.popups)
         assertFalse(bo.engine.teamBonus)
-        assertEquals(ana.state.myRescue!!.got, bo.state.opponents.single().rescue!!.got)
+        // A ring taken just now may still be on its way.
+        until(1.0, "the same count") { ana.state.myRescue?.got == bo.state.opponents.single().rescue?.got }
         until(200.0, "rescue or both down") { ana.state.teamRescues == 1 || ana.state.phase == MatchPhase.RESULTS }
         if (ana.state.teamRescues == 1) {
             seconds(0.2)

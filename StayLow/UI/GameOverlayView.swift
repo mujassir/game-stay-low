@@ -105,6 +105,41 @@ struct GameOverlayView: View {
         return OwnReport(status: status, invites: profile.gameInvites.map { "\($0.id) \($0.code)" })
     }
 
+    /// Told to friends and recent players, and again when it changes or the profile is another.
+    private struct TeamReport: Equatable {
+        let player: String
+        let team: PlayerProfile.TeamState?
+    }
+
+    private var teamReport: TeamReport? {
+        guard !profile.needsProfile, let me = profile.me else { return nil }
+        return TeamReport(player: me.id, team: nearby.teamState)
+    }
+
+    /// The yes to our own ask: we join without a question.
+    private var acceptedInvite: PlayerProfile.GameInvite? {
+        guard session.state == .title, !showTutorial, nearby.canBeInvited, let asking = profile.asking else { return nil }
+        return profile.gameInvites.first { $0.id == asking.id }
+    }
+
+    /// Someone who wants to join our team, while there is a place. After a match, not during it.
+    private var joinAsk: PlayerProfile.JoinAsk? {
+        profile.joinAsks.first { nearby.hasPlace(for: $0.id) }
+    }
+
+    /// Yes: a place is kept for them, and their phone takes our invite by itself.
+    private func letIn(_ ask: PlayerProfile.JoinAsk) {
+        Task {
+            guard await profile.answer(ask, yes: true) else { return }
+            if nearby.hasPlace(for: ask.id) {
+                nearby.matchmaker.invite([ask.invitee])
+            } else {
+                // Started or filled meanwhile.
+                _ = await profile.answer(ask, yes: false)
+            }
+        }
+    }
+
     private var invitePlace: PlayerProfile.InvitePlace {
         if session.isInRun { return .run }
         // Also between matches, with the team still together.
@@ -414,6 +449,23 @@ struct GameOverlayView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(60)
             }
+            if let text = profile.askNote {
+                // Touches go through it.
+                TopAlert(text: text)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(61)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: profile.askNote)
+        .task(id: profile.askNote) {
+            guard let text = profile.askNote else { return }
+            UIAccessibility.post(notification: .announcement, argument: text)
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { profile.askNote = nil }
         }
         .animation(.easeOut(duration: 0.25), value: runAlert)
         .animation(.easeOut(duration: 0.25), value: asksInCentre)
@@ -428,6 +480,19 @@ struct GameOverlayView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.nudge)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.gameInvites)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: joinAsk)
+        .task(id: teamReport) {
+            if let teamReport { await profile.report(team: teamReport.team) }
+        }
+        .onChange(of: acceptedInvite) { _, invite in
+            guard let invite else { return }
+            goToTeamPage(.arcade)
+            nearby.join(invite)
+        }
+        .onChange(of: nearby.canBeInvited) { _, isFree in
+            // In another game now.
+            if !isFree { profile.stopAsking() }
+        }
         // Friends' games and friend requests, in a run too: told on the live line, and looked for.
         // Looking also shows us online to friends. iOS stops both in the background.
         .task { await profile.keepInviteLine() }
@@ -1855,7 +1920,18 @@ struct GameOverlayView: View {
                 ]
             )
         }
-        if nearby.canBeInvited, let invite = profile.gameInvites.first(where: { $0.id == tappedInvite }) ?? profile.gameInvites.first {
+        if let ask = joinAsk {
+            return AskPrompt(
+                name: ask.name, avatar: ask.avatar,
+                title: "\(ask.name) wants to join your team",
+                detail: ask.friend ? nearby.mode.title : "From your recent games",
+                choices: [
+                    .init("Not Now") { Task { _ = await profile.answer(ask, yes: false) } },
+                    .init("Let Them In", isMain: true) { letIn(ask) }
+                ]
+            )
+        }
+        if nearby.canBeInvited, acceptedInvite == nil, let invite = profile.gameInvites.first(where: { $0.id == tappedInvite }) ?? profile.gameInvites.first {
             return AskPrompt(
                 name: invite.name, avatar: invite.avatar,
                 title: "\(invite.name) invites you to play",
@@ -1926,6 +2002,7 @@ struct GameOverlayView: View {
     private var asks: [RunAlert.Ask] {
         (nearby.nudge.map { [.init(id: "ready \($0)", name: nearby.hostName, avatar: nearby.members.first?.avatar, text: "\(nearby.hostName) is waiting for you to get ready")] } ?? [])
             + profile.gameInvites.map { .init(id: "game \($0.id) \($0.code)", name: $0.name, avatar: $0.avatar, text: "\($0.name) invites you to play") }
+            + (joinAsk.map { [.init(id: "join \($0.id)", name: $0.name, avatar: $0.avatar, text: "\($0.name) wants to join your team")] } ?? [])
             + profile.newRequests.map { .init(id: "friend \($0.id)", name: $0.name, avatar: $0.avatar, text: "\($0.name) wants to be friends") }
     }
 
