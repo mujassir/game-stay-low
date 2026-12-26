@@ -97,6 +97,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
     val profile = PlayerProfile(identity, InviteLine(parts.api, identity), parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
+    val notifications = Notifications(game, context, scope, profile, parts.push)
     private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)
     val center = MatchCenter(
@@ -126,6 +127,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
         }
         scope.launch { profile.state.collect { player = it } }
         profile.onSent = center::heard
+        profile.onAdded = notifications::offer
         scope.launch {
             voice.state.collect {
                 talk = it
@@ -289,7 +291,10 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     // MARK: - Asking players into a game
 
-    override suspend fun send(playerId: String, code: String) = profile.invite(playerId, code)
+    override suspend fun send(playerId: String, code: String) {
+        profile.invite(playerId, code)
+        notifications.offer()
+    }
     override fun takeBack(playerId: String) {
         scope.launch { profile.takeBackInvite(playerId) }
     }
@@ -401,6 +406,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
     fun enterForeground() {
         inForeground = true
         lookForWaiting()
+        notifications.enterForeground()
         center.enterForeground()
         if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(false)
         voice.enterForeground()
@@ -411,6 +417,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
     fun enterBackground() {
         inForeground = false
         lookForWaiting()
+        notifications.enterBackground()
         center.enterBackground()
         if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(true)
         voice.enterBackground()

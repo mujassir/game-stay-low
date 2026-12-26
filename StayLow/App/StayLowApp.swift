@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct StayLowApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var gameCenter = GameCenterManager.shared
     @StateObject private var session = GameSession()
     @StateObject private var leaderboard = LocalLeaderboard.shared

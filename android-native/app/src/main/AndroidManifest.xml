@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- Game invites, friend requests and full hearts, once the player allows them. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <uses-feature android:name="android.hardware.touchscreen" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
@@ -63,5 +66,19 @@
                 <data android:scheme="staylow" android:host="join" />
             </intent-filter>
         </activity>
+
+        <!-- Started by FirebasePush, from res/values/firebase.xml. -->
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />
+        <!-- No address for this phone before the player allows notifications. -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="friends" />
+        <service android:name=".device.PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".device.HeartsAlarm" android:exported="false" />
     </application>
 </manifest>

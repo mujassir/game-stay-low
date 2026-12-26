@@ -3,15 +3,14 @@
 // appAttest.ts. See README.md for the calls.
 
 import { bytesEqual, fromBase64, sha256, toBase64Url, utf8 } from "./bytes";
-import { derSignatureToRaw, pemToDer } from "./der";
+import { derSignatureToRaw } from "./der";
 import type { Env } from "./env";
+import { GoogleAccess, type Fetch, type ServiceAccount } from "./googleAccess";
 
 /** The phone or app isn't what it should be; the message says which check failed. */
 export class IntegrityError extends Error {}
 /** Google couldn't answer, or our own set-up is wrong: not the player's fault. */
 export class IntegrityUnavailable extends Error {}
-
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** What the app signs to register, and to renew: never the same bytes for both. */
 export const registerText = (challenge: string) => `staylow-register-v1\n${challenge}`;
@@ -63,20 +62,17 @@ export function checkVerdict(payload: IntegrityPayload, expected: IntegrityExpec
   if (!device?.deviceRecognitionVerdict?.includes("MEETS_DEVICE_INTEGRITY")) throw new IntegrityError("device not certified");
 }
 
-interface ServiceAccount {
-  client_email: string;
-  private_key: string;
-}
-
 export class PlayIntegrity {
-  private access?: { token: string; expires: number };
+  private readonly access: GoogleAccess;
 
   constructor(
     private readonly packageName: string,
     private readonly certificates: string[],
-    private readonly account: ServiceAccount,
+    account: ServiceAccount,
     private readonly fetchImpl: Fetch = (input, init) => fetch(input, init),
-  ) {}
+  ) {
+    this.access = new GoogleAccess(account, "https://www.googleapis.com/auth/playintegrity", fetchImpl);
+  }
 
   /** Asks Google what `integrityToken` says and checks it. */
   async verify(integrityToken: string, hash: string): Promise<void> {
@@ -101,40 +97,12 @@ export class PlayIntegrity {
     }
   }
 
-  /** Google's access token for our service account; good for an hour. */
   private async accessToken(): Promise<string> {
-    const now = Math.floor(Date.now() / 1000);
-    if (this.access && this.access.expires > now + 60) return this.access.token;
-    const encode = (value: unknown) => toBase64Url(utf8(JSON.stringify(value)));
-    const audience = "https://oauth2.googleapis.com/token";
-    const claims = {
-      iss: this.account.client_email,
-      scope: "https://www.googleapis.com/auth/playintegrity",
-      aud: audience,
-      iat: now,
-      exp: now + 3600,
-    };
-    const body = `${encode({ alg: "RS256", typ: "JWT" })}.${encode(claims)}`;
-    const key = await crypto.subtle.importKey(
-      "pkcs8",
-      pemToDer(this.account.private_key),
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    const signature = toBase64Url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf8(body))));
-    const response = await this.google(audience, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion: `${body}.${signature}`,
-      }).toString(),
-    });
-    if (!response.ok) throw new IntegrityUnavailable(`oauth token ${response.status}`);
-    const { access_token: token, expires_in: seconds } = (await response.json()) as { access_token: string; expires_in: number };
-    this.access = { token, expires: now + seconds };
-    return token;
+    try {
+      return await this.access.token();
+    } catch (error) {
+      throw new IntegrityUnavailable(error instanceof Error ? error.message : "Google unreachable");
+    }
   }
 }
 

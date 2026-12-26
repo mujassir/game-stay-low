@@ -270,6 +270,7 @@ final class PlayerProfile: ObservableObject {
     private func keep(_ me: Me?) {
         self.me = me
         UserDefaults.standard.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
+        GameNotifications.shared.syncWithRelay()
     }
 
     private func setDeleted(_ deleted: Bool) {
@@ -349,6 +350,7 @@ final class PlayerProfile: ObservableObject {
         await perform {
             let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/friends/\(id)")
             state = reply.state
+            GameNotifications.shared.offer()
             try await self.fetchFriends()
         }
         return state
@@ -367,6 +369,7 @@ final class PlayerProfile: ObservableObject {
     /// Asks a friend into the room with this code. Throws for the lobby to say.
     func invite(_ id: String, code: String) async throws {
         let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites/\(id)", body: ["code": code])
+        GameNotifications.shared.offer()
     }
 
     /// Our own invite to this friend.

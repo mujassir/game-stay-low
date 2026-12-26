@@ -89,6 +89,8 @@ targets:
       path: StayLow/StayLow.entitlements
       properties:
         com.apple.developer.game-center: true
+        # Notifications (#75). Xcode makes this production for TestFlight and the App Store.
+        aps-environment: development
         # Play Nearby: the Wi‑Fi or hotspot name (#39).
         com.apple.developer.networking.wifi-info: true
         # iCloud key-value storage: progress survives a reinstall (#16).

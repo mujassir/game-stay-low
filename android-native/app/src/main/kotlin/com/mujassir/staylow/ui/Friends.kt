@@ -65,7 +65,7 @@ fun FriendsPage(safe: SafeArea) {
     val game = LocalGame.current
     val together = game.together
     val player = together.player
-    var part by remember { mutableStateOf(game.friendsPart) }
+    var part by remember(game.friendsPart) { mutableStateOf(game.friendsPart) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(player.me?.id, reload) {
         if (together.profile.state.value.me == null) together.profile.load()

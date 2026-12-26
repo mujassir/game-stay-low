@@ -189,6 +189,7 @@ class GameModel(
             val before = progress
             progress = profile.progress
             device = profile.device
+            together.notifications.planHearts()
             if (before.settings != progress.settings) applySettings()
             if (before != progress) playGames.saveLater()
         }
@@ -228,7 +229,7 @@ class GameModel(
     }
 
     /** Which part of Friends opens; Back leaves from there. */
-    var friendsPart = FriendsPart.FRIENDS
+    var friendsPart by mutableStateOf(FriendsPart.FRIENDS)
         private set
 
     fun openFriends(part: FriendsPart = FriendsPart.FRIENDS) {

@@ -158,6 +158,17 @@ fun SettingsPage(safe: SafeArea) {
                 ToggleRow("Buttons on the right", settings.buttonsOnRight, { set { copy(buttonsOnRightChoice = it) } })
             }
         }
+        SettingsCard("Notifications") {
+            val notifications = game.together.notifications
+            // Off until allowed, whatever the player chose: the first switch asks, or opens Android's settings.
+            for (kind in notifications.kinds) ToggleRow(kind.title, notifications.isOn(kind), { notifications.set(kind, it) })
+            if (notifications.isRefused) {
+                Label(
+                    "Notifications are off for Stay Low in your phone’s settings. Turn one on here to go there.", Type.text(13),
+                    Modifier.padding(horizontal = 4.dp, vertical = 6.dp), Ink.mutedText, TextAlign.Start,
+                )
+            }
+        }
         if (game.playGames.isAvailable) PlayGamesCard()
         SettingsCard("About") {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -803,7 +803,7 @@ struct MatchPanel: View {
     }
 }
 
-/// A question from another player, in the middle of the screen: a game invite or a friend request.
+/// A question in the middle of the screen: a game invite, a friend request, or one of our own.
 struct AskPrompt: View {
     struct Choice: Identifiable {
         let title: String
@@ -823,6 +823,8 @@ struct AskPrompt: View {
     let title: String
     let detail: String
     let choices: [Choice]
+    /// Our own question: a symbol in place of a player.
+    var symbol: String?
 
     @Environment(\.appTheme) private var theme
 
@@ -831,7 +833,15 @@ struct AskPrompt: View {
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: 8) {
-                AvatarView(avatar: avatar, name: name, size: 76)
+                Group {
+                    if let symbol {
+                        Image(systemName: symbol)
+                            .font(.system(size: 44, weight: .heavy))
+                            .foregroundStyle(game.accentInk)
+                    } else {
+                        AvatarView(avatar: avatar, name: name, size: 76)
+                    }
+                }
                     .padding(.bottom, 6)
                     .accessibilityHidden(true)
                 Text(title)

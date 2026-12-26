@@ -6,6 +6,12 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **Improvements**
 
+- **Notifications while the game is closed.** ([#75](https://github.com/mujassir/game-stay-low/issues/75))
+  - **Game invites and friend requests:** a friend's invite, a new friend request and an accepted one now reach a closed game. Tapping an invite opens its question; if it is over, the game says so.
+  - **Asked at the right moment:** after you add or invite a friend, never at first launch. Android 12 and older doesn't ask.
+  - **Your choice:** Settings > Notifications has a switch for each kind. Invites from recent players who aren't friends start off.
+  - **Hearts full:** off until you turn it on, in Settings or when your hearts run out. Android may show it some minutes late, and restarting the phone forgets it until the game is next opened.
+  - **Needs:** the new server version, and a build with the Firebase values filled in. Without them only Hearts full shows in Settings.
 - **Stay Low's own address, staylow.io.** Invite links, the support, privacy and terms pages, and the server for online games now use it.
   - **Old invites still work:** links to mujassir.com/staylow from older versions open the game as before.
   - **Players on older versions:** a staylow.io invite opens the web page first, where they tap Open Stay Low.

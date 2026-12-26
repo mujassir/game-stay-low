@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -248,6 +249,9 @@ class PlayerProfile(
     /** How those we asked into a game stand. */
     var onSent: (List<SentInvite>) -> Unit = {}
 
+    /** The player asked someone to be friends, or said yes. */
+    var onAdded: () -> Unit = {}
+
     /** Codes answered here: the relay may still list them for a moment. */
     private val answeredCodes = HashSet<String>()
 
@@ -361,6 +365,7 @@ class PlayerProfile(
         var state: Relation? = null
         perform {
             state = identity.call("POST", "v1/friends/$id", StateReply.serializer()).state
+            onAdded()
             fetchFriends()
         }
         return state
@@ -370,6 +375,18 @@ class PlayerProfile(
     suspend fun remove(id: String) = perform {
         identity.call("DELETE", "v1/friends/$id", Empty.serializer())
         _state.update { s -> s.copy(people = s.people.filter { it.id != id }) }
+    }
+
+    // MARK: - Notifications
+
+    /** Where Google reaches this phone, and about what. */
+    @Serializable
+    data class PushTarget(val token: String, val invites: Boolean, val friends: Boolean, val strangers: Boolean, @EncodeDefault val platform: String = "fcm")
+
+    /** Null: not any more. Throws for the caller to try again later. */
+    suspend fun setPush(target: PushTarget?) {
+        if (target == null) identity.call("DELETE", "v1/push", Empty.serializer())
+        else identity.call("PUT", "v1/push", Empty.serializer(), RelayApi.json.encodeToString(PushTarget.serializer(), target))
     }
 
     // MARK: - Waiting for an answer

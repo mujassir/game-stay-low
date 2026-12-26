@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PhoneVoice
+import com.mujassir.staylow.device.PushAddress
 import com.mujassir.staylow.net.DevSignIn
 import com.mujassir.staylow.net.NearbyNetwork
 import com.mujassir.staylow.net.NearbyService
@@ -163,7 +164,7 @@ class QuietVoice : PhoneVoice {
 }
 
 /** A phone's parts without the phone. Nothing answers at [relay] unless the test runs a [FakeRelay]. */
-fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice()): PhoneParts {
+fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice(), push: PushAddress? = null): PhoneParts {
     val saved = HashMap<String, String>()
     val vault = object : Vault {
         override fun read(key: String) = saved[key]
@@ -178,6 +179,7 @@ fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: Pho
             override suspend fun delete() = vault.delete("secret")
         },
         air.rooms,
+        push,
         { air.seconds },
     ) { voice }
 }

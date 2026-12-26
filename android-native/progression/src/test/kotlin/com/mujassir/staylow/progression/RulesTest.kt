@@ -48,6 +48,24 @@ class HeartsTest {
     }
 
     @Test
+    fun knowsWhenEveryHeartIsBack() {
+        assertNull(Hearts().fullAt(T0))
+        assertEquals(T0 + 100 * MINUTE, spent(5).fullAt(T0))
+        assertEquals("The same however late it's asked", T0 + 100 * MINUTE, spent(5).fullAt(T0 + 50 * MINUTE))
+        assertNull(spent(5).fullAt(T0 + 100 * MINUTE))
+        assertEquals(T0 + 20 * MINUTE, spent(1).fullAt(T0))
+    }
+
+    @Test
+    fun offersNotificationsTwiceAWeekApart() {
+        val week = 7 * 24 * 60 * MINUTE
+        assertTrue(NotifyState().mayOffer(T0))
+        assertFalse(NotifyState(offers = 1, offeredAt = T0).mayOffer(T0 + week - 1))
+        assertTrue(NotifyState(offers = 1, offeredAt = T0).mayOffer(T0 + week))
+        assertFalse(NotifyState(offers = 2, offeredAt = T0).mayOffer(T0 + 9 * week))
+    }
+
+    @Test
     fun partOfARefillCarriesOver() {
         val h = spent(3).settled(T0 + 30 * MINUTE)
         assertEquals(Hearts(3, T0 + 20 * MINUTE), h)

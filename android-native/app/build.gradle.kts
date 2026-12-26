@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.media3.exoplayer)
+    implementation(libs.firebase.messaging)
     implementation(libs.webrtc)
     implementation(libs.play.blockstore)
     implementation(libs.play.games)
