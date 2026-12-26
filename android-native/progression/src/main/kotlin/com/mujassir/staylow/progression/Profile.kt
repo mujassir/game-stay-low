@@ -375,6 +375,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         return offer
     }
 
+    fun changeNotify(change: NotifyState.() -> NotifyState) = updateDevice { copy(notify = notify.change()) }
     fun changeTogether(change: TogetherState.() -> TogetherState) = updateDevice { copy(together = together.change()) }
     fun markSlideTipShown() = updateDevice { copy(slideTipShown = true) }
     fun markVersionSeen(version: String) = updateDevice { copy(seenVersion = version) }

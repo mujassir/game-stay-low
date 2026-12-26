@@ -40,6 +40,7 @@ struct GameOverlayView: View {
     @ObservedObject private var shop = ShopStore.shared
     @ObservedObject var nearby = NearbyMatch.shared
     @ObservedObject private var profile = PlayerProfile.shared
+    @ObservedObject private var notifications = GameNotifications.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
     @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
@@ -59,6 +60,10 @@ struct GameOverlayView: View {
     /// A game invite or friend request that came in a run, shown for a moment at the top.
     @State private var runAlert: RunAlert.Ask?
     @State private var notedAsks: Set<String> = []
+    /// Whose invite the player tapped in a notification: asked first, over a paused run too.
+    @State private var tappedInvite: String?
+    /// That invite was over by then.
+    @State private var endedInvite: GameNotifications.Opened?
     /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
     @State private var forgeReturn: MenuScreen = .inventory
     /// Where Friends' Back goes: Multiplayer, or Settings when opened from there.
@@ -426,6 +431,7 @@ struct GameOverlayView: View {
         // Friends' games and friend requests, in a run too: told on the live line, and looked for.
         // Looking also shows us online to friends. iOS stops both in the background.
         .task { await profile.keepInviteLine() }
+        .task(id: notifications.opened) { await openNotification() }
         .task(id: ownReport) {
             if let ownReport { await profile.report(ownReport.status) }
         }
@@ -1463,6 +1469,8 @@ struct GameOverlayView: View {
             .padding(.vertical, 8)
             .background { GameCard() }
 
+            notificationsCard
+
             GameCenterCard {
                 session.openGameCenter()
             }
@@ -1473,6 +1481,38 @@ struct GameOverlayView: View {
         .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
         .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
         .animation(.easeInOut(duration: 0.22), value: settings.musicEnabled)
+    }
+
+    /// Off until allowed, whatever the player chose: the first switch asks, or opens iOS's settings.
+    private var notificationsCard: some View {
+        VStack(spacing: 6) {
+            Text("Notifications")
+                .font(.gameLabel(12))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+            // Only players with a profile can be invited.
+            ForEach(GameNotifications.Kind.allCases.filter { $0 == .hearts || !profile.needsProfile }, id: \.self) { kind in
+                SettingsToggleRow(title: kind.title, isOn: Binding(
+                    get: { notifications.isOn(kind) },
+                    set: { notifications.set(kind, on: $0) }
+                ))
+            }
+            if notifications.permission == .refused {
+                Text("Notifications are off for Stay Low in iPhone Settings. Turn one on here to go there.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 6)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background { GameCard() }
     }
 
     /// Version, and What's New when this build has one.
@@ -1775,6 +1815,7 @@ struct GameOverlayView: View {
         switch session.state {
         case .title: return true
         case .cleared: return true
+        case .paused: return endedInvite != nil || nearby.canBeInvited && profile.gameInvites.contains { $0.id == tappedInvite }
         case .dead: return gameOverShows(.buttons) && !celebratingWin && !(nearby.isInMatch && nearby.phase == .playing)
         default: return false
         }
@@ -1782,6 +1823,15 @@ struct GameOverlayView: View {
 
     /// Someone nearby first, then a friend's game, then a friend request: a game won't wait.
     private var askPrompt: AskPrompt? {
+        if let endedInvite {
+            return AskPrompt(
+                name: endedInvite.name, avatar: nil,
+                title: "\(endedInvite.name)'s invite has ended",
+                detail: "Ask them to invite you again",
+                choices: [.init("OK", isMain: true) { self.endedInvite = nil }],
+                symbol: "hourglass"
+            )
+        }
         if let invite = nearby.pendingInvite {
             return AskPrompt(
                 name: invite.hostName, avatar: nil,
@@ -1805,7 +1855,7 @@ struct GameOverlayView: View {
                 ]
             )
         }
-        if nearby.canBeInvited, let invite = profile.gameInvites.first {
+        if nearby.canBeInvited, let invite = profile.gameInvites.first(where: { $0.id == tappedInvite }) ?? profile.gameInvites.first {
             return AskPrompt(
                 name: invite.name, avatar: invite.avatar,
                 title: "\(invite.name) invites you to play",
@@ -1828,7 +1878,43 @@ struct GameOverlayView: View {
                 ]
             )
         }
+        if notifications.isOffering, session.state == .title, nearby.canBeInvited {
+            return AskPrompt(
+                name: "", avatar: nil,
+                title: "Know when friends invite you?",
+                detail: "Get a notification for game invites and friend requests while Stay Low is closed",
+                choices: [
+                    .init("Not Now") { notifications.answerOffer(yes: false) },
+                    .init("Turn On", isMain: true) { notifications.answerOffer(yes: true) }
+                ],
+                symbol: "bell.fill"
+            )
+        }
         return nil
+    }
+
+    /// The player tapped a notification. An invite asks its question as usual, if it still stands.
+    private func openNotification() async {
+        guard let opened = notifications.opened else { return }
+        endedInvite = nil
+        switch opened.about {
+        case .invite:
+            tappedInvite = opened.from
+            var isKnown = false
+            for _ in 0..<5 where !isKnown {
+                isKnown = await profile.checkInvites()
+                if !isKnown { try? await Task.sleep(for: .seconds(1)) }
+                if Task.isCancelled { return }
+            }
+            if isKnown, !profile.gameInvites.contains(where: { $0.id == opened.from }) { endedInvite = opened }
+        case .request, .accepted:
+            if session.state == .title, !showTutorial, nearby.canBeInvited {
+                friendsReturn = .arcade
+                friendsPage = opened.about == .request ? .requests : .friends
+                menuScreen = .friends
+            }
+        }
+        notifications.opened = nil
     }
 
     private func goToTeamPage(_ page: MenuScreen) {

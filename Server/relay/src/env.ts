@@ -29,6 +29,11 @@ export interface Env {
   ANDROID_CERTIFICATES?: string;
   /** A Google Cloud service account's JSON key. A secret: `wrangler secret put PLAY_SERVICE_ACCOUNT`. */
   PLAY_SERVICE_ACCOUNT?: string;
+  /** Push notifications to iPhones: an APNs auth key (the .p8 file's text) and its ID. Secrets; off while either is missing. */
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  /** Push notifications to Android: a Firebase service account's JSON key. A secret; off while missing. */
+  FCM_SERVICE_ACCOUNT?: string;
   /** Realtime SFU app for voice chat (#63). Voice is off while either is missing. */
   REALTIME_APP_ID?: string;
   /** A secret: `wrangler secret put REALTIME_APP_SECRET`. */

@@ -153,12 +153,37 @@ All with `Authorization: Bearer <token>`. Errors are `{error}`, in words the app
 | `POST /v1/invites` | `{status}` | `free`, `playing` or `team`: the app says it while an invite waits, whenever it changes. Only those who invited us see it |
 | `DELETE /v1/invites/<ID>` | | Answers that friend's invite. With `?declined=1` it was a no, and they are told |
 | `DELETE /v1/invites/<ID>/sent` | | Takes back our own invite to that friend |
+| `PUT /v1/push` | `{platform, token, invites, friends, strangers}` | Where to reach this phone (`apns`, `apns-sandbox` or `fcm`) and what its player wants: friends' invites, friend requests and answers, invites from recent players who aren't friends |
+| `DELETE /v1/push` | | No more notifications on this phone |
 | `GET /v1/blocks` | | `{players: [{id, name, avatar}]}` |
 | `POST` / `DELETE /v1/blocks/<ID>` | | Blocks / unblocks. Neither can find or ask the other, or join a room the other is in |
 | `POST /v1/reports/<ID>` | `{reason}` | `name`, `voice`, `cheating` or `other`; kept 90 days (a daily cron clears old ones) |
 
 Blocks don't yet keep players out of each other's Quick Match groups (#66). Rooms need a profile, so every
 player in one can be reported and blocked. A new profile can't be found by name until the player turns it on.
+
+### Push notifications
+
+`npm run dev` can't reach Apple, which speaks only HTTP/2: try iPhone notifications on staging.
+
+`src/push.ts` tells phones without the game open about a game invite, a friend request, or a yes to
+one. It goes straight to Apple and Google. Each is off until its secrets are set:
+
+| Secret | What |
+|---|---|
+| `APNS_KEY` | The text of the `.p8` file of an APNs key (developer.apple.com, Keys), for both Sandbox and Production |
+| `APNS_KEY_ID` | That key's ID |
+| `FCM_SERVICE_ACCOUNT` | The JSON key of a service account that may send with Firebase Cloud Messaging |
+
+```bash
+npx wrangler secret put APNS_KEY --env staging < AuthKey_XXXXXXXXXX.p8
+npx wrangler secret put APNS_KEY_ID --env staging
+npx wrangler secret put FCM_SERVICE_ACCOUNT --env staging < service-account.json
+```
+
+An invite's notification runs out with the invite. The same player can cause one invite notification
+a minute and one of each friend kind a day for the same person, and 20 in an hour in all. Tokens Apple or Google call dead are
+deleted, and so are those not saved again for 60 days.
 
 ### Database
 

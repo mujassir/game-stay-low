@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** An invite link, with the game already open. */
+    /** An invite link or a notification, with the game already open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openLink(intent)
@@ -49,6 +49,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openLink(intent: Intent) {
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(game.together::openLink)
+        // A notification's, but not again from the list of recent apps.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            game.together.notifications.open(intent.getStringExtra("kind"), intent.getStringExtra("player"), intent.getStringExtra("name"))
+        }
     }
 
     override fun onStart() {

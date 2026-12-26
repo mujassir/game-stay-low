@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
 import com.mujassir.staylow.progression.Hearts
+import com.mujassir.staylow.progression.NotifyKind
 
 val HeartRed = Color(.93f, .20f, .30f)
 
@@ -90,6 +91,11 @@ fun OutOfHearts(onClose: () -> Unit, onArcade: () -> Unit) {
                     if (gems < price) Label("You have ${count(gems, "gem")}", Type.label(12), color = Ink.mutedText)
                 }
                 MenuButton("Play Arcade", onArcade)
+                val notifications = game.together.notifications
+                if (count == 0) {
+                    if (notifications.isOn(NotifyKind.HEARTS)) Label("We’ll tell you when they’re full", Type.label(13), Modifier.padding(vertical = 12.dp), Ink.softText)
+                    else TextLink("Tell me when hearts are full", { notifications.set(NotifyKind.HEARTS, true) }, icon = R.drawable.ic_notifications)
+                }
             }
             CloseButton(onClose, Modifier.align(Alignment.TopEnd).padding(10.dp))
         }

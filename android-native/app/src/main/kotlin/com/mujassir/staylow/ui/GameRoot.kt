@@ -168,6 +168,7 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         }
         PlayerAsks(game, menuSafe)
         Sheets(game.together, menuSafe)
+        AskAndroidForNotifications(game.together.notifications)
     }
 }
 

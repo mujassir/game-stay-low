@@ -17,6 +17,7 @@ jmdns = "3.6.5"
 webrtc = "150.7871.10"
 integrity = "1.7.0"
 blockstore = "16.4.0"
+firebaseMessaging = "26.0.3"
 junit = "4.13.2"
 robolectric = "4.18.1"
 roborazzi = "1.82.0"
@@ -45,6 +46,7 @@ jmdns = { module = "org.jmdns:jmdns", version.ref = "jmdns" }
 webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 play-integrity = { module = "com.google.android.play:integrity", version.ref = "integrity" }
 play-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version.ref = "blockstore" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }

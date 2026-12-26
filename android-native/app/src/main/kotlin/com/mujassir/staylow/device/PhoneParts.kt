@@ -50,6 +50,8 @@ class PhoneParts(
     val secrets: SecretKeeper,
     /** Null: the relay's. */
     val rooms: Rooms? = null,
+    /** Null: no push notifications. */
+    val push: PushAddress? = null,
     /** Seconds; only ever goes forward. */
     val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
     /** Given what to tell about its connection. */
@@ -72,6 +74,7 @@ fun phoneParts(context: Context): PhoneParts {
         signIn = if (BuildConfig.DEBUG) DevSignIn(vault) else playSignIn(app, vault),
         vault = vault,
         secrets = BlockStoreSecrets(app, vault),
+        push = FirebasePush.takeIf { it.start(app) },
         voice = { onEvent -> WebRtcVoice(app, main, onEvent) },
     )
 }
@@ -182,6 +185,6 @@ private class BlockStoreSecrets(context: Context, private val vault: Vault) : Se
 }
 
 /** What it came to; null when it failed. */
-private suspend fun <T> Task<T>.result(): T? = suspendCancellableCoroutine { waiting ->
+internal suspend fun <T> Task<T>.result(): T? = suspendCancellableCoroutine { waiting ->
     addOnCompleteListener { waiting.resume(if (it.isSuccessful) it.result else null) }
 }

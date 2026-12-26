@@ -131,6 +131,9 @@ data class Hearts(
     /** Milliseconds until the next heart, or null while full. */
     fun untilNext(now: Long): Long? = settled(now).refillStart?.let { it + REFILL_MS - now }
 
+    /** When every heart is back; null while full. */
+    fun fullAt(now: Long): Long? = settled(now).run { refillStart?.let { it + (MAX - count) * REFILL_MS } }
+
     companion object {
         const val MAX = 5
         const val REFILL_MS = 20 * 60 * 1000L

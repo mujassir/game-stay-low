@@ -4,6 +4,7 @@ import type { Env } from "./env";
 import { BadRequest, json, readJson } from "./http";
 import { forgetInvites } from "./invites";
 import { isOnline } from "./online";
+import { forgetPushes } from "./push";
 import { problem, type Relation } from "./profiles";
 
 export const DAY_MS = 24 * 3600 * 1000;
@@ -26,12 +27,13 @@ export async function recordPlayed(env: Env, pid: string, others: string[]): Pro
   ]);
 }
 
-/** Once a day: recently played, reports and invites past their time, as the privacy policy says. */
+/** Once a day: recently played, reports, invites and push tokens past their time, as the privacy policy says. */
 export async function forgetOld(env: Env, now = Date.now()): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM recent WHERE played < ?").bind(now - RECENT_DAYS * DAY_MS),
     env.DB.prepare("DELETE FROM reports WHERE created < ?").bind(now - REPORT_DAYS * DAY_MS),
     forgetInvites(env, now),
+    ...forgetPushes(env, now),
     env.DB.prepare("DELETE FROM checks WHERE day < ?").bind(Math.floor(now / DAY_MS) - 30),
   ]);
 }

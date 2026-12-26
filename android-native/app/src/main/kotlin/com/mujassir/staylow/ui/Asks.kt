@@ -1,6 +1,10 @@
 package com.mujassir.staylow.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +39,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
+import com.mujassir.staylow.Notifications
+import com.mujassir.staylow.R
+import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.PlayerProfile
@@ -45,8 +52,11 @@ import kotlinx.coroutines.launch
 private const val RESULT_MS = 2_600L
 private const val NOTE_MS = 3_500L
 
-/** A question from another player: yes, and one or more ways to say no. The first [others] is also Back. */
-private class Ask(val name: String, val avatar: String?, val title: String, val detail: String, val yes: Pair<String, () -> Unit>, val others: List<Pair<String, () -> Unit>>)
+/** A question from another player, or one of our own: yes, and one or more ways to say no. The first [others] is also Back. */
+private class Ask(val name: String, val avatar: String?, val title: String, val detail: String, val yes: Pair<String, () -> Unit>, val others: List<Pair<String, () -> Unit>>,
+    /** Our own question: a symbol in place of a player. */
+    val icon: Int? = null,
+)
 
 private data class RunNote(val id: String, val name: String, val avatar: String?, val text: String)
 
@@ -66,7 +76,7 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
         delay(RESULT_MS)
         resultSeen = true
     }
-    val inCentre = game.tutorial == null && (state == RunState.TITLE || resultSeen && !isPlaying)
+    val inCentre = game.tutorial == null && (state == RunState.TITLE || resultSeen && !isPlaying || state == RunState.PAUSED && asksInPause(together))
 
     val nudge = game.matchPart { m -> m.nudge?.let { RunNote("ready $it", m.hostName, m.members.firstOrNull()?.avatar, "${m.hostName} is waiting for you to get ready") } }
     val notes = listOfNotNull(nudge) + player.gameInvites.map { RunNote("game ${it.id} ${it.code}", it.name, it.avatar, "${it.name} invites you to play") } +
@@ -99,10 +109,20 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
     ) { lastNote[0]?.let { NotePill(it) } }
 }
 
+/** The player tapped an invite's notification, and comes back to a paused run. */
+private fun asksInPause(together: Together): Boolean {
+    val tapped = together.notifications.tappedInvite
+    return together.notifications.endedInvite != null || together.canBeInvited && together.player.gameInvites.any { it.id == tapped }
+}
+
 /** Someone nearby first, then a friend's game, then a friend request: a game won't wait. */
 private fun question(game: GameModel): Ask? {
     val together = game.together
     val profile = together.profile
+    val notifications = together.notifications
+    notifications.endedInvite?.let {
+        return Ask(it, null, "$it’s invite has ended", "Ask them to invite you again", "OK" to notifications::closeEnded, emptyList(), R.drawable.ic_hourglass_top)
+    }
     together.match.pendingInvite?.let {
         return Ask(
             it.hostName, null, "${it.hostName} invites you to play", "${it.mode.title} · ${it.mode.summary}",
@@ -116,36 +136,43 @@ private fun question(game: GameModel): Ask? {
             "I’m Ready" to { together.center.answerNudge(true) }, listOf("Not Now" to { together.center.answerNudge(false) }),
         )
     }
-    together.player.gameInvites.firstOrNull()?.takeIf { together.canBeInvited }?.let {
+    together.player.gameInvites.run { firstOrNull { it.id == notifications.tappedInvite } ?: firstOrNull() }?.takeIf { together.canBeInvited }?.let {
         return Ask(
             it.name, it.avatar, "${it.name} invites you to play", if (it.friend == false) "From your recent games" else "Online game",
             "Join" to { game.join(it) }, listOf("Not Now" to { together.scope.launch { profile.answered(it, declined = true) } }),
         )
     }
-    return together.player.newRequests.firstOrNull()?.let {
-        Ask(
+    together.player.newRequests.firstOrNull()?.let {
+        return Ask(
             it.name, it.avatar, "${it.name} wants to be friends", PlayerProfile.formatted(it.id),
             "Accept" to { together.scope.launch { profile.answer(it, accept = true) } },
             listOf("Later" to { profile.putOff(it) }, "Reject" to { together.scope.launch { profile.answer(it, accept = false) } }),
         )
     }
+    if (notifications.isOffering && game.runState == RunState.TITLE && together.canBeInvited) {
+        return Ask(
+            "", null, "Know when friends invite you?", "Get a notification for game invites and friend requests while Stay Low is closed",
+            "Turn On" to { notifications.answerOffer(true) }, listOf("Not Now" to { notifications.answerOffer(false) }), R.drawable.ic_notifications,
+        )
+    }
+    return null
 }
 
 @Composable
 private fun AskPrompt(ask: Ask) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    BackHandler { ask.others.first().second() }
+    BackHandler { (ask.others.firstOrNull() ?: ask.yes).second() }
     Dim(0.5f, null)
     Panel(
         Modifier.padding(horizontal = 28.dp).widthIn(max = 380.dp).blockTaps().semantics { liveRegion = LiveRegionMode.Polite },
         padding = PaddingValues(22.dp), spacing = 20,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AvatarView(ask.avatar, ask.name, 76, Modifier.padding(bottom = 6.dp))
+            if (ask.icon != null) Glyph(ask.icon, 48, Ink.accentInk, Modifier.padding(bottom = 6.dp)) else AvatarView(ask.avatar, ask.name, 76, Modifier.padding(bottom = 6.dp))
             Label(ask.title, Type.text(21, FontWeight.Bold))
             Label(ask.detail, Type.text(15), color = Ink.mutedText)
         }
         MenuButton(ask.yes.first, ask.yes.second, primary = true)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (ask.others.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for ((text, action) in ask.others) SmallKey(text, action, Modifier.weight(1f))
         }
     }
@@ -160,4 +187,11 @@ private fun NotePill(note: RunNote) = Row(
 ) {
     AvatarView(note.avatar, note.name, 24)
     Label(note.text, Type.text(13, FontWeight.SemiBold), Modifier.weight(1f, fill = false), lines = 1)
+}
+
+/** Android's own question, whichever switch or prompt led to it. */
+@Composable
+fun AskAndroidForNotifications(notifications: Notifications) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifications.answered() }
+    if (Build.VERSION.SDK_INT >= 33 && notifications.asksAndroid) LaunchedEffect(Unit) { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }

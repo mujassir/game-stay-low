@@ -149,7 +149,50 @@ data class DeviceState(
     /** What's New version last seen. */
     val seenVersion: String? = null,
     val together: TogetherState = TogetherState(),
+    val notify: NotifyState = NotifyState(),
 )
+
+/** What the game can notify about while it's closed. */
+enum class NotifyKind(val title: String) {
+    INVITES("Friends’ game invites"),
+    FRIENDS("Friend requests"),
+    STRANGERS("Invites from recent players"),
+    HEARTS("Hearts full"),
+}
+
+/** What this phone keeps for notifications. Whether they're allowed at all is Android's to keep. */
+@Serializable
+data class NotifyState(
+    val invites: Boolean = true,
+    val friends: Boolean = true,
+    val strangers: Boolean = false,
+    val hearts: Boolean = false,
+    /** Android showed its question. */
+    val asked: Boolean = false,
+    /** How often we asked first, and when last. */
+    val offers: Int = 0,
+    val offeredAt: Long? = null,
+    /** What the relay last heard: this phone's address and the choices. */
+    val sent: String? = null,
+    val sentAt: Long = 0,
+) {
+    fun wants(kind: NotifyKind): Boolean = when (kind) {
+        NotifyKind.INVITES -> invites
+        NotifyKind.FRIENDS -> friends
+        NotifyKind.STRANGERS -> strangers
+        NotifyKind.HEARTS -> hearts
+    }
+
+    fun with(kind: NotifyKind, on: Boolean): NotifyState = when (kind) {
+        NotifyKind.INVITES -> copy(invites = on)
+        NotifyKind.FRIENDS -> copy(friends = on)
+        NotifyKind.STRANGERS -> copy(strangers = on)
+        NotifyKind.HEARTS -> copy(hearts = on)
+    }
+
+    /** Twice at most, a week apart. */
+    fun mayOffer(now: Long): Boolean = offers < 2 && (offeredAt == null || now - offeredAt >= 7 * 24 * 60 * 60 * 1000L)
+}
 
 /** What this phone keeps for games with others. */
 @Serializable

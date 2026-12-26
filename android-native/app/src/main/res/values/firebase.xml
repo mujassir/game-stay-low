@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    From the Firebase console > Project settings > General > Your apps > Stay Low (com.mujassir.staylow). They are not
+    secret: every app carries its own.
+    While any is empty, the game runs without push notifications and hides their switches. "Hearts full" works without them.
+-->
+<resources>
+    <!-- "Project ID" -->
+    <string name="firebase_project" translatable="false" />
+    <!-- "Project number", under Cloud Messaging also "Sender ID" -->
+    <string name="firebase_sender" translatable="false" />
+    <!-- "App ID", as 1:1234567890:android:0123456789abcdef -->
+    <string name="firebase_app" translatable="false" />
+    <!-- "Web API key", or current_key in google-services.json -->
+    <string name="firebase_key" translatable="false" />
+</resources>

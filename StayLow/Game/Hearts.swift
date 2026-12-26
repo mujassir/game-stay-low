@@ -71,6 +71,12 @@ struct Hearts: Codable, Equatable {
         return current.refillStart.map { $0.addingTimeInterval(Self.refill) }
     }
 
+    /// When every heart is back; nil while full.
+    func fullAt(now: Date) -> Date? {
+        let current = settled(now: now)
+        return current.refillStart.map { $0.addingTimeInterval(Double(Self.max - current.count) * Self.refill) }
+    }
+
     /// Whether a try at `level` costs a heart: not passed yet and past Zone 1.
     static func costs(level: Int, progress: MapProgress) -> Bool {
         LevelMap.zoneNumber(ofLevel: level) > 1 && !progress.passed(level)
@@ -143,6 +149,7 @@ final class HeartsStore: ObservableObject {
         if let data = try? JSONEncoder().encode(hearts) {
             UserDefaults.standard.set(data, forKey: key)
         }
+        GameNotifications.shared.planHearts()
     }
 
     #if DEBUG

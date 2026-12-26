@@ -1,11 +1,12 @@
 // Friends asked into a game, in D1. The apps hear of them on their live line (inbox.ts) or ask;
-// there are no push notifications.
+// a phone without the game open gets a push notification (push.ts).
 
 import { DAY_MS, RECENT_DAYS } from "./safety";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
 import { ONLINE_MS, isOnline, saveSeen } from "./online";
 import { problem } from "./profiles";
+import { push } from "./push";
 
 /** After this the captain has most likely gone. */
 export const INVITE_MINUTES = 5;
@@ -57,7 +58,9 @@ export async function invite(request: Request, env: Env, me: string, other: stri
   )
     .bind(other, me, code, now, recentSince(now))
     .run();
-  return saved.meta.changes > 0 ? json({}) : problem("You can only invite friends and players from your recent games.", 403);
+  if (saved.meta.changes === 0) return problem("You can only invite friends and players from your recent games.", 403);
+  push(env, other, me, "invite", now + INVITE_MS);
+  return json({});
 }
 
 /**

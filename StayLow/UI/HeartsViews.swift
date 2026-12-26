@@ -83,6 +83,7 @@ struct HeartsLeftLine: View {
 
 /// Shown when a level needs a heart and none are left: wait, refill with gems, or play Arcade.
 struct OutOfHeartsSheet: View {
+    @ObservedObject private var notifications = GameNotifications.shared
     @ObservedObject private var store = HeartsStore.shared
     @ObservedObject private var leaderboard = LocalLeaderboard.shared
     @Environment(\.appTheme) private var theme
@@ -170,6 +171,7 @@ struct OutOfHeartsSheet: View {
                         }
                     }
                     MenuButton(title: "Play Arcade", action: onPlayArcade)
+                    if hearts.count == 0 { notifyRow }
                 }
             }
             .padding(18)
@@ -183,6 +185,29 @@ struct OutOfHeartsSheet: View {
                     }
                     .shadow(color: theme.panelShadow, radius: 20, y: 8)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var notifyRow: some View {
+        let game = theme.game
+        if notifications.isOn(.hearts) {
+            Label("We'll tell you when they're full", systemImage: "bell.fill")
+                .font(.gameLabel(13))
+                .foregroundStyle(game.softText)
+                .frame(minHeight: 44)
+        } else {
+            Button {
+                Haptics.ui()
+                notifications.set(.hearts, on: true)
+            } label: {
+                Label("Tell me when hearts are full", systemImage: "bell")
+                    .font(.gameLabel(14))
+                    .foregroundStyle(game.text)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 

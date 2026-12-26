@@ -10,6 +10,7 @@ import { openInbox, ring } from "./inbox";
 import { clearInvite, invite, listInvites, reportStatus, takeBackInvite } from "./invites";
 import { cleanName, isOffensive, nameKey } from "./names";
 import { isOnline } from "./online";
+import { deletePushes, forgetPush, push, savePush } from "./push";
 import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
 
 /** No look-alikes (I, L, O, 0, 1), like room codes. 31^8 is about 850 billion IDs. */
@@ -21,6 +22,8 @@ const SECRET = /^[A-Za-z0-9_-]{43}$/;
 export const MAX_FRIENDS = 200;
 export const MAX_SENT = 50;
 export const MAX_RESULTS = 20;
+/** A phone that's off this long hears of a friend request when the game is opened. */
+const REQUEST_PUSH_MS = 24 * 60 * 60 * 1000;
 const MIN_NAME_QUERY = 2;
 const AVATAR = /^[a-z]{1,20}$/;
 const GENDERS = ["male", "female"];
@@ -68,7 +71,7 @@ const notBlocked = (a: string, b: string) =>
 export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
   const sent = /^\/v1\/invites\/([^/]+)\/sent$/.exec(path);
   const one = /^\/v1\/(friends|blocks|reports|invites)\/([^/]+)$/.exec(path);
-  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/inbox"].includes(path)) return null;
+  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/inbox", "/v1/push"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
   // Suspended players can still delete their profile.
@@ -88,6 +91,8 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
     for (const sender of await reportStatus(request, env, me.id)) ring(env, sender);
     return json({});
   }
+  if (path === "/v1/push" && request.method === "PUT") return savePush(request, env, player);
+  if (path === "/v1/push" && request.method === "DELETE") return forgetPush(env, player);
   if (path === "/v1/inbox" && request.method === "GET") {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return problem("expected a WebSocket", 426);
     return openInbox(request, env, player, me.id);
@@ -213,6 +218,7 @@ async function deleteProfile(env: Env, me: string): Promise<Response> {
     env.DB.prepare("DELETE FROM invites WHERE profile = ?1 OR sender = ?1").bind(me),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?").bind(me),
     // Before `devices`, which says which rows are theirs.
+    ...deletePushes(env, me),
     env.DB.prepare("DELETE FROM recent WHERE pid IN (SELECT pid FROM devices WHERE profile = ?1) OR other IN (SELECT pid FROM devices WHERE profile = ?1)").bind(me),
     env.DB.prepare("DELETE FROM devices WHERE profile = ?").bind(me),
     env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(me),
@@ -286,20 +292,22 @@ async function addFriend(env: Env, me: string, other: string): Promise<Response>
     if (await isFull(env, me)) return problem("Your friends list is full.", 409);
     // If they ask us at the same moment, only the first pair of rows goes in.
     const insert = env.DB.prepare(`INSERT INTO friends (profile, friend, state, since) SELECT ?1, ?2, ?3, ?4 WHERE ${notBlocked("?1", "?2")} ON CONFLICT DO NOTHING`);
-    await env.DB.batch([insert.bind(me, other, "sent", now), insert.bind(other, me, "received", now)]);
+    const [asked] = await env.DB.batch([insert.bind(me, other, "sent", now), insert.bind(other, me, "received", now)]);
+    if (asked.meta.changes > 0) push(env, other, me, "request", now + REQUEST_PUSH_MS);
     state = await relation();
   }
   if (state === "received") {
     if (await isFull(env, me)) return problem("Your friends list is full.", 409);
     if (await isFull(env, other)) return problem("Their friends list is full.", 409);
     // Only while the request still stands: they may be taking it back right now.
-    await env.DB.prepare(
+    const accepted = await env.DB.prepare(
       `UPDATE friends SET state = 'friends', since = ?1
        WHERE ((profile = ?2 AND friend = ?3) OR (profile = ?3 AND friend = ?2))
          AND EXISTS (SELECT 1 FROM friends WHERE profile = ?2 AND friend = ?3 AND state = 'received')`,
     )
       .bind(now, me, other)
       .run();
+    if (accepted.meta.changes > 0) push(env, other, me, "accepted", now + REQUEST_PUSH_MS);
     state = await relation();
   }
   return state ? json({ state }) : problem("That request was taken back.", 409);
