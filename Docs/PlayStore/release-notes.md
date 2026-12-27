@@ -6,11 +6,16 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **Improvements**
 
-- **Ask to join a friend's team.** Players who are in an online team show a group icon with a + in Arcade. Tapping it asks them; when they let you in, your game joins by itself.
+- **A new home screen.**
+  - **Play with Friends** has its own wide orange key. It shows how many friends are online, or how many are in your team, and opens the page that was called Arcade.
+  - **Arcade** on Home now starts the endless game for one player at once.
+  - **Day and night:** Home is sunny from 6 AM to 7 PM and dark for the rest, by the phone's clock.
+  - **Clearer icons** and a new shiny title, and the game behind the menu is paler, so the keys stand out.
+- **Ask to join a friend's team.** Players who are in an online team show a group icon with a + in Play with Friends. Tapping it asks them; when they let you in, your game joins by itself.
   - **Full teams:** the icon shows a lock. If the team fills up while you wait, or they say no, an alert at the top says so and fades out.
   - **During a match:** the question waits until their team is back on the team page.
   - **Needs:** the new server version, and both players on this version. Others keep the normal +.
-- **Online players on top.** Friends and Recently Played, in Arcade and on the Friends page, list whoever is online first. The rest keep their order: pinned friends then by name, and the latest game first.
+- **Online players on top.** Friends and Recently Played, in Play with Friends and on the Friends page, list whoever is online first. The rest keep their order: pinned friends then by name, and the latest game first.
 - **Notifications while the game is closed.** ([#75](https://github.com/mujassir/game-stay-low/issues/75))
   - **Game invites and friend requests:** a friend's invite, a new friend request and an accepted one now reach a closed game. Tapping an invite opens its question; if it is over, the game says so.
   - **Asked at the right moment:** after you add or invite a friend, never at first launch. Android 12 and older doesn't ask.

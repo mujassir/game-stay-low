@@ -2,6 +2,7 @@ package com.mujassir.staylow
 
 import com.mujassir.staylow.game.HomeGame
 import com.mujassir.staylow.ui.HomeLayout
+import com.mujassir.staylow.ui.HomeTime
 import com.mujassir.staylow.ui.SafeArea
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +27,8 @@ class HomeTest {
             val layout = make(best)
             assertTrue(name, layout.titleTop >= layout.barTop + HomeLayout.SETTINGS_KEY + 7)
             assertTrue(name, layout.sideTop >= layout.headerBottom)
-            assertTrue(name, layout.sideTop + 3 * HomeLayout.SIDE_HEIGHT + 2 * layout.sideGap <= layout.bottomTop)
+            assertTrue(name, layout.sideTop + 3 * HomeLayout.SIDE_HEIGHT + 2 * layout.sideGap + 4 <= layout.friendsTop)
+            assertTrue(name, layout.bottomTop - layout.friendsTop >= HomeLayout.FRIENDS_HEIGHT + 20)
             assertTrue(name, layout.right - layout.left - 2 * HomeLayout.BOTTOM_KEY - layout.playWidth >= 24)
             assertTrue(name, layout.gameTarget >= layout.gameTop)
             assertTrue(name, layout.lane.endInclusive - layout.lane.start > 180)
@@ -40,13 +42,20 @@ class HomeTest {
         assertEquals(1f, layout.scale, 0f)
         assertEquals(50f, layout.barTop, 0f)
         assertEquals(118f, layout.titleTop, 0.01f)
-        assertEquals(330f, layout.sideTop, 6f)
-        assertEquals(22f, layout.sideGap, 0f)
+        assertEquals(1f, layout.titleScale, 0f)
+        assertEquals(292f, layout.sideTop, 6f)
+        assertEquals(10f, layout.sideGap, 4f)
+        assertEquals(594f, layout.friendsTop, 0f)
         assertEquals(178f, layout.playWidth, 0f)
-        assertEquals(670f, layout.bottomTop, 0f)
+        assertEquals(678f, layout.bottomTop, 0f)
         assertEquals(84f..306f, layout.lane)
-        assertEquals(246f, layout.gameTop, 0.01f)
-        assertEquals(655f, layout.gameBottom, 0f)
+        assertEquals(286f, layout.gameTop, 0.01f)
+        assertEquals(580f, layout.gameBottom, 0f)
+    }
+
+    @Test
+    fun nightIsFromSevenToSix() {
+        for (hour in 0..23) assertEquals("$hour", if (hour < 6 || hour >= 19) HomeTime.NIGHT else HomeTime.DAY, HomeTime.at(hour))
     }
 
     /** Five minutes on every screen: the ball never leaves its lane or misses a bar. */

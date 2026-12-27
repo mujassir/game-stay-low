@@ -98,7 +98,7 @@ struct PlayerProfileCard: View {
 
     /// The share sheet has Copy too.
     private func shareKey(_ id: String) -> some View {
-        ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Arcade, tap … and Find Players.") {
+        ShareLink(item: "Add me on Stay Low! My player ID is \(id). In the game, open Play with Friends (Arcade in older versions), tap … and Find Players.") {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .bold))

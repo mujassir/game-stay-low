@@ -33,10 +33,11 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 
 /** Sky, hills, the self-playing game and the saw behind Home. Nothing here is touched, heard or saved. */
 @Composable
-internal fun HomeScene(layout: HomeLayout, moves: Boolean) {
+internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
     val game = remember(layout) { HomeGame(layout.lane, layout.height, layout.gameTarget) }
     var frame by remember { mutableLongStateOf(0L) }
     // Frames stop coming while the app is in the background.
@@ -54,33 +55,38 @@ internal fun HomeScene(layout: HomeLayout, moves: Boolean) {
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
             val sky = Brush.radialGradient(
-                listOf(Color(0xFFD9F6FF), Color(0xFF8FE0FF)), Offset(size.width / 2, size.height * 0.42f),
+                listOf(colors.skyMiddle, colors.sky), Offset(size.width / 2, size.height * 0.42f),
                 0.75f * hypot(size.width / 2, size.height * 0.58f),
             )
             val back = hill(size, density.density, middle = 768f, swing = 45f, start = 4.14f, turns = 1.5f)
             val front = hill(size, density.density, middle = 803.5f, swing = 39f, start = 5.24f, turns = 1f)
             val cloud = cloud()
+            val random = Random(34)
+            val stars = if (!colors.hasStars) emptyList() else List(60) {
+                listOf(random.nextFloat() * size.width, random.nextFloat() * size.height * 0.8f, 1.4f + 1.8f * random.nextFloat(), 0.35f + 0.55f * random.nextFloat())
+            }
             onDrawBehind {
                 drawRect(sky)
+                for ((x, y, side, alpha) in stars) drawCircle(Color.White, side / 2 * density.density, Offset(x, y), alpha)
                 scale(density.density, Offset.Zero) {
                     for ((x, y, scale, alpha) in listOf(
-                        listOf(layout.width - 78, layout.height * 0.275f, 1.25f, 0.95f),
-                        listOf(-22f, layout.height * 0.232f, 1.35f, 0.95f),
-                        listOf(layout.width * 0.246f, layout.height * 0.616f, 0.95f, 0.75f),
-                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) { drawPath(cloud, Color.White, alpha) }
+                        listOf(layout.width - 78, layout.height * 0.275f, 1.25f, 1f),
+                        listOf(-22f, layout.height * 0.232f, 1.35f, 1f),
+                        listOf(layout.width * 0.246f, layout.height * 0.616f, 0.95f, 0.8f),
+                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) { drawPath(cloud, Color.White, alpha * colors.cloud) }
                 }
-                drawPath(back, Color(0xFF7FD66B))
-                drawPath(front, Color(0xFF55B848))
+                drawPath(back, colors.hillBack)
+                drawPath(front, colors.hillFront)
             }
         },
     )
     Canvas(Modifier.fillMaxSize()) {
         frame
         scale(density.density, Offset.Zero) {
-            drawGame(game, layout)
-            drawSaw(layout, game.seconds * 3)
+            drawGame(game, layout, colors)
+            drawSaw(layout, colors, game.seconds * 0.45f)
         }
-        for (popup in game.popups) drawPopup(words.getValue(popup.text), popup, density.density)
+        for (popup in game.popups) drawPopup(words.getValue(popup.text), popup, colors.popup, density.density)
     }
 }
 
@@ -102,21 +108,21 @@ private fun cloud() = Path().apply {
     addRect(Rect(14f, 24f, 58f, 40f))
 }
 
-private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout) {
+private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout, colors: HomeColors) {
     // The line at the top that ends a run.
-    drawRect(Color(0xFFE3263A), Offset.Zero, Size(layout.width, 5f))
+    drawRect(colors.topLine, Offset.Zero, Size(layout.width, 5f))
 
     for (bar in game.bars) {
         val alpha = min(1f, min((bar.y - layout.gameTop) / 24, (layout.gameBottom - bar.y) / 24))
         if (alpha <= 0) continue
         val at = Offset(bar.x - bar.width / 2, bar.y)
         val size = Size(bar.width, HomeGame.BAR_HEIGHT)
-        drawRoundRect(Color(0xFF5FB4DC), at + Offset(0f, 4f), size, CornerRadius(6f), alpha = alpha)
-        drawRoundRect(Ink.text, at, size, CornerRadius(6f), alpha = alpha)
+        drawRoundRect(colors.barEdge, at + Offset(0f, 4f), size, CornerRadius(6f), alpha = alpha)
+        drawRoundRect(colors.bar, at, size, CornerRadius(6f), alpha = alpha)
         for (ring in bar.rings) if (!ring.isTaken) {
             val center = Offset(ring.x, bar.y - HomeGame.RING_LIFT)
-            drawCircle(Color(0xFF9A5B00), 6f, center, alpha, Stroke(7f))
-            drawCircle(Color(0xFFFFC71F), 6f, center, alpha, Stroke(4.6f))
+            drawCircle(colors.ringEdge, 6f, center, alpha, Stroke(7f))
+            drawCircle(colors.ring, 6f, center, alpha, Stroke(4.6f))
         }
     }
 
@@ -126,42 +132,32 @@ private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout) {
         translate(game.ballX, game.ballY + radius)
         scale(1 + game.squash * 0.22f, 1 - game.squash * 0.25f, Offset.Zero)
     }) {
-        drawCircle(Color(0xFFFF5A1F), radius, Offset(0f, -radius))
-        drawCircle(HomeInk, radius, Offset(0f, -radius), style = Stroke(2.4f))
+        drawCircle(colors.ball, radius, Offset(0f, -radius))
+        drawCircle(colors.ballEdge, radius, Offset(0f, -radius), style = Stroke(2.4f))
         drawOval(Color.White, Offset(-6.6f, -radius - 7.2f), Size(7.2f, 4.4f), 0.85f)
     }
 }
 
-private fun DrawScope.drawPopup(word: TextLayoutResult, popup: HomeGame.Popup, dp: Float) =
-    drawText(word, Ink.text, Offset(popup.x * dp - word.size.width / 2, (popup.y - 5) * dp - word.size.height / 2), popup.alpha.coerceAtLeast(0f))
+private fun DrawScope.drawPopup(word: TextLayoutResult, popup: HomeGame.Popup, color: Color, dp: Float) =
+    drawText(word, color, Offset(popup.x * dp - word.size.width / 2, (popup.y - 5) * dp - word.size.height / 2), popup.alpha.coerceAtLeast(0f))
 
 private val blade = Path().apply {
     for (i in 0 until 11) {
         val angle = i / 11f * 2 * PI.toFloat()
-        if (i == 0) moveTo(18f, 0f) else lineTo(18 * cos(angle), 18 * sin(angle))
-        lineTo(13 * cos(angle + 0.43f), 13 * sin(angle + 0.43f))
+        if (i == 0) moveTo(28f, 0f) else lineTo(28 * cos(angle), 28 * sin(angle))
+        lineTo(20.2f * cos(angle + 0.43f), 20.2f * sin(angle + 0.43f))
     }
     close()
 }
 
-private fun DrawScope.drawSaw(layout: HomeLayout, turn: Float) {
-    val base = layout.height - 14
-    for (i in 0..(layout.width / 30).toInt() + 1) withTransform({
-        translate(i * 30f, base)
-        rotate((turn + i * 30) * 180 / PI.toFloat(), Offset.Zero)
+/** Half sunk in the grass, in its colors. */
+private fun DrawScope.drawSaw(layout: HomeLayout, colors: HomeColors, turn: Float) {
+    for (i in 0..(layout.width / 48).toInt() + 1) withTransform({
+        translate(i * 48f, layout.height - 4)
+        rotate((turn + i) * 180 / PI.toFloat(), Offset.Zero)
     }) {
-        drawPath(blade, Color(0xFFCFD4E6))
-        drawPath(blade, HomeInk, style = Stroke(2f))
+        drawPath(blade, colors.saw)
+        drawPath(blade, colors.sawEdge, style = Stroke(1.5f))
+        drawCircle(colors.hillFront, 8.4f, Offset.Zero)
     }
-    drawRect(Color(0xFFC91F2C), Offset(0f, base), Size(layout.width, 14f))
-    val stripes = Path()
-    for (i in 0..(layout.width / 28).toInt() + 1) {
-        val x = i * 28f - 14
-        stripes.moveTo(x, layout.height)
-        stripes.lineTo(x + 14, base)
-        stripes.lineTo(x + 28, base)
-        stripes.lineTo(x + 14, layout.height)
-        stripes.close()
-    }
-    drawPath(stripes, Color(0xFF7D0D18))
 }

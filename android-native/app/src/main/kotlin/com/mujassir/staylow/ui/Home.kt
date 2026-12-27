@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,8 +26,11 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -37,13 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -52,20 +50,64 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.mujassir.staylow.R
 import com.mujassir.staylow.Screen
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.progression.PlayMode
+import java.util.Calendar
+import kotlinx.coroutines.delay
 
 // Home: the game plays itself behind the menu, with the buttons along the edges.
 // Design: Docs/home-redesign.md. Sizes and places: HomeLayout. The game: HomeGame, drawn by HomeScene.
 
-/** Outlines of keys, the title, the ball and the saw. */
+/** Outlines of keys. */
 internal val HomeInk = Color(0xFF14102E)
+
+/** A sunny day, or the same place at night. The game behind the menu is pale, without dark outlines, so the keys stand out. */
+internal class HomeColors(
+    val sky: Color, val skyMiddle: Color, val hillBack: Color, val hillFront: Color, val cloud: Float, val hasStars: Boolean,
+    /** Names and the best score. */
+    val text: Color, val pill: Color, val pillText: Color,
+    val topLine: Color, val bar: Color, val barEdge: Color, val ring: Color, val ringEdge: Color,
+    val ball: Color, val ballEdge: Color, val popup: Color, val saw: Color, val sawEdge: Color,
+) {
+    companion object {
+        val day = HomeColors(
+            sky = Color(0xFF8FE0FF), skyMiddle = Color(0xFFD9F6FF), hillBack = Color(0xFF7FD66B), hillFront = Color(0xFF55B848),
+            cloud = 0.95f, hasStars = false, text = Ink.text, pill = Color.White, pillText = Ink.text,
+            topLine = Color(0xFFF3AEB8), bar = Color(0xFF8CC6E4), barEdge = Color(0xFF74B3D6), ring = Color(0xFFFFEAA6), ringEdge = Color(0xFFE3C06A),
+            ball = Color(0xFFFFB08E), ballEdge = Color(0xFFE58F6B), popup = Color(0xFF5C93B5), saw = Color(0xFF8FD58A), sawEdge = Color(0xFF74C46D),
+        )
+        val night = HomeColors(
+            sky = Color(0xFF121A52), skyMiddle = Color(0xFF2C3F96), hillBack = Color(0xFF235A4B), hillFront = Color(0xFF173F38),
+            cloud = 0.12f, hasStars = true, text = Color.White, pill = Ink.text, pillText = Color.White,
+            topLine = Color(0xFF8A3F5C), bar = Color(0xFF4D5FB4), barEdge = Color(0xFF3C4C9C), ring = Color(0xFFE9D596), ringEdge = Color(0xFFA88C4C),
+            ball = Color(0xFFD9785A), ballEdge = Color(0xFFB85C42), popup = Color(0xFFA9B4EA), saw = Color(0xFF2C5F52), sawEdge = Color(0xFF376F60),
+        )
+    }
+}
+
+private val LocalHomeColors = staticCompositionLocalOf { HomeColors.day }
+
+/** Looks at the clock again each time the app is opened, and every minute. */
+@Composable
+private fun homeColors(): HomeColors {
+    val owner = LocalLifecycleOwner.current
+    val time by produceState(HomeTime.at(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)), owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = HomeTime.at(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+                delay(60_000L - System.currentTimeMillis() % 60_000L)
+            }
+        }
+    }
+    return if (time == HomeTime.DAY) HomeColors.day else HomeColors.night
+}
 
 /** Text over a solid copy of itself, [drop] dp lower. */
 @Composable
@@ -81,9 +123,11 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
     val best = game.progress.bestScore
     val layout = remember(maxWidth, maxHeight, safe, best > 0) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = best > 0) }
     val density = LocalDensity.current
+    val colors = homeColors()
+    CountFriends(isCovered)
     // Everything has its place here, so sizes don't follow the phone's text size.
-    CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f)) {
-        HomeScene(layout, moves = !isCovered && !game.reduceMotion)
+    CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f), LocalHomeColors provides colors) {
+        HomeScene(layout, colors, moves = !isCovered && !game.reduceMotion)
         Title(layout, best)
         Pills(layout)
         HomeKey(
@@ -92,64 +136,50 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
         )
         LeftKeys(layout)
         RightKeys(layout)
+        FriendsKey(layout)
         BottomKeys(layout)
     }
 }
 
+/** How many friends are online: now, then each minute while Home shows. */
 @Composable
-private fun Title(layout: HomeLayout, best: Int) {
-    Column(
-        Modifier
-            .offset(y = layout.titleTop.dp)
-            .width(layout.width.dp)
-            .height((HomeLayout.TITLE_HEIGHT * layout.titleScale).dp)
-            .clearAndSetSemantics { contentDescription = "Stay Low"; heading() },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density * layout.titleScale, 1f)) {
-            BlockText("STAY", 50, Ink.text, Color.White, 4, Modifier.height(45.dp).wrapContentHeight(unbounded = true))
-            BandedLow()
+private fun CountFriends(isCovered: Boolean) {
+    val together = LocalGame.current.together
+    val owner = LocalLifecycleOwner.current
+    val hasProfile = together.player.me != null
+    LaunchedEffect(isCovered, hasProfile, owner) {
+        if (!isCovered && hasProfile) owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                together.profile.refresh(withRecent = false)
+                delay(60_000)
+            }
         }
     }
+}
+
+/**
+ * Shiny blue STAY over LOW, which steps down with the ball on its W. A picture, so it's the same on
+ * every phone: made from Docs/home-redesign/title.html. It has 8 dp of room above the letters.
+ */
+@Composable
+private fun Title(layout: HomeLayout, best: Int) {
+    val scale = layout.titleScale
+    val color = LocalHomeColors.current.text
+    Image(
+        painterResource(R.drawable.home_title), null,
+        Modifier
+            .offset(((layout.width - 270 * scale) / 2).dp, (layout.titleTop - 8 * scale).dp)
+            .size((270 * scale).dp, (164 * scale).dp)
+            .clearAndSetSemantics { contentDescription = "Stay Low"; heading() },
+    )
     if (best > 0) Row(
         Modifier.offset(y = layout.bestTop.dp).width(layout.width.dp).height(HomeLayout.BEST_HEIGHT.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_crown, 16, Ink.text)
-        Label("Best ${number(best)}", Type.label(14), lines = 1, caps = true)
+        Glyph(R.drawable.ic_crown, 16, color)
+        Label("Best ${number(best)}", Type.label(14), color = color, lines = 1, caps = true)
     }
 }
-
-/** LOW in green, yellow and orange-red bands, outlined and with a solid drop. */
-@Composable
-private fun BandedLow() {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val word = remember(density) { measurer.measure("LOW", Type.display(76), softWrap = false, maxLines = 1, density = density) }
-    Canvas(Modifier.width(with(density) { word.size.width.toDp() }).height(64.dp)) {
-        val at = Offset(0f, (size.height - word.size.height) / 2)
-        val outline = Stroke(7.dp.toPx(), join = StrokeJoin.Miter)
-        val drop = Offset(0f, 6.dp.toPx())
-        drawText(word, HomeInk, at + drop, drawStyle = outline)
-        drawText(word, HomeInk, at + drop, drawStyle = Fill)
-        drawText(word, HomeInk, at, drawStyle = outline)
-        // The bands are shares of the capitals' height.
-        val bottom = word.firstBaseline
-        val top = bottom - 76.dp.toPx() * CAPITALS
-        drawText(
-            word,
-            Brush.verticalGradient(
-                0.39f to Color(0xFF7BE01E), 0.39f to Color(0xFFFFD21F), 0.63f to Color(0xFFFFD21F), 0.63f to Color(0xFFFF5A36),
-                startY = top, endY = bottom,
-            ),
-            at, drawStyle = Fill,
-        )
-    }
-}
-
-/** Archivo's capitals, as a share of its size. */
-private const val CAPITALS = 0.686f
 
 @Composable
 private fun Pills(layout: HomeLayout) = Row(
@@ -165,13 +195,13 @@ private fun Pills(layout: HomeLayout) = Row(
 private fun Pill(@DrawableRes icon: Int, name: String, amount: Int) = Row(
     Modifier
         .height(36.dp)
-        .background(Color.White, CircleShape)
+        .background(LocalHomeColors.current.pill, CircleShape)
         .padding(start = 8.dp, end = 13.dp)
         .clearAndSetSemantics { contentDescription = "$name ${number(amount)}" },
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Image(painterResource(icon), null, Modifier.size(22.dp))
-    Label(number(amount), Type.label(16), lines = 1)
+    Label(number(amount), Type.label(16), color = LocalHomeColors.current.pillText, lines = 1)
 }
 
 @Composable
@@ -211,20 +241,42 @@ private fun RightKeys(layout: HomeLayout) {
 private fun SideKeys(layout: HomeLayout, x: Float, keys: @Composable () -> Unit) =
     Column(Modifier.offset(x.dp, layout.sideTop.dp), verticalArrangement = Arrangement.spacedBy(layout.sideGap.dp)) { keys() }
 
+/** The orange key above Play. Says who's there: the team, which waits on that page, else friends online. */
+@Composable
+private fun FriendsKey(layout: HomeLayout) {
+    val game = LocalGame.current
+    val team = game.matchPart { if (it.isInOnlineTeam) it.members.size else 0 }
+    val player = game.together.player
+    val online = if (player.needsProfile) 0 else player.friends.count { it.online == true }
+    val title = "Play with Friends"
+    val company = if (team > 0) "$team in team" else if (online > 0) "$online online" else null
+    val label = if (team > 0) "$title, $team in your team" else if (online > 0) "$title, $online online" else title
+    Box(Modifier.offset(layout.left.dp, layout.friendsTop.dp)) {
+        OutlinedKey(
+            { game.open(Screen.ARCADE) }, label, layout.right - layout.left, HomeLayout.FRIENDS_HEIGHT, Color(0xFFFF9433), Color(0xFFA84E00),
+            radius = 20f, depth = 6f, shine = 0.4f,
+        ) {
+            Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.ic_home_friends), null, Modifier.size(42.dp))
+                Label(title, Type.display(16), Modifier.weight(1f, fill = false), HomeInk, shrinkTo = 0.7f, caps = true)
+                if (company != null) Box(Modifier.height(24.dp).background(Color.White, CircleShape).padding(horizontal = 9.dp), Alignment.Center) {
+                    Label(company, Type.label(13), color = HomeInk, lines = 1)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun BottomKeys(layout: HomeLayout) {
     val game = LocalGame.current
-    // Still in a team, which waits on Arcade.
-    val team = game.matchPart { if (it.isInOnlineTeam) it.members.size else 0 }
     Row(Modifier.offset(layout.left.dp, layout.bottomTop.dp).width((layout.right - layout.left).dp), Arrangement.SpaceBetween) {
         HomeKey(
             "Map", R.drawable.ic_home_map, Color(0xFF2FB84F), Color(0xFF176B2B), { game.open(Screen.MAP) }, side = HomeLayout.BOTTOM_KEY,
         )
         PlayKey(layout.playWidth)
         HomeKey(
-            "Arcade", R.drawable.ic_home_arcade, Color(0xFF7A3CF0), Color(0xFF45199C), { game.open(Screen.ARCADE) }, side = HomeLayout.BOTTOM_KEY,
-            label = if (team > 0) "Arcade, $team in your team" else "Arcade",
-            mark = if (team > 0) ({ Badge(team) }) else null,
+            "Arcade", R.drawable.ic_home_arcade, Color(0xFF7A3CF0), Color(0xFF45199C), game::startArcade, side = HomeLayout.BOTTOM_KEY,
         )
     }
 }
@@ -304,7 +356,7 @@ private fun OutlinedKey(
             name, Type.label(12),
             Modifier.padding(top = 6.dp).height(14.dp).requiredWidth(width.dp).wrapContentWidth(unbounded = true).wrapContentHeight(unbounded = true)
                 .clearAndSetSemantics {},
-            lines = 1,
+            LocalHomeColors.current.text, lines = 1,
         )
     }
 }

@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// Home → Arcade: the endless game alone at the top, then everyone to play with. + on a player
+/// Home → Play with Friends: everyone to play with. + on a player
 /// makes an online game with them in it, on its own card above the list. Also where a player
 /// out of an online match waits: then only that card, as nobody can join until the match is over.
 struct ArcadeView: View {
-    let best: Int
     let onNearby: () -> Void
     let onEnterCode: () -> Void
     let onFriends: (FriendsView.Page) -> Void
-    let onSinglePlayer: () -> Void
     let onBack: () -> Void
 
     @ObservedObject private var profile = PlayerProfile.shared
@@ -56,12 +54,11 @@ struct ArcadeView: View {
     var body: some View {
         VStack(spacing: 18) {
             // Leaving mid-match stays here, for another game.
-            PageHeader(title: "Arcade") { keepingTeam(match.inMatchLobby ? {} : onBack) }
+            PageHeader(title: "Play with Friends") { keepingTeam(match.inMatchLobby ? {} : onBack) }
                 .overlay(alignment: .topTrailing) { if !match.inMatchLobby { menu } }
 
             ScrollView {
                 VStack(spacing: 16) {
-                    if !match.inMatchLobby { singlePlayerButton }
                     // Also as the page fades into the countdown.
                     if inTeam || match.phase == .playing {
                         TeamCard(match: match, adding: $adding, reporting: $reporting, blocking: $blocking, onLeave: { leavingFirst {} }) { pickingGame = true }
@@ -502,47 +499,5 @@ struct ArcadeView: View {
         .opacity(isOff && !isIn ? 0.4 : 1)
         .accessibilityLabel(isIn ? "\(person.name) is in the game" : "Add \(person.name) to the game")
         .accessibilityAddTraits(isIn ? .isSelected : [])
-    }
-
-    // MARK: - Alone
-
-    private var singlePlayerButton: some View {
-        Button {
-            Haptics.ui()
-            keepingTeam(onSinglePlayer)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .accessibilityHidden(true)
-                Text("Single Player")
-                    .font(.gameLabel(15))
-                    .textCase(.uppercase)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 4)
-                if best > 0 {
-                    HStack(spacing: 5) {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .accessibilityHidden(true)
-                        Text("Best \(best.formatted())")
-                            .font(.gameLabel(13))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(game.gold)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(theme.mutedText)
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(theme.controlLabel)
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 54)
-        }
-        .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 16, depth: 6))
-        .accessibilityHint("The endless game. Stay down as long as you can.")
     }
 }

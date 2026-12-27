@@ -389,6 +389,14 @@ final class PlayerProfile: ObservableObject {
         }
     }
 
+    /// How many friends are online, on Home: now, then each minute. Quiet, as `followOnline`.
+    func followFriends() async {
+        while !Task.isCancelled {
+            await refresh(recent: false)
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+
     private func refresh(recent withRecent: Bool) async {
         struct RecentReply: Decodable { let players: [Recent] }
         guard me != nil, !needsProfile else { return }

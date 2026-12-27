@@ -48,6 +48,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Calendar
+import java.util.TimeZone
 
 private const val PHONE = "w393dp-h852dp-xhdpi"
 
@@ -77,6 +79,14 @@ abstract class Shots {
 
     protected fun shot(name: String) =
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.6)))
+
+    /** With the phone's clock at this hour, as Home follows it. */
+    protected fun atHour(hour: Int, work: () -> Unit) {
+        val before = TimeZone.getDefault()
+        val away = (hour - Calendar.getInstance(TimeZone.getTimeZone("GMT")).get(Calendar.HOUR_OF_DAY)).mod(24).let { if (it > 12) it - 24 else it }
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT%+d".format(away)))
+        try { work() } finally { TimeZone.setDefault(before) }
+    }
 
     protected fun screen(screen: Screen, name: String = screen.name.lowercase()) {
         val game = testGame { experienced() }
@@ -119,7 +129,8 @@ abstract class Shots {
 }
 
 class MenuShots : Shots() {
-    @Test fun home() = screen(Screen.HOME)
+    @Test fun home() = atHour(12) { screen(Screen.HOME) }
+    @Test fun homeAtNight() = atHour(22) { screen(Screen.HOME, "home-night") }
     @Test fun arcade() = screen(Screen.ARCADE)
     @Test fun whatsNew() = whatsNew("whats-new")
     @Test fun practice() = screen(Screen.PRACTICE)
@@ -344,7 +355,7 @@ class TutorialShots : Shots() {
 
 @Config(qualifiers = "w800dp-h1280dp-xhdpi")
 class TabletShots : Shots() {
-    @Test fun home() = screen(Screen.HOME, "tablet-home")
+    @Test fun home() = atHour(12) { screen(Screen.HOME, "tablet-home") }
     @Test fun map() = screen(Screen.MAP, "tablet-map")
     @Test fun matchRooms() = rooms("tablet-room")
     @Test fun whatsNew() = whatsNew("tablet-whats-new")
@@ -353,6 +364,6 @@ class TabletShots : Shots() {
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")
 class SmallShots : Shots() {
-    @Test fun home() = screen(Screen.HOME, "small-home")
+    @Test fun home() = atHour(12) { screen(Screen.HOME, "small-home") }
     @Test fun shop() = screen(Screen.SHOP, "small-shop")
 }

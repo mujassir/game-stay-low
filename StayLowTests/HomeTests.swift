@@ -35,7 +35,8 @@ final class HomeTests: XCTestCase {
                 let sideBottom = layout.sideTop + 3 * HomeLayout.sideHeight + 2 * layout.sideGap
                 XCTAssertGreaterThanOrEqual(layout.titleTop, layout.barTop + HomeLayout.settingsKey + 7, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.sideTop, layout.headerBottom, screen.name)
-                XCTAssertLessThanOrEqual(sideBottom, layout.bottomTop, screen.name)
+                XCTAssertLessThanOrEqual(sideBottom + 4, layout.friendsTop, screen.name)
+                XCTAssertGreaterThanOrEqual(layout.bottomTop - layout.friendsTop, HomeLayout.friendsHeight + 20, screen.name)
                 let row = layout.menu.upperBound - layout.menu.lowerBound - 2 * HomeLayout.margin
                 XCTAssertGreaterThanOrEqual(row - 2 * HomeLayout.bottomKey - layout.playWidth, 24, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.gameTarget, layout.gameTop, screen.name)
@@ -49,14 +50,32 @@ final class HomeTests: XCTestCase {
         let layout = Screen(name: "", width: 390, height: 844, safeTop: 47, safeBottom: 34).layout(showsBest: false)
         XCTAssertEqual(layout.scale, 1)
         XCTAssertEqual(layout.barTop, 50)
-        XCTAssertEqual(layout.titleTop, 118)
-        XCTAssertEqual(layout.sideTop, 330, accuracy: 6)
-        XCTAssertEqual(layout.sideGap, 22)
+        XCTAssertEqual(layout.titleTop, 118, accuracy: 0.01)
+        XCTAssertEqual(layout.titleScale, 1)
+        XCTAssertEqual(layout.sideTop, 292, accuracy: 6)
+        XCTAssertEqual(layout.sideGap, 10, accuracy: 4)
+        XCTAssertEqual(layout.friendsTop, 594)
         XCTAssertEqual(layout.playWidth, 178)
-        XCTAssertEqual(layout.bottomTop, 670)
+        XCTAssertEqual(layout.bottomTop, 678)
         XCTAssertEqual(layout.lane, 84...306)
-        XCTAssertEqual(layout.gameTop, 246)
-        XCTAssertEqual(layout.gameBottom, 655)
+        XCTAssertEqual(layout.gameTop, 286, accuracy: 0.01)
+        XCTAssertEqual(layout.gameBottom, 580)
+    }
+
+    func testDayAndNightFollowThePlayersClock() throws {
+        func time(_ hour: Int, _ minute: Int = 0, zone: String) throws -> HomeTime {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: hour, minute: minute)))
+            return HomeTime(at: date, calendar: calendar)
+        }
+        for zone in ["Asia/Riyadh", "America/Los_Angeles", "Asia/Tokyo"] {
+            XCTAssertEqual(try time(5, 59, zone: zone), .night)
+            XCTAssertEqual(try time(6, zone: zone), .day)
+            XCTAssertEqual(try time(18, 59, zone: zone), .day)
+            XCTAssertEqual(try time(19, zone: zone), .night)
+            XCTAssertEqual(try time(0, zone: zone), .night)
+        }
     }
 
     /// Five minutes on every screen: the ball never leaves its lane or misses a bar.
