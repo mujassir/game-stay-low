@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -7,6 +8,27 @@ private enum MenuScreen: Equatable {
     case leaderboard
     case challenges
     case forge
+    case shop
+    case inventory
+    case playground
+    case friends
+    case nearby
+    case map
+    case arcade
+}
+
+/// Builds its content in its own update, and keeps the content's type out of the parent's.
+/// The overlay holds every page and panel: as one type it needed more than the iPhone's 1 MB
+/// main stack and crashed at launch (the simulator has 8 MB, so it didn't show there). Put new
+/// pages and panels in one of these.
+private struct Deferred: View {
+    private let content: () -> AnyView
+
+    init<Content: View>(@ViewBuilder _ content: @escaping () -> Content) {
+        self.content = { AnyView(content()) }
+    }
+
+    var body: some View { content() }
 }
 
 struct GameOverlayView: View {
@@ -15,8 +37,16 @@ struct GameOverlayView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var leaderboard: LocalLeaderboard
     @ObservedObject private var challenges = ChallengeStore.shared
+    @ObservedObject private var shop = ShopStore.shared
+    @ObservedObject var nearby = NearbyMatch.shared
+    @ObservedObject private var profile = PlayerProfile.shared
+    @ObservedObject private var notifications = GameNotifications.shared
+    @ObservedObject private var mapStore = MapProgressStore.shared
+    @StateObject private var updateChecker = UpdateChecker()
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.openURL) private var openURL
 
     /// How far the Game Over reveal has got.
     private enum GameOverStage: Int {
@@ -24,27 +54,95 @@ struct GameOverlayView: View {
     }
 
     @State private var gameOverStage: GameOverStage = .hidden
+    /// Matches: the winner's celebration, shown before the results panel.
+    @State private var celebratingWin = false
     @State private var menuScreen: MenuScreen = .root
+    /// A game invite or friend request that came in a run, shown for a moment at the top.
+    @State private var runAlert: RunAlert.Ask?
+    @State private var notedAsks: Set<String> = []
+    /// Whose invite the player tapped in a notification: asked first, over a paused run too.
+    @State private var tappedInvite: String?
+    /// That invite was over by then.
+    @State private var endedInvite: GameNotifications.Opened?
+    /// Where the Forge's Back goes: Inventory, or the Shop when opened from there.
+    @State private var forgeReturn: MenuScreen = .inventory
+    /// Where Friends' Back goes: Multiplayer, or Settings when opened from there.
+    @State private var friendsReturn: MenuScreen = .arcade
+    @State private var friendsPage: FriendsView.Page = .friends
+    /// Invite or Enter Code tapped on Arcade: Multiplayer does it once open.
+    @State private var nearbyOpening: NearbyView.Opening?
     /// Gift shown in the Welcome Back popup; nil hides it.
     @State private var welcomeBackOffer: DailyStreak.Claim?
+    /// The Welcome Back popup was closed without choosing: wait until this time to offer it again.
+    @State private var dailyGiftDeferredUntil: Date?
+    /// Release shown in the What's New panel; nil hides it.
+    @State private var whatsNewRelease: WhatsNew.Release?
+    /// Playground setup choices; saved when practice starts.
+    @State private var playgroundOptions = PlaygroundOptions.load()
     @State private var showTutorial = false
     @State private var tutorialStartsGame = false
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
     /// doesn't vanish mid-fade after the rings are granted.
     @State private var tutorialBonus: Int?
+    /// The run paused because the player dragged on Two thumbs: Pause shows the Controls choice.
+    @State private var suggestingControls = false
+    /// The level just passed, for the map's pass animation.
+    @State private var mapCelebration: LevelResult?
+    /// The map opens the next level's card after the animation (the result screen's Next).
+    @State private var mapOpensNext = false
+    /// A level needed a heart and none were left: the map shows the Out of hearts sheet.
+    @State private var showOutOfHearts = false
+
+    /// Told to those whose invites wait here (#98), and again when it changes.
+    private struct OwnReport: Equatable {
+        let status: PlayerProfile.OwnStatus
+        let invites: [String]
+    }
+
+    private var ownReport: OwnReport? {
+        guard !profile.gameInvites.isEmpty else { return nil }
+        let status: PlayerProfile.OwnStatus = session.isInRun || nearby.phase == .playing ? .playing : nearby.canBeInvited ? .free : .team
+        return OwnReport(status: status, invites: profile.gameInvites.map { "\($0.id) \($0.code)" })
+    }
+
+    private var invitePlace: PlayerProfile.InvitePlace {
+        if session.isInRun { return .run }
+        // Also between matches, with the team still together.
+        if nearby.phase != .idle { return .multiplayer }
+        guard session.state == .title else { return .menus }
+        return [.arcade, .nearby, .friends].contains(menuScreen) ? .multiplayer : .menus
+    }
 
     var body: some View {
         ZStack {
             dangerGradient
 
+            if showsThumbStrip {
+                thumbStrip
+            }
+
             if session.state == .play {
                 MovePadView(
                     enabled: true,
+                    style: settings.controlStyle,
                     onMove: { left, right in
                         session.setMove(left: left, right: right)
                     },
+                    onSlideBegin: {
+                        session.beginSlide()
+                    },
+                    onSlide: { dx in
+                        session.slide(by: dx)
+                    },
                     onRelease: {
-                        session.clearMove()
+                        // One thumb: a quick flick ends before the ball catches up, so it
+                        // finishes the move. Two thumbs: letting go stops the ball.
+                        if settings.controlStyle == .tapSides {
+                            session.clearMove()
+                        }
+                    },
+                    onDragNoticed: {
+                        suggestControls()
                     }
                 )
                 .ignoresSafeArea()
@@ -66,18 +164,55 @@ struct GameOverlayView: View {
                 Spacer()
             }
             .padding(.horizontal, 16)
+            .modifier(HUDScale(scale: session.hudScale))
             .allowsHitTesting(false)
 
             if session.state == .play {
-                pauseAndBlastControls
-                doubleSpeedControl
+                Group {
+                    pauseAndBlastControls
+                    // Map levels: no Burst and no 2×.
+                    if session.mapLevel == nil {
+                        doubleSpeedControl
+                    }
+                }
+                .modifier(HUDScale(scale: session.hudScale))
             } else if session.isInRun {
                 // Keep ring count visible while paused / countdown.
                 bankHeader
                     .padding(.top, 18)
                     .padding(.leading, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .modifier(HUDScale(scale: session.hudScale))
                     .allowsHitTesting(false)
+            }
+
+            if let mode = session.matchMode,
+               session.state == .play || session.state == .countdown || (session.state == .dead && watchingMatch) {
+                VStack(spacing: 10) {
+                    MatchHUD(match: nearby, mode: mode, elapsed: session.elapsed, myProgress: session.matchProgress, myScore: session.score)
+                    if let attack = session.incomingAttack {
+                        AttackWarning(attack: attack)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                    if let time = session.lowGroundTime {
+                        LowGroundWarning(secondsLeft: MatchRules.lowGroundLimit - time)
+                    }
+                }
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: session.incomingAttack)
+                .padding(.top, 58)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .modifier(HUDScale(scale: session.hudScale))
+                .allowsHitTesting(false)
+
+                if mode.isTeam {
+                    // Tag Team: a small heart under the score, filling as the partner collects rings.
+                    RescueBanner(match: nearby)
+                        .padding(.top, 112)
+                        .padding(.trailing, 16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .modifier(HUDScale(scale: session.hudScale))
+                        .allowsHitTesting(false)
+                }
             }
 
             if session.state == .countdown {
@@ -88,12 +223,13 @@ struct GameOverlayView: View {
 
             if showsMenuChrome {
                 menuScrim
-                    .opacity(session.state == .dead && !gameOverShows(.panel) ? 0 : 1)
+                    .opacity(session.state == .dead && (!gameOverShows(.panel) || watchingMatch) ? 0 : 1)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
                 if isHome {
                     homeBankHeader
+                        .scaleEffect(session.menuScale, anchor: .top)
                         .padding(.top, 12)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .allowsHitTesting(false)
@@ -102,33 +238,145 @@ struct GameOverlayView: View {
                 Group {
                     switch session.state {
                     case .title:
-                        mainMenu
-                            .padding(.horizontal, 28)
+                        // iPad: every menu page, buttons included, drawn larger.
+                        Deferred { mainMenu }
+                            .padding(.horizontal, menuScreen == .map ? 0 : 28)
+                            .modifier(MenuScale(scale: session.menuScale))
                     case .paused:
-                        pauseMenu
+                        Group {
+                            if suggestingControls {
+                                Deferred { controlsSuggestion }
+                            } else {
+                                Deferred { pauseMenu }
+                            }
+                        }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 28)
                             .frame(maxWidth: .infinity)
                             .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                    case .dead where session.matchMode != nil && nearby.lobbyOpen:
+                        // The team over the match, which goes on underneath: Arcade's card, or
+                        // Play Nearby's page.
+                        Group {
+                            if nearby.isOnlineGame {
+                                // As wide as on the menus.
+                                Deferred { arcadeMenu }.padding(.horizontal, 4)
+                            } else {
+                                NearbyView(match: nearby) { menuScreen = .root }
+                            }
+                        }
+                        .modifier(MenuScale(scale: session.menuScale))
+                        // Put out of the team, that page stays.
+                        .onAppear { menuScreen = nearby.isOnlineGame ? .arcade : .nearby }
+                    case .dead where session.matchMode != nil:
+                        if nearby.myRescue != nil {
+                            // Tag Team: down, waiting for the partner (the banner up top says how it goes).
+                            EmptyView()
+                        } else if nearby.watching {
+                            WatchingBar(match: nearby)
+                                .modifier(MenuScale(scale: session.menuScale))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, 24)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else {
+                            MatchPanel(
+                                match: nearby,
+                                mode: session.matchMode ?? .survive,
+                                myScore: session.finalScore,
+                                myElapsed: session.elapsed
+                            ) {
+                                nearby.exitToHome()
+                                menuScreen = .root
+                            }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            // After the ball falls, like Game Over; a winner celebrates first.
+                            .opacity(gameOverShows(.panel) && !celebratingWin ? 1 : 0)
+                            .scaleEffect(celebratingWin ? 0.9 : 1)
+                            .allowsHitTesting(gameOverShows(.panel) && !celebratingWin)
+                        }
+                    case .cleared:
+                        if let result = session.levelResult {
+                            LevelCompletePanel(result: result, onNext: {
+                                Haptics.ui()
+                                openMap(celebrating: result, opensNext: true)
+                            }, onReplay: {
+                                Haptics.ui()
+                                startLevel(result.level)
+                            }, onMap: {
+                                Haptics.ui()
+                                openMap(celebrating: result, opensNext: false)
+                            })
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 26)
+                            .frame(maxWidth: .infinity)
+                            .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        }
+                    case .dead where session.mapLevel != nil:
+                        Deferred { levelDeathPanel }
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 28)
+                            .frame(maxWidth: .infinity)
+                            .background { gameOverPanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            .opacity(gameOverShows(.panel) ? 1 : 0)
+                            .offset(y: gameOverShows(.panel) ? 0 : 80)
+                            .allowsHitTesting(gameOverShows(.panel))
+                    case .dead where session.isPlayground:
+                        Deferred { playgroundDeathPanel }
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 28)
+                            .frame(maxWidth: .infinity)
+                            .background { pausePanelBackground }
+                            .modifier(MenuScale(scale: session.menuScale))
+                            // After the ball falls, like Game Over.
+                            .opacity(gameOverShows(.panel) ? 1 : 0)
+                            .allowsHitTesting(gameOverShows(.panel))
                     case .dead:
                         // A little above the middle, or centered on short screens.
                         ViewThatFits(in: .vertical) {
-                            gameOverPanel.padding(.bottom, 80)
-                            gameOverPanel
+                            Deferred { gameOverPanel }.padding(.bottom, 80)
+                            Deferred { gameOverPanel }
                         }
+                        // iPad: the panel and its buttons drawn larger.
+                        .modifier(MenuScale(scale: session.menuScale))
                     default:
                         EmptyView()
                     }
                 }
-                .frame(maxWidth: 420)
+                // Menus are drawn larger on iPad, so they get more room.
+                .frame(maxWidth: menuMaxWidth)
+
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
             }
 
+            if session.state == .dead, isNewBest, gameOverShows(.results), !reduceMotion {
+                ConfettiBurst(colors: [game.accent, game.gold, game.sky, game.gem, game.flame])
+                    .ignoresSafeArea()
+                    .transition(.identity)
+                    .zIndex(30)
+            }
+
+            if celebratingWin {
+                let mode = session.matchMode ?? .survive
+                WinCelebration(reason: MatchVerdict(mode: mode, players: nearby.runs(mode: mode)).title)
+                    .transition(.opacity)
+                    .zIndex(30)
+            }
+
             if let welcomeBackOffer {
-                welcomeBackOverlay(offer: welcomeBackOffer)
+                Deferred { welcomeBackOverlay(offer: welcomeBackOffer) }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(40)
+            }
+
+            if let whatsNewRelease {
+                Deferred { whatsNewOverlay(release: whatsNewRelease) }
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(45)
             }
 
             if showTutorial {
@@ -138,33 +386,145 @@ struct GameOverlayView: View {
                     onSkip: { finishTutorial(startGame: tutorialStartsGame) },
                     onBegin: { finishTutorial(startGame: tutorialStartsGame) }
                 )
+                    .modifier(MenuScale(scale: session.menuScale))
                     .transition(.opacity)
                     .zIndex(50)
             }
+
+            // A game invite or friend request. Between games it waits in the middle of the screen.
+            if asksInCentre, let prompt = askPrompt {
+                Color.black.opacity(0.5)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                    .zIndex(59)
+                prompt
+                    .frame(maxWidth: 360)
+                    .padding(.horizontal, 28)
+                    .modifier(MenuScale(scale: session.menuScale))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .zIndex(60)
+            } else if !asksInCentre, let runAlert {
+                // In a run only a note, which touches go through; the question comes after.
+                RunAlert(ask: runAlert)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .modifier(HUDScale(scale: session.hudScale))
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(60)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: runAlert)
+        .animation(.easeOut(duration: 0.25), value: asksInCentre)
+        .onChange(of: asks, initial: true) { _, _ in noteAsks() }
+        .onChange(of: asksInCentre) { _, _ in noteAsks() }
+        .task(id: runAlert) {
+            guard runAlert != nil else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            if !Task.isCancelled { runAlert = nil }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.pendingInvite)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: nearby.nudge)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.gameInvites)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: profile.newRequests)
+        // Friends' games and friend requests, in a run too: told on the live line, and looked for.
+        // Looking also shows us online to friends. iOS stops both in the background.
+        .task { await profile.keepInviteLine() }
+        .task(id: notifications.opened) { await openNotification() }
+        .task(id: ownReport) {
+            if let ownReport { await profile.report(ownReport.status) }
+        }
+        // The line came or went: look at once, for what was missed. With it the place doesn't matter.
+        .task(id: profile.invitesLive ? nil : invitePlace) {
+            while !Task.isCancelled {
+                let answered = await profile.checkInvites()
+                try? await Task.sleep(for: PlayerProfile.inviteWait(invitePlace, answered: answered, slow: profile.invitesSlow, live: profile.invitesLive))
+            }
+        }
+        .onChange(of: session.state, initial: true) { _, state in
+            // On the menus, hosts nearby can see this phone and Ask to Join.
+            nearby.setPresence(state == .title)
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { applyLayout(geo) }
+                    .onChange(of: Self.screenSize(geo)) { _, _ in applyLayout(geo) }
+                    .onChange(of: Self.safeBottom(geo)) { _, _ in applyLayout(geo) }
+            }
         }
         .onAppear {
+            ShopStore.shared.grantDoubleSpeedToExistingPlayers()
             if !settings.hasSeenTutorial && session.state == .title {
                 // First launch opens on the tutorial; finishing or skipping it starts the first run.
+                // A new install has nothing new to show.
+                if !isExistingPlayer {
+                    WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+                }
                 presentTutorial(startsGame: true)
             } else {
+                presentWhatsNewIfNeeded()
                 presentWelcomeBackIfNeeded()
             }
         }
         .task(id: session.state) {
             await revealGameOver()
         }
-        .onChange(of: session.state) { _, newState in
+        .task(id: nearby.outcome) {
+            await celebrateWinIfNeeded()
+        }
+        // An invite link: straight to Multiplayer, with a Join card (after a run ends).
+        .onChange(of: nearby.linkOpened, initial: true) { _, _ in openLinkedGameIfReady() }
+        .onChange(of: nearby.listRequested) { _, _ in
+            // The captain left: Lobby lands on the Multiplayer list.
+            showTutorial = false
+            menuScreen = nearby.leftOnline ? .arcade : .nearby
+            if !nearby.leftOnline { nearby.startDiscovery() }
+        }
+        .onChange(of: nearby.phase) { _, phase in
+            if phase == .playing {
+                // The team's game starts whatever was on screen.
+                showTutorial = false
+                whatsNewRelease = nil
+                welcomeBackOffer = nil
+                suggestingControls = false
+            }
+            // In an online game by code or link: its card is on Arcade.
+            if menuScreen == .nearby, session.state == .title, nearby.isOnlineGame, phase == .hostLobby || phase == .guestLobby {
+                menuScreen = .arcade
+            }
+        }
+        .onChange(of: session.state) { _, _ in openLinkedGameIfReady() }
+        .task(id: homeIsQuiet) {
+            await askForReviewIfNeeded()
+        }
+        .onChange(of: menuScreen) { oldScreen, newScreen in
+            if oldScreen == .forge, newScreen == .root {
+                presentWelcomeBackIfNeeded()
+            }
+        }
+        .onChange(of: session.state) { oldState, newState in
+            if oldState == .dead, !session.isPlayground {
+                ReviewPrompt.shared.noteRunEnded()
+            }
+            ThumbDetector.shared.reset()
+            if newState != .paused {
+                suggestingControls = false
+            }
             if newState != .play {
                 session.clearMove()
             }
             if newState == .title {
                 challenges.refresh()
+                leaderboard.refreshForge()
                 presentWelcomeBackIfNeeded()
             }
             // Keep menuScreen as-is so Game Over → Leaderboard can land on that page.
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             leaderboard.refreshDailyBonusAvailability()
+            leaderboard.refreshForge()
             challenges.refresh()
             if session.state == .title {
                 presentWelcomeBackIfNeeded()
@@ -176,10 +536,92 @@ struct GameOverlayView: View {
         leaderboard.refreshDailyBonusAvailability()
         guard session.state == .title,
               let claim = leaderboard.nextDailyClaim,
+              dailyGiftDeferredUntil.map({ Date() >= $0 }) ?? true,
               welcomeBackOffer == nil,
+              whatsNewRelease == nil,
               !showTutorial else { return }
         withAnimation(.easeOut(duration: 0.22)) {
             welcomeBackOffer = claim
+        }
+    }
+
+    /// Keeps a skipped streak choice for the rest of the day: offered again after
+    /// a while or on the next launch, and on a new day it becomes a new offer.
+    private func deferDailyGiftForToday() {
+        dailyGiftDeferredUntil = Date().addingTimeInterval(30 * 60)
+        withAnimation(.easeOut(duration: 0.18)) {
+            welcomeBackOffer = nil
+        }
+    }
+
+    /// Home with nothing over it: no What's New, daily gift or tutorial.
+    private var homeIsQuiet: Bool {
+        isHome && whatsNewRelease == nil && welcomeBackOffer == nil && !showTutorial
+    }
+
+    /// Asks for an App Store rating after a happy moment, once Home has been quiet for a
+    /// moment. Never during a run, on Game Over or over another panel.
+    private func askForReviewIfNeeded() async {
+        guard homeIsQuiet, ReviewPrompt.shared.shouldAsk else { return }
+        try? await Task.sleep(for: .seconds(1.2))
+        guard !Task.isCancelled, homeIsQuiet, ReviewPrompt.shared.shouldAsk else { return }
+        ReviewPrompt.shared.markAsked()
+        requestReview()
+    }
+
+    /// The install already has progress, so it was updated rather than newly installed.
+    private var isExistingPlayer: Bool {
+        settings.hasSeenTutorial || leaderboard.totalRings > 0 || !leaderboard.entries.isEmpty
+    }
+
+    /// Once per update, on Home only: the newest release's What's New.
+    private func presentWhatsNewIfNeeded() {
+        guard session.state == .title, whatsNewRelease == nil, !showTutorial else { return }
+        let lastSeen = WhatsNewStore.shared.lastSeen
+        let release = WhatsNew.releaseToShow(
+            appVersion: WhatsNew.appVersion,
+            lastSeen: lastSeen,
+            isExistingPlayer: isExistingPlayer
+        )
+        guard let release else {
+            // Nothing to show: record this version so the next update compares against it.
+            WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+            return
+        }
+        withAnimation(.easeOut(duration: 0.22)) {
+            whatsNewRelease = release
+        }
+    }
+
+    /// From Settings: this build's What's New, any time.
+    private func showWhatsNew() {
+        guard let release = WhatsNew.release(for: WhatsNew.appVersion) else { return }
+        withAnimation(.easeOut(duration: 0.22)) {
+            whatsNewRelease = release
+        }
+    }
+
+    private func whatsNewOverlay(release: WhatsNew.Release) -> some View {
+        ZStack {
+            // Taps on the dimmed area do nothing: Continue is the only way out.
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .allowsHitTesting(true)
+
+            WhatsNewView(release: release) {
+                WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    whatsNewRelease = nil
+                }
+                presentWelcomeBackIfNeeded()
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 26)
+            .frame(maxWidth: 380)
+            .background { pausePanelBackground }
+            .modifier(MenuScale(scale: session.menuScale))
+            .padding(.horizontal, 24)
+            .padding(.vertical, 40)
         }
     }
 
@@ -219,8 +661,27 @@ struct GameOverlayView: View {
 
             DailyGiftView(
                 offer: offer,
-                onClaim: { leaderboard.claimDailyBonus() },
+                gems: leaderboard.totalGems,
+                onClaim: { keepStreak in
+                    let claim = leaderboard.claimDailyBonus(keepStreak: keepStreak)
+                    if claim?.day == DailyStreak.length {
+                        ReviewPrompt.shared.noteHappyMoment()
+                    }
+                    return claim
+                },
+                onOpenForge: {
+                    // Back from the Forge, Home offers the choice again.
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        welcomeBackOffer = nil
+                    }
+                    forgeReturn = .root
+                    menuScreen = .forge
+                },
                 onClose: {
+                    if leaderboard.nextDailyClaim != nil {
+                        // Closed without choosing: offer it again later today, not right away.
+                        deferDailyGiftForToday()
+                    }
                     withAnimation(.easeOut(duration: 0.18)) {
                         welcomeBackOffer = nil
                     }
@@ -230,8 +691,17 @@ struct GameOverlayView: View {
             .padding(.vertical, 30)
             .frame(maxWidth: 340)
             .background { pausePanelBackground }
+            .modifier(MenuScale(scale: session.menuScale))
             .padding(.horizontal, 28)
         }
+    }
+
+    /// Width of the menu column. iPad: the scaled column, and list pages (Settings,
+    /// Shop, Inventory and the like) use the full width. iPhone: 420 as before.
+    private var menuMaxWidth: CGFloat {
+        guard session.menuScale > 1 else { return 420 }
+        if session.state == .title, menuScreen != .root { return .infinity }
+        return 420 * session.menuScale
     }
 
     /// Main menu's first page.
@@ -241,9 +711,14 @@ struct GameOverlayView: View {
 
     private var game: GamePalette { theme.game }
 
+    /// Out of a match, watching the others with the panel tucked away.
+    private var watchingMatch: Bool {
+        session.matchMode != nil && (nearby.watching || nearby.myRescue != nil)
+    }
+
     private var showsMenuChrome: Bool {
         switch session.state {
-        case .title, .paused, .dead: return true
+        case .title, .paused, .dead, .cleared: return true
         default: return false
         }
     }
@@ -264,12 +739,25 @@ struct GameOverlayView: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center, spacing: 8) {
-                        PauseButton {
-                            Haptics.ui()
-                            session.requestPause()
+                        // No pause in a match: the other phone keeps playing.
+                        if session.matchMode == nil {
+                            PauseButton {
+                                Haptics.ui()
+                                session.requestPause()
+                            }
+                        }
+                        // Online match with voice: the mic toggle in its place.
+                        if session.matchMode != nil {
+                            VoiceMicButton()
+                            OthersBallsButton(match: nearby)
                         }
 
                         bankHeader
+                    }
+
+                    // The players' names and numbers are here (MatchHUD).
+                    if session.matchMode != nil {
+                        Color.clear.frame(width: 1, height: 44)
                     }
 
                     if session.magnetActive {
@@ -289,6 +777,9 @@ struct GameOverlayView: View {
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
                     }
+
+                    doublerBadges
+                        .padding(.leading, 2)
                 }
                 .padding(.top, 8)
                 .padding(.leading, 8)
@@ -297,43 +788,198 @@ struct GameOverlayView: View {
             }
     }
 
+    /// "2× rings 42 min" for each running doubler.
+    private var doublerBadges: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Doubler.allCases) { doubler in
+                    let left = shop.remaining(doubler, now: context.date)
+                    if left > 0 {
+                        Text("2× \(doubler == .rings ? "rings" : "gems") · \(TimePass.remainingText(left))")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(game.onAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(doubler == .rings ? game.gold : game.gem))
+                            .accessibilityLabel("\(doubler.title), \(TimePass.remainingText(left)) left")
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The whole screen, safe areas included, as the game canvas sees it.
+    private static func screenSize(_ geo: GeometryProxy) -> CGSize {
+        let insets = geo.safeAreaInsets
+        // Whole points: on some iPads the parts add up to 1376 on one pass and
+        // 1375.9999999999998 on the next, and each flip would lay the screen out again.
+        return CGSize(
+            width: (geo.size.width + insets.leading + insets.trailing).rounded(),
+            height: (geo.size.height + insets.top + insets.bottom).rounded()
+        )
+    }
+
+    /// The bottom safe area to half a point, for the same reason.
+    private static func safeBottom(_ geo: GeometryProxy) -> CGFloat {
+        (geo.safeAreaInsets.bottom * 2).rounded() / 2
+    }
+
+    /// Safe area and iPad scales for the game canvas and the in-run HUD.
+    private func applyLayout(_ geo: GeometryProxy) {
+        let screen = Self.screenSize(geo)
+        let bottom = Self.safeBottom(geo)
+        if session.safeAreaBottom != bottom { session.safeAreaBottom = bottom }
+        // Set only on a real change: every set redraws the screen, which measures again.
+        let hud = GameLayout.hudScale(for: screen)
+        let menu = GameLayout.menuScale(for: screen)
+        let world = GameLayout.worldScale(for: screen, safeAreaBottom: bottom)
+        if session.hudScale != hud { session.hudScale = hud }
+        if session.menuScale != menu { session.menuScale = menu }
+        if session.worldScale != world { session.worldScale = world }
+    }
+
+    /// The run being played has a thumb strip under the playfield.
+    private var showsThumbStrip: Bool {
+        session.bottomInset > 0 && session.state != .title
+    }
+
+    /// Covers the space under the playfield, with a faint track for the thumb.
+    private var thumbStrip: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .top) {
+                Rectangle()
+                    .fill(game.canvas)
+                Rectangle()
+                    .fill(theme.divider)
+                    .frame(height: 2)
+                HStack(spacing: 18) {
+                    Image(systemName: "chevron.left")
+                    Circle().frame(width: 10, height: 10)
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(game.softText.opacity(0.35))
+                .scaleEffect(session.hudScale)
+                .frame(height: session.thumbStripHeightOnScreen)
+            }
+            .frame(height: session.bottomInset)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var burstButton: some View {
+        BurstButton(
+            charge: session.blastCharge,
+            capacity: session.blastCapacity
+        ) {
+            session.requestBlast()
+        }
+        .overlay(alignment: .topTrailing) {
+            // Auto Burst saves ready this run, or ∞ with the unlimited pass.
+            // Playground and matches never spend them, so they don't show them.
+            if session.isPlayground {
+                if session.practiceAutoBurst {
+                    Text("∞")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .foregroundStyle(game.onAccent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(game.gold))
+                        .offset(x: 8, y: -4)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Auto Burst on")
+                }
+            } else if shop.autoBurstArmed, session.matchMode == nil {
+                // Matches don't use Auto Burst.
+                Text(shop.autoBurstBadge)
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(game.onAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(game.gold))
+                    .offset(x: 8, y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(shop.autoBurstBadge == "∞" ? "Auto Burst, unlimited" : "Auto Burst, \(shop.autoBurstBadge.dropFirst()) saves")
+            }
+        }
+    }
+
+    private var doubleSpeedButton: some View {
+        DoubleSpeedButton(mode: session.doubleSpeedMode) {
+            session.requestDoubleSpeedSingleTap()
+        } onAuto: {
+            session.requestDoubleSpeedAuto()
+        }
+    }
+
+    /// The player's side in the thumb strip; elsewhere right with Slide, left with Tap sides.
+    private var buttonsOnRight: Bool {
+        session.bottomInset > 0 ? settings.buttonsOnRight : settings.controlStyle == .slide
+    }
+
+    /// 2× in a match, or until it's unlocked in the Shop: an empty space of the same size, so
+    /// Burst stays put.
+    @ViewBuilder
+    private var doubleSpeedSlot: some View {
+        if shop.ownsDoubleSpeed, session.matchMode == nil {
+            doubleSpeedButton
+        } else {
+            DoubleSpeedButton(mode: .off, onSingleTap: {}, onAuto: {})
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Burst and 2×: bottom left (or right) over the playfield, or side by side at one end of the thumb strip.
     private var doubleSpeedControl: some View {
         VStack {
             Spacer(minLength: 0)
             HStack {
-                VStack(spacing: 12) {
-                    BurstButton(
-                        charge: session.blastCharge,
-                        capacity: session.blastCapacity
-                    ) {
-                        session.requestBlast()
+                if buttonsOnRight { Spacer(minLength: 0) }
+                if session.bottomInset > 0 {
+                    HStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedSlot
                     }
-
-                    DoubleSpeedButton(mode: session.doubleSpeedMode) {
-                        session.requestDoubleSpeedSingleTap()
-                    } onAuto: {
-                        session.requestDoubleSpeedAuto()
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, max(0, (GameSession.thumbStripHeight - BurstButton.size) / 2))
+                } else {
+                    VStack(spacing: 12) {
+                        burstButton
+                        doubleSpeedSlot
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 22)
                 }
-                .padding(.leading, 14)
-                .padding(.bottom, 22)
-                Spacer(minLength: 0)
+                if !buttonsOnRight { Spacer(minLength: 0) }
             }
         }
         .allowsHitTesting(true)
     }
 
+    /// Map levels: the level and its progress. Arcade's speed level no longer shows.
+    @ViewBuilder
     private var levelHeader: some View {
-        Text(session.isInRun ? "Level \(session.level)" : "")
-            .font(.gameDisplay(14))
-            .textCase(.uppercase)
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .foregroundStyle(game.text)
-            .padding(.top, 18)
-            .opacity(session.isInRun ? 1 : 0)
-            .accessibilityLabel("Level \(session.level)")
+        if let level = session.mapLevel, session.isInRun {
+            LevelHUD(
+                level: level,
+                passed: session.levelBarsPassed,
+                goal: session.levelGoal,
+                ringShare: session.levelRingShare,
+                usedResume: session.levelUsedResume,
+                usedBurst: session.levelUsedBurst,
+                feats: session.levelFeats
+            )
+        } else {
+            Color.clear.frame(width: 1, height: 44)
+        }
     }
 
     private var ringHeader: some View {
@@ -348,16 +994,18 @@ struct GameOverlayView: View {
         .accessibilityLabel("Rings \(session.rings)")
     }
 
+    /// The gem bank; in Playground, gems picked up this practice, from 0.
     private var gemHeader: some View {
-        HStack(spacing: 5) {
+        let gems = session.isPlayground ? session.playgroundGems : leaderboard.totalGems
+        return HStack(spacing: 5) {
             GemStyle.Icon(size: 14)
-            Text("\(leaderboard.totalGems)")
+            Text("\(gems)")
                 .font(.gameLabel(15))
                 .monospacedDigit()
                 .foregroundStyle(game.gem)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Gems \(leaderboard.totalGems)")
+        .accessibilityLabel("Gems \(gems)")
     }
 
     /// Top-left counts: the gem bank, then this run's rings.
@@ -374,8 +1022,8 @@ struct GameOverlayView: View {
     }
 
     private var scoreHeader: some View {
-        Text(session.isInRun ? session.score.formatted() : "")
-            .font(.gameLabel(20))
+        Text(session.isInRun ? (session.isPlayground ? "Practice" : session.score.formatted()) : "")
+            .font(.gameLabel(session.isPlayground ? 14 : 20))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -384,7 +1032,7 @@ struct GameOverlayView: View {
             .padding(.trailing, 4)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .opacity(session.isInRun ? 1 : 0)
-            .accessibilityLabel("Score \(session.score)")
+            .accessibilityLabel(session.isPlayground ? "Practice" : "Score \(session.score)")
     }
 
     private var countdownOverlay: some View {
@@ -410,6 +1058,7 @@ struct GameOverlayView: View {
                     .font(.gameDisplay(18))
                     .foregroundStyle(game.text)
             }
+            .scaleEffect(session.hudScale)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: secondsLeft)
         }
     }
@@ -420,20 +1069,122 @@ struct GameOverlayView: View {
     private var mainMenu: some View {
         switch menuScreen {
         case .root:
-            mainMenuRoot
+            Deferred { mainMenuRoot }
         case .settings:
-            settingsMenu
+            Deferred { settingsMenu }
         case .leaderboard:
-            leaderboardMenu
+            Deferred { leaderboardMenu }
         case .challenges:
             ChallengesView {
                 menuScreen = .root
             }
         case .forge:
             ForgeView {
+                menuScreen = forgeReturn
+            }
+        case .shop:
+            ShopView {
+                forgeReturn = .shop
+                menuScreen = .forge
+            } onBack: {
                 menuScreen = .root
             }
+        case .inventory:
+            InventoryView {
+                forgeReturn = .inventory
+                menuScreen = .forge
+            } onShop: {
+                menuScreen = .shop
+            } onBack: {
+                menuScreen = .root
+            }
+        case .playground:
+            Deferred { playgroundMenu }
+        case .nearby:
+            NearbyView(match: nearby, opening: $nearbyOpening) {
+                menuScreen = .arcade
+            }
+        case .friends:
+            FriendsView(page: friendsPage, onPlay: { friend in
+                OnlineMatchmaker.shared.invite([friend.invitee])
+                menuScreen = .arcade
+            }) {
+                menuScreen = friendsReturn
+            }
+        case .arcade:
+            Deferred { arcadeMenu }
+        case .map:
+            LevelMapView(celebration: mapCelebration, opensNext: mapOpensNext, onPlay: { level in
+                startLevel(level)
+            }, onBack: {
+                mapCelebration = nil
+                showOutOfHearts = false
+                menuScreen = .root
+            })
+            .overlay {
+                if showOutOfHearts {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture { showOutOfHearts = false }
+                        OutOfHeartsSheet(onPlayArcade: {
+                            Haptics.ui()
+                            showOutOfHearts = false
+                            session.requestStart()
+                        }, onClose: {
+                            Haptics.ui()
+                            showOutOfHearts = false
+                        })
+                        .padding(.horizontal, 14)
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
+    }
+
+    /// Home's Play: the next map level, or an Arcade run (with the tutorial the first time).
+    private func playLast() {
+        switch LastPlayed.mode {
+        case .map:
+            startLevel(mapStore.progress.currentLevel)
+        case .arcade:
+            if settings.hasSeenTutorial {
+                session.requestStart()
+            } else {
+                presentTutorial(startsGame: true)
+            }
+        }
+    }
+
+    private var playLastSubtitle: String {
+        switch LastPlayed.mode {
+        case .map:
+            let level = mapStore.progress.currentLevel
+            return LevelMap.isBoss(level) ? "Map · Boss \(level)" : "Map · Level \(level)"
+        case .arcade:
+            return "Arcade"
+        }
+    }
+
+    /// Starts a map level. With no hearts left for it, opens the map with the Out of hearts sheet.
+    private func startLevel(_ level: Int) {
+        mapCelebration = nil
+        guard !session.requestLevel(level) else { return }
+        if session.state == .title {
+            menuScreen = .map
+        } else {
+            openMap(celebrating: nil, opensNext: false)
+        }
+        withAnimation(.easeOut(duration: 0.2)) { showOutOfHearts = true }
+    }
+
+    /// Leaves the run for the map; with a pass, the map plays its animation.
+    private func openMap(celebrating result: LevelResult?, opensNext: Bool) {
+        mapCelebration = result
+        mapOpensNext = opensNext
+        menuScreen = .map
+        session.requestMenu()
     }
 
     private var mainMenuRoot: some View {
@@ -462,35 +1213,74 @@ struct GameOverlayView: View {
             }
             .padding(.bottom, 14)
 
+            // Plays the mode played last: the next map level, or an Arcade run.
             Button {
                 Haptics.ui()
-                if settings.hasSeenTutorial {
-                    session.requestStart()
-                } else {
-                    presentTutorial(startsGame: true)
-                }
+                playLast()
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 22, weight: .black))
-                        .accessibilityHidden(true)
-                    Text("Play")
-                        .font(.gameDisplay(26))
+                VStack(spacing: 2) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 26, weight: .black))
+                            .accessibilityHidden(true)
+                        Text("Play")
+                            .font(.gameDisplay(34))
+                            .textCase(.uppercase)
+                    }
+                    Text(playLastSubtitle)
+                        .font(.gameLabel(13))
                         .textCase(.uppercase)
+                        .opacity(0.75)
                 }
                 .foregroundStyle(game.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 72)
+                .frame(maxWidth: .infinity, minHeight: 84)
             }
-            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 20, depth: 7))
+            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 22, depth: 8))
+            .accessibilityLabel("Play, \(playLastSubtitle)")
+
+            HStack(spacing: 12) {
+                GameTile(palette: game, title: "Map", icon: "map.fill", tint: game.accentInk) {
+                    Haptics.ui()
+                    menuScreen = .map
+                }
+                GameTile(palette: game, title: "Arcade", icon: "infinity", tint: game.gold,
+                         badge: nearby.isInOnlineTeam ? nearby.members.count : 0, badgeMeaning: "in your team") {
+                    Haptics.ui()
+                    menuScreen = .arcade
+                }
+                GameTile(palette: game, title: "Practice", icon: "figure.play", tint: game.sky) {
+                    Haptics.ui()
+                    playgroundOptions = PlaygroundOptions.load()
+                    menuScreen = .playground
+                }
+            }
 
             HStack(spacing: 12) {
                 GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
                     Haptics.ui()
                     menuScreen = .challenges
                 }
-                GameTile(palette: game, title: "Forge", icon: "flame.fill", tint: game.flame) {
+                // Owned items and the Forge (rings into gems); Shop spends gems.
+                GameTile(palette: game, title: "Inventory", icon: "backpack.fill", tint: game.flame) {
                     Haptics.ui()
-                    menuScreen = .forge
+                    menuScreen = .inventory
+                }
+                .overlay(alignment: .topTrailing) {
+                    // Today's hot forge is still unused.
+                    if leaderboard.isForgeHot {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(game.flame))
+                            .offset(x: 6, y: -6)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("Hot forge ready")
+                    }
+                }
+                GameTile(palette: game, title: "Shop", icon: "bag.fill", tint: game.gem) {
+                    Haptics.ui()
+                    menuScreen = .shop
                 }
             }
 
@@ -529,12 +1319,31 @@ struct GameOverlayView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Title and bank at the top, the board scrolls.
     private var leaderboardMenu: some View {
         VStack(spacing: 18) {
-            menuTitle("Leaderboard")
+            PageHeader(title: "Leaderboard") { menuScreen = .root }
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
 
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    leaderboardList
+                    MenuButton(title: "Game Center Boards") {
+                        Haptics.ui()
+                        session.openGameCenterLeaderboards()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.vertical, 16)
+    }
+
+    @ViewBuilder
+    private var leaderboardList: some View {
             if leaderboard.entries.isEmpty {
                 Text("No scores yet.\nPlay a run to set a record.")
                     .font(.system(size: 13, weight: .medium))
@@ -590,26 +1399,35 @@ struct GameOverlayView: View {
                 .padding(.vertical, 12)
                 .background { GameCard() }
             }
-
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center Boards") {
-                    Haptics.ui()
-                    session.openGameCenterLeaderboards()
-                }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
-                }
-            }
-        }
     }
 
+    /// Title at the top, the settings scroll, Back stays at the bottom like the other pages.
+    /// Always a scroll view, so rows appearing (Slide area, Buttons on the right, volume)
+    /// don't make the page jump.
     private var settingsMenu: some View {
+        VStack(spacing: 18) {
+            PageHeader(title: "Settings") { menuScreen = .root }
+
+            ScrollView {
+                settingsMenuContent
+                    .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.vertical, 16)
+    }
+
+    private var settingsMenuContent: some View {
         VStack(spacing: 22) {
-            menuTitle("Settings")
+            PlayerProfileCard {
+                friendsReturn = .settings
+                friendsPage = .friends
+                menuScreen = .friends
+            }
 
             VStack(spacing: 14) {
-                SettingsAppearanceRow(selection: $settings.appearance)
                 SettingsToggleRow(
                     title: "Music",
                     isOn: $settings.musicEnabled
@@ -620,6 +1438,7 @@ struct GameOverlayView: View {
                         SoundManager.shared.playPickup()
                     }
                 }
+                SettingsVolumeRow(title: "Voice chat", volume: $settings.voiceVolume, range: 0...2)
                 SettingsToggleRow(
                     title: "Haptics",
                     isOn: $settings.hapticsEnabled
@@ -629,29 +1448,266 @@ struct GameOverlayView: View {
             .padding(.vertical, 8)
             .background { GameCard() }
 
-            VStack(spacing: 12) {
-                MenuButton(title: "Game Center") {
-                    Haptics.ui()
-                    session.openGameCenter()
+            VStack(spacing: 6) {
+                controlsRows(chipHeight: 44, slideAreaNote: nil)
+                ControlsPreview(
+                    style: settings.controlStyle,
+                    slideArea: settings.slideArea,
+                    buttonsOnRight: settings.buttonsOnRight
+                )
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                // Only the thumb strip lets the player pick a side.
+                if settings.usesThumbStrip {
+                    SettingsToggleRow(
+                        title: "Buttons on the right",
+                        isOn: $settings.buttonsOnRight
+                    )
                 }
-                MenuButton(title: "Back") {
-                    Haptics.ui()
-                    menuScreen = .root
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background { GameCard() }
+
+            notificationsCard
+
+            GameCenterCard {
+                session.openGameCenter()
+            }
+
+            aboutCard
+        }
+        // Rows that come and go slide in instead of popping.
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+        .animation(.easeInOut(duration: 0.22), value: settings.musicEnabled)
+    }
+
+    /// Off until allowed, whatever the player chose: the first switch asks, or opens iOS's settings.
+    private var notificationsCard: some View {
+        VStack(spacing: 6) {
+            Text("Notifications")
+                .font(.gameLabel(12))
+                .tracking(0.3)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+            // Only players with a profile can be invited.
+            ForEach(GameNotifications.Kind.allCases.filter { $0 == .hearts || !profile.needsProfile }, id: \.self) { kind in
+                SettingsToggleRow(title: kind.title, isOn: Binding(
+                    get: { notifications.isOn(kind) },
+                    set: { notifications.set(kind, on: $0) }
+                ))
+            }
+            if notifications.permission == .refused {
+                Text("Notifications are off for Stay Low in iPhone Settings. Turn one on here to go there.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.mutedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 6)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background { GameCard() }
+    }
+
+    /// Version, and What's New when this build has one.
+    private var aboutCard: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Version")
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.controlLabel)
+                Spacer()
+                Text(WhatsNew.appVersion)
+                    .font(.gameLabel(14))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+
+            aboutDivider
+            updateRow
+
+            if WhatsNew.release(for: WhatsNew.appVersion) != nil {
+                aboutDivider
+                aboutLink("What's New", icon: "chevron.right") {
+                    showWhatsNew()
+                }
+            }
+
+            aboutDivider
+            aboutLink("Send Feedback", icon: "arrow.up.right") {
+                openURL(WebLinks.support)
+            }
+
+            aboutDivider
+            aboutLink("Privacy Policy", icon: "arrow.up.right") {
+                openURL(WebLinks.privacy)
+            }
+
+            aboutDivider
+            aboutLink("Terms of Use", icon: "arrow.up.right") {
+                openURL(WebLinks.terms)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background { GameCard() }
+    }
+
+    /// Check for update, then the result in its place: Update, up to date, or couldn't check.
+    @ViewBuilder
+    private var updateRow: some View {
+        switch updateChecker.status {
+        case .idle:
+            aboutLink("Check for Update", icon: "arrow.clockwise") {
+                Task { await updateChecker.check() }
+            }
+        case .checking:
+            HStack {
+                aboutLabel("Checking…")
+                Spacer()
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case .upToDate:
+            HStack {
+                aboutLabel("You're up to date")
+                Spacer()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case let .available(version, url):
+            aboutLink("Update to \(version)", icon: "arrow.up.right") {
+                openURL(url)
+            }
+        case .failed:
+            VStack(alignment: .leading, spacing: 0) {
+                aboutLink("Couldn't check. Try again", icon: "arrow.clockwise") {
+                    Task { await updateChecker.check() }
+                }
+                aboutDivider
+                aboutLink("Open App Store", icon: "arrow.up.right") {
+                    openURL(UpdateChecker.appStoreURL)
                 }
             }
         }
     }
 
+    private func aboutLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.gameLabel(14))
+            .tracking(0.3)
+            .textCase(.uppercase)
+            .foregroundStyle(theme.controlLabel)
+    }
+
+    /// The support page from the App Store listing.
+
+    private var aboutDivider: some View {
+        Rectangle()
+            .fill(theme.divider)
+            .frame(height: 1)
+    }
+
+    private func aboutLink(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.controlLabel)
+                Spacer()
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(theme.mutedText)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Pause
+
+    /// Pauses the run and offers the Controls choice, after Two thumbs drags.
+    private func suggestControls() {
+        guard session.state == .play else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            suggestingControls = true
+        }
+        session.requestPause()
+    }
+
+    /// Shown in place of Pause when the player dragged on Two thumbs.
+    private var controlsSuggestion: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: "Sliding?", size: 30)
+            Text("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.")
+                .font(.system(size: 15, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 4) {
+                controlsRows(chipHeight: 40, slideAreaNote: "From the next run")
+            }
+            ControlsPreview(
+                style: settings.controlStyle,
+                slideArea: settings.slideArea,
+                buttonsOnRight: settings.buttonsOnRight
+            )
+            .padding(.horizontal, 4)
+
+            MenuButton(title: "Resume", style: .primary) {
+                Haptics.ui()
+                session.requestResume()
+            }
+            Text("You can change this any time in Settings.")
+                .font(.system(size: 12, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.mutedText)
+        }
+        .animation(.easeInOut(duration: 0.22), value: settings.controlStyle)
+        .animation(.easeInOut(duration: 0.22), value: settings.slideArea)
+    }
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
             GameTitle(text: "Paused", size: 34)
 
             HStack(spacing: 8) {
-                statTile("Level", session.level, game.sky)
+                statTile("Level", session.mapLevel ?? session.level, game.sky)
                 statTile("Rings", session.rings, game.gold)
-                statTile("Score", session.score, game.text)
+                if session.mapLevel != nil {
+                    statTile("Bars", session.levelBarsPassed, game.text)
+                } else if session.isPlayground {
+                    timeTile
+                } else {
+                    statTile("Score", session.score, game.text)
+                }
             }
             .padding(.bottom, 4)
 
@@ -660,12 +1716,74 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     session.requestResume()
                 }
-                MenuButton(title: "Main Menu") {
-                    Haptics.ui()
-                    menuScreen = .root
-                    session.requestMenu()
+                if session.isPlayground {
+                    MenuButton(title: "End Practice") {
+                        endPractice()
+                    }
+                } else if session.mapLevel != nil {
+                    MenuButton(title: "Map") {
+                        Haptics.ui()
+                        openMap(celebrating: nil, opensNext: false)
+                    }
+                } else {
+                    MenuButton(title: "Main Menu") {
+                        Haptics.ui()
+                        menuScreen = .root
+                        session.requestMenu()
+                    }
                 }
             }
+        }
+    }
+
+    /// Playground: back to its setup screen, to change options or start again.
+    private func endPractice() {
+        Haptics.ui()
+        playgroundOptions = PlaygroundOptions.load()
+        menuScreen = .playground
+        session.requestMenu()
+    }
+
+    /// Time played this run, as m:ss.
+    private var timeTile: some View {
+        let seconds = Int(session.elapsed)
+        return VStack(spacing: 4) {
+            Text("Time")
+                .font(.gameLabel(12))
+                .textCase(.uppercase)
+                .foregroundStyle(theme.mutedText)
+            Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                .font(.system(size: 24, weight: .black))
+                .monospacedDigit()
+                .foregroundStyle(game.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 68)
+        .background { GameCard(radius: 14) }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Controls and, with Slide, Slide area. Shared by Settings and the pause screen.
+    @ViewBuilder
+    private func controlsRows(chipHeight: CGFloat, slideAreaNote: String?) -> some View {
+        SettingsChoiceRow(
+            title: "Controls",
+            choices: ControlStyle.allCases,
+            label: { $0.title },
+            selection: $settings.controlStyle,
+            chipHeight: chipHeight
+        )
+        if settings.controlStyle == .slide {
+            SettingsChoiceRow(
+                title: "Slide area",
+                choices: SlideArea.allCases,
+                label: { $0.title },
+                selection: $settings.slideArea,
+                chipHeight: chipHeight,
+                note: slideAreaNote
+            )
         }
     }
 
@@ -690,6 +1808,157 @@ struct GameOverlayView: View {
 
     // MARK: - Game over
 
+    /// Not playing: the menus, and a finished run once its buttons are in. Not a pause, nor
+    /// a match others are still playing.
+    private var asksInCentre: Bool {
+        guard !showTutorial else { return false }
+        switch session.state {
+        case .title: return true
+        case .cleared: return true
+        case .paused: return endedInvite != nil || nearby.canBeInvited && profile.gameInvites.contains { $0.id == tappedInvite }
+        case .dead: return gameOverShows(.buttons) && !celebratingWin && !(nearby.isInMatch && nearby.phase == .playing)
+        default: return false
+        }
+    }
+
+    /// Someone nearby first, then a friend's game, then a friend request: a game won't wait.
+    private var askPrompt: AskPrompt? {
+        if let endedInvite {
+            return AskPrompt(
+                name: endedInvite.name, avatar: nil,
+                title: "\(endedInvite.name)'s invite has ended",
+                detail: "Ask them to invite you again",
+                choices: [.init("OK", isMain: true) { self.endedInvite = nil }],
+                symbol: "hourglass"
+            )
+        }
+        if let invite = nearby.pendingInvite {
+            return AskPrompt(
+                name: invite.hostName, avatar: nil,
+                title: "\(invite.hostName) invites you to play",
+                detail: "\(invite.mode.title) · \(invite.mode.summary)",
+                choices: [.init("Not Now") { nearby.declineInvite() }, .init("Join", isMain: true) {
+                    goToTeamPage(.nearby)
+                    nearby.acceptInvite()
+                }]
+            )
+        }
+        if nearby.nudge != nil {
+            let host = nearby.members.first
+            return AskPrompt(
+                name: nearby.hostName, avatar: host?.avatar,
+                title: "\(nearby.hostName) is waiting for you",
+                detail: "Get ready to play \(nearby.mode.title)",
+                choices: [
+                    .init("Not Now") { nearby.answerNudge(ready: false) },
+                    .init("I'm Ready", isMain: true) { nearby.answerNudge(ready: true) }
+                ]
+            )
+        }
+        if nearby.canBeInvited, let invite = profile.gameInvites.first(where: { $0.id == tappedInvite }) ?? profile.gameInvites.first {
+            return AskPrompt(
+                name: invite.name, avatar: invite.avatar,
+                title: "\(invite.name) invites you to play",
+                detail: invite.friend == false ? "From your recent games" : "Online game",
+                choices: [.init("Not Now") { profile.answered(invite, declined: true) }, .init("Join", isMain: true) {
+                    goToTeamPage(.arcade)
+                    nearby.join(invite)
+                }]
+            )
+        }
+        if let request = profile.newRequests.first {
+            return AskPrompt(
+                name: request.name, avatar: request.avatar,
+                title: "\(request.name) wants to be friends",
+                detail: PlayerProfile.formatted(request.id),
+                choices: [
+                    .init("Later") { profile.putOff(request) },
+                    .init("Reject") { profile.answer(request, accept: false) },
+                    .init("Accept", isMain: true) { profile.answer(request, accept: true) }
+                ]
+            )
+        }
+        if notifications.isOffering, session.state == .title, nearby.canBeInvited {
+            return AskPrompt(
+                name: "", avatar: nil,
+                title: "Know when friends invite you?",
+                detail: "Get a notification for game invites and friend requests while Stay Low is closed",
+                choices: [
+                    .init("Not Now") { notifications.answerOffer(yes: false) },
+                    .init("Turn On", isMain: true) { notifications.answerOffer(yes: true) }
+                ],
+                symbol: "bell.fill"
+            )
+        }
+        return nil
+    }
+
+    /// The player tapped a notification. An invite asks its question as usual, if it still stands.
+    private func openNotification() async {
+        guard let opened = notifications.opened else { return }
+        endedInvite = nil
+        switch opened.about {
+        case .invite:
+            tappedInvite = opened.from
+            var isKnown = false
+            for _ in 0..<5 where !isKnown {
+                isKnown = await profile.checkInvites()
+                if !isKnown { try? await Task.sleep(for: .seconds(1)) }
+                if Task.isCancelled { return }
+            }
+            if isKnown, !profile.gameInvites.contains(where: { $0.id == opened.from }) { endedInvite = opened }
+        case .request, .accepted:
+            if session.state == .title, !showTutorial, nearby.canBeInvited {
+                friendsReturn = .arcade
+                friendsPage = opened.about == .request ? .requests : .friends
+                menuScreen = .friends
+            }
+        }
+        notifications.opened = nil
+    }
+
+    private func goToTeamPage(_ page: MenuScreen) {
+        menuScreen = page
+        if session.state != .title { session.requestMenu() }
+    }
+
+    /// Everyone waiting for an answer, for the note in a run.
+    private var asks: [RunAlert.Ask] {
+        (nearby.nudge.map { [.init(id: "ready \($0)", name: nearby.hostName, avatar: nearby.members.first?.avatar, text: "\(nearby.hostName) is waiting for you to get ready")] } ?? [])
+            + profile.gameInvites.map { .init(id: "game \($0.id) \($0.code)", name: $0.name, avatar: $0.avatar, text: "\($0.name) invites you to play") }
+            + profile.newRequests.map { .init(id: "friend \($0.id)", name: $0.name, avatar: $0.avatar, text: "\($0.name) wants to be friends") }
+    }
+
+    /// Each one is noted once, and not after it was asked in the middle.
+    private func noteAsks() {
+        let new = asks.filter { !notedAsks.contains($0.id) }
+        notedAsks.formUnion(new.map(\.id))
+        if asksInCentre {
+            runAlert = nil
+        } else if let first = new.first {
+            runAlert = first
+        }
+    }
+
+    private func openLinkedGameIfReady() {
+        guard nearby.linkInvite != nil || nearby.ownLinkCode != nil, session.state == .title else { return }
+        showTutorial = false
+        menuScreen = .nearby
+        nearby.startDiscovery()
+        nearby.openOwnLinkedGame()
+    }
+
+    /// The winner gets confetti and a big "You Win!" for a moment, then the results.
+    private func celebrateWinIfNeeded() async {
+        guard nearby.outcome == .win, session.matchMode != nil else {
+            if celebratingWin { withAnimation(.easeOut(duration: 0.2)) { celebratingWin = false } }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.15)) { celebratingWin = true }
+        try? await Task.sleep(for: .milliseconds(2400))
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { celebratingWin = false }
+    }
+
     private func gameOverShows(_ stage: GameOverStage) -> Bool {
         gameOverStage.rawValue >= stage.rawValue
     }
@@ -702,6 +1971,10 @@ struct GameOverlayView: View {
         }
         guard !reduceMotion else {
             withAnimation(.easeOut(duration: 0.25)) { gameOverStage = .buttons }
+            if isNewBest {
+                Haptics.celebrate()
+                ReviewPrompt.shared.noteHappyMoment()
+            }
             return
         }
         let steps: [(GameOverStage, Int, Animation)] = [
@@ -713,6 +1986,10 @@ struct GameOverlayView: View {
             try? await Task.sleep(for: .milliseconds(wait))
             guard !Task.isCancelled else { return }
             withAnimation(animation) { gameOverStage = stage }
+            if stage == .results, isNewBest {
+                Haptics.celebrate()
+                ReviewPrompt.shared.noteHappyMoment()
+            }
         }
     }
 
@@ -732,9 +2009,17 @@ struct GameOverlayView: View {
         let best = leaderboard.bestScore
         let score = session.finalScore
         guard best > 0, score * 5 >= best * 4 else { return nil }
-        if score > best { return "New best!" }
+        if score > best { return "Congrats! \((score - best).formatted()) over your old best" }
         if score == best { return "You matched your best" }
         return "\((best - score).formatted()) to beat your best"
+    }
+
+    /// Beat a best from an earlier run. The first run has nothing to beat, so it doesn't count.
+    private var isNewBest: Bool {
+        // Practice and matches don't go on the leaderboard.
+        guard !session.isPlayground, session.matchMode == nil, session.mapLevel == nil else { return false }
+        let best = leaderboard.bestScore
+        return best > 0 && session.finalScore > best
     }
 
     private var gameOverPanel: some View {
@@ -752,13 +2037,17 @@ struct GameOverlayView: View {
     private var gameOverMenu: some View {
         VStack(spacing: 16) {
             GameTitle(
-                text: "Game Over",
+                text: isNewBest && gameOverShows(.results) ? "New Best!" : "Game Over",
                 size: 32,
-                color: theme.isLight
-                    ? Color(red: 0.78, green: 0.18, blue: 0.18)
-                    : Color(red: 1.0, green: 0.30, blue: 0.34)
+                color: isNewBest && gameOverShows(.results)
+                    ? game.gold
+                    : theme.isLight
+                        ? Color(red: 0.78, green: 0.18, blue: 0.18)
+                        : Color(red: 1.0, green: 0.30, blue: 0.34)
             )
+            .contentTransition(.opacity)
             .scaleEffect(gameOverShows(.panel) ? 1 : 1.6)
+            .modifier(BestPulse(active: isNewBest && gameOverShows(.results)))
 
             VStack(spacing: 0) {
                 Text("Score")
@@ -812,40 +2101,250 @@ struct GameOverlayView: View {
                 }
                 .modifier(PopIn(shown: gameOverShows(.buttons), order: 1))
 
-                ResumeButton(
-                    price: session.resumePrice,
-                    balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
-                    isEnabled: session.canContinueFromDeath
-                ) {
-                    Haptics.ui()
-                    session.requestContinueFromDeath()
+                if session.freeResume {
+                    quickDeathHelp
+                        .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
+                } else {
+                    ResumeButton(
+                        price: session.resumePrice,
+                        balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
+                        isEnabled: session.canContinueFromDeath
+                    ) {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                    .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
                 }
-                .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
     }
 
+    /// After a few quick deaths in a row (#32): a tip, one free resume, and Playground to practise.
+    private var quickDeathHelp: some View {
+        VStack(spacing: 10) {
+            if let tip = session.helpTip {
+                Text(tip)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(game.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            MenuButton(title: "Resume · Free", style: .primary) {
+                Haptics.ui()
+                session.requestContinueFromDeath()
+            }
+            Button {
+                Haptics.ui()
+                playgroundOptions = PlaygroundOptions.load()
+                menuScreen = .playground
+                session.requestMenu()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Go to Practice")
+                        .font(.gameLabel(14))
+                        .textCase(.uppercase)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundStyle(game.sky)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Map level
+
+    /// Death in a map level: how far the player got, Retry, the map, and a resume that costs the third star.
+    private var levelDeathPanel: some View {
+        let level = session.mapLevel ?? 1
+        let best = MapProgressStore.shared.progress.stars(level)
+        return VStack(spacing: 16) {
+            GameTitle(
+                text: LevelMap.isBoss(level) ? "Boss · Level \(level)" : "Level \(level)",
+                size: 30,
+                color: theme.isLight ? Color(red: 0.78, green: 0.18, blue: 0.18) : Color(red: 1.0, green: 0.30, blue: 0.34)
+            )
+            VStack(spacing: 8) {
+                Text("\(session.levelBarsPassed) / \(session.levelGoal) bars")
+                    .font(.gameDisplay(26))
+                    .monospacedDigit()
+                    .foregroundStyle(game.text)
+                GameProgressBar(
+                    fraction: session.levelGoal > 0 ? CGFloat(session.levelBarsPassed) / CGFloat(session.levelGoal) : 0,
+                    color: game.accent
+                )
+                .frame(maxWidth: 220)
+                // A retry costs a heart here: show how many are left.
+                if HeartsStore.shared.costs(level) {
+                    HeartsLeftLine()
+                        .padding(.top, 2)
+                }
+                if best > 0 {
+                    HStack(spacing: 4) {
+                        Text("Best")
+                            .font(.gameLabel(12))
+                            .textCase(.uppercase)
+                            .foregroundStyle(game.softText)
+                        ForEach(0..<3, id: \.self) { i in
+                            Image(systemName: i < best ? "star.fill" : "star")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(i < best ? game.gold : game.softText.opacity(0.4))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Best \(best) of 3 stars")
+                }
+            }
+
+            VStack(spacing: 12) {
+                MenuButton(title: "Retry", style: .primary) {
+                    Haptics.ui()
+                    startLevel(level)
+                }
+                MenuButton(title: "Map") {
+                    Haptics.ui()
+                    openMap(celebrating: nil, opensNext: false)
+                }
+                if session.freeResume {
+                    MenuButton(title: "Resume · Free") {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                } else {
+                    ResumeButton(
+                        price: session.resumePrice,
+                        balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
+                        isEnabled: session.canContinueFromDeath
+                    ) {
+                        Haptics.ui()
+                        session.requestContinueFromDeath()
+                    }
+                }
+                Text("Resuming rules out ★★★")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(game.softText)
+            }
+            .modifier(TouchGuard(shown: gameOverShows(.buttons)))
+        }
+    }
+
+    // MARK: - Playground
+
+    /// Death in Playground: no Game Over, just a free Continue or End Practice.
+    private var playgroundDeathPanel: some View {
+        VStack(spacing: 20) {
+            GameTitle(text: "Practice", size: 32)
+
+            HStack(spacing: 8) {
+                timeTile
+                statTile("Deaths", session.playgroundDeaths, game.flame)
+            }
+
+            VStack(spacing: 12) {
+                MenuButton(title: "Continue", style: .primary) {
+                    Haptics.ui()
+                    session.requestContinueFromDeath()
+                }
+                MenuButton(title: "End Practice") {
+                    endPractice()
+                }
+            }
+        }
+    }
+
+    private var arcadeMenu: some View {
+        ArcadeView(best: leaderboard.bestScore, onNearby: {
+            menuScreen = .nearby
+        }, onEnterCode: {
+            nearbyOpening = .enterCode
+            menuScreen = .nearby
+        }, onFriends: { page in
+            friendsReturn = .arcade
+            friendsPage = page
+            menuScreen = .friends
+        }, onSinglePlayer: {
+            if settings.hasSeenTutorial {
+                session.requestStart()
+            } else {
+                presentTutorial(startsGame: true)
+            }
+        }, onBack: {
+            menuScreen = .root
+        })
+    }
+
+    /// Setup: pick what shows up more often, then play. Nothing counts or banks.
+    private var playgroundMenu: some View {
+        VStack(spacing: 18) {
+            PageHeader(title: "Practice") { menuScreen = .root }
+
+            ScrollView {
+                VStack(spacing: 16) {
+                    Text("No score. Rings and gems aren’t banked, and you can always continue.")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(game.softText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(spacing: 6) {
+                        SettingsChoiceRow(
+                            title: "Speed",
+                            choices: PlaygroundOptions.startLevels,
+                            label: { "\($0)" },
+                            selection: $playgroundOptions.startLevel,
+                            chipHeight: 40
+                        )
+                        SettingsToggleRow(title: "Many rings", isOn: $playgroundOptions.manyRings)
+                        SettingsToggleRow(title: "Gems often", isOn: $playgroundOptions.gemsOften)
+                        SettingsToggleRow(title: "Magnet often", isOn: $playgroundOptions.magnetOften)
+                        SettingsToggleRow(title: "Slowdown often", isOn: $playgroundOptions.slowdownOften)
+                        SettingsToggleRow(title: "Burst always full", isOn: $playgroundOptions.burstAlwaysFull)
+                        SettingsToggleRow(title: "Auto Burst", isOn: $playgroundOptions.autoBurst)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background { GameCard() }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            MenuButton(title: "Start", style: .primary) {
+                Haptics.ui()
+                session.requestPlayground(playgroundOptions)
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
     // MARK: - Shared chrome
+
+    private var showsTeamOverMatch: Bool {
+        session.state == .dead && session.matchMode != nil && nearby.lobbyOpen
+    }
 
     private var menuScrim: some View {
         ZStack {
-            if session.state == .title {
+            if showsTeamOverMatch {
+                // The team page, as before the game: the match runs on unseen.
+                GameBackdrop()
+            } else if session.state == .title {
                 GameBackdrop()
             } else {
                 game.canvas.opacity(0.82)
             }
-            if session.state == .paused || session.state == .dead {
+            if session.state == .paused || session.state == .cleared || (session.state == .dead && !showsTeamOverMatch) {
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .environment(\.colorScheme, theme.materialScheme)
                     .opacity(0.55)
             }
         }
-    }
-
-    private func menuTitle(_ text: String) -> some View {
-        GameTitle(text: text)
     }
 
     private var pausePanelBackground: some View {
@@ -878,12 +2377,73 @@ struct GameOverlayView: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 48)
+            .frame(height: 48 * session.hudScale)
             .animation(.easeInOut(duration: 0.2), value: session.dangerHot)
             Spacer()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+/// iPad: lays the in-run HUD out at iPhone size, then draws it scaled up to fill the screen,
+/// so it grows in proportion with the playfield. Does nothing at scale 1 (iPhone).
+private struct HUDScale: ViewModifier {
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        if scale == 1 {
+            content
+        } else {
+            GeometryReader { geo in
+                content
+                    .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+                    .scaleEffect(scale, anchor: .topLeading)
+            }
+        }
+    }
+}
+
+/// iPad: draws a block (home screen, Game Over panel) larger, buttons included. It is laid out
+/// at its normal size, then scaled, and takes up the scaled size, so taps reach all of it.
+/// Does nothing at scale 1 (iPhone).
+private struct MenuScale: ViewModifier {
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        if scale == 1 {
+            content
+        } else {
+            ScaledLayout(scale: scale) {
+                content.scaleEffect(scale)
+            }
+        }
+    }
+}
+
+/// Gives its one child the proposal divided by `scale` and reports the child's size times
+/// `scale`; the child, centered, draws itself scaled up to fill that space.
+private struct ScaledLayout: Layout {
+    let scale: CGFloat
+
+    private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { $0 / scale }, height: proposal.height.map { $0 / scale })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(inner(proposal))
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let size = child.sizeThatFits(inner(ProposedViewSize(bounds.size)))
+        child.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(size)
+        )
     }
 }
 
@@ -916,6 +2476,23 @@ private struct TouchGuard: ViewModifier {
 }
 
 /// Springs a view up into place, each `order` a beat after the last.
+/// A slow, gentle throb with a warm glow, for the New Best title.
+private struct BestPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .phaseAnimator([false, true]) { view, big in
+                view
+                    .scaleEffect(active && !reduceMotion && big ? 1.08 : 1)
+                    .shadow(color: active ? Color.orange.opacity(big ? 0.5 : 0.25) : .clear, radius: big ? 12 : 5)
+            } animation: { _ in
+                .easeInOut(duration: 0.8)
+            }
+    }
+}
+
 private struct PopIn: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1030,7 +2607,11 @@ struct MenuButton: View {
     let title: String
     var style: MenuButtonStyle = .secondary
     var isEnabled: Bool = true
+    /// Plain grey while disabled, instead of faded.
+    var greysOut = false
     let action: () -> Void
+
+    private var isGrey: Bool { greysOut && !isEnabled }
 
     var body: some View {
         Button(action: action) {
@@ -1039,20 +2620,20 @@ struct MenuButton: View {
                 .textCase(.uppercase)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
+                .foregroundStyle(isGrey ? theme.mutedText : style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 54)
         }
         .buttonStyle(GameKeyStyle(
-            fill: style == .primary ? theme.game.accent : theme.game.key,
-            edge: style == .primary ? theme.game.accentEdge : theme.game.keyEdge
+            fill: isGrey ? theme.game.keyOff : style == .primary ? theme.game.accent : theme.game.key,
+            edge: isGrey ? theme.game.keyEdge : style == .primary ? theme.game.accentEdge : theme.game.keyEdge
         ))
-        .opacity(isEnabled ? 1 : 0.38)
+        .opacity(isEnabled || greysOut ? 1 : 0.38)
         .disabled(!isEnabled)
     }
 }
 
-private struct SettingsToggleRow: View {
+struct SettingsToggleRow: View {
     @Environment(\.appTheme) private var theme
 
     let title: String
@@ -1088,6 +2669,8 @@ private struct SettingsVolumeRow: View {
 
     let title: String
     @Binding var volume: Double
+    /// Above 1 is louder than the original.
+    var range: ClosedRange<Double> = 0...1
     /// Called when the slider is let go, to play a sample.
     var onRelease: () -> Void = {}
 
@@ -1108,7 +2691,7 @@ private struct SettingsVolumeRow: View {
             .foregroundStyle(theme.controlLabel)
             .accessibilityHidden(true)
 
-            Slider(value: $volume, in: 0...1, step: 0.05) { editing in
+            Slider(value: $volume, in: range, step: 0.05) { editing in
                 if !editing { onRelease() }
             }
             .tint(theme.controlTint)
@@ -1120,33 +2703,50 @@ private struct SettingsVolumeRow: View {
     }
 }
 
-private struct SettingsAppearanceRow: View {
+/// A title over a row of chips, one per choice.
+private struct SettingsChoiceRow<Choice: Hashable>: View {
     @Environment(\.appTheme) private var theme
-    @Binding var selection: AppearanceMode
+
+    let title: String
+    let choices: [Choice]
+    let label: (Choice) -> String
+    @Binding var selection: Choice
+    var chipHeight: CGFloat = 44
+    /// Small text under the chips.
+    var note: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Appearance")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
                 .font(.gameLabel(14))
                 .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.controlLabel)
 
             HStack(spacing: 6) {
-                ForEach(AppearanceMode.allCases) { mode in
+                ForEach(choices, id: \.self) { choice in
                     Button {
-                        guard selection != mode else { return }
-                        selection = mode
+                        guard selection != choice else { return }
+                        selection = choice
                         Haptics.ui()
                     } label: {
-                        GameChip(text: mode.title, selected: selection == mode)
+                        GameChip(text: label(choice), selected: selection == choice, height: chipHeight)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == choice ? .isSelected : [])
                 }
+            }
+
+            if let note {
+                Text(note)
+                    .font(.gameLabel(11))
+                    .foregroundStyle(theme.mutedText)
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 

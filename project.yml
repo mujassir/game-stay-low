@@ -8,18 +8,26 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1"
+    # iPhone and iPad. iPad draws the game scaled up (GameLayout).
+    TARGETED_DEVICE_FAMILY: "1,2"
     INFOPLIST_KEY_UIStatusBarHidden: YES
     INFOPLIST_KEY_UIRequiresFullScreen: YES
     INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     INFOPLIST_KEY_CFBundleDisplayName: Stay Low
     INFOPLIST_KEY_CFBundleName: Stay Low
-    CURRENT_PROJECT_VERSION: 4
-    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: 34
+    MARKETING_VERSION: "1.5.4"
+packages:
+  # Voice chat (#63): Google's WebRTC, prebuilt.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 159.0.0
 targets:
   StayLow:
     type: application
     platform: iOS
+    dependencies:
+      - package: WebRTC
     sources:
       - path: StayLow
         excludes:
@@ -57,12 +65,59 @@ targets:
         INFOPLIST_KEY_CFBundleName: Stay Low
         INFOPLIST_KEY_UIStatusBarHidden: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait
         # Uses only exempt / OS encryption (e.g. HTTPS via system APIs) — skips App Store Connect export questionnaire.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: false
         CODE_SIGN_ENTITLEMENTS: StayLow/StayLow.entitlements
+        # Merged into the generated Info.plist: NSBonjourServices (an array, so no
+        # INFOPLIST_KEY_ for it). Without it, Play Nearby's browsing fails silently.
+        INFOPLIST_FILE: StayLow/Info.plist
+        # Play Nearby (#39): asked only when the player taps Host or Join.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Find nearby players to race."
+        # Play Nearby labels the game with the Wi‑Fi or hotspot name; iOS shares it only with Location allowed.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Stay Low reads your Wi‑Fi or hotspot name to label your Multiplayer game. Your location isn't used or saved."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      # The online relay (#62, Server/relay): read from Info.plist's StayLowRelayURL.
+      # A launch argument `-relayURL http://localhost:8787` points a run at `wrangler dev`.
+      configs:
+        Debug:
+          RELAY_URL: https://relay-staging.staylow.io
+        Release:
+          RELAY_URL: https://relay.staylow.io
     entitlements:
       path: StayLow/StayLow.entitlements
       properties:
         com.apple.developer.game-center: true
+        # Notifications (#75). Xcode makes this production for TestFlight and the App Store.
+        aps-environment: development
+        # Play Nearby: the Wi‑Fi or hotspot name (#39).
+        com.apple.developer.networking.wifi-info: true
+        # iCloud key-value storage: progress survives a reinstall (#16).
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+        # App Attest: the relay's anonymous player sign-in (#62). Production in every build.
+        com.apple.developer.devicecheck.appattest-environment: production
+        # Invite links (https://staylow.io/join/?code=…) open the game. Older versions send
+        # https://mujassir.com/staylow/join/?code=…: keep both.
+        com.apple.developer.associated-domains:
+          - applinks:staylow.io
+          - applinks:mujassir.com
+    scheme:
+      testTargets:
+        - StayLowTests
+  StayLowTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: StayLowTests
+    dependencies:
+      - target: StayLow
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mujassir.staylow.tests
+        DEVELOPMENT_TEAM: KMW97A6XG2
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        # The app's product name has a space, so the default test host path is wrong.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Stay Low.app/Stay Low"
+        BUNDLE_LOADER: "$(TEST_HOST)"

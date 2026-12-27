@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 
 @MainActor
 final class SoundManager {
@@ -15,7 +16,7 @@ final class SoundManager {
 
     /// Loudest music volume; the Settings slider scales it.
     private static let fullMusicVolume: Float = 0.9
-    private static let fadeDuration: TimeInterval = 0.6
+    private nonisolated static let fadeDuration: TimeInterval = 0.6
     /// From dying to the music coming back; covers the death sound.
     private static let deathPause: TimeInterval = 5
 
@@ -37,8 +38,41 @@ final class SoundManager {
     /// Waits out the pause after dying.
     private var deathTask: Task<Void, Never>?
     private var isConfigured = false
+    /// The music should be heard now: iOS pauses it for a call, or when voice chat changes the audio.
+    private var wantsMusic = false
+    private var audioCheck: Task<Void, Never>?
 
-    private init() {}
+    private init() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            guard type == .ended else { return }
+            MainActor.assumeIsolated { self?.audioSessionChanged() }
+        }
+        for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.audioSessionChanged() }
+            }
+        }
+    }
+
+    /// The phone's audio changed under us (voice chat, headphones, a call): once it settles,
+    /// the music goes on if it was stopped.
+    func audioSessionChanged() {
+        audioCheck?.cancel()
+        audioCheck = Task {
+            try? await Task.sleep(for: .seconds(0.3))
+            guard !Task.isCancelled, wantsMusic, let musicPlayer else { return }
+            let volume = musicVolume
+            effectsQueue.async {
+                guard !musicPlayer.isPlaying else { return }
+                try? AVAudioSession.sharedInstance().setActive(true)
+                musicPlayer.volume = 0
+                musicPlayer.play()
+                musicPlayer.setVolume(volume, fadeDuration: Self.fadeDuration)
+            }
+        }
+    }
 
     /// Plays the music at `mode`'s speed. Silent while music is off.
     func play(_ mode: Mode) {
@@ -48,7 +82,7 @@ final class SoundManager {
         startCurrent()
     }
 
-    /// Death sound once, then the music at normal speed after a pause (sooner if a new run starts).
+    /// Death sound once at the Background music volume, then the music at normal speed after a pause (sooner if a new run starts).
     func playDeath(atBottom: Bool) {
         deathTask?.cancel()
         mode = .menu
@@ -56,6 +90,7 @@ final class SoundManager {
         prepare()
         guard let deathPlayer = atBottom ? bottomDeathPlayer : topDeathPlayer else { return startCurrent() }
         fadeOutMusic(duration: 0.15)
+        deathPlayer.volume = Float(AppSettings.shared.musicVolume)
         deathPlayer.currentTime = 0
         deathPlayer.play()
         deathTask = Task {
@@ -110,45 +145,76 @@ final class SoundManager {
             topDeathPlayer?.stop()
             bottomDeathPlayer?.stop()
             let effects = pickupPlayers + [burstPlayer].compactMap { $0 }
-            effectsQueue.async { effects.forEach { $0.stop() } }
-            musicPlayer?.pause()
+            wantsMusic = false
+            let musicPlayer = musicPlayer
+            effectsQueue.async {
+                effects.forEach { $0.stop() }
+                musicPlayer?.pause()
+            }
         }
     }
 
     private func startCurrent() {
         prepare()
         fadeOutTask?.cancel()
+        fadingOut = false
 
         applyRate()
         guard let musicPlayer else { return }
-        if !musicPlayer.isPlaying {
-            musicPlayer.volume = 0
-            musicPlayer.play()
+        wantsMusic = true
+        let volume = musicVolume
+        // Off the main thread like the effects: slow while voice chat changes the audio.
+        effectsQueue.async {
+            if !musicPlayer.isPlaying {
+                musicPlayer.volume = 0
+                musicPlayer.play()
+            }
+            musicPlayer.setVolume(volume, fadeDuration: Self.fadeDuration)
         }
-        musicPlayer.setVolume(musicVolume, fadeDuration: Self.fadeDuration)
     }
 
     private var musicVolume: Float {
-        Self.fullMusicVolume * Float(AppSettings.shared.musicVolume)
+        Self.fullMusicVolume * Float(AppSettings.shared.musicVolume) * (isDucked ? Self.duckedLevel : 1)
+    }
+
+    /// Music this much quieter while someone talks in voice chat.
+    private static let duckedLevel: Float = 0.2
+    private var isDucked = false
+    /// Music fading to silence: ducking leaves it alone.
+    private var fadingOut = false
+
+    /// Voice chat: someone started or stopped talking.
+    func setDucked(_ ducked: Bool) {
+        guard ducked != isDucked else { return }
+        isDucked = ducked
+        guard let musicPlayer, wantsMusic, !fadingOut else { return }
+        let volume = musicVolume
+        effectsQueue.async { musicPlayer.setVolume(volume, fadeDuration: ducked ? 0.25 : 0.8) }
     }
 
     /// Follows the Settings slider while the music plays.
     func applyMusicVolume() {
-        guard let musicPlayer, musicPlayer.isPlaying else { return }
-        musicPlayer.volume = musicVolume
+        guard let musicPlayer, wantsMusic else { return }
+        let volume = musicVolume
+        effectsQueue.async { musicPlayer.volume = volume }
     }
 
     private func applyRate() {
-        musicPlayer?.rate = mode == .game ? gameRate : 1
+        guard let musicPlayer else { return }
+        let rate = mode == .game ? gameRate : 1
+        effectsQueue.async { musicPlayer.rate = rate }
     }
 
     private func fadeOutMusic(duration: TimeInterval) {
         fadeOutTask?.cancel()
-        musicPlayer?.setVolume(0, fadeDuration: duration)
+        fadingOut = true
+        wantsMusic = false
+        guard let musicPlayer else { return }
+        effectsQueue.async { musicPlayer.setVolume(0, fadeDuration: duration) }
         fadeOutTask = Task {
             try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
-            musicPlayer?.pause()
+            effectsQueue.async { musicPlayer.pause() }
         }
     }
 

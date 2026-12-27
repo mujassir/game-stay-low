@@ -14,16 +14,31 @@ enum BallStyle {
         return texture
     }
 
-    private static var magnetCache: [UIColor: SKTexture] = [:]
+    /// Your own ball: the same orange at every height.
+    static let orange = UIColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
 
-    /// The ball while the magnet is active: red and blue poles inside a rim of the zone colour.
-    static func magnetTexture(_ zoneColor: UIColor) -> SKTexture {
-        if let cached = magnetCache[zoneColor] { return cached }
-        let texture = SKTexture(image: makeMagnetImage(zoneColor: zoneColor, side: 32))
-        texture.filteringMode = .linear
-        magnetCache[zoneColor] = texture
-        return texture
+    /// Other players' balls in Play Nearby, by place in the game (host first): pink, blue,
+    /// purple and cyan, none of them your own orange.
+    static let playerColors: [UIColor] = [
+        UIColor(red: 1.0, green: 0.30, blue: 0.66, alpha: 1),
+        UIColor(red: 0.16, green: 0.42, blue: 0.98, alpha: 1),
+        UIColor(red: 0.58, green: 0.26, blue: 0.92, alpha: 1),
+        UIColor(red: 0.0, green: 0.76, blue: 0.86, alpha: 1),
+    ]
+
+    /// Your own ball in the team list: orange, as you see yourself in play.
+    static let ownStartColor = orange
+
+    static func playerColor(_ index: Int) -> UIColor {
+        playerColors[((index % playerColors.count) + playerColors.count) % playerColors.count]
     }
+
+    /// The ball while the magnet is active: red and blue poles filling the whole ball, same size as the plain one.
+    static let magnetTexture: SKTexture = {
+        let texture = SKTexture(image: makeMagnetImage(side: 32))
+        texture.filteringMode = .linear
+        return texture
+    }()
 
     private static var images: [UIColor: UIImage] = [:]
 
@@ -74,19 +89,15 @@ enum BallStyle {
         }
     }
 
-    private static func makeMagnetImage(zoneColor: UIColor, side: CGFloat) -> UIImage {
+    private static func makeMagnetImage(side: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat.default()
         format.opaque = false
         format.scale = 4
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
             let cg = context.cgContext
             let bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            let rim = side * 0.15
-
-            zoneColor.setFill()
-            UIBezierPath(ovalIn: bounds).fill()
-
-            let poles = bounds.insetBy(dx: rim, dy: rim)
+            // No coloured rim: the poles fill the ball.
+            let poles = bounds
             cg.saveGState()
             UIBezierPath(ovalIn: poles).addClip()
             MagnetStyle.red.setFill()

@@ -1,0 +1,75 @@
+# App Review readiness: Stay Low 1.5.3 (6)
+
+Checked on December 21, 2026: build 3 first, then the fixes in build 4. Updated December 22 for build 5, which removes gender, and build 6, which fixes the "…" menus (Friends and lobby) missing taps on Report and Block. Checked against the App Review Guidelines, the code at 5ebdb90, the archived build, the production relay's code and the website. Focus: what changed since 1.5.2 (online play over the relay, voice chat, profiles, friends, block and report).
+
+**Status: submitted.** 1.5.3 (6) went to App Review on December 22, 2026 at 3:25 PM and is waiting for review. It releases automatically once approved. The production relay needs no change for build 6.
+
+**Not checked:** friends, profiles and voice on a real iPhone against production.
+
+## Checklist
+
+| Area | Guideline | Status |
+|---|---|---|
+| Privacy policy | 5.1.1(i) | **Done.** Live since December 22, 2026. |
+| Privacy policy link in the app | 5.1.1(i) | **Fixed.** Settings, and on the Make a Profile page. |
+| App Privacy answers | 5.1.1, 5.1.2 | **Done.** Published December 22: Contacts, Other User Content and User ID; App Functionality, linked, no tracking. |
+| Privacy manifest | 5.1.1 | **Fixed.** User ID, Contacts and Other User Content, linked, not tracking (Other Data went with gender in build 5); system boot time 35F9.1. |
+| Blocking | 1.2 | **Fixed.** Blocked players can't join a room the other is in. Blocking in a room removes them (captain) or leaves the team (guest). |
+| Reporting | 1.2 | **Fixed.** Report and Block in "…" next to each online player, in the lobby and the match lobby. |
+| Name filter | 1.2 | **Fixed.** The app filters names in rooms and nearby, coming and going. The word list covers some other languages, not all. |
+| Acting on reports | 1.2 | **To do (you).** The live pages promise a review within 24 hours. Someone has to read the reports daily; nobody is told of new ones. A player can now be suspended: see the relay README, "Reports". |
+| Contact details | 1.2, 1.5 | **Done.** support@mujassir.com is on the support, privacy and terms pages, and works (owner confirmed, December 22). |
+| Terms of use | 1.2 | **Done.** /staylow/terms/ is live. |
+| Profile made without asking | 5.1.1(ii), 5.1.2 | **Fixed.** Nothing is sent until the player taps Make It; Find me by name starts off. |
+| Gender | 5.1.1(iii) | **Fixed.** Removed in build 5: not asked for, sent or shown. The relay still accepts the field from build 4, but production held no profiles on December 22. |
+| Minimum age | 1.2, 5.1.1 | **Decided.** 13 for online play, on the terms, privacy and support pages. The app never asks for an age or mentions one. |
+| Age rating | 2.3.6 | **Done.** 13+ in most regions (12+ in Vietnam and Korea, 14+ in Brazil). |
+| Account deletion | 5.1.1(v) | OK. Settings > Delete Profile, removes it from the server. |
+| Sign in with Apple | 4.8 | Not applicable. No third-party sign-in. |
+| Microphone text | 5.1.1 | OK. Specific, asked when a teammate joins; the game works without it. |
+| Camera text | 5.1.1 | OK. Needed only because WebRTC contains camera code; never asked for. Explain it in the notes. |
+| Local network, location | 5.1.1 | OK. Unchanged since 1.4.5. |
+| Purchases | 3.1.1 | OK. None; rings and gems are earned. |
+| Encryption | — | **Accepted by the owner** at submission: `ITSAppUsesNonExemptEncryption = NO`. WebRTC brings its own standard encryption (BoringSSL); whether France needs a declaration was not checked. |
+| Two devices needed | 2.1 | **Nearly done.** Recorded on a real iPhone (staging server, other players on simulators): invite, voice mute, a match, Report, Block, Blocked Players, Add. Attached to 1.5.3. Missing: Delete Profile. |
+| Production tested | 2.1 | **To do (you).** App Attest, friends and voice from the TestFlight build. |
+| Support, privacy, join pages | 1.5 | HTTP 200, invite links file is right. The live support page covers online play. |
+| 1.5.2 | — | **Done.** Live on the App Store since December 22, so 1.5.3 can be submitted. |
+| Screenshots | 2.3.3 | OK. 10 iPhone screenshots, from older versions; none seen of online play. iPad set not opened. |
+
+## Suggested App Privacy answers
+
+App Functionality only, no tracking. "Linked" because it all hangs on one player profile.
+
+| Data | Apple's type |
+|---|---|
+| Player ID and player name | Identifiers: User ID |
+| Friends, requests, blocks, recently played | Contacts (Apple counts a social graph here) |
+| Avatar, nicknames for friends, reports | User Content: Other User Content |
+| Voice | Not collected, as long as it's only passed on live and never recorded |
+
+## Screen recording: what to record
+
+Two real iPhones on the TestFlight build. Record phone A, with phone B in view or on a second recording.
+
+1. Open the game, then Settings: player card, Edit, Find me by name, Privacy Policy link.
+2. Arcade > Invite, share the link. Phone B opens it and joins.
+3. Allow the microphone. Talk both ways, mute, silence the other player.
+4. Report and block the other player from the lobby.
+5. Play a short match and show the result.
+6. Friends > Find Players, send and accept a request, then report and block.
+7. Settings > Delete Profile.
+
+## Review notes for 1.5.3, draft
+
+Every line must be true of the build submitted. Notes have a 4,000-character limit, so this replaces the 1.5.2 section.
+
+```
+NEW IN 1.5.3: ONLINE PLAY, VOICE CHAT, FRIENDS
+Online play needs two devices; the attached video shows it. Arcade > Invite shares a link or code, and the other device joins with Enter Code. There is no random matching: players only meet through a code or link.
+Voice chat is live between players in the same room and is never recorded. The microphone is asked for when someone joins; without it you can still listen and play. The camera is never used: the text is there because the WebRTC library contains camera code.
+Profiles: no sign-up or password. The first time someone plays online or opens Friends, the app asks to make a profile: a name, and whether others can find it by name (off by default).
+Safety: offensive names are refused. Report and Block are in "..." next to a player in the lobby and in Friends. Blocked players can't find, ask or join each other. We review reports within 24 hours.
+Delete: Settings > Delete Profile removes the profile, friends and blocks from our server.
+Services: our own server on Cloudflare (rooms, profiles, voice relay), Apple App Attest and Game Center (leaderboards). No ads, analytics or purchases.
+```

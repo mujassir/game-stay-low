@@ -1,0 +1,555 @@
+import Foundation
+
+/// This player's Stay Low profile and friends (#71), kept by the relay: no Game Center. The
+/// profile outlives the App Attest key: a secret in the Keychain gets it back after a
+/// reinstall.
+@MainActor
+final class PlayerProfile: ObservableObject {
+    static let shared = PlayerProfile()
+
+    struct Me: Codable, Equatable {
+        /// The public, unique player ID, without the dash.
+        let id: String
+        /// As others see it.
+        let name: String
+        /// Others can find us by name. The ID always finds us.
+        let findable: Bool
+        /// The name we sent isn't allowed; the relay kept `name`.
+        var nameRefused: Bool?
+        var avatar: String?
+    }
+
+    enum Relation: String, Codable {
+        case none
+        case friends
+        /// We asked them.
+        case sent
+        /// They asked us.
+        case received
+    }
+
+    struct Friend: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let avatar: String?
+        /// Ours for them; only we see it.
+        let nickname: String?
+        let pinned: Bool
+        let state: Relation
+        /// Has the game open now. Nil from an older relay.
+        var online: Bool?
+
+        var shownName: String { nickname ?? name }
+        var invitee: NearbyMatch.WaitingFriend { .init(id: id, name: shownName, publicName: name, avatar: avatar) }
+    }
+
+    struct Found: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let avatar: String?
+        let relation: Relation
+    }
+
+    /// Someone we shared an online room with in the last 30 days.
+    struct Recent: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let avatar: String?
+        let relation: Relation
+        /// Milliseconds since 1970.
+        let played: Double
+        var online: Bool?
+
+        var date: Date { Date(timeIntervalSince1970: played / 1000) }
+        var invitee: NearbyMatch.WaitingFriend { .init(id: id, name: name, publicName: name, avatar: avatar) }
+    }
+
+    struct Blocked: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let avatar: String?
+    }
+
+    /// A friend, or someone from a recent game, asks us into their online game.
+    struct GameInvite: Decodable, Equatable, Identifiable {
+        let id: String
+        /// Our nickname for them, if any.
+        let name: String
+        let avatar: String?
+        let code: String
+        var friend: Bool?
+    }
+
+    /// One we asked into a game, and how they stand: an `InviteStatus`.
+    struct SentInvite: Decodable, Equatable {
+        let id: String
+        let code: String
+        let status: String
+    }
+
+    /// Someone asks to be friends.
+    struct FriendRequest: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let avatar: String?
+    }
+
+    enum ReportReason: String, CaseIterable, Identifiable {
+        case name, voice, cheating, other
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .name: return "Offensive name"
+            case .voice: return "Abusive voice chat"
+            case .cheating: return "Cheating"
+            case .other: return "Something else"
+            }
+        }
+    }
+
+    @Published private(set) var me: Me?
+    /// Friends and requests both ways, pinned first, then by name.
+    @Published private(set) var people: [Friend] = []
+    @Published private(set) var friendsLoaded = false
+    /// Newest first. Friends too; never blocked players.
+    @Published private(set) var recent: [Recent] = []
+    @Published private(set) var blocked: [Blocked] = []
+    /// From the last few minutes, newest first, without the answered ones.
+    @Published private(set) var gameInvites: [GameInvite] = []
+    /// Friend requests to ask about now, newest first: not answered, nor put off with Later.
+    @Published private(set) var newRequests: [FriendRequest] = []
+    /// Answered or put off here, while the relay still lists them. Later lasts until the
+    /// app is next opened; the request stays on the Friends page.
+    private var quietRequests: Set<String> = []
+    /// Codes answered here: the relay may still list them for a moment.
+    private var answeredCodes: Set<String> = []
+    /// This relay doesn't know invites yet: don't keep asking.
+    private var invitesUnknown = false
+    /// The server asks for fewer looks for invites, until tomorrow.
+    private(set) var invitesSlow = false
+    /// Invites and friend requests come by themselves now (`InviteLine`).
+    @Published private(set) var invitesLive = false
+    private let inviteLine = InviteLine()
+    /// How often the line said something: an answer asked for before that is older news.
+    private var saidOnLine = 0
+    /// The player agreed to have a profile, on this install or an earlier one. Nothing is
+    /// sent before that.
+    @Published private(set) var hasAgreed: Bool
+    /// The player deleted their profile here: don't make another until they ask.
+    @Published private(set) var isDeleted = UserDefaults.standard.bool(forKey: PlayerProfile.deletedKey)
+    @Published var problem: String?
+
+    /// Online play and friends wait for `make`.
+    var needsProfile: Bool { isDeleted || !hasAgreed }
+
+    var friends: [Friend] { people.filter { $0.state == .friends } }
+    var received: [Friend] { people.filter { $0.state == .received } }
+    var sent: [Friend] { people.filter { $0.state == .sent } }
+
+    /// Recent players who aren't friends: those have their own list.
+    var recentStrangers: [Recent] { Self.strangers(in: recent, people: friendsLoaded ? people : nil) }
+
+    /// The friends list knows better than the older answer that came with `recent`.
+    static func strangers(in recent: [Recent], people: [Friend]?) -> [Recent] {
+        recent.filter { player in
+            let relation = people.map { $0.first { $0.id == player.id }?.state ?? .none } ?? player.relation
+            return relation != .friends
+        }
+    }
+
+    /// How things stand with a player, as far as the friends list knows.
+    func relation(with id: String) -> Relation {
+        people.first { $0.id == id }?.state ?? .none
+    }
+
+    private static let deletedKey = "profile.deleted"
+    private static let savedKey = "profile.me"
+    private static let secretAccount = "profileSecret"
+
+    private init() {
+        // Shown at once, also offline; the relay's answer replaces it.
+        let saved = UserDefaults.standard.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
+        me = saved
+        hasAgreed = saved != nil || Keychain.read(Self.secretAccount) != nil
+    }
+
+    // MARK: - ID
+
+    private static let idCharacters = Set("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+
+    /// Shown and shared as 7KQ4-M2XP.
+    static func formatted(_ id: String) -> String {
+        id.count == 8 ? "\(id.prefix(4))-\(id.suffix(4))" : id
+    }
+
+    /// As typed or pasted, dash and spaces dropped; nil when it can't be an ID.
+    static func cleanID(_ text: String) -> String? {
+        let id = text.uppercased().filter { $0 != "-" && !$0.isWhitespace }
+        return id.count == 8 && id.allSatisfy(idCharacters.contains) ? id : nil
+    }
+
+    // MARK: - Profile
+
+    private struct Changes: Encodable {
+        let secret: String
+        var name: String?
+        var findable: Bool?
+        /// Empty clears it.
+        var avatar: String?
+    }
+
+    private struct Empty: Decodable {}
+
+    /// Gets the profile, with the name used in multiplayer. Only once the player has made one.
+    func load() async {
+        guard !needsProfile else { return }
+        await perform { _ = try await self.save(name: NearbyMatch.shared.displayName) }
+    }
+
+    /// The player said yes on the Make a Profile page. Throws for the page to show.
+    func make(name: String, findable: Bool) async throws {
+        // Before the server hears of it: a refused name would leave a profile called "Player".
+        guard !PlayerName.isOffensive(name) else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+        let made = try await save(name: name, findable: findable)
+        setDeleted(false)
+        hasAgreed = true
+        keep(made)
+        useName(made.name)
+        problem = nil
+        guard made.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+    }
+
+    private static let nameNotAllowed = "That name isn't allowed. Pick another."
+
+    /// The same name in games, nearby ones too.
+    private func useName(_ name: String) {
+        NearbyMatch.shared.playerName = name
+        NearbyMatch.shared.refreshAdvertisement()
+    }
+
+    /// The player edited their name on the Multiplayer page.
+    func nameChanged() async {
+        guard me != nil, me?.name != NearbyMatch.shared.displayName else { return }
+        await load()
+    }
+
+    func delete() async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/profile")
+            Keychain.delete(Self.secretAccount)
+            self.setDeleted(true)
+            self.hasAgreed = false
+            self.keep(nil)
+            self.people = []
+            self.recent = []
+            self.blocked = []
+            self.gameInvites = []
+            self.newRequests = []
+            self.friendsLoaded = false
+        }
+    }
+
+    /// From the edit page. Throws for the page to show. A name that isn't allowed stays as it was.
+    func saveCard(name: String, avatar: String?, findable: Bool) async throws {
+        let checked = try await save(name: name, findable: findable, avatar: avatar ?? "")
+        guard checked.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
+        useName(checked.name)
+        problem = nil
+    }
+
+    @discardableResult
+    private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil) async throws -> Me {
+        let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar)
+        let saved: Me = try await PlayerIdentity.shared.call("POST", "v1/profile", body: changes)
+        if !isDeleted { keep(saved) }
+        return saved
+    }
+
+    private func keep(_ me: Me?) {
+        self.me = me
+        UserDefaults.standard.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
+        GameNotifications.shared.syncWithRelay()
+    }
+
+    private func setDeleted(_ deleted: Bool) {
+        isDeleted = deleted
+        UserDefaults.standard.set(deleted, forKey: Self.deletedKey)
+    }
+
+    /// 32 random bytes, saved before the relay hears of them, so a lost answer loses nothing.
+    private static func secret() -> String {
+        if let secret = Keychain.read(secretAccount) { return secret }
+        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
+        let secret = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        Keychain.write(secret, account: secretAccount, movesToNewPhone: true)
+        return secret
+    }
+
+    // MARK: - Friends
+
+    func loadFriends() async {
+        guard me != nil, !isDeleted else { return }
+        await perform { try await self.fetchFriends() }
+    }
+
+    private func fetchFriends() async throws {
+        struct Reply: Decodable { let friends: [Friend] }
+        let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/friends")
+        if people != reply.friends { people = reply.friends }
+        if !friendsLoaded { friendsLoaded = true }
+    }
+
+    /// Everything on the Friends page.
+    func loadAll() async {
+        guard me != nil, !isDeleted else { return }
+        await perform { try await self.fetchAll() }
+    }
+
+    private func fetchAll() async throws {
+        struct RecentReply: Decodable { let players: [Recent] }
+        struct BlockedReply: Decodable { let players: [Blocked] }
+        async let recentReply: RecentReply = PlayerIdentity.shared.call("GET", "v1/recent")
+        async let blockedReply: BlockedReply = PlayerIdentity.shared.call("GET", "v1/blocks")
+        try await fetchFriends()
+        recent = try await recentReply.players
+        blocked = try await blockedReply.players
+    }
+
+    /// Keeps the green dots right while a page with players is open. Quiet: a problem with this
+    /// is no news. `recent`: that list too.
+    func followOnline(recent withRecent: Bool = false) async {
+        struct RecentReply: Decodable { let players: [Recent] }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, me != nil, !needsProfile else { continue }
+            try? await fetchFriends()
+            if withRecent, let reply: RecentReply = try? await PlayerIdentity.shared.call("GET", "v1/recent"), reply.players != recent {
+                recent = reply.players
+            }
+        }
+    }
+
+    /// Players with this ID, or whose name starts with it. Throws for the page to show.
+    func search(_ query: String) async throws -> [Found] {
+        struct Query: Encodable { let query: String }
+        struct Reply: Decodable { let players: [Found] }
+        let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/players/search", body: Query(query: query))
+        return reply.players
+    }
+
+    /// Sends a friend request, or accepts theirs. How things stand now, or nil on a problem.
+    @discardableResult
+    func add(_ id: String) async -> Relation? {
+        struct Reply: Decodable { let state: Relation }
+        var state: Relation?
+        await perform {
+            let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/friends/\(id)")
+            state = reply.state
+            GameNotifications.shared.offer()
+            try await self.fetchFriends()
+        }
+        return state
+    }
+
+    /// Removes a friend, declines their request, or takes ours back.
+    func remove(_ id: String) async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/friends/\(id)")
+            self.people.removeAll { $0.id == id }
+        }
+    }
+
+    // MARK: - Invites to a game
+
+    /// Asks a friend into the room with this code. Throws for the lobby to say.
+    func invite(_ id: String, code: String) async throws {
+        let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites/\(id)", body: ["code": code])
+        GameNotifications.shared.offer()
+    }
+
+    /// Our own invite to this friend.
+    func takeBackInvite(_ id: String) {
+        Task {
+            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(id)/sent")
+        }
+    }
+
+    /// What waits for an answer, from the relay's own words or its answer to ours.
+    struct Waiting: Decodable {
+        let invites: [GameInvite]
+        let requests: [FriendRequest]
+        /// Nil from an older relay.
+        var sent: [SentInvite]?
+        /// Only when asked.
+        let slow: Bool?
+    }
+
+    /// Hears of invites at once for as long as the task runs.
+    func keepInviteLine() async {
+        inviteLine.onChange = { [weak self] in self?.invitesLive = $0 }
+        inviteLine.onText = { [weak self] text in
+            guard let self, let waiting = try? JSONDecoder().decode(Waiting.self, from: Data(text.utf8)) else { return }
+            self.saidOnLine += 1
+            Task { await self.take(waiting) }
+        }
+        await inviteLine.run { self.me != nil && !self.needsProfile }
+    }
+
+    /// The invites to show. One answered and gone from the relay is forgotten: asked into the same
+    /// game again (taken off the team and added back, or a change of mind), it shows again.
+    nonisolated static func unanswered(_ invites: [GameInvite], _ answered: inout Set<String>) -> [GameInvite] {
+        answered.formIntersection(invites.map(\.code))
+        return invites.filter { !answered.contains($0.code) }
+    }
+
+    private func take(_ waiting: Waiting) async {
+        guard me != nil, !needsProfile else { return }
+        let new = Self.unanswered(waiting.invites, &answeredCodes)
+        if new != gameInvites { gameInvites = new }
+        if let sent = waiting.sent { NearbyMatch.shared.heard(sent) }
+        // Answered and gone: a new request from them asks again.
+        quietRequests.formIntersection(waiting.requests.map(\.id))
+        let requests = waiting.requests.filter { !quietRequests.contains($0.id) }
+        if requests != newRequests {
+            newRequests = requests
+            // The count on Friends.
+            await loadFriends()
+        }
+    }
+
+    /// Quiet: the next look may work.
+    /// False when there was nobody to ask or no answer.
+    @discardableResult
+    func checkInvites() async -> Bool {
+        guard me != nil, !needsProfile, !invitesUnknown else { return false }
+        let said = saidOnLine
+        do {
+            let reply: Waiting = try await PlayerIdentity.shared.call("GET", "v1/invites")
+            invitesSlow = reply.slow == true
+            if said == saidOnLine { await take(reply) }
+            return true
+        } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
+            invitesUnknown = true
+        } catch {}
+        return false
+    }
+
+    /// Where the player is, for how often to look for invites.
+    enum InvitePlace {
+        case multiplayer, menus, run
+    }
+
+    /// Until the next look. With the live line only now and then, in case it missed something and to
+    /// show us online (the relay's 75 seconds allow two misses). Else quickest where players wait for each other. Slower everywhere once the
+    /// server has had enough for today, or when it doesn't answer.
+    nonisolated static func inviteWait(_ place: InvitePlace, answered: Bool, slow: Bool, live: Bool) -> Duration {
+        if live, answered { return .seconds(30) }
+        guard answered, !slow else { return .seconds(5) }
+        switch place {
+        case .multiplayer: return .seconds(1)
+        case .menus: return .seconds(2)
+        case .run: return .seconds(5)
+        }
+    }
+
+    /// What the player is doing, for those whose invites wait here.
+    enum OwnStatus: String {
+        case free, playing, team
+    }
+
+    /// Tells those who invited us. Quiet: tried a few times, until the task is cancelled.
+    func report(_ status: OwnStatus) async {
+        for _ in 0..<3 where !Task.isCancelled {
+            do {
+                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites", body: ["status": status.rawValue])
+                return
+            } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
+                return
+            } catch {
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// Yes or no: it goes away here at once, then on the relay, which tells the sender of a no.
+    func answered(_ invite: GameInvite, declined: Bool) {
+        answeredCodes.insert(invite.code)
+        gameInvites.removeAll { $0.id == invite.id }
+        Task {
+            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(invite.id)", query: declined ? [.init(name: "declined", value: "1")] : [])
+        }
+    }
+
+    /// Accept or Reject on the prompt. If that fails, it asks again.
+    func answer(_ request: FriendRequest, accept: Bool) {
+        putOff(request)
+        Task {
+            if accept { await add(request.id) } else { await remove(request.id) }
+            if relation(with: request.id) == .received { quietRequests.remove(request.id) }
+        }
+    }
+
+    /// Later on the prompt.
+    func putOff(_ request: FriendRequest) {
+        quietRequests.insert(request.id)
+        newRequests.removeAll { $0.id == request.id }
+    }
+
+    /// An empty nickname goes back to their own name.
+    func edit(_ id: String, nickname: String? = nil, pinned: Bool? = nil) async {
+        struct Edit: Encodable {
+            let nickname: String?
+            let pinned: Bool?
+        }
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("PATCH", "v1/friends/\(id)", body: Edit(nickname: nickname, pinned: pinned))
+            try await self.fetchFriends()
+        }
+    }
+
+    /// They can't find us, ask to be friends or join our online games any more, and are off
+    /// every list here. True once the relay has it.
+    @discardableResult
+    func block(_ id: String) async -> Bool {
+        var done = false
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/blocks/\(id)")
+            done = true
+            try await self.fetchAll()
+        }
+        return done
+    }
+
+    func unblock(_ id: String) async {
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/blocks/\(id)")
+            try await self.fetchAll()
+        }
+    }
+
+    /// True once the relay has it.
+    func report(_ id: String, for reason: ReportReason) async -> Bool {
+        var sent = false
+        await perform {
+            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/reports/\(id)", body: ["reason": reason.rawValue])
+            sent = true
+        }
+        return sent
+    }
+
+    private func perform(_ work: () async throws -> Void) async {
+        do {
+            try await work()
+            problem = nil
+        } catch is CancellationError {
+            // The page closed.
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}

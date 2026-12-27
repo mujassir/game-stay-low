@@ -3,6 +3,8 @@ import UIKit
 
 final class GameScene: SKScene {
     weak var session: GameSession?
+    /// Screen points per game point: 1 on iPhone, larger on iPad (see `GameLayout`).
+    var worldScale: CGFloat = 1
 
     private enum Constants {
         static let barGap: CGFloat = 78
@@ -56,6 +58,12 @@ final class GameScene: SKScene {
         static let gemSpawnChance: CGFloat = 0.05
         static let gemSize: CGFloat = 22
         static let gemRingClearance: CGFloat = 22
+        /// Top horizontal speed, the same in both control styles so scores stay fair.
+        static let moveSpeed: CGFloat = 260
+        /// Slide: ball movement per point of thumb movement.
+        static let slideGain: CGFloat = 2
+        /// Slide: thumb movement back against the ball's heading that turns it round.
+        static let slideReverseDistance: CGFloat = 3
     }
 
     private var playfield = PlayfieldTheme.dark
@@ -78,10 +86,22 @@ final class GameScene: SKScene {
     private var skipStreak: Int = 0
     /// Rings already pushed into the lifetime bank this run.
     private var ringsBanked: Int = 0
+    /// Extra rings from the Ring Doubler this run; banked with the rest.
+    private var bonusRings: Int = 0
+    /// Rings this run counts toward the bank: collected plus the doubler's.
+    private var ringsEarned: Int { ringsCollected + bonusRings }
+    /// Rise speed a head start adds for the whole run.
+    private var headStartSpeed: CGFloat = 0
+    /// Looks worn this run, read at its start so one running out mid-run waits for the next.
+    private var runBurstStyle = BurstStyle.classic
+    private var runLandingStyle = LandingStyle.classic
+    private var runBarStyle = BarStyle.classic
     /// Score / achievements still need writing when the player leaves game over.
     private var runNeedsFinalize = false
     /// Skip combo points stay here until a safe land; discarded on death.
     private var pendingSkipScore: Int = 0
+    /// Sprint, Chain Leap, One Life and Biggest Drop for Game Center.
+    private var runStats = RunStats()
     /// Whether the drop started in the lower half, set when the ball leaves a bar.
     private var dropStartedLow = false
     private var animTime: TimeInterval = 0
@@ -97,19 +117,128 @@ final class GameScene: SKScene {
     private var doubleSpeedMode: DoubleSpeedMode = .off
 
     private var level: Int {
-        barsCleared / Constants.barsPerLevel + 1
+        (barsCleared + levelBonusBars) / Constants.barsPerLevel + 1
     }
+    /// Gentle first runs (#32): bars rise slower and level 2 comes sooner.
+    private var gentleRun = false
+    private var levelBonusBars: Int { gentleRun ? NewPlayerHelp.gentleLevelBonusBars : 0 }
+    /// Set for a Playground run (#19): no score kept, nothing banked or recorded, free continues.
+    private var playground: PlaygroundOptions?
+    private var isPlayground: Bool { playground != nil }
+    /// A map level being played; nil in Arcade, Practice and matches.
+    private var mapLevel: MapLevel?
+    /// Map levels: what decides the third star, and the ring share.
+    private var levelUsedResume = false
+    private var levelUsedBurst = false
+    private var levelRingsAppeared = 0
+    /// Rings still on bars the ball skipped; they count at 50% toward the stars.
+    private var levelRingsSkipped = 0
+    private var levelSkippedBars: Set<UUID> = []
+    /// What this level run did toward an extra ★★★ goal: combos, full bars, landings.
+    private var levelFeats = LevelFeats()
+    /// Special bars already counted as landed on.
+    private var levelLandedBars: Set<UUID> = []
+    /// Gems credited this run, for a boss's double.
+    private var levelGemsFound = 0
+    /// Course bars passed so far: landed on, skipped or burst.
+    private var levelBarsPassed = 0
+    /// The gold finish bar is on its way; no bars come after it.
+    private var finishSpawned = false
+    /// Bosses: seconds until the saw's next rise.
+    private var sawWaveWait: TimeInterval = 0
+    /// Playground: deaths so far this practice.
+    private var playgroundDeaths = 0
+    /// Playground: gems picked up this practice, shown in the HUD but never banked.
+    private var playgroundGems = 0
+    /// After a few quick deaths in a row: this Game Over offers a free resume and a tip.
+    private var freeResumeOffered = false
+    private var helpTip: NewPlayerHelp.Tip?
     private var riseSpeed: CGFloat = 70
+    /// The course: bar N's size, place and pickups come from this seed (#39).
+    private var courseSeed: UInt64 = 0
+    /// Bars made from the course so far this run.
+    private var courseBarIndex = 0
+    /// Gap roll of the last bar made, for the space to the next one.
+    private var lastGapRoll: Double = 0.5
+
+    /// A Play Nearby match run (#50): seeded course, no pause, resume or Shop boosts.
+    private struct MatchRun {
+        let seed: UInt64
+        let mode: MatchMode
+    }
+    private var match: MatchRun?
+    /// The match this scene plays in; tests have one for each phone.
+    var matchEngine = NearbyMatch.shared
+    /// Low Ground: seconds in a row in the top third.
+    private var highTime: TimeInterval = 0
+    /// Sudden Death: speed-ups announced so far.
+    private var suddenDeathSteps = 0
+    /// Another player's ball: a solid colour of its own, drawn a little behind live.
+    private final class Ghost {
+        let node: SKSpriteNode
+        var track = GhostTrack()
+        /// Their bar isn't on this screen: how many bars on the one standing in for it is.
+        var standIn: Int?
+        /// How far to one side of its place on their screen it is here: screens of different widths
+        /// have their bars a little apart. By the bar it was measured at; nil bar: sitting on one.
+        var shift: (bar: Int?, x: CGFloat, y: CGFloat)?
+        /// The shift it left the last bar with, to go from on the way down.
+        var shiftStart: (x: CGFloat, y: CGFloat)?
+        /// Where it was drawn last, in the track's terms.
+        var last: CGPoint?
+
+        init(color: UIColor) {
+            node = SKSpriteNode(texture: BallStyle.texture(color))
+        }
+
+        func forget() {
+            track = GhostTrack()
+            standIn = nil
+            shift = nil
+            shiftStart = nil
+            last = nil
+            node.isHidden = true
+        }
+    }
+    private var ghosts: [String: Ghost] = [:]
+    /// Out of a match with others still in: the course keeps rising at the shared pace
+    /// (seconds since GO) so their balls have something to move over.
+    private var spectateClock: TimeInterval?
+    /// An attack on its way: its warning is showing.
+    private var incomingAttack: MatchAttack?
+    private var attackWarningLeft: TimeInterval = 0
+    private var speedSpikeLeft: TimeInterval = 0
+    private var sawCreepLeft: TimeInterval = 0
+    /// How far the saw has risen, eased in and out.
+    private var sawRaise: CGFloat = 0
+    /// Not on map levels, nor in matches: only some players own it, and it doubles the score.
+    private var allowsDoubleSpeed: Bool { mapLevel == nil && match == nil }
     /// 2× effect applies only while armed and the ball is in the lower 75%.
     private var doubleSpeedActive: Bool {
-        doubleSpeedMode != .off && isInDoubleSpeedZone
+        doubleSpeedMode != .off && allowsDoubleSpeed && isInDoubleSpeedZone
     }
     private var scoreMul: Int { doubleSpeedActive ? 2 : 1 }
+    /// Tag Team: the partner is in the run too, so points count ×1.2.
+    private var teamBonusOn = false
+
+    /// Points for a pickup, land or skip: 2× in double speed, ×1.2 in Tag Team while
+    /// both partners are in.
+    private func points(_ base: Int) -> Int {
+        let doubled = base * scoreMul
+        guard match?.mode.isTeam == true, teamBonusOn else { return doubled }
+        return Int((Double(doubled) * MatchRules.bothInBonus).rounded())
+    }
     private var speedMul: CGFloat { doubleSpeedActive ? 2 : 1 }
     private var shake: CGFloat = 0
     private var flash: CGFloat = 0
     private var deadTimer: TimeInterval = 0
     private var nextBarY: CGFloat = 0
+    /// Matches: where this run's start bar began, and how far the course has risen since.
+    /// Bars sit at the same course depth on every phone, whatever its screen height.
+    private var courseStartY: CGFloat = 0
+    private var courseScroll: CGFloat = 0
+    /// Bars keep this far from the sides; ghosts map across the space in between.
+    private static let barMargin: CGFloat = 20
     /// Play not yet sent to ChallengeStore.
     private var pendingPlay = PlayDelta()
     /// Resumes in this run at the current price tier; each one doubles the next.
@@ -122,8 +251,15 @@ final class GameScene: SKScene {
     }
     private var countdownRemaining: TimeInterval = 0
 
-    private var moveLeft = false
-    private var moveRight = false
+    private var moveInput: MoveInput = .none
+    /// Slide: where the ball is heading. Moved by the thumb, clamped between the walls.
+    private var slideTargetX: CGFloat = 0
+    /// Slide: how far the thumb has moved back against the ball's heading.
+    private var slideReverse: CGFloat = 0
+    /// Height of the strip below the playfield, fixed for the whole run.
+    private var bottomInset: CGFloat = 0
+    /// Prototype y (down from the top) of the playfield's bottom edge.
+    private var playHeight: CGFloat { size.height - bottomInset }
 
     private static let resumeDelay: TimeInterval = 3.0
 
@@ -173,10 +309,30 @@ final class GameScene: SKScene {
         var gemLocalX: CGFloat
         var hasGem: Bool
         var scored: Bool
+        /// Matches: the bar's place in the shared course (-1 for the start bar), so other
+        /// phones can draw a ball on the same bar. Nil for bars only this phone has.
+        var courseIndex: Int? = nil
+        /// Map levels: how the bar behaves; nil is a plain bar.
+        var hurdle: Hurdle? = nil
+        /// The gold bar that ends a map level.
+        var isFinish = false
+        /// Moving bars: the middle of the swing and how far it goes.
+        var baseX: CGFloat = 0
+        var moveAmp: CGFloat = 0
+        /// Moving and blinking bars: where in the cycle the bar starts.
+        var phase: CGFloat = 0
+        /// Conveyor: -1 pushes left, 1 right.
+        var direction: CGFloat = 1
+        /// Crumbling: seconds left once the ball has landed.
+        var crumbleLeft: TimeInterval? = nil
+        /// Blinking: false while faded out; the ball falls through.
+        var solid = true
     }
 
     override func didMove(to view: SKView) {
-        backgroundColor = playfield.background
+        // Clear: the playfield colour, or a map zone's scene, is drawn behind the view (PlayBackdrop).
+        backgroundColor = .clear
+        view.allowsTransparency = true
         anchorPoint = .zero
         addChild(worldNode)
 
@@ -237,6 +393,7 @@ final class GameScene: SKScene {
 
     private func layoutSaw() {
         sawNode.removeAllChildren()
+        sawNode.position = CGPoint(x: 0, y: bottomInset)
         guard size.width > 0 else { return }
         let spins = !UIAccessibility.isReduceMotionEnabled
         for (i, x) in SawStyle.bladeCenters(width: size.width).enumerated() {
@@ -258,11 +415,14 @@ final class GameScene: SKScene {
         sawNode.addChild(base)
     }
 
+    private var ballMinX: CGFloat { Constants.ballRadius + 4 }
+    private var ballMaxX: CGFloat { size.width - Constants.ballRadius - 4 }
+
     /// Reach of the saw teeth, measured from the top of the screen.
-    private var sawTop: CGFloat { size.height - Constants.sawHeight }
+    private var sawTop: CGFloat { playHeight - Constants.sawHeight - sawRaise }
 
     private func layoutVirtualFloor() {
-        virtualFloorY = size.height - Constants.virtualFloorInset
+        virtualFloorY = playHeight - Constants.virtualFloorInset
         let h: CGFloat = 5
         let skY = size.height - virtualFloorY - h / 2
         virtualFloorNode.path = CGPath(
@@ -276,11 +436,15 @@ final class GameScene: SKScene {
         guard isLightTheme != isLight else { return }
         isLightTheme = isLight
         playfield = PlayfieldTheme.resolve(isLight: isLight)
-        backgroundColor = playfield.background
         dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
         dangerWash.fillColor = playfield.danger.withAlphaComponent(0.08)
         for i in bars.indices {
             applyBarAppearance(&bars[i])
+            if bars[i].isFinish {
+                bars[i].node.enumerateChildNodes(withName: Self.finishInkName) { node, _ in
+                    (node as? SKSpriteNode)?.color = self.playfield.ink
+                }
+            }
         }
         virtualFloorNode.fillColor = Constants.ringGold.withAlphaComponent(0.85)
         virtualFloorNode.strokeColor = Constants.ringGold
@@ -336,9 +500,11 @@ final class GameScene: SKScene {
         return node
     }
 
-    private func shouldSpawnGem() -> Bool {
+    private func shouldSpawnGem(roll: Double) -> Bool {
         guard !bars.contains(where: { $0.hasGem }) else { return false }
-        return CGFloat.random(in: 0...1) < Constants.gemSpawnChance
+        if let mapLevel, !mapLevel.gems { return false }
+        let chance = playground?.gemsOften == true ? PlaygroundOptions.oftenChance : Constants.gemSpawnChance
+        return CGFloat(roll) < chance
     }
 
     private var magnetPickupOnScreen: Bool {
@@ -349,31 +515,31 @@ final class GameScene: SKScene {
         bars.contains { $0.hasSlowdown }
     }
 
-    private func shouldSpawnMagnet() -> Bool {
-        guard level >= Constants.magnetMinLevel else { return false }
+    private func shouldSpawnMagnet(roll: Double) -> Bool {
+        let often = playground?.magnetOften == true
+        guard often || (mapLevel.map(\.magnets) ?? (level >= Constants.magnetMinLevel)) else { return false }
         guard magnetRemaining <= 0 else { return false }
         guard !magnetPickupOnScreen else { return false }
-        return CGFloat.random(in: 0...1) < Constants.magnetSpawnChance
+        return CGFloat(roll) < (often ? PlaygroundOptions.oftenChance : Constants.magnetSpawnChance)
     }
 
-    private func shouldSpawnSlowdown() -> Bool {
-        guard level >= Constants.slowdownMinLevel else { return false }
+    private func shouldSpawnSlowdown(roll: Double) -> Bool {
+        let often = playground?.slowdownOften == true
+        guard often || (mapLevel.map(\.slowdowns) ?? (level >= Constants.slowdownMinLevel)) else { return false }
         guard slowdownRemaining <= 0 else { return false }
         guard !slowdownPickupOnScreen else { return false }
-        guard slowdownSpawnWait <= 0 else { return false }
-        return CGFloat.random(in: 0...1) < Constants.slowdownSpawnChance
+        guard often || slowdownSpawnWait <= 0 else { return false }
+        return CGFloat(roll) < (often ? PlaygroundOptions.oftenChance : Constants.slowdownSpawnChance)
     }
 
     private func makeBarNode(width: CGFloat) -> (SKShapeNode, SKShapeNode) {
         let node = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        node.fillColor = playfield.ink
-        node.strokeColor = .clear
         node.zPosition = 2
 
         let shadow = SKShapeNode(rectOf: CGSize(width: width, height: Constants.barHeight), cornerRadius: Constants.barHeight / 2)
-        shadow.fillColor = playfield.ink.withAlphaComponent(0.15)
         shadow.strokeColor = .clear
         shadow.zPosition = 1
+        styleBar(node, shadow: shadow)
 
         worldNode.addChild(node)
         worldNode.addChild(shadow)
@@ -391,8 +557,10 @@ final class GameScene: SKScene {
     }
 
     /// 0–4 rings; most bars carry several.
-    private func rollRingCount(forWidth w: CGFloat) -> Int {
-        let roll = CGFloat.random(in: 0...1)
+    private func rollRingCount(forWidth w: CGFloat, roll: Double) -> Int {
+        if playground?.manyRings == true {
+            return w >= 120 ? Constants.maxRingsPerBar : 3
+        }
         if roll < 0.10 { return 0 }
         if roll < 0.32 { return 1 }
         if roll < 0.60 { return 2 }
@@ -413,14 +581,24 @@ final class GameScene: SKScene {
         return rings
     }
 
-    private func addBar(x: CGFloat, y: CGFloat, w: CGFloat, scored: Bool = false, ringCount: Int? = nil) -> BarData {
+    private func addBar(
+        x: CGFloat,
+        y: CGFloat,
+        w: CGFloat,
+        scored: Bool = false,
+        ringCount: Int? = nil,
+        rolls: BarRolls = .none,
+        courseIndex: Int? = nil,
+        hurdle: Hurdle? = nil,
+        isFinish: Bool = false
+    ) -> BarData {
         let (node, shadow) = makeBarNode(width: w)
-        let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w))
+        let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w, roll: rolls.rings))
         var rings = makeRings(count: count, barWidth: w)
-        let spawnMagnet = !scored && shouldSpawnMagnet()
-        let spawnSlowdown = !scored && !spawnMagnet && shouldSpawnSlowdown()
+        let spawnMagnet = !scored && shouldSpawnMagnet(roll: rolls.magnet)
+        let spawnSlowdown = !scored && !spawnMagnet && shouldSpawnSlowdown(roll: rolls.slowdown)
         if spawnSlowdown { slowdownSpawnWait = Constants.slowdownSpawnInterval }
-        let spawnGem = !scored && !spawnMagnet && !spawnSlowdown && shouldSpawnGem()
+        let spawnGem = !scored && !spawnMagnet && !spawnSlowdown && shouldSpawnGem(roll: rolls.gem)
         let gemLocalX = spawnGem ? giftSlotX(barWidth: w, rings: rings) : w * 0.5
         if spawnGem {
             dropRings(&rings, coveredAt: gemLocalX)
@@ -455,16 +633,202 @@ final class GameScene: SKScene {
             hasGem: spawnGem,
             scored: scored
         )
+        bar.courseIndex = courseIndex
+        bar.hurdle = hurdle
+        bar.isFinish = isFinish
+        if hurdle != nil || isFinish {
+            setUpHurdle(&bar, rolls: rolls)
+        }
+        if mapLevel != nil {
+            levelRingsAppeared += bar.rings.count
+        }
         applyBarAppearance(&bar)
         positionBar(&bar)
         bars.append(bar)
         return bar
     }
 
+    /// Map levels: the hurdle's motion, its marks and the finish label.
+    private func setUpHurdle(_ bar: inout BarData, rolls: BarRolls) {
+        bar.phase = CGFloat(rolls.side) * 2 * .pi
+        bar.direction = rolls.side < 0.5 ? -1 : 1
+        if bar.isFinish {
+            addFinishPlaque(to: bar)
+            addFinishScene(to: bar)
+            return
+        }
+        switch bar.hurdle {
+        case .moving?:
+            let margin = Self.barMargin
+            bar.moveAmp = max(0, min(64, (size.width - bar.w - 2 * margin) / 2))
+            bar.baseX = min(max(bar.x, margin + bar.moveAmp), size.width - bar.w - margin - bar.moveAmp)
+            bar.x = bar.baseX + bar.moveAmp * sin(bar.phase)
+        case .conveyor?:
+            addBarLabel(bar.direction < 0 ? "‹ ‹ ‹" : "› › ›", to: bar, size: 11, y: -4)
+        default:
+            break
+        }
+    }
+
+    /// Finish line: a glossy gold bar with a white FINISH plate in its middle,
+    /// so the word reads on any zone background.
+    private func addFinishPlaque(to bar: BarData) {
+        let ink = UIColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+
+        // Shine along the top of the bar.
+        let shineSize = CGSize(width: max(1, bar.w - 16), height: 2.5)
+        let shineImage = UIGraphicsImageRenderer(size: shineSize, format: format).image { _ in
+            UIColor.white.withAlphaComponent(0.7).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: shineSize), cornerRadius: 1.25).fill()
+        }
+        let shine = SKSpriteNode(texture: SKTexture(image: shineImage), size: shineSize)
+        shine.position = CGPoint(x: 0, y: Constants.barHeight / 2 - 3.5)
+        shine.zPosition = 1
+        bar.node.addChild(shine)
+
+        // The plate.
+        let plateSize = CGSize(width: 96, height: 26)
+        let line: CGFloat = 2
+        let plateImage = UIGraphicsImageRenderer(size: plateSize, format: format).image { _ in
+            let rect = CGRect(origin: .zero, size: plateSize).insetBy(dx: line / 2, dy: line / 2)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 7)
+            UIColor.white.setFill()
+            path.fill()
+            ink.setStroke()
+            path.lineWidth = line
+            path.stroke()
+            let text = NSAttributedString(string: "FINISH", attributes: [
+                .font: UIFont.gameDisplay(14),
+                .foregroundColor: ink
+            ])
+            let textSize = text.size()
+            text.draw(at: CGPoint(x: (plateSize.width - textSize.width) / 2,
+                                  y: (plateSize.height - textSize.height) / 2))
+        }
+        let plate = SKSpriteNode(texture: SKTexture(image: plateImage), size: plateSize)
+        plate.zPosition = 2
+        bar.node.addChild(plate)
+    }
+
+    /// Past the finish: checkered flags standing on both ends of the bar, and home below it,
+    /// a house between two flags in the empty space where no more bars come.
+    private func addFinishScene(to bar: BarData) {
+        let ink = UIColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+        func symbol(_ name: String, pointSize: CGFloat, colors: [UIColor]) -> SKSpriteNode? {
+            let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .bold)
+            guard let symbol = UIImage(systemName: name, withConfiguration: config)?
+                .withTintColor(colors.first ?? ink, renderingMode: .alwaysOriginal) else { return nil }
+            // Drawn into a bitmap: SpriteKit would otherwise show a symbol in black, whatever its tint.
+            let format = UIGraphicsImageRendererFormat.default()
+            format.opaque = false
+            let image = UIGraphicsImageRenderer(size: symbol.size, format: format).image { _ in
+                symbol.draw(at: .zero)
+            }
+            let node = SKSpriteNode(texture: SKTexture(image: image), size: image.size)
+            node.zPosition = 1
+            return node
+        }
+        // Flags are drawn white and tinted with the theme's ink, so they stay visible in dark mode too.
+        func tintWithInk(_ node: SKSpriteNode) {
+            node.name = Self.finishInkName
+            node.color = playfield.ink
+            node.colorBlendFactor = 1
+        }
+        let half = bar.w / 2
+        // Flags on the bar's ends, leaning out like a finish gate.
+        for side in [-1.0, 1.0] as [CGFloat] {
+            guard let flag = symbol("flag.checkered", pointSize: 22, colors: [.white]) else { continue }
+            tintWithInk(flag)
+            flag.anchorPoint = CGPoint(x: 0.15, y: 0)
+            flag.xScale = side < 0 ? 1 : -1
+            flag.position = CGPoint(x: side * (half - 26), y: Constants.barHeight / 2)
+            bar.node.addChild(flag)
+        }
+        // Home below the line.
+        let homeY: CGFloat = -78
+        // A gold house over a dark copy of itself, so it reads on pale and dark zone backgrounds.
+        if let shadow = symbol("house.fill", pointSize: 46, colors: [ink.withAlphaComponent(0.85)]),
+           let house = symbol("house.fill", pointSize: 42, colors: [Constants.ringGold]) {
+            shadow.position = CGPoint(x: 0, y: homeY - 2)
+            bar.node.addChild(shadow)
+            house.position = CGPoint(x: 0, y: homeY - 1)
+            house.zPosition = 2
+            bar.node.addChild(house)
+        }
+        for side in [-1.0, 1.0] as [CGFloat] {
+            guard let flag = symbol("flag.checkered.2.crossed", pointSize: 28, colors: [.white]) else { continue }
+            tintWithInk(flag)
+            flag.position = CGPoint(x: side * 74, y: homeY - 8)
+            bar.node.addChild(flag)
+        }
+    }
+
+    private static let finishInkName = "finishInk"
+
+    private func addBarLabel(_ text: String, to bar: BarData, size fontSize: CGFloat, y: CGFloat) {
+        let label = SKLabelNode()
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.gameDisplay(fontSize),
+            .foregroundColor: bar.isFinish ? Constants.ringGold : SKColor(white: 0.1, alpha: 0.75)
+        ]
+        if bar.isFinish {
+            // A dark edge keeps the gold word readable on pale and dark zone backgrounds alike.
+            attributes[.strokeColor] = SKColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+            attributes[.strokeWidth] = -5
+        }
+        label.attributedText = NSAttributedString(string: text, attributes: attributes)
+        label.horizontalAlignmentMode = .center
+        label.verticalAlignmentMode = .baseline
+        label.position = CGPoint(x: 0, y: y)
+        label.zPosition = 1
+        bar.node.addChild(label)
+    }
+
+    /// Outline for coloured bars on map levels: the zone backgrounds are close in tone to many bar colours,
+    /// and a dark edge stands out on every zone, from Frost to Boss Rush.
+    private static let mapBarEdge = SKColor(red: 0.13, green: 0.13, blue: 0.18, alpha: 1)
+
     private func applyBarAppearance(_ bar: inout BarData) {
-        let fill = playfield.ink
+        styleBar(bar.node, shadow: bar.shadow)
+        guard let fill = Self.hurdleColor(bar) else {
+            // A coloured bar style (Neon, Wood, Ice, Candy) on a zone background.
+            if mapLevel != nil, runBarStyle != .classic {
+                bar.node.strokeColor = Self.mapBarEdge
+                bar.node.lineWidth = 2.5
+                bar.shadow.fillColor = SKColor.black.withAlphaComponent(0.25)
+            }
+            return
+        }
         bar.node.fillColor = fill
-        bar.shadow.fillColor = fill.withAlphaComponent(0.15)
+        bar.node.strokeColor = Self.mapBarEdge
+        bar.node.lineWidth = 2.5
+        bar.shadow.fillColor = SKColor.black.withAlphaComponent(bar.isFinish ? 0.3 : 0.25)
+    }
+
+    private static func hurdleColor(_ bar: BarData) -> SKColor? {
+        if bar.isFinish { return Constants.ringGold }
+        switch bar.hurdle {
+        case nil: return nil
+        case .side?: return SKColor(red: 0.55, green: 0.62, blue: 0.82, alpha: 1)
+        case .icy?: return SKColor(red: 0.5, green: 0.82, blue: 1.0, alpha: 1)
+        case .bouncy?: return SKColor(red: 1.0, green: 0.42, blue: 0.74, alpha: 1)
+        case .moving?: return SKColor(red: 1.0, green: 0.6, blue: 0.2, alpha: 1)
+        case .crumbling?: return SKColor(red: 0.7, green: 0.5, blue: 0.32, alpha: 1)
+        case .sticky?: return SKColor(red: 0.5, green: 0.56, blue: 0.16, alpha: 1)
+        case .blinking?: return SKColor(red: 0.72, green: 0.52, blue: 1.0, alpha: 1)
+        case .conveyor?: return SKColor(red: 0.2, green: 0.8, blue: 0.7, alpha: 1)
+        }
+    }
+
+    /// Colors from the bar style worn this run.
+    private func styleBar(_ node: SKShapeNode, shadow: SKShapeNode) {
+        let colors = runBarStyle.colors(isLight: isLightTheme, ink: playfield.ink)
+        node.fillColor = colors.fill
+        node.strokeColor = colors.edge
+        node.lineWidth = colors.edgeWidth
+        shadow.fillColor = colors.fill.withAlphaComponent(0.15)
     }
 
     /// Crowded bar: drop any ring a gem or magnet in the ring row would cover.
@@ -530,7 +894,8 @@ final class GameScene: SKScene {
         // SpriteKit Y grows upward; bar.y is top-of-bar in screen-ish coords matching prototype (y from top? No)
         // Prototype uses canvas with y increasing downward. We store prototype-style y (from top of screen).
         let skY = size.height - bar.y - bar.h / 2
-        bar.node.position = CGPoint(x: bar.x + bar.w / 2, y: skY)
+        let jitter: CGFloat = bar.crumbleLeft != nil && !UIAccessibility.isReduceMotionEnabled ? CGFloat.random(in: -1.5...1.5) : 0
+        bar.node.position = CGPoint(x: bar.x + bar.w / 2 + jitter, y: skY)
         bar.shadow.position = CGPoint(x: bar.x + bar.w / 2, y: skY - 2.5)
         let ringProtoY = bar.y - Constants.ringHover
         let ringSKYbase = size.height - ringProtoY
@@ -563,17 +928,17 @@ final class GameScene: SKScene {
 
     /// Bottom half of the screen (prototype y grows downward).
     private var isInBonusZone: Bool {
-        ballY > size.height * 0.5
+        ballY > playHeight * 0.5
     }
 
     /// Lower 75% of the screen — 2× stays on until the ball enters the top 25%.
     private var isInDoubleSpeedZone: Bool {
-        ballY > size.height * 0.25
+        ballY > playHeight * 0.25
     }
 
     /// Single tap: off → manual (needs lower 75%); manual/auto → off.
     func doubleSpeedSingleTap() {
-        guard gameState == .play else { return }
+        guard gameState == .play, allowsDoubleSpeed else { return }
         switch doubleSpeedMode {
         case .off:
             guard isInDoubleSpeedZone else {
@@ -591,7 +956,7 @@ final class GameScene: SKScene {
 
     /// Double tap / long press: arm auto mode (or turn off if already auto).
     func doubleSpeedArmAuto() {
-        guard gameState == .play else { return }
+        guard gameState == .play, allowsDoubleSpeed else { return }
         if doubleSpeedMode == .auto {
             doubleSpeedMode = .off
             Haptics.ui()
@@ -602,60 +967,47 @@ final class GameScene: SKScene {
         publishSession()
     }
 
-    /// Screen split into 4 vertical bands (y grows downward from the top).
-    private enum BallZone {
-        case topRed
-        case upperOrange
-        case lowerGreen
-        case bottomParrot
-    }
-
-    private var ballZone: BallZone {
-        let h = max(1, size.height)
-        let t = ballY / h
-        if t < 0.25 { return .topRed }
-        if t < 0.50 { return .upperOrange }
-        if t < 0.75 { return .lowerGreen }
-        return .bottomParrot
-    }
-
     private func syncBallNode() {
         let skY = size.height - ballY
         ballNode.position = CGPoint(x: ballX, y: skY)
-        let zoneColor = ballFillColor()
-        ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture(zoneColor) : BallStyle.texture(zoneColor)
+        ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture : BallStyle.texture(ballFillColor())
     }
 
+    /// One orange ball at every height (it used to change colour from red to green by height).
     private func ballFillColor() -> SKColor {
-        switch ballZone {
-        case .topRed:
-            // Top 25%
-            return SKColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
-        case .upperOrange:
-            // 25% → 50%
-            return SKColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
-        case .lowerGreen:
-            // 50% → 75% — dark green
-            return SKColor(red: 0.08, green: 0.48, blue: 0.22, alpha: 1)
-        case .bottomParrot:
-            // Bottom 25% — bright parrot / lime green, deeper in light theme so it
-            // stands out from the pale background.
-            return isLightTheme
-                ? SKColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)
-                : SKColor(red: 0.55, green: 1.0, blue: 0.15, alpha: 1)
+        BallStyle.orange
+    }
+
+    /// `a` to `b` by a roll in 0..<1.
+    private func lerp(_ a: CGFloat, _ b: CGFloat, _ roll: Double) -> CGFloat {
+        a + CGFloat(roll) * (b - a)
+    }
+
+    /// The course's next bar. Its place is a share of the free width, so screens of
+    /// different widths get the same layout, scaled.
+    private func makeBar(y: CGFloat, minW: CGFloat? = nil, maxW: CGFloat? = nil) -> BarData {
+        let index = courseBarIndex
+        let rolls = Course.rolls(seed: courseSeed, barIndex: index)
+        courseBarIndex += 1
+        lastGapRoll = rolls.gap
+        let hurdle = mapLevel.flatMap { LevelMap.pick($0.hurdles, roll: rolls.hurdle) }
+        if hurdle == .side {
+            // Stuck to a wall, leaving one open lane.
+            let w = lerp(size.width * 0.52, size.width * 0.66, rolls.width)
+            let x = rolls.side < 0.5 ? 0 : size.width - w
+            return addBar(x: x, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle)
         }
-    }
-
-    private func rand(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
-        a + CGFloat.random(in: 0...(b - a))
-    }
-
-    private func makeBar(y: CGFloat, minW: CGFloat = 100, maxW: CGFloat = 190, x: CGFloat? = nil) -> BarData {
-        let w = rand(minW, maxW)
-        let margin: CGFloat = 20
+        let w = lerp(minW ?? mapLevel?.minBarWidth ?? 100, maxW ?? mapLevel?.maxBarWidth ?? 190, rolls.width)
+        let margin = Self.barMargin
         let maxX = max(margin + 1, size.width - w - margin)
-        let barX = x ?? rand(margin, maxX)
-        return addBar(x: barX, y: y, w: w)
+        let barX = lerp(margin, maxX, rolls.x)
+        return addBar(x: barX, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle)
+    }
+
+    /// The gold bar that ends a map level: the whole width, so the ball can't miss it.
+    private func addFinishBar(y: CGFloat) {
+        finishSpawned = true
+        _ = addBar(x: 0, y: y, w: size.width, ringCount: 0, isFinish: true)
     }
 
     private func setupTitle() {
@@ -665,10 +1017,23 @@ final class GameScene: SKScene {
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
+        gentleRun = false
+        freeResumeOffered = false
+        helpTip = nil
+        playground = nil
+        match = nil
+        mapLevel = nil
+        spectateClock = nil
+        removeGhosts()
+        clearAttacks()
+        playgroundDeaths = 0
         blastCharge = 0
         blastUses = 0
         skipStreak = 0
         pendingSkipScore = 0
+        runStats = RunStats()
         magnetRemaining = 0
         slowdownRemaining = 0
         doubleSpeedMode = .off
@@ -678,6 +1043,10 @@ final class GameScene: SKScene {
         animTime = 0
         hideVirtualFloor(animated: false)
         gameState = .title
+        if bottomInset != 0 {
+            bottomInset = 0
+            layoutChrome()
+        }
 
         // The menu shows an empty playfield; resetGame() brings the ball back.
         ballNode.isHidden = true
@@ -685,30 +1054,492 @@ final class GameScene: SKScene {
         ballY = size.height - 120
         ballVX = 0
         ballVY = 0
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
         publishSession()
     }
 
-    func startPlay() {
+    func startPlay(playground options: PlaygroundOptions? = nil) {
         finalizeRunIfNeeded()
         Haptics.start()
+        playground = options
+        match = nil
+        mapLevel = nil
+        spectateClock = nil
+        removeGhosts()
+        playgroundDeaths = 0
+        playgroundGems = 0
         resetGame()
         // Fresh runs start immediately — no countdown delay.
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
+        countdownRemaining = 0
+        gameState = .play
+        lastUpdateTime = 0
+        if !isPlayground {
+            pendingPlay.rounds += 1
+        }
+        publishSession()
+    }
+
+    /// Starts a map level: its own seed, speed, bars and hurdles, ending at the gold finish bar.
+    func startLevel(_ level: MapLevel) {
+        finalizeRunIfNeeded()
+        Haptics.start()
+        playground = nil
+        match = nil
+        spectateClock = nil
+        removeGhosts()
+        playgroundDeaths = 0
+        playgroundGems = 0
+        mapLevel = level
+        resetGame()
+        moveInput = .none
         countdownRemaining = 0
         gameState = .play
         lastUpdateTime = 0
         pendingPlay.rounds += 1
+        spawnComboPopup(
+            level.isBoss ? "BOSS · LEVEL \(level.number)" : "LEVEL \(level.number)",
+            fontSize: 28,
+            fill: level.isBoss ? playfield.danger : playfield.ink,
+            at: CGPoint(x: size.width / 2, y: courseStartY - 90)
+        )
         publishSession()
+    }
+
+    /// Starts a Play Nearby match run on the shared course, after a countdown both phones share.
+    func startMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
+        endRunEarly()
+        playground = nil
+        mapLevel = nil
+        match = MatchRun(seed: seed, mode: mode)
+        highTime = 0
+        suddenDeathSteps = 0
+        spectateClock = nil
+        for ghost in ghosts.values {
+            ghost.forget()
+        }
+        playgroundDeaths = 0
+        playgroundGems = 0
+        resetGame()
+        // Missions and play time count; the round is counted now, like a run.
+        pendingPlay.rounds += 1
+        beginCountdown(duration: countdown)
+    }
+
+    /// The other players in the coming match, each with their colour.
+    func prepareGhosts(_ players: [(id: String, colorIndex: Int)]) {
+        removeGhosts()
+        for player in players {
+            let ghost = Ghost(color: BallStyle.playerColor(player.colorIndex))
+            ghost.node.size = ballNode.size
+            ghost.node.zPosition = 9
+            ghost.node.isHidden = true
+            worldNode.addChild(ghost.node)
+            ghosts[player.id] = ghost
+        }
+    }
+
+    /// A player's ball at `time` on their clock: x is a share of that bar's width and y is points
+    /// from its top, drawn on this phone's copy of the bar. A ball on no shared bar isn't drawn:
+    /// there is nothing here for it to sit on.
+    /// `screen`: the same ball as shares of the sender's track and play height, to find a bar
+    /// for it when theirs isn't on this screen, e.g. after a Burst moved one phone ahead.
+    func receiveGhost(id: String, time: TimeInterval, x: CGFloat, y: CGFloat, bar index: Int?, screen: CGPoint? = nil) {
+        guard match != nil, let ghost = ghosts[id], let index, x.isFinite, y.isFinite else { return }
+        let resting = abs(y + Constants.ballRadius) < 1
+        func bar(_ index: Int) -> BarData? {
+            bars.first { $0.courseIndex == index && $0.y > 0 && $0.y - Constants.ballRadius < playHeight }
+        }
+        var anchor = bar(index)
+        if anchor != nil || (!resting && bars.contains { $0.courseIndex == index }) {
+            ghost.standIn = nil
+            anchor = anchor ?? bars.first { $0.courseIndex == index }
+        } else {
+            // Not here: only while it sits on a bar, on the one about as high on this screen.
+            guard resting, let screen else { return }
+            if let shift = ghost.standIn { anchor = bar(index + shift) }
+            if anchor == nil {
+                let height = screen.y * playHeight + Constants.ballRadius
+                anchor = bars.filter { $0.courseIndex != nil && $0.y > 0 && $0.y < playHeight }
+                    .min { abs($0.y - height) < abs($1.y - height) }
+                ghost.standIn = anchor?.courseIndex.map { $0 - index }
+            }
+        }
+        guard let anchor else { return }
+        let place = CGPoint(x: anchor.x + (resting ? min(1, max(0, x)) : min(3, max(-2, x))) * anchor.w,
+                            y: anchor.y + (resting ? -Constants.ballRadius : y) + courseScroll)
+        let sample = GhostTrack.Sample(
+            time: time,
+            x: screen.map { evenOut(ghost, place, screen: $0, resting: resting, bar: index, barY: anchor.y) } ?? place.x,
+            y: place.y,
+            bar: resting ? (anchor.x - 1)...(anchor.x + anchor.w + 1) : nil
+        )
+        ghost.track.add(sample, at: matchEngine.services.now())
+    }
+
+    /// Between two bars the ball goes from one bar's shift to the next one's bit by bit, rather
+    /// than jump sideways as the next bar becomes the one it's measured from.
+    private func evenOut(_ ghost: Ghost, _ place: CGPoint, screen: CGPoint, resting: Bool, bar index: Int, barY: CGFloat) -> CGFloat {
+        let plain = Self.barMargin + screen.x * max(1, size.width - 2 * Self.barMargin)
+        var shift = place.x - plain
+        if !resting, let from = ghost.shift {
+            if from.bar != index { ghost.shiftStart = (from.x, from.y) }
+            let start = ghost.shiftStart ?? (from.x, from.y)
+            let end = barY - Constants.ballRadius + courseScroll
+            let share = min(1, max(0, (place.y - start.y) / max(1, end - start.y)))
+            shift = start.x + (shift - start.x) * share
+        } else {
+            ghost.shiftStart = nil
+        }
+        ghost.shift = (resting ? nil : index, shift, place.y)
+        return plain + shift
+    }
+
+    func hideGhost(id: String) {
+        ghosts[id]?.forget()
+    }
+
+    /// The match is over: the course stops.
+    func stopSpectating() {
+        spectateClock = nil
+    }
+
+    private func updateSpectate(dt: TimeInterval) {
+        guard let clock = spectateClock else { return }
+        let now = clock + dt
+        spectateClock = now
+        // The plain rise every phone has at this time; no one's 2× or slowdown.
+        let speed = min(400, 70 + CGFloat(now) * 1.8) * (match?.mode.riseFactor(elapsed: now) ?? 1)
+        for i in bars.indices {
+            bars[i].y -= speed * CGFloat(dt)
+            positionBar(&bars[i])
+        }
+        nextBarY -= speed * CGFloat(dt)
+        courseScroll += speed * CGFloat(dt)
+        ensureBars()
+    }
+
+    private func removeGhosts() {
+        for ghost in ghosts.values {
+            ghost.node.removeFromParent()
+        }
+        ghosts = [:]
+    }
+
+    /// The opponent's full Burst: a warning first, then the effect.
+    func receiveAttack(_ attack: MatchAttack) {
+        guard match != nil, gameState == .play || gameState == .countdown else { return }
+        incomingAttack = attack
+        attackWarningLeft = MatchAttack.warning
+        Haptics.ui()
+        publishSession()
+    }
+
+    /// Our full Burst went to a player (named when there are several).
+    func noteAttackSent(_ attack: MatchAttack, to name: String?) {
+        guard match != nil, gameState == .play else { return }
+        spawnComboPopup(
+            name.map { "\(attack.title) → \($0)!" } ?? "\(attack.title) sent!",
+            fontSize: 20,
+            fill: playfield.green,
+            at: CGPoint(x: size.width / 2, y: size.height * 0.62)
+        )
+    }
+
+    private func clearAttacks() {
+        incomingAttack = nil
+        attackWarningLeft = 0
+        speedSpikeLeft = 0
+        sawCreepLeft = 0
+        if sawRaise != 0 {
+            sawRaise = 0
+            sawNode.position.y = bottomInset
+        }
+    }
+
+    private func updateAttacks(dt: TimeInterval) {
+        if let attack = incomingAttack {
+            attackWarningLeft -= dt
+            if attackWarningLeft <= 0 {
+                incomingAttack = nil
+                attackWarningLeft = 0
+                apply(attack)
+            }
+        }
+        speedSpikeLeft = max(0, speedSpikeLeft - dt)
+        sawCreepLeft = max(0, sawCreepLeft - dt)
+        // The saw eases up and back down instead of jumping.
+        let target: CGFloat = sawCreepLeft > 0 ? MatchAttack.sawRise : 0
+        if sawRaise != target {
+            let step = CGFloat(dt) * MatchAttack.sawRise * 2
+            sawRaise = target > sawRaise ? min(target, sawRaise + step) : max(target, sawRaise - step)
+            sawNode.position.y = bottomInset + sawRaise
+        }
+    }
+
+    private func apply(_ attack: MatchAttack) {
+        Haptics.leaveBar()
+        switch attack {
+        case .speedSpike:
+            speedSpikeLeft = MatchAttack.duration
+        case .sawCreep:
+            sawCreepLeft = MatchAttack.duration
+        case .coldBars:
+            // The next bars below the ball lose their rings.
+            let below = bars.indices
+                .filter { bars[$0].y > ballY && !bars[$0].rings.isEmpty }
+                .sorted { bars[$0].y < bars[$1].y }
+                .prefix(MatchAttack.coldBarCount)
+            for i in below {
+                for ring in bars[i].rings {
+                    ring.node.run(.sequence([.fadeOut(withDuration: 0.25), .removeFromParent()]))
+                }
+                bars[i].rings = []
+                bars[i].sweepable = false
+            }
+        }
+    }
+
+    /// Away from the match for too long: this player loses.
+    func forfeitMatch() {
+        guard match != nil, gameState == .play || gameState == .countdown else { return }
+        gameState = .play
+        kill(atBottom: false, forfeit: true)
+    }
+
+    private func updateGhosts() {
+        let now = matchEngine.services.now()
+        for ghost in ghosts.values {
+            guard match != nil, let place = ghost.track.place(at: now) else {
+                ghost.node.isHidden = true
+                ghost.last = nil
+                continue
+            }
+            // Never through a bar, also one only this phone has (after a Burst).
+            if let last = ghost.last, place.y > last.y, crossesBar(from: last, to: place) {
+                ghost.track.hideForNow(at: now)
+                ghost.node.isHidden = true
+                ghost.last = nil
+                continue
+            }
+            ghost.last = place
+            // Back onto this phone's course: the same bar, wherever it is on this screen.
+            // Hidden by choice; while watching there's nothing else to see.
+            ghost.node.isHidden = !matchEngine.showsOthers && spectateClock == nil
+            ghost.node.position = CGPoint(x: min(ballMaxX, max(ballMinX, place.x)), y: size.height - (place.y - courseScroll))
+        }
+    }
+
+    /// Whether the way down between two places (as in `GhostTrack`) goes through a bar.
+    private func crossesBar(from: CGPoint, to: CGPoint) -> Bool {
+        bars.contains { bar in
+            let top = bar.y + courseScroll
+            guard from.y < top, to.y >= top else { return false }
+            let x = from.x + (to.x - from.x) * (top - from.y) / (to.y - from.y)
+            return x > bar.x && x < bar.x + bar.w
+        }
+    }
+
+    /// Tells the match about the ball, about 15 times a second (the match keeps the pace).
+    private func reportMatchBall() {
+        guard match != nil else { return }
+        // By the bar it's on (or the next one below): every phone has that bar, whatever
+        // its screen size. Else by the course, which phones share too.
+        let current = onBar.flatMap { on in bars.first { $0.id == on.id } }
+        let below = bars
+            .filter { $0.courseIndex != nil && $0.y >= ballY }
+            .min { $0.y < $1.y }
+        var bar: Int?
+        let x: CGFloat
+        let y: CGFloat
+        if let anchor = current?.courseIndex != nil ? current : below, let index = anchor.courseIndex {
+            bar = index
+            // On the bar a Burst made, which only this phone has: as if on the next one.
+            let own = current.flatMap { $0.courseIndex == nil ? $0 : nil }
+            let bar = own ?? anchor
+            x = bar.w > 0 ? (ballX - bar.x) / bar.w : 0.5
+            y = own != nil ? -Constants.ballRadius : ballY - anchor.y
+        } else {
+            let track = max(1, size.width - 2 * Self.barMargin)
+            x = (ballX - Self.barMargin) / track
+            y = ballY + courseScroll - courseStartY
+        }
+        let score = score
+        let level = level
+        let progress = matchProgress
+        let elapsed = elapsed
+        let anchorBar = bar
+        let track = max(1, size.width - 2 * Self.barMargin)
+        let screenX = (ballX - Self.barMargin) / track
+        let screenY = ballY / max(1, playHeight)
+        Task { @MainActor in
+            matchEngine.localBall(x: x, y: y, bar: anchorBar, score: score, level: level, progress: progress,
+                                         elapsed: elapsed, screenX: screenX, screenY: screenY)
+        }
+    }
+
+    /// Race Sprints: rings collected or bars cleared this run.
+    private var matchProgress: Int {
+        switch match?.mode {
+        case .rings100?, .tagDuo?, .tagTeam?: return ringsCollected
+        case .bars100?: return barsCleared
+        case .score10k?: return score
+        default: return 0
+        }
+    }
+
+    /// Race Sprint: someone else reached the target first, so this run is over.
+    func endMatchRace() {
+        guard match != nil, gameState == .play || gameState == .countdown else { return }
+        endMatchTimeUp()
+    }
+
+    /// Everyone else is out (2 v 2: the other team). The run ends here as the winner.
+    func endMatchLastStanding() {
+        guard match != nil, gameState == .play || gameState == .countdown else { return }
+        spawnComboPopup("Last one standing!", fontSize: 24, fill: playfield.danger, at: CGPoint(x: size.width / 2, y: size.height * 0.6))
+        endMatchTimeUp(finished: true)
+    }
+
+    /// A timed Sprint is up, or a race is over. The run ends like a death, without the crash.
+    private func endMatchTimeUp(finished: Bool = false) {
+        diedAtBottom = false
+        gameState = .dead
+        deadTimer = 0
+        onBar = nil
+        moveInput = .none
+        discardPendingSkipScore()
+        flushPlay()
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        hideVirtualFloor(animated: false)
+        clearAttacks()
+        Haptics.ui()
+        finishMatchRun(atBottom: false, forfeit: false, finished: finished)
+    }
+
+    /// Tag Team: down. The course keeps rising while the partner tries a rescue;
+    /// with no partner left in, the run ends here.
+    private func goDownInMatch(atBottom: Bool) {
+        spectateClock = elapsed
+        let result = MatchRunResult(score: score, elapsed: elapsed, atBottom: atBottom, progress: matchProgress)
+        Task { @MainActor in
+            if !matchEngine.localDown(result) {
+                self.finishMatchRun(atBottom: atBottom, forfeit: false)
+            }
+            self.publishSession()
+        }
+    }
+
+    /// Tag Team: no rescue in time. The run ends where it went down.
+    func endDownedRun() {
+        guard match != nil, gameState == .dead, !runNeedsFinalize else { return }
+        finishMatchRun(atBottom: diedAtBottom, forfeit: false)
+    }
+
+    /// Tag Team: the partner collected the rings. Back on a safe bar, at the shared pace.
+    func reviveInMatch() {
+        guard match != nil, gameState == .dead else { return }
+        if let clock = spectateClock {
+            elapsed = clock
+        }
+        spectateClock = nil
+        Haptics.start()
+        placeBallAfterContinue()
+        doubleSpeedMode = .off
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        discardPendingSkipScore()
+        skipStreak = 0
+        shake = 0
+        flash = 0
+        deadTimer = 0
+        highTime = 0
+        beginCountdown()
+        publishSession()
+    }
+
+    /// Tag Team: whether the partner is in the run, for the ×1.2 bonus.
+    func setTeamBonus(_ on: Bool) {
+        teamBonusOn = on
+    }
+
+    /// Tag Team: a magnet or slowdown picked up goes to the partner too, at half the time.
+    private func shareAssist(_ assist: MatchAssist, seconds: TimeInterval) {
+        guard match?.mode.isTeam == true else { return }
+        Task { @MainActor in
+            matchEngine.localAssist(assist, seconds: seconds)
+        }
+    }
+
+    /// Tag Team: the partner picked up a magnet or slowdown and shared it.
+    func receiveAssist(_ assist: MatchAssist, seconds: TimeInterval, from name: String?) {
+        guard match?.mode.isTeam == true, gameState == .play || gameState == .countdown else { return }
+        switch assist {
+        case .magnet: magnetRemaining = max(magnetRemaining, seconds)
+        case .slowdown: slowdownRemaining = max(slowdownRemaining, seconds)
+        }
+        spawnComboPopup(
+            name.map { "\(assist.title) from \($0)!" } ?? "\(assist.title) from your partner!",
+            fontSize: 20,
+            fill: playfield.green,
+            at: CGPoint(x: size.width / 2, y: size.height * 0.62)
+        )
+        Haptics.ui()
+        publishSession()
+    }
+
+    /// Tag Team: our rings brought the partner back.
+    func notePartnerRescued(gems: Int) {
+        guard match != nil, gameState == .play else { return }
+        spawnComboPopup("Partner rescued! +\(gems) \(gems == 1 ? "gem" : "gems")", fontSize: 22, fill: playfield.green, at: CGPoint(x: size.width / 2, y: size.height * 0.62))
+        Haptics.ui()
+    }
+
+    /// Tag Team: the partner is down. A nudge to go get rings.
+    func notePartnerDown() {
+        guard match != nil, gameState == .play else { return }
+        spawnComboPopup("Partner down! Get rings!", fontSize: 20, fill: playfield.danger, at: CGPoint(x: size.width / 2, y: size.height * 0.62))
+        Haptics.ui()
+    }
+
+    /// Banks the rings and tells the match the run is over.
+    private func finishMatchRun(atBottom: Bool, forfeit: Bool, finished: Bool = false) {
+        runNeedsFinalize = true
+        spectateClock = spectateClock ?? elapsed
+        let ringsToBank = max(0, ringsEarned - ringsBanked)
+        ringsBanked = ringsEarned
+        let result = MatchRunResult(
+            score: score,
+            elapsed: elapsed,
+            atBottom: atBottom,
+            forfeit: forfeit,
+            progress: matchProgress,
+            finished: finished
+        )
+        Task { @MainActor in
+            if ringsToBank > 0 {
+                LocalLeaderboard.shared.recordRings(ringsToBank)
+            }
+            matchEngine.localRunEnded(result, bars: self.barsCleared)
+            self.publishSession()
+        }
     }
 
     /// Sends play since the last call to the challenges.
     private func flushPlay() {
+        // Playground counts toward nothing: no missions, rounds or play time.
+        guard !isPlayground else {
+            pendingPlay = PlayDelta()
+            return
+        }
         guard pendingPlay.seconds > 0 || pendingPlay.rounds > 0 else { return }
-        pendingPlay.score = score
-        pendingPlay.level = level
+        // Best score and level stay Arcade's.
+        pendingPlay.score = mapLevel == nil ? score : 0
+        pendingPlay.level = mapLevel == nil ? level : 0
         pendingPlay.gameRings = ringsCollected
         let delta = pendingPlay
         pendingPlay = PlayDelta()
@@ -718,14 +1549,16 @@ final class GameScene: SKScene {
     }
 
     func pauseGame() {
-        guard gameState == .play else { return }
-        moveLeft = false
-        moveRight = false
+        // No pause in a match: the other phone keeps playing.
+        guard gameState == .play, match == nil else { return }
+        moveInput = .none
         gameState = .paused
         flushPlay()
         // The app may be closed while paused: keep the run's rings and result.
-        bankUnbankedRings()
-        saveRunResult()
+        if !isPlayground {
+            bankUnbankedRings()
+            saveRunResult()
+        }
         Haptics.ui()
         publishSession()
     }
@@ -736,14 +1569,18 @@ final class GameScene: SKScene {
         beginCountdown()
     }
 
-    func returnToTitle() {
-        // Quitting mid-run (Pause → Main Menu) records the run like a game over does.
-        if gameState == .paused || gameState == .play || gameState == .countdown {
+    /// Quitting mid-run (Pause → Main Menu, or a team's match starting) records the run like a
+    /// game over does.
+    private func endRunEarly() {
+        if !isPlayground, gameState == .paused || gameState == .play || gameState == .countdown {
             runNeedsFinalize = true
         }
         finalizeRunIfNeeded()
-        moveLeft = false
-        moveRight = false
+    }
+
+    func returnToTitle() {
+        endRunEarly()
+        moveInput = .none
         countdownRemaining = 0
         setupTitle()
         publishSession()
@@ -752,12 +1589,21 @@ final class GameScene: SKScene {
     /// Game-over continue — spends banked rings or gems (doubling per resume in a run) and revives on a safe bar.
     @discardableResult
     func resumeAfterDeath() -> Bool {
-        guard gameState == .dead else { return false }
-        let price = resumePrice
-        guard LocalLeaderboard.shared.payResume(price) else { return false }
-        // A new tier starts at its own base price.
-        resumesUsed = resumePrice.tier == price.tier ? resumesUsed + 1 : 0
+        guard gameState == .dead, match == nil else { return false }
+        if isPlayground || freeResumeOffered {
+            // The quick-deaths help: free, and it doesn't raise the next price.
+            freeResumeOffered = false
+            helpTip = nil
+        } else {
+            let price = resumePrice
+            guard LocalLeaderboard.shared.payResume(price) else { return false }
+            // A new tier starts at its own base price.
+            resumesUsed = resumePrice.tier == price.tier ? resumesUsed + 1 : 0
+        }
 
+        if mapLevel != nil {
+            levelUsedResume = true
+        }
         Haptics.start()
         placeBallAfterContinue()
         doubleSpeedMode = .off
@@ -780,7 +1626,13 @@ final class GameScene: SKScene {
         // Picking the "lowest" existing bar often placed the ball below the screen → instant kill.
         // It replaces the nearest bar and takes over its slot, so it never overlaps the
         // existing bars and the normal vertical spacing is kept.
-        let targetY = size.height * 0.72
+        let targetY = playHeight * 0.72
+        // A finish bar the rescue bar would replace or sit under comes again after it.
+        if let finish = bars.firstIndex(where: \.isFinish), bars[finish].y <= targetY + Constants.barGap {
+            removeNodes(of: bars[finish])
+            bars.remove(at: finish)
+            finishSpawned = false
+        }
         var rescueY = targetY
         if let nearest = bars.indices.min(by: { abs(bars[$0].y - targetY) < abs(bars[$1].y - targetY) }),
            abs(bars[nearest].y - targetY) <= Constants.barGap {
@@ -809,15 +1661,20 @@ final class GameScene: SKScene {
         ballVY = 0
         onBar = rescue
         onVirtualFloor = false
+        slideTargetX = ballX
+        // A finish bar taken out above can leave the next place higher than the ball, and no bar
+        // comes after the finish: it must go below the lowest bar (#79).
+        if let lowest = bars.map(\.y).max() {
+            nextBarY = max(nextBarY, lowest + Constants.barGap)
+        }
         ensureBars()
         syncBallNode()
         worldNode.position = .zero
     }
 
-    private func beginCountdown() {
-        moveLeft = false
-        moveRight = false
-        countdownRemaining = Self.resumeDelay
+    private func beginCountdown(duration: TimeInterval = GameScene.resumeDelay) {
+        moveInput = .none
+        countdownRemaining = duration
         gameState = .countdown
         // Avoid a huge dt spike when leaving pause/menus.
         lastUpdateTime = 0
@@ -825,18 +1682,41 @@ final class GameScene: SKScene {
     }
 
     private func resetGame() {
+        let shop = ShopStore.shared
+        runBurstStyle = shop.burstStyle
+        runLandingStyle = shop.landingStyle
+        runBarStyle = shop.barStyle
         clearBars()
+        courseSeed = match?.seed ?? mapLevel?.seed ?? Course.newSeed()
+        levelUsedResume = false
+        levelUsedBurst = false
+        levelRingsAppeared = 0
+        levelGemsFound = 0
+        levelBarsPassed = 0
+        levelRingsSkipped = 0
+        levelSkippedBars = []
+        levelFeats = LevelFeats()
+        levelLandedBars = []
+        finishSpawned = false
+        sawWaveWait = Self.sawWaveInterval
+        courseBarIndex = 0
         elapsed = 0
         score = 0
         barsCleared = 0
         ringsCollected = 0
         ringsBanked = 0
+        bonusRings = 0
+        headStartSpeed = 0
+        gentleRun = false
+        freeResumeOffered = false
+        helpTip = nil
         runNeedsFinalize = false
         blastCharge = 0
         blastUses = 0
         resumesUsed = 0
         skipStreak = 0
         pendingSkipScore = 0
+        runStats = RunStats()
         magnetRemaining = 0
         slowdownRemaining = 0
         slowdownSpawnWait = 0
@@ -846,11 +1726,20 @@ final class GameScene: SKScene {
         flash = 0
         deadTimer = 0
         animTime = 0
+        clearAttacks()
         hideVirtualFloor(animated: false)
+        // The playfield's size is fixed for the run; a new choice waits for the next one.
+        // The session's strip height is in screen points.
+        bottomInset = (session?.bottomInset ?? 0) / worldScale
+        layoutChrome()
 
-        let startY = size.height - 110
+        // A quarter of the way up, so the first bars below the ball are on screen from the start
+        // and a first move off the starter bar has somewhere to land.
+        let startY = min(playHeight - 110, playHeight * 0.75)
+        courseStartY = startY
+        courseScroll = 0
         // Starter bar is already under the ball — no land bonus for it.
-        let startBar = addBar(x: size.width / 2 - 100, y: startY, w: 200, scored: true, ringCount: 0)
+        let startBar = addBar(x: size.width / 2 - 100, y: startY, w: 200, scored: true, ringCount: 0, courseIndex: -1)
 
         // Only bars below the ball at start — nothing between the ball and the top.
         // Rising lower bars fill the playfield as the run goes on.
@@ -866,8 +1755,39 @@ final class GameScene: SKScene {
         ballVY = 0
         ballNode.isHidden = false
         onBar = startBar
+        slideTargetX = ballX
         syncBallNode()
         worldNode.position = .zero
+
+        // Head start (Shop): the level's bars and rise speed; score and time start at zero.
+        if let playground {
+            // Playground: its own start level; Shop boosts and the gentle start stay unused.
+            let startLevel = max(1, playground.startLevel)
+            barsCleared = (startLevel - 1) * Constants.barsPerLevel
+            headStartSpeed = CGFloat(startLevel - 1) * Constants.speedPerLevel
+            if playground.burstAlwaysFull {
+                blastCharge = blastCapacity
+            }
+            return
+        }
+        // Matches start level with no Shop boosts or gentle start, so both phones race the same.
+        guard match == nil else { return }
+        ShopStore.shared.startRun()
+        // Map levels set their own speed: no head start or gentle start.
+        guard mapLevel == nil else { return }
+        gentleRun = NewPlayerHelp.isGentle(roundsPlayed: ChallengeStore.shared.progress.overall.rounds)
+        if let headStart = ShopStore.shared.takeHeadStart() {
+            // A head start replaces the gentle start.
+            gentleRun = false
+            barsCleared = (headStart.level - 1) * Constants.barsPerLevel
+            headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
+            spawnComboPopup(
+                "Head start: Level \(headStart.level)",
+                fontSize: 24,
+                fill: playfield.green,
+                at: CGPoint(x: size.width / 2, y: startY - 80)
+            )
+        }
     }
 
     // MARK: - Update
@@ -901,7 +1821,7 @@ final class GameScene: SKScene {
         }
 
         switch gameState {
-        case .title, .paused:
+        case .title, .paused, .cleared:
             break
         case .countdown:
             // Keep the ball locked to its bar so a continue revive can’t drift into a kill zone.
@@ -926,15 +1846,55 @@ final class GameScene: SKScene {
             ballVY += 900 * CGFloat(dt)
             ballY += ballVY * CGFloat(dt)
             syncBallNode()
+            if match != nil, spectateClock != nil {
+                updateSpectate(dt: dt)
+            }
         case .play:
             updatePlay(dt: CGFloat(dt))
         }
 
+        updateGhosts()
         publishSession()
     }
 
     private func updatePlay(dt: CGFloat) {
         elapsed += TimeInterval(dt)
+        if let limit = match?.mode.timeLimit, elapsed >= limit {
+            elapsed = limit
+            endMatchTimeUp()
+            return
+        }
+        if let target = match?.mode.target, matchProgress >= target {
+            endMatchTimeUp(finished: true)
+            return
+        }
+        if match?.mode == .suddenDeath {
+            let steps = Int(elapsed / MatchRules.suddenDeathStep)
+            if steps > suddenDeathSteps {
+                suddenDeathSteps = steps
+                spawnComboPopup("Faster!", fontSize: 26, fill: playfield.danger, at: CGPoint(x: size.width / 2, y: size.height * 0.6))
+                Haptics.ui()
+            }
+        }
+        if match?.mode == .lowGround {
+            if ballY < playHeight * MatchRules.lowGroundZone {
+                highTime += TimeInterval(dt)
+                if highTime >= MatchRules.lowGroundLimit {
+                    highTime = 0
+                    kill(atBottom: false)
+                    return
+                }
+            } else {
+                highTime = 0
+            }
+        }
+        if match != nil {
+            updateAttacks(dt: TimeInterval(dt))
+        } else if mapLevel?.sawWaves == true {
+            updateSawWaves(dt: TimeInterval(dt))
+            updateAttacks(dt: TimeInterval(dt))
+        }
+        runStats.noteTime(elapsed: elapsed, bankedScore: score)
         pendingPlay.seconds += Double(dt)
         if pendingPlay.seconds >= 2 {
             flushPlay()
@@ -945,36 +1905,80 @@ final class GameScene: SKScene {
         if doubleSpeedMode == .manual && !isInDoubleSpeedZone {
             doubleSpeedMode = .off
         }
+        // Map levels: the top quarter is the same line 2× uses.
+        if mapLevel != nil, !levelFeats.wentHigh, !isInDoubleSpeedZone {
+            levelFeats.wentHigh = true
+        }
 
-        let baseSpeed = min(400, 70 + CGFloat(elapsed) * 1.8)
+        var baseSpeed = min(400, 70 + headStartSpeed + CGFloat(elapsed) * 1.8)
+        if let mapLevel {
+            baseSpeed = min(mapLevel.maxSpeed, mapLevel.startSpeed + CGFloat(elapsed) * mapLevel.speedRamp)
+        }
+        if gentleRun {
+            baseSpeed *= NewPlayerHelp.gentleRiseFactor
+        }
         if slowdownRemaining > 0 {
             let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
-            riseSpeed = max(70, baseSpeed - reduction)
+            riseSpeed = max(min(70, baseSpeed), baseSpeed - reduction)
         } else {
             riseSpeed = baseSpeed
         }
         // 2× only accelerates rising bars — ball move / fall stay at normal speed.
         riseSpeed *= speedMul
+        if let mode = match?.mode {
+            riseSpeed *= mode.riseFactor(elapsed: elapsed)
+        }
+        if speedSpikeLeft > 0 {
+            riseSpeed *= MatchAttack.speedFactor
+        }
 
         for i in bars.indices {
             bars[i].y -= riseSpeed * dt
             positionBar(&bars[i])
         }
         nextBarY -= riseSpeed * dt
+        courseScroll += riseSpeed * dt
+        if mapLevel != nil {
+            updateHurdles(dt: dt)
+        }
+        let riding = ridingBar
 
         // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
-        let moveSpeed: CGFloat = 260
-        if moveLeft && !moveRight {
-            ballVX = -moveSpeed
-        } else if moveRight && !moveLeft {
-            ballVX = moveSpeed
+        var moveSpeed = Constants.moveSpeed
+        if riding?.hurdle == .sticky {
+            moveSpeed *= 0.5
+        }
+        let targetVX: CGFloat
+        switch moveInput {
+        case .left:
+            targetVX = -moveSpeed
+        case .right:
+            targetVX = moveSpeed
+        case .slide:
+            // Heads for the thumb's target at up to the same top speed; stops on it.
+            let wanted = dt > 0 ? (slideTargetX - ballX) / dt : 0
+            targetVX = min(max(wanted, -moveSpeed), moveSpeed)
+        case .none:
+            targetVX = 0
+        }
+        if riding?.hurdle == .icy {
+            // Ice: slow to start and stop; with no thumb the ball keeps sliding.
+            if moveInput == .none {
+                ballVX *= max(0, 1 - 0.6 * dt)
+            } else {
+                let step = 520 * dt
+                ballVX += min(max(targetVX - ballVX, -step), step)
+            }
         } else {
-            ballVX = 0
+            ballVX = targetVX
         }
         ballX += ballVX * dt
+        if riding?.hurdle == .conveyor, let riding {
+            ballX += riding.direction * 85 * dt
+        }
 
-        let minX = Constants.ballRadius + 4
-        let maxX = size.width - Constants.ballRadius - 4
+        let minX = ballMinX
+        let maxX = ballMaxX
         if ballX < minX {
             ballX = minX
             ballVX = 0
@@ -1076,11 +2080,142 @@ final class GameScene: SKScene {
         }
 
         ensureBars()
+        reportMatchBall()
+    }
+
+    /// The bar the ball is riding, as it is now.
+    private var ridingBar: BarData? {
+        guard let onBar, !onVirtualFloor else { return nil }
+        return bars.first { $0.node === onBar.node }
+    }
+
+    /// Map levels: moving, blinking and crumbling bars.
+    private func updateHurdles(dt: CGFloat) {
+        var broken: [Int] = []
+        for i in bars.indices {
+            let isRidden = onBar.map { $0.node === bars[i].node } ?? false
+            switch bars[i].hurdle {
+            case .moving?:
+                let x = bars[i].baseX + bars[i].moveAmp * sin(CGFloat(animTime) * 1.6 + bars[i].phase)
+                let dx = x - bars[i].x
+                bars[i].x = x
+                positionBar(&bars[i])
+                if isRidden {
+                    ballX += dx
+                    slideTargetX += dx
+                }
+            case .blinking?:
+                // 2.4 s a beat: solid for 1.6 s, then gone for 0.8 s.
+                let beat = (CGFloat(animTime) + bars[i].phase / (2 * .pi) * 2.4).truncatingRemainder(dividingBy: 2.4)
+                let solid = beat < 1.6
+                if solid != bars[i].solid {
+                    bars[i].solid = solid
+                    bars[i].node.alpha = solid ? 1 : 0.18
+                    bars[i].shadow.alpha = solid ? 1 : 0
+                    if !solid, isRidden {
+                        leaveBar()
+                        ballVY = 40
+                        Haptics.leaveBar()
+                    }
+                }
+                if !solid, beat > 2.1 {
+                    // A blink before it comes back.
+                    bars[i].node.alpha = 0.45
+                }
+            case .crumbling?:
+                guard let left = bars[i].crumbleLeft else { break }
+                let next = left - TimeInterval(dt)
+                bars[i].crumbleLeft = next
+                if next <= 0 {
+                    broken.append(i)
+                }
+            default:
+                break
+            }
+        }
+        for i in broken.reversed() {
+            let bar = bars[i]
+            if onBar.map({ $0.node === bar.node }) ?? false {
+                leaveBar()
+                ballVY = 40
+                Haptics.leaveBar()
+            }
+            if !UIAccessibility.isReduceMotionEnabled {
+                let center = CGPoint(x: bar.x + bar.w / 2, y: size.height - bar.y - bar.h / 2)
+                shatter(bar, center: center, away: CGPoint(x: center.x, y: center.y + 40), delay: 0, colors: nil)
+            }
+            removeNodes(of: bar)
+            bars.remove(at: i)
+        }
+    }
+
+    /// Seconds between a boss's saw rises.
+    private static let sawWaveInterval: TimeInterval = 9
+
+    /// Bosses: the saw rises for a few seconds, then sinks back, over and over.
+    private func updateSawWaves(dt: TimeInterval) {
+        sawWaveWait -= dt
+        guard sawWaveWait <= 0 else { return }
+        sawWaveWait = Self.sawWaveInterval
+        sawCreepLeft = MatchAttack.duration
+        spawnComboPopup("Saw rising!", fontSize: 20, fill: playfield.danger, at: CGPoint(x: size.width / 2, y: playHeight * 0.7))
+        Haptics.leaveBar()
+    }
+
+    /// The finish bar was reached: stars, rewards and the result screen.
+    private func completeLevel() {
+        guard let level = mapLevel, gameState == .play else { return }
+        gameState = .cleared
+        moveInput = .none
+        bankPendingSkipScore()
+        flushPlay()
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        clearAttacks()
+        hideVirtualFloor(animated: false)
+        runNeedsFinalize = false
+        let ringsToBank = max(0, ringsEarned - ringsBanked)
+        ringsBanked = ringsEarned
+        let share = StarRating.share(collected: ringsCollected, appeared: levelRingsAppeared, skipped: levelRingsSkipped)
+        let runRings = ringsEarned
+        let runGems = levelGemsFound
+        let usedResume = levelUsedResume
+        let usedBurst = levelUsedBurst
+        let feats = levelFeats
+        flash = 1
+        flashColor = Constants.ringGold
+        Haptics.celebrate()
+        if !UIAccessibility.isReduceMotionEnabled {
+            let origin = CGPoint(x: ballX, y: size.height - ballY)
+            spawnShockwave(at: origin, color: Constants.ringGold, width: 12, delay: 0)
+            spawnBurstRays(at: origin, colors: [Constants.ringGold, playfield.green, playfield.ink])
+        }
+        Task { @MainActor in
+            if ringsToBank > 0 {
+                LocalLeaderboard.shared.recordRings(ringsToBank)
+            }
+            // A pass gives the try's heart back.
+            HeartsStore.shared.refundIfCharged(level.number)
+            let result = MapProgressStore.shared.recordPass(
+                level: level,
+                ringShare: share,
+                runRings: runRings,
+                runGems: runGems,
+                usedResume: usedResume,
+                usedBurst: usedBurst,
+                feats: feats
+            )
+            self.session?.levelResult = result
+            self.publishSession()
+        }
+        publishSession()
     }
 
     private func tryPickupFromVirtualFloor() -> BarData? {
         for i in bars.indices {
             let bar = bars[i]
+            guard bar.solid else { continue }
             let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
             // Rising bar meets the virtual catch line under the ball.
             if withinX,
@@ -1117,11 +2252,16 @@ final class GameScene: SKScene {
               bars[barIndex].rings.indices.contains(ringIndex) else { return }
         let ringNode = bars[barIndex].rings[ringIndex].node
         bars[barIndex].rings.remove(at: ringIndex)
-        score += Constants.ringPoints * scoreMul
+        // A ring on a skipped bar picked up later (a magnet): it counts in full, not at 50%.
+        if levelSkippedBars.contains(bars[barIndex].id) {
+            levelRingsSkipped = max(0, levelRingsSkipped - 1)
+        }
+        score += points(Constants.ringPoints)
         awardRingPickup(playHaptic: playHaptic)
         if bars[barIndex].sweepable, bars[barIndex].rings.isEmpty {
             bars[barIndex].sweepable = false
-            score += Constants.sweepPoints * scoreMul
+            score += points(Constants.sweepPoints)
+            if mapLevel != nil { levelFeats.fullBars += 1 }
         }
 
         let pop = SKAction.group([
@@ -1134,6 +2274,10 @@ final class GameScene: SKScene {
     /// Counts the ring itself; its points are for touching it, so the caller adds those.
     private func awardRingPickup(playHaptic: Bool) {
         ringsCollected += 1
+        if !isPlayground, ShopStore.shared.isActive(.rings) {
+            bonusRings += 1
+        }
+        // Missions and Burst count the ring itself, not the doubler's extra.
         pendingPlay.rings += 1
         if blastCharge < blastCapacity {
             blastCharge += 1
@@ -1160,6 +2304,10 @@ final class GameScene: SKScene {
         let pulled = bars[index].rings
         bars[index].rings.removeAll()
         bars[index].sweepable = false
+        // Rings on a bar already counted as skipped (at 50%) now count in full, not 150%.
+        if levelSkippedBars.contains(bars[index].id) {
+            levelRingsSkipped = max(0, levelRingsSkipped - pulled.count)
+        }
 
         for (offset, ring) in pulled.enumerated() {
             awardRingPickup(playHaptic: false)
@@ -1218,6 +2366,7 @@ final class GameScene: SKScene {
         bars[index].magnetNode = nil
         magnetRemaining = Constants.magnetDuration
         pendingPlay.magnets += 1
+        shareAssist(.magnet, seconds: Constants.magnetDuration)
         SoundManager.shared.playPickup()
         Haptics.start()
 
@@ -1255,6 +2404,7 @@ final class GameScene: SKScene {
         let node = bars[index].slowdownNode
         bars[index].slowdownNode = nil
         slowdownRemaining = Constants.slowdownDuration
+        shareAssist(.slowdown, seconds: Constants.slowdownDuration)
         SoundManager.shared.playPickup()
         Haptics.start()
 
@@ -1282,12 +2432,9 @@ final class GameScene: SKScene {
         let node = bars[index].gemNode
         bars[index].hasGem = false
         bars[index].gemNode = nil
-        pendingPlay.gems += 1
         SoundManager.shared.playPickup()
         Haptics.start()
-        Task { @MainActor in
-            LocalLeaderboard.shared.recordGems(1)
-        }
+        noteGemPickup()
 
         guard let node else { return }
         let pop = SKAction.group([
@@ -1297,51 +2444,87 @@ final class GameScene: SKScene {
         node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
     }
 
-    func activateBlast() {
-        guard gameState == .play, blastCharge >= blastCapacity else { return }
+    /// Counts a gem: banked at once in a run, only shown in Playground.
+    private func noteGemPickup() {
+        pendingPlay.gems += 1
+        if isPlayground {
+            playgroundGems += 1
+        } else {
+            let found = ShopStore.shared.isActive(.gems) ? 2 : 1
+            levelGemsFound += found
+            Task { @MainActor in
+                LocalLeaderboard.shared.recordGems(found)
+            }
+        }
+    }
+
+    /// `autoNote` is set when Auto Burst fired it instead of a death.
+    func activateBlast(autoNote: String? = nil) {
+        // Map levels have no Burst.
+        guard gameState == .play, mapLevel == nil, blastCharge >= blastCapacity else { return }
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
+        if playground?.burstAlwaysFull == true {
+            blastCharge = blastCapacity
+        }
         discardPendingSkipScore()
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
 
         // Score 2× land points for every bar currently on screen, then blow them away.
         let snapshot = bars
+        if mapLevel != nil {
+            levelUsedBurst = true
+            for bar in snapshot {
+                if let course = bar.courseIndex, course >= 0 {
+                    levelBarsPassed = max(levelBarsPassed, course + 1)
+                }
+            }
+            // The finish comes back after the bar the ball lands on.
+            if snapshot.contains(where: \.isFinish) {
+                finishSpawned = false
+            }
+        }
         // They don't count toward levels.
-        let burstPoints = snapshot.count * Constants.landPoints * 2 * scoreMul
+        let burstPoints = points(snapshot.count * Constants.landPoints * 2)
         score += burstPoints
 
         let origin = CGPoint(x: ballX, y: size.height - ballY)
-        playBurstEffect(from: origin, bars: snapshot, points: burstPoints)
+        playBurstEffect(from: origin, bars: snapshot, points: burstPoints, autoNote: autoNote)
         clearBars()
+        // The bars the other balls were on are gone from this screen.
+        ghosts.values.forEach { $0.forget() }
 
         shake = UIAccessibility.isReduceMotionEnabled ? 0 : 16
         flash = 1
-        flashColor = Constants.ringGold
+        flashColor = runBurstStyle.palette.flash
         Haptics.blast()
         SoundManager.shared.playBurst()
         seatBallOnNextBar()
+        if match != nil {
+            Task { @MainActor in matchEngine.localBurst() }
+        }
         publishSession()
     }
 
     // MARK: - Burst effect
 
     /// Gold shockwave from the ball; each on-screen bar shatters as the wave reaches it.
-    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int) {
+    private func playBurstEffect(from origin: CGPoint, bars: [BarData], points: Int, autoNote: String?) {
+        let palette = runBurstStyle.palette
         if !UIAccessibility.isReduceMotionEnabled {
-            spawnShockwave(at: origin, color: SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1), width: 16, delay: 0)
-            spawnShockwave(at: origin, color: Constants.ringGold, width: 8, delay: 0.09)
-            spawnBurstRays(at: origin)
+            spawnShockwave(at: origin, color: palette.waves.0, width: 16, delay: 0)
+            spawnShockwave(at: origin, color: palette.waves.1, width: 8, delay: 0.09)
+            spawnBurstRays(at: origin, colors: palette.rays)
             let waveSpeed: CGFloat = 1500
             for bar in bars {
                 let center = CGPoint(x: bar.x + bar.w / 2, y: size.height - bar.y - bar.h / 2)
                 guard center.y > -20, center.y < size.height + 20 else { continue }
                 let distance = hypot(center.x - origin.x, center.y - origin.y)
-                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed))
+                shatter(bar, center: center, away: origin, delay: TimeInterval(distance / waveSpeed), colors: palette.pieces)
             }
         }
-        spawnBurstPopup(points: points)
+        spawnBurstPopup(points: points, autoNote: autoNote)
     }
 
     private func spawnShockwave(at point: CGPoint, color: SKColor, width: CGFloat, delay: TimeInterval) {
@@ -1365,13 +2548,67 @@ final class GameScene: SKScene {
         ]))
     }
 
-    /// Short gold streaks flying out of the ball.
-    private func spawnBurstRays(at point: CGPoint) {
+    // MARK: - Landing effect
+
+    /// The landing effect worn this run, where the ball meets the bar (SpriteKit coordinates).
+    private func spawnLandingEffect(at point: CGPoint) {
+        let style = runLandingStyle
+        guard style != .classic, !UIAccessibility.isReduceMotionEnabled else { return }
+        func fade(_ node: SKNode, _ actions: [SKAction], duration: TimeInterval) {
+            worldNode.addChild(node)
+            node.run(.sequence([
+                .group(actions + [.fadeOut(withDuration: duration)]),
+                .removeFromParent()
+            ]))
+        }
+        switch style {
+        case .classic:
+            return
+        case .dust:
+            for side: CGFloat in [-1, 1] {
+                for _ in 0..<3 {
+                    let puff = SKShapeNode(circleOfRadius: CGFloat.random(in: 3...5))
+                    puff.fillColor = playfield.ink.withAlphaComponent(0.35)
+                    puff.strokeColor = .clear
+                    puff.position = CGPoint(x: point.x + side * 8, y: point.y + 4)
+                    puff.zPosition = 9
+                    let move = SKAction.moveBy(x: side * CGFloat.random(in: 14...26), y: CGFloat.random(in: 4...12), duration: 0.35)
+                    move.timingMode = .easeOut
+                    fade(puff, [move, .scale(to: 1.8, duration: 0.35)], duration: 0.35)
+                }
+            }
+        case .ripple:
+            let ring = SKShapeNode(ellipseOf: CGSize(width: 24, height: 8))
+            ring.fillColor = .clear
+            ring.strokeColor = playfield.ink.withAlphaComponent(0.6)
+            ring.lineWidth = 2
+            ring.position = point
+            ring.zPosition = 9
+            let grow = SKAction.scale(to: 4, duration: 0.4)
+            grow.timingMode = .easeOut
+            fade(ring, [grow], duration: 0.4)
+        case .stars:
+            for _ in 0..<6 {
+                let spark = SKShapeNode(rectOf: CGSize(width: 5, height: 5), cornerRadius: 1)
+                spark.fillColor = Constants.ringGold
+                spark.strokeColor = .clear
+                spark.zRotation = .pi / 4
+                spark.position = CGPoint(x: point.x + CGFloat.random(in: -10...10), y: point.y + 2)
+                spark.zPosition = 9
+                let move = SKAction.moveBy(x: CGFloat.random(in: -30...30), y: CGFloat.random(in: 14...34), duration: 0.45)
+                move.timingMode = .easeOut
+                fade(spark, [move, .rotate(byAngle: .pi, duration: 0.45), .scale(to: 0.4, duration: 0.45)], duration: 0.45)
+            }
+        }
+    }
+
+    /// Short streaks flying out of the ball, in the Burst effect's colors.
+    private func spawnBurstRays(at point: CGPoint, colors: [SKColor]) {
         let count = 18
         for index in 0..<count {
             let angle = CGFloat(index) / CGFloat(count) * 2 * .pi
             let ray = SKShapeNode(rectOf: CGSize(width: 30, height: 5), cornerRadius: 2.5)
-            ray.fillColor = index.isMultiple(of: 2) ? Constants.ringGold : SKColor(red: 1.0, green: 0.56, blue: 0.06, alpha: 1)
+            ray.fillColor = colors[index % colors.count]
             ray.strokeColor = .clear
             ray.position = point
             ray.zRotation = angle
@@ -1393,13 +2630,14 @@ final class GameScene: SKScene {
     }
 
     /// Pieces stand in for the bar until `delay`, then fly off and tumble.
-    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval) {
-        let color = playfield.ink
+    /// `colors`: piece colors in turn; nil keeps the bar's own color.
+    private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval, colors: [SKColor]?) {
+        let barColor = bar.node.fillColor
         let count = max(3, Int(bar.w / 24))
         let pieceW = bar.w / CGFloat(count)
         for index in 0..<count {
             let piece = SKShapeNode(rectOf: CGSize(width: pieceW, height: bar.h))
-            piece.fillColor = color
+            piece.fillColor = colors.map { $0[index % $0.count] } ?? barColor
             piece.strokeColor = .clear
             piece.position = CGPoint(x: bar.x + pieceW * (CGFloat(index) + 0.5), y: center.y)
             piece.zPosition = 20
@@ -1446,7 +2684,24 @@ final class GameScene: SKScene {
         }
     }
 
-    private func spawnBurstPopup(points: Int) {
+    /// The line under "AUTO BURST!": what paid for it.
+    private func autoBurstNote(_ source: ShopStore.AutoBurstSource) -> String {
+        switch source {
+        case .pass(.unlimited):
+            return "Unlimited pass"
+        case .pass(.oncePerRun):
+            return "This run's pass save"
+        case .save:
+            let left = ShopStore.shared.autoBurstSaves
+            switch left {
+            case 0: return "No saves left"
+            case 1: return "1 save left"
+            default: return "\(left) saves left"
+            }
+        }
+    }
+
+    private func spawnBurstPopup(points: Int, autoNote: String?) {
         let popup = SKNode()
         popup.position = CGPoint(x: size.width / 2, y: size.height * 0.58)
         popup.zPosition = 90
@@ -1469,8 +2724,16 @@ final class GameScene: SKScene {
                 popup.addChild(label)
             }
         }
-        line("BURST!", size: 50, fill: Constants.ringGold, stroke: SKColor(red: 0.55, green: 0.24, blue: 0, alpha: 1), y: 0)
-        line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -46)
+        let burstStroke = SKColor(red: 0.55, green: 0.24, blue: 0, alpha: 1)
+        if let autoNote {
+            // Says why the run goes on.
+            line("AUTO BURST!", size: 40, fill: Constants.ringGold, stroke: burstStroke, y: 0)
+            line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -42)
+            line(autoNote, size: 18, fill: playfield.ink, stroke: playfield.popupStroke, y: -74)
+        } else {
+            line("BURST!", size: 50, fill: Constants.ringGold, stroke: burstStroke, y: 0)
+            line("+\(points.formatted())", size: 26, fill: playfield.ink, stroke: playfield.popupStroke, y: -46)
+        }
 
         popup.run(SKAction.sequence([
             SKAction.group([
@@ -1490,7 +2753,7 @@ final class GameScene: SKScene {
     /// After a Burst: the next bar comes in at the bottom, under the ball, and the ball sits on it.
     private func seatBallOnNextBar() {
         hideVirtualFloor(animated: false)
-        let barY = size.height - Constants.virtualFloorInset
+        let barY = playHeight - Constants.virtualFloorInset
         let w: CGFloat = 160
         let margin: CGFloat = 20
         let x = min(max(ballX - w / 2, margin), size.width - margin - w)
@@ -1498,6 +2761,7 @@ final class GameScene: SKScene {
         ballX = min(max(ballX, x), x + w)
         ballY = barY - Constants.ballRadius
         ballVX = 0
+        slideTargetX = ballX
         ballVY = 0
         // Following bars keep the normal spacing below it.
         nextBarY = barY + Constants.barGap
@@ -1558,14 +2822,27 @@ final class GameScene: SKScene {
             let top = bar.y
             // A bar still behind the saw can't save the ball.
             if withinX,
+               bar.solid,
                top < sawTop,
                prevBottom <= top + 4,
                ballY + Constants.ballRadius >= top,
                ballY + Constants.ballRadius <= top + 24 {
                 ballY = top - Constants.ballRadius
+                if bar.hurdle == .bouncy {
+                    // Thrown back up instead of riding it.
+                    ballVY = -470
+                    dropStartedLow = isInBonusZone
+                    Haptics.land()
+                    spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - top))
+                    return bars[i].id
+                }
                 ballVY = 0
+                if bar.hurdle == .crumbling, bars[i].crumbleLeft == nil {
+                    bars[i].crumbleLeft = 0.6
+                }
                 onBar = bars[i]
                 Haptics.land()
+                spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - top))
                 return bars[i].id
             }
         }
@@ -1574,6 +2851,19 @@ final class GameScene: SKScene {
 
     /// Banks pending skip points and awards land score after a safe touchdown.
     private func commitSafeLanding(at index: Int) {
+        if mapLevel != nil {
+            if skipStreak > 1 {
+                levelFeats.combos.append(skipStreak)
+                if dropStartedLow { levelFeats.lowCombos.append(skipStreak) }
+            }
+            if let hurdle = bars[index].hurdle, levelLandedBars.insert(bars[index].id).inserted {
+                levelFeats.landings[hurdle, default: 0] += 1
+            }
+        }
+        if bars[index].isFinish {
+            completeLevel()
+            return
+        }
         bankPendingSkipScore()
         if skipStreak > 1 {
             // Bars skipped in the drop, green when it paid double.
@@ -1595,6 +2885,7 @@ final class GameScene: SKScene {
     private func bankPendingSkipScore() {
         guard pendingSkipScore > 0 else { return }
         // Pending already includes any 2× applied when the skip was earned.
+        runStats.noteBankedDrop(points: pendingSkipScore, barsSkipped: skipStreak)
         score += pendingSkipScore
         pendingSkipScore = 0
     }
@@ -1613,6 +2904,7 @@ final class GameScene: SKScene {
             // Fell through the bar's top without landing on it.
             if prevBottom <= top + 4 && currBottom > top {
                 markBarCleared(at: i)
+                noteSkippedRings(at: i)
                 addSkipScore()
             }
         }
@@ -1625,9 +2917,17 @@ final class GameScene: SKScene {
             // Fully above the ball → never landed, counts as skipped.
             if bars[i].y + bars[i].h < ballTop {
                 markBarCleared(at: i)
+                noteSkippedRings(at: i)
                 addSkipScore()
             }
         }
+    }
+
+    /// Map levels: the rings left on a skipped bar count at 50% toward the stars.
+    private func noteSkippedRings(at index: Int) {
+        guard mapLevel != nil, !levelSkippedBars.contains(bars[index].id) else { return }
+        levelSkippedBars.insert(bars[index].id)
+        levelRingsSkipped += bars[index].rings.count
     }
 
     private func markBarCleared(at index: Int) {
@@ -1635,8 +2935,11 @@ final class GameScene: SKScene {
         let previousLevel = level
         bars[index].scored = true
         barsCleared += 1
-        if level > previousLevel {
-            spawnLevelUpPopup()
+        if let course = bars[index].courseIndex, course >= 0 {
+            levelBarsPassed = max(levelBarsPassed, course + 1)
+        }
+        // The speed level no longer shows; it still brings the guaranteed magnets.
+        if mapLevel == nil, level > previousLevel {
             Haptics.start()
             // Guaranteed magnet on every second level-up (levels 3, 5, 7…).
             if (level - 1) % Constants.levelUpsPerMagnet == 0 {
@@ -1674,7 +2977,7 @@ final class GameScene: SKScene {
     private func addLandScore() {
         // Land still awards points, but no floating popup.
         let awarded = isInBonusZone ? Constants.landPoints * 2 : Constants.landPoints
-        score += awarded * scoreMul
+        score += points(awarded)
     }
 
     /// Skips in one drop: 200, +300, +400, then +500 each, doubled for a drop from the lower
@@ -1688,26 +2991,7 @@ final class GameScene: SKScene {
         }
         let base = Constants.skipPoints[min(skipStreak, Constants.skipPoints.count - 1)]
         skipStreak += 1
-        pendingSkipScore += base * (dropStartedLow ? Constants.lowerSkipMul : 1) * scoreMul
-    }
-
-    private func spawnLevelUpPopup() {
-        let label = SKLabelNode()
-        label.attributedText = NSAttributedString(
-            string: "LEVEL \(level)",
-            attributes: [.font: UIFont.gameDisplay(28), .foregroundColor: playfield.ink]
-        )
-        label.horizontalAlignmentMode = .center
-        label.verticalAlignmentMode = .center
-        label.position = CGPoint(x: size.width / 2, y: size.height * 0.62)
-        label.zPosition = 60
-        label.alpha = 0
-        addChild(label)
-
-        let fadeIn = SKAction.fadeIn(withDuration: 0.12)
-        let hold = SKAction.wait(forDuration: 0.55)
-        let fadeOut = SKAction.fadeOut(withDuration: 0.35)
-        label.run(SKAction.sequence([fadeIn, hold, fadeOut, SKAction.removeFromParent()]))
+        pendingSkipScore += points(base * (dropStartedLow ? Constants.lowerSkipMul : 1))
     }
 
     private func spawnComboPopup(_ text: String, fontSize: CGFloat, fill: UIColor, at protoPoint: CGPoint) {
@@ -1760,14 +3044,28 @@ final class GameScene: SKScene {
     }
 
     private func ensureBars() {
-        let difficulty = min(1, elapsed / 60)
         while nextBarY < size.height + 200 {
+            if let mapLevel {
+                guard !finishSpawned else { break }
+                if courseBarIndex >= mapLevel.goalBars {
+                    addFinishBar(y: nextBarY)
+                    nextBarY += Constants.barGap
+                    break
+                }
+                _ = makeBar(y: nextBarY)
+                nextBarY += Constants.barGap + lerp(-6, 10, lastGapRoll)
+                continue
+            }
+            // Matches: by the bar's place in the course, so both phones get the same bar.
+            let difficulty = match != nil
+                ? Course.matchDifficulty(barIndex: courseBarIndex)
+                : min(1, elapsed / 60)
             _ = makeBar(
                 y: nextBarY,
                 minW: 110 - CGFloat(difficulty) * 25,
                 maxW: 200 - CGFloat(difficulty) * 40
             )
-            nextBarY += Constants.barGap + rand(-6, 10)
+            nextBarY += Constants.barGap + lerp(-6, 10, lastGapRoll)
         }
 
         bars = bars.filter { bar in
@@ -1787,19 +3085,35 @@ final class GameScene: SKScene {
         }
     }
 
-    private func kill(atBottom: Bool) {
+    private func kill(atBottom: Bool, forfeit: Bool = false) {
         guard gameState == .play else { return }
+        // Auto Burst (Shop): a full Burst fires instead, paid by a pass or one save. Both deaths are saved.
+        // Not in a match: it would work like a paid resume.
+        if !isPlayground, match == nil, mapLevel == nil, blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
+            activateBlast(autoNote: autoBurstNote(source))
+            return
+        }
+        // Practice: its own Auto Burst, free and unlimited.
+        if playground?.autoBurst == true, blastCharge >= blastCapacity {
+            activateBlast(autoNote: "Practice")
+            return
+        }
         diedAtBottom = atBottom
         gameState = .dead
         deadTimer = 0
         shake = 12
         flash = 0.45
         onBar = nil
-        moveLeft = false
-        moveRight = false
+        moveInput = .none
         // Skips that never landed safely do not count toward game over score.
         discardPendingSkipScore()
+        runStats.noteDeath(bankedScore: score)
         flushPlay()
+        if isPlayground {
+            playgroundDeaths += 1
+        } else if match == nil {
+            noteDeathForHelp(atBottom: atBottom)
+        }
         magnetRemaining = 0
         slowdownRemaining = 0
         doubleSpeedMode = .off
@@ -1811,13 +3125,29 @@ final class GameScene: SKScene {
         }
         Haptics.death()
 
+        guard !isPlayground else {
+            // Playground: nothing to bank or record; the panel offers a free Continue.
+            publishSession()
+            return
+        }
+
+        if match != nil {
+            clearAttacks()
+            if match?.mode.isTeam == true, !forfeit {
+                goDownInMatch(atBottom: atBottom)
+            } else {
+                finishMatchRun(atBottom: atBottom, forfeit: forfeit)
+            }
+            return
+        }
+
         // Bank rings now so they can fund a continue; score waits until they leave game over.
         runNeedsFinalize = true
         saveRunResult()
-        let unbanked = ringsCollected - ringsBanked
+        let unbanked = ringsEarned - ringsBanked
         let ringsToBank = max(0, unbanked)
         if ringsToBank > 0 {
-            ringsBanked = ringsCollected
+            ringsBanked = ringsEarned
         }
         Task { @MainActor in
             if ringsToBank > 0 {
@@ -1827,36 +3157,57 @@ final class GameScene: SKScene {
         }
     }
 
+    /// Quick deaths in a row bring a free resume and a tip, at most once a day.
+    private func noteDeathForHelp(atBottom: Bool) {
+        var tracker = QuickDeathTracker.load()
+        let offer = tracker.noteDeath(elapsed: elapsed, today: QuickDeathTracker.dayString())
+        tracker.save()
+        freeResumeOffered = offer
+        helpTip = offer ? NewPlayerHelp.tip(diedAtBottom: atBottom) : nil
+    }
+
     private static let savedRunKey = "run.unfinished.v1"
 
     /// Keeps the current result on disk until it is recorded, in case the app is closed first.
     private func saveRunResult() {
-        guard score > 0 else { return }
-        UserDefaults.standard.set(
-            ["score": score, "level": level, "seconds": Int(floor(elapsed))],
-            forKey: Self.savedRunKey
-        )
+        guard score > 0, mapLevel == nil else { return }
+        var saved = runResult.savedFields
+        saved["level"] = level
+        UserDefaults.standard.set(saved, forKey: Self.savedRunKey)
+    }
+
+    /// The run so far, for Game Center; Games Played is added when it is recorded.
+    private var runResult: RunResult {
+        RunResult(seconds: Int(floor(elapsed)), score: score, rings: ringsCollected, stats: runStats)
+    }
+
+    /// Records a finished run once: the local board, Games Played, then Game Center boards and achievements.
+    private static func recordRun(_ result: RunResult, level: Int) {
+        Task { @MainActor in
+            LocalLeaderboard.shared.submit(score: result.score, level: level)
+            var run = result
+            if run.countsAsGame {
+                run.gamesPlayed = LocalLeaderboard.shared.recordGamePlayed()
+            }
+            GameCenterManager.shared.submitRun(run)
+        }
     }
 
     /// Records a run left behind when the app was closed on Pause or Game Over.
     private func recoverSavedRun() {
         let defaults = UserDefaults.standard
         guard let saved = defaults.dictionary(forKey: Self.savedRunKey) as? [String: Int],
-              let savedScore = saved["score"] else { return }
+              saved["score"] != nil else { return }
         defaults.removeObject(forKey: Self.savedRunKey)
-        let savedLevel = saved["level"] ?? 1
-        let savedSeconds = saved["seconds"] ?? 0
-        Task { @MainActor in
-            LocalLeaderboard.shared.submit(score: savedScore, level: savedLevel)
-            GameCenterManager.shared.submitSurvival(seconds: savedSeconds)
-            GameCenterManager.shared.reportSurvivalAchievements(seconds: savedSeconds)
-        }
+        Self.recordRun(RunResult(saved: saved), level: saved["level"] ?? 1)
     }
 
     private func bankUnbankedRings() {
-        let delta = ringsCollected - ringsBanked
+        // Playground never banks.
+        guard !isPlayground else { return }
+        let delta = ringsEarned - ringsBanked
         guard delta > 0 else { return }
-        ringsBanked = ringsCollected
+        ringsBanked = ringsEarned
         Task { @MainActor in
             LocalLeaderboard.shared.recordRings(delta)
         }
@@ -1868,14 +3219,9 @@ final class GameScene: SKScene {
         bankUnbankedRings()
         UserDefaults.standard.removeObject(forKey: Self.savedRunKey)
 
-        let finalScore = score
-        let finalLevel = level
-        let survived = Int(floor(elapsed))
-        Task { @MainActor in
-            LocalLeaderboard.shared.submit(score: finalScore, level: finalLevel)
-            GameCenterManager.shared.submitSurvival(seconds: survived)
-            GameCenterManager.shared.reportSurvivalAchievements(seconds: survived)
-        }
+        // Matches and map levels bank rings and count for missions, but no leaderboard scores.
+        guard match == nil, mapLevel == nil else { return }
+        Self.recordRun(runResult, level: level)
     }
 
     private func spawnBurst(at point: CGPoint, count: Int) {
@@ -1906,54 +3252,172 @@ final class GameScene: SKScene {
     private func publishSession() {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
-        let danger = gameState == .play && (ballY - Constants.ballRadius) < size.height * 0.28
+        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28
         let hint = gameState == .play
         let publishedState = gameState
-        let publishedElapsed = elapsed
+        // Whole seconds in play, as shown: every write redraws the whole screen.
+        let publishedElapsed = gameState == .play ? elapsed.rounded(.down) : elapsed
         let publishedScore = score
         let publishedLevel = level
         let publishedBars = barsCleared
-        let publishedRings = ringsCollected
+        let publishedRings = ringsEarned
         let publishedBlast = blastCharge
         let publishedBlastCapacity = blastCapacity
         let publishedMagnet = magnetRemaining
         let publishedSlowdown = slowdownRemaining
         let publishedDoubleMode = doubleSpeedMode
         let publishedCountdown = countdownRemaining
+        let publishedPlayground = isPlayground
+        let publishedDeaths = playgroundDeaths
+        let publishedGems = playgroundGems
+        let publishedAutoBurst = playground?.autoBurst == true
+        let publishedMatchMode = match?.mode
+        let publishedMatchProgress = matchProgress
+        let publishedHighTime = match?.mode == .lowGround && gameState == .play && highTime > 0 ? highTime : nil
+        let publishedAttack = incomingAttack
+        let publishedFreeResume = gameState == .dead && freeResumeOffered
+        let publishedTip = gameState == .dead ? helpTip?.text : nil
         let publishedCanContinue = gameState == .dead
-            && LocalLeaderboard.shared.canAfford(resumePrice)
+            && (freeResumeOffered || LocalLeaderboard.shared.canAfford(resumePrice))
         let publishedResumePrice = resumePrice
+        let publishedMapLevel = mapLevel?.number
+        let publishedLevelGoal = mapLevel?.goalBars ?? 0
+        let publishedLevelPassed = min(levelBarsPassed, mapLevel?.goalBars ?? 0)
+        let publishedRingsAppeared = levelRingsAppeared
+        let publishedRingsCollected = ringsCollected
+        let publishedRingsSkipped = levelRingsSkipped
+        let publishedUsedResume = levelUsedResume
+        let publishedUsedBurst = levelUsedBurst
+        let publishedFeats = levelFeats
         Task { @MainActor in
+            // Only what changed: this runs every frame, and each write redraws every menu
+            // (an open "…" menu was rebuilt so often that its buttons missed taps).
+            session.publish(\.mapLevel, publishedMapLevel)
+            session.publish(\.levelGoal, publishedLevelGoal)
+            session.publish(\.levelBarsPassed, publishedLevelPassed)
+            session.publish(\.levelRingsAppeared, publishedRingsAppeared)
+            session.publish(\.levelRingsCollected, publishedRingsCollected)
+            session.publish(\.levelRingsSkipped, publishedRingsSkipped)
+            session.publish(\.levelUsedResume, publishedUsedResume)
+            session.publish(\.levelUsedBurst, publishedUsedBurst)
+            session.publish(\.levelFeats, publishedFeats)
             session.diedAtBottom = publishedDiedAtBottom
-            session.state = publishedState
-            session.elapsed = publishedElapsed
-            session.score = publishedScore
-            session.finalScore = publishedScore
-            session.level = publishedLevel
-            session.barsCleared = publishedBars
-            session.rings = publishedRings
-            session.blastCharge = publishedBlast
-            session.blastCapacity = publishedBlastCapacity
-            session.magnetRemaining = publishedMagnet
-            session.magnetDuration = Constants.magnetDuration
-            session.slowdownRemaining = publishedSlowdown
-            session.slowdownDuration = Constants.slowdownDuration
-            session.doubleSpeedMode = publishedDoubleMode
-            session.canContinueFromDeath = publishedCanContinue
-            session.resumePrice = publishedResumePrice
-            session.dangerHot = danger
-            session.showControlsHint = hint
-            session.countdownRemaining = publishedCountdown
+            session.publish(\.state, publishedState)
+            session.publish(\.elapsed, publishedElapsed)
+            session.publish(\.score, publishedScore)
+            session.publish(\.finalScore, publishedScore)
+            session.publish(\.level, publishedLevel)
+            session.publish(\.barsCleared, publishedBars)
+            session.publish(\.rings, publishedRings)
+            session.publish(\.blastCharge, publishedBlast)
+            session.publish(\.blastCapacity, publishedBlastCapacity)
+            session.publish(\.magnetRemaining, publishedMagnet)
+            session.publish(\.magnetDuration, Constants.magnetDuration)
+            session.publish(\.slowdownRemaining, publishedSlowdown)
+            session.publish(\.slowdownDuration, Constants.slowdownDuration)
+            session.publish(\.doubleSpeedMode, publishedDoubleMode)
+            session.publish(\.canContinueFromDeath, publishedCanContinue)
+            session.publish(\.resumePrice, publishedResumePrice)
+            session.publish(\.freeResume, publishedFreeResume)
+            session.publish(\.isPlayground, publishedPlayground)
+            session.publish(\.playgroundDeaths, publishedDeaths)
+            session.publish(\.playgroundGems, publishedGems)
+            session.publish(\.practiceAutoBurst, publishedAutoBurst)
+            session.publish(\.matchMode, publishedMatchMode)
+            session.publish(\.matchProgress, publishedMatchProgress)
+            session.publish(\.lowGroundTime, publishedHighTime)
+            session.publish(\.incomingAttack, publishedAttack)
+            session.publish(\.helpTip, publishedTip)
+            session.publish(\.dangerHot, danger)
+            session.publish(\.showControlsHint, hint)
+            session.publish(\.countdownRemaining, publishedCountdown)
         }
     }
 
     // MARK: - Input (driven from SwiftUI hold zones — more reliable than SK edge touches)
 
     func setMove(left: Bool, right: Bool) {
-        moveLeft = left
-        moveRight = right
+        if left != right {
+            moveInput = left ? .left : .right
+        } else {
+            moveInput = .none
+        }
+    }
+
+    /// Slide: a thumb took over steering. The target starts at the ball, so it doesn't jump.
+    func beginSlide() {
+        slideTargetX = ballX
+        slideReverse = 0
+        moveInput = .slide
+    }
+
+    /// Slide: the steering thumb moved `dx` points sideways.
+    func slide(by dx: CGFloat) {
+        // Burst stops the ball; the thumb takes over again from where the ball is.
+        if moveInput != .slide {
+            beginSlide()
+        }
+        // Turning back: start again from the ball, so it changes direction at once instead of
+        // first chasing the target left ahead of it. A few points of turn ignore touch jitter.
+        let lead = slideTargetX - ballX
+        if lead * dx < 0 {
+            slideReverse += abs(dx)
+            if slideReverse >= Constants.slideReverseDistance {
+                slideTargetX = ballX
+                slideReverse = 0
+            }
+        } else {
+            slideReverse = 0
+        }
+        // Clamping the running total resets the start point at a wall, so sliding back responds at once.
+        slideTargetX = min(max(slideTargetX + dx * Constants.slideGain, ballMinX), ballMaxX)
     }
 
     // Menus are handled in SwiftUI — SpriteKit ignores taps outside play.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
 }
+
+#if DEBUG
+/// Test hooks: the same pickup and death paths play uses, without steering the ball.
+extension GameScene {
+    func debugPickUpRing() { awardRingPickup(playHaptic: false) }
+    func debugPickUpGem() { noteGemPickup() }
+    func debugDie(atBottom: Bool = false) { kill(atBottom: atBottom) }
+    var debugRunRings: Int { ringsEarned }
+    var debugPlaygroundGems: Int { playgroundGems }
+    var debugState: GameState { gameState }
+    var debugDoubleSpeedMode: DoubleSpeedMode { doubleSpeedMode }
+    /// The next resume costs nothing, so a test never spends the bank.
+    func debugOfferFreeResume() { freeResumeOffered = true }
+    /// Scrolls the course up, as play does, until the finish bar is at `share` of the play height.
+    func debugScrollFinish(to share: CGFloat) {
+        func scroll(_ dy: CGFloat) {
+            for i in bars.indices { bars[i].y -= dy }
+            nextBarY -= dy
+            ensureBars()
+        }
+        while !finishSpawned { scroll(Constants.barGap) }
+        if let finish = debugFinishY { scroll(finish - playHeight * share) }
+    }
+    /// Places count down from the top of the screen, so a larger y is lower.
+    var debugFinishY: CGFloat? { bars.first(where: \.isFinish)?.y }
+    var debugBallY: CGFloat { ballY }
+    var debugBallX: CGFloat { ballX }
+    var debugIsOnBar: Bool { onBar != nil }
+    func debugBurst() { blastCharge = blastCapacity; activateBlast() }
+    static var debugBallRadius: CGFloat { Constants.ballRadius }
+    static var debugMoveSpeed: CGFloat { Constants.moveSpeed }
+    var debugPlayHeight: CGFloat { playHeight }
+    var debugCourseScroll: CGFloat { courseScroll }
+    /// Bars by place in the course, in screen coordinates (y down, the top edge).
+    var debugBars: [(index: Int?, frame: CGRect)] {
+        bars.map { ($0.courseIndex, CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h)) }
+    }
+    /// Another player's ball where it's drawn (y down); nil while hidden.
+    func debugGhost(_ id: String) -> CGPoint? {
+        guard let node = ghosts[id]?.node, !node.isHidden else { return nil }
+        return CGPoint(x: node.position.x, y: size.height - node.position.y)
+    }
+    var debugBarYs: [CGFloat] { bars.map(\.y).sorted() }
+}
+#endif

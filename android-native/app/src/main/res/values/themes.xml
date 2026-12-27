@@ -1,0 +1,9 @@
+<resources>
+    <color name="canvas">#F2F0FB</color>
+
+    <style name="Theme.StayLow" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

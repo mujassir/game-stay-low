@@ -1,0 +1,560 @@
+package com.mujassir.staylow.net
+
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class MyProfile(
+    /** The public, unique player ID, without the dash. */
+    val id: String,
+    val name: String,
+    /** Others can find us by name. The ID always finds us. */
+    val findable: Boolean,
+    val avatar: String? = null,
+    /** The name we sent isn't allowed; the relay kept [name]. */
+    val nameRefused: Boolean = false,
+)
+
+@Serializable
+enum class Relation {
+    @SerialName("none")
+    NONE,
+
+    @SerialName("friends")
+    FRIENDS,
+
+    /** We asked them. */
+    @SerialName("sent")
+    SENT,
+
+    /** They asked us. */
+    @SerialName("received")
+    RECEIVED,
+}
+
+/** Another player, as the lists show them. */
+/** Where the player is, for how often to look for invites. */
+enum class InvitePlace { MULTIPLAYER, MENUS, RUN }
+
+/**
+ * Seconds until the next look. With the live line ([InviteLine]) only now and then, in case it
+ * missed something and to show us online (the relay's 75 seconds allow two misses). Else quickest
+ * where players wait for each other. Slower everywhere once the server has had enough for today,
+ * or when it doesn't answer.
+ */
+fun inviteWait(place: InvitePlace, answered: Boolean, slow: Boolean, live: Boolean): Int = when {
+    live && answered -> 30
+    !answered || slow || place == InvitePlace.RUN -> 5
+    place == InvitePlace.MULTIPLAYER -> 1
+    else -> 2
+}
+
+interface Person {
+    val id: String
+    val shownName: String
+    val avatar: String?
+
+    /** Has the game open now. Null when the relay doesn't say. */
+    val online: Boolean? get() = null
+}
+
+/** As asked into a game: the others see their own name, not our nickname for them. */
+fun Person.invitee() = WaitingFriend(id, shownName, if (this is Friend) name else shownName, avatar)
+
+@Serializable
+data class Friend(
+    override val id: String,
+    val name: String,
+    override val avatar: String? = null,
+    /** Ours for them; only we see it. */
+    val nickname: String? = null,
+    val pinned: Boolean = false,
+    val state: Relation,
+    override val online: Boolean? = null,
+) : Person {
+    override val shownName: String get() = nickname ?: name
+}
+
+/** Found by searching, or someone we shared an online room with in the last 30 days. */
+@Serializable
+data class Found(
+    override val id: String,
+    val name: String,
+    override val avatar: String? = null,
+    val relation: Relation,
+    /** Recent players: milliseconds since 1970. */
+    val played: Double = 0.0,
+    override val online: Boolean? = null,
+) : Person {
+    override val shownName: String get() = name
+}
+
+@Serializable
+data class Blocked(override val id: String, val name: String, override val avatar: String? = null) : Person {
+    override val shownName: String get() = name
+}
+
+/** A friend, or someone from a recent game, asks us into their online game. */
+@Serializable
+data class GameInvite(
+    val id: String,
+    /** Our nickname for them, if any. */
+    val name: String,
+    val avatar: String? = null,
+    val code: String,
+    val friend: Boolean? = null,
+)
+
+/** Someone asks to be friends. */
+@Serializable
+data class FriendRequest(val id: String, val name: String, val avatar: String? = null)
+
+/** One we asked into a game, and how they stand: an [InviteStatus]. */
+@Serializable
+data class SentInvite(val id: String, val code: String, val status: String)
+
+/** What the player is doing, for those whose invites wait here. */
+enum class OwnStatus(val wire: String) { FREE("free"), PLAYING("playing"), TEAM("team") }
+
+enum class ReportReason(val wire: String, val title: String) {
+    NAME("name", "Offensive name"),
+    VOICE("voice", "Abusive voice chat"),
+    CHEATING("cheating", "Cheating"),
+    OTHER("other", "Something else"),
+}
+
+data class ProfileState(
+    val me: MyProfile? = null,
+    /** Friends and requests both ways, pinned first, then by name. */
+    val people: List<Friend> = emptyList(),
+    val friendsLoaded: Boolean = false,
+    val recent: List<Found> = emptyList(),
+    val blocked: List<Blocked> = emptyList(),
+    /** The player agreed to have a profile, now or before. Nothing is sent before that. */
+    val hasAgreed: Boolean = false,
+    /** The player deleted their profile here: don't make another until they ask. */
+    val isDeleted: Boolean = false,
+    val problem: String? = null,
+    /** From the last few minutes, newest first, without the answered ones. */
+    val gameInvites: List<GameInvite> = emptyList(),
+    /** Friend requests to ask about now, newest first: not answered, nor put off with Later. */
+    val newRequests: List<FriendRequest> = emptyList(),
+) {
+    /** Online play and friends wait for one. */
+    val needsProfile: Boolean get() = isDeleted || !hasAgreed
+    val friends: List<Friend> get() = people.filter { it.state == Relation.FRIENDS }
+    val received: List<Friend> get() = people.filter { it.state == Relation.RECEIVED }
+    val sent: List<Friend> get() = people.filter { it.state == Relation.SENT }
+
+    /** Recent players who aren't friends: those have their own list, which knows better than the older answer in [recent]. */
+    val recentStrangers: List<Found>
+        get() = recent.filter { player ->
+            val relation = if (friendsLoaded) people.firstOrNull { it.id == player.id }?.state else player.relation
+            relation != Relation.FRIENDS
+        }
+
+    fun relation(id: String): Relation =
+        people.firstOrNull { it.id == id }?.state ?: recent.firstOrNull { it.id == id }?.relation ?: Relation.NONE
+}
+
+/** Settings of the profile kept on the phone, outside any backup. */
+interface ProfileStore {
+    var savedProfile: String?
+    var deleted: Boolean
+}
+
+/** Keeps the profile's secret where a reinstall or a new phone can find it again. */
+interface SecretKeeper {
+    suspend fun read(): String?
+    suspend fun write(secret: String)
+    suspend fun delete()
+}
+
+/**
+ * This player's profile and friends, kept by the relay. The profile outlives the phone's key: a
+ * secret gets it back after a reinstall.
+ */
+class PlayerProfile(
+    private val identity: PlayerIdentity,
+    private val inviteLine: InviteLine,
+    private val secrets: SecretKeeper,
+    private val store: ProfileStore,
+    /** The name used in games, nearby ones too. */
+    private val gameName: () -> String,
+    private val useName: (String) -> Unit,
+) {
+    private val _state = MutableStateFlow(
+        store.savedProfile?.let { runCatching { RelayApi.json.decodeFromString(MyProfile.serializer(), it) }.getOrNull() }
+            .let { ProfileState(me = it, hasAgreed = it != null, isDeleted = store.deleted) },
+    )
+    val state: StateFlow<ProfileState> = _state.asStateFlow()
+    private val now get() = _state.value
+
+    @Serializable
+    private class Changes(val secret: String, val name: String? = null, val findable: Boolean? = null, val avatar: String? = null)
+
+    @Serializable
+    private class Query(val query: String)
+
+    @Serializable
+    private class Edit(val nickname: String? = null, val pinned: Boolean? = null)
+
+    @Serializable
+    private class Empty
+
+    @Serializable
+    private class FriendsReply(val friends: List<Friend>)
+
+    @Serializable
+    private class FoundReply(val players: List<Found>)
+
+    @Serializable
+    private class BlockedReply(val players: List<Blocked>)
+
+    @Serializable
+    private class Code(val code: String)
+
+    @Serializable
+    private class Status(val status: String)
+
+    @Serializable
+    private class WaitingReply(
+        val invites: List<GameInvite> = emptyList(),
+        val requests: List<FriendRequest> = emptyList(),
+        /** Null from an older relay. */
+        val sent: List<SentInvite>? = null,
+        val slow: Boolean = false,
+    )
+
+    /** The server asks for fewer looks for invites, until tomorrow. */
+    var invitesSlow = false
+        private set
+
+    /** How those we asked into a game stand. */
+    var onSent: (List<SentInvite>) -> Unit = {}
+
+    /** The player asked someone to be friends, or said yes. */
+    var onAdded: () -> Unit = {}
+
+    /** Codes answered here: the relay may still list them for a moment. */
+    private val answeredCodes = HashSet<String>()
+
+    /**
+     * Answered or put off here, while the relay still lists them. Later lasts until the app is
+     * next opened; the request stays on the Friends page.
+     */
+    private val quietRequests = HashSet<String>()
+
+    /** Invites and friend requests come by themselves now. */
+    val invitesLive: StateFlow<Boolean> get() = inviteLine.isOpen
+
+    /** How often the line said something: an answer asked for before that is older news. */
+    private var saidOnLine = 0
+
+    /** This relay doesn't know invites yet: don't keep asking. */
+    private var invitesUnknown = false
+
+    @Serializable
+    private class StateReply(val state: Relation)
+
+    // MARK: - Profile
+
+    /** Gets the profile, with the name used in games. Only once the player has made one. */
+    suspend fun load() {
+        // After a reinstall only the secret is left: the player agreed before.
+        if (!now.isDeleted && !now.hasAgreed && secrets.read() != null) _state.update { it.copy(hasAgreed = true) }
+        if (!now.needsProfile) perform { save(name = gameName().takeIf { it.isNotEmpty() }).also { if (gameName().isEmpty()) useName(it.name) } }
+    }
+
+    /** The player said yes on Make a Profile. Throws for the page to show. */
+    suspend fun make(name: String, findable: Boolean) {
+        // Before the server hears of it: a refused name would leave a profile called "Player".
+        if (PlayerName.isOffensive(name)) throw RelayFailure.Refused(NOT_ALLOWED)
+        val made = save(name = name, findable = findable)
+        store.deleted = false
+        _state.update { it.copy(isDeleted = false, hasAgreed = true, problem = null) }
+        keep(made)
+        useName(made.name)
+        if (made.nameRefused) throw RelayFailure.Refused(NOT_ALLOWED)
+    }
+
+    /** From the edit page. A name that isn't allowed stays as it was. */
+    suspend fun saveCard(name: String, avatar: String?, findable: Boolean) {
+        val saved = save(name = name, findable = findable, avatar = avatar.orEmpty())
+        if (saved.nameRefused) throw RelayFailure.Refused(NOT_ALLOWED)
+        useName(saved.name)
+        _state.update { it.copy(problem = null) }
+    }
+
+    /** The player changed their name on the Multiplayer page. */
+    suspend fun nameChanged() {
+        if (now.me != null && now.me?.name != gameName()) load()
+    }
+
+    suspend fun delete() = perform {
+        identity.call("DELETE", "v1/profile", Empty.serializer())
+        secrets.delete()
+        store.deleted = true
+        store.savedProfile = null
+        _state.value = ProfileState(isDeleted = true)
+    }
+
+    private suspend fun save(name: String? = null, findable: Boolean? = null, avatar: String? = null): MyProfile {
+        // Saved before the relay hears of it, so a lost answer loses nothing.
+        val secret = secrets.read() ?: newSecret().also { secrets.write(it) }
+        val body = RelayApi.json.encodeToString(Changes.serializer(), Changes(secret, name, findable, avatar))
+        val saved = identity.call("POST", "v1/profile", MyProfile.serializer(), body)
+        if (!now.isDeleted) keep(saved)
+        return saved
+    }
+
+    private fun keep(me: MyProfile) {
+        store.savedProfile = RelayApi.json.encodeToString(MyProfile.serializer(), me)
+        _state.update { it.copy(me = me) }
+    }
+
+    private fun newSecret(): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(SecureRandom()::nextBytes))
+
+    // MARK: - Friends
+
+    private suspend fun fetchFriends() {
+        val friends = identity.call("GET", "v1/friends", FriendsReply.serializer()).friends
+        _state.update { it.copy(people = friends, friendsLoaded = true) }
+    }
+
+    suspend fun loadFriends() {
+        if (now.me != null) perform { fetchFriends() }
+    }
+
+    /** Everything on the Friends page. */
+    suspend fun loadAll() {
+        if (now.me != null) perform { fetchAll() }
+    }
+
+    private suspend fun fetchAll() = coroutineScope {
+        val recent = async { identity.call("GET", "v1/recent", FoundReply.serializer()).players }
+        val blocked = async { identity.call("GET", "v1/blocks", BlockedReply.serializer()).players }
+        fetchFriends()
+        val (played, hidden) = recent.await() to blocked.await()
+        _state.update { it.copy(recent = played, blocked = hidden) }
+    }
+
+    /** Players with this ID, or whose name starts with it. Throws for the page to show. */
+    suspend fun search(query: String): List<Found> =
+        identity.call("POST", "v1/players/search", FoundReply.serializer(), RelayApi.json.encodeToString(Query.serializer(), Query(query))).players
+
+    /** Sends a friend request, or accepts theirs. How things stand now, or null on a problem. */
+    suspend fun add(id: String): Relation? {
+        var state: Relation? = null
+        perform {
+            state = identity.call("POST", "v1/friends/$id", StateReply.serializer()).state
+            onAdded()
+            fetchFriends()
+        }
+        return state
+    }
+
+    /** Removes a friend, declines their request, or takes ours back. */
+    suspend fun remove(id: String) = perform {
+        identity.call("DELETE", "v1/friends/$id", Empty.serializer())
+        _state.update { s -> s.copy(people = s.people.filter { it.id != id }) }
+    }
+
+    // MARK: - Notifications
+
+    /** Where Google reaches this phone, and about what. */
+    @Serializable
+    data class PushTarget(val token: String, val invites: Boolean, val friends: Boolean, val strangers: Boolean, @EncodeDefault val platform: String = "fcm")
+
+    /** Null: not any more. Throws for the caller to try again later. */
+    suspend fun setPush(target: PushTarget?) {
+        if (target == null) identity.call("DELETE", "v1/push", Empty.serializer())
+        else identity.call("PUT", "v1/push", Empty.serializer(), RelayApi.json.encodeToString(PushTarget.serializer(), target))
+    }
+
+    // MARK: - Waiting for an answer
+
+    /** Asks a friend into the room with this code. Throws for the team page to say. */
+    suspend fun invite(id: String, code: String) {
+        identity.call("POST", "v1/invites/$id", Empty.serializer(), RelayApi.json.encodeToString(Code.serializer(), Code(code)))
+    }
+
+    /** Our own invite to this player. */
+    suspend fun takeBackInvite(id: String) {
+        try {
+            identity.call("DELETE", "v1/invites/$id/sent", Empty.serializer())
+        } catch (_: RelayFailure) {
+            // It runs out by itself.
+        }
+    }
+
+    /** Who is online now, for the green dots, and with whom we played. Quiet: a problem with this is no news. */
+    suspend fun refresh() {
+        if (now.me == null || now.needsProfile) return
+        try {
+            fetchFriends()
+            val recent = identity.call("GET", "v1/recent", FoundReply.serializer()).players
+            _state.update { it.copy(recent = recent) }
+        } catch (_: RelayFailure) {
+            // The next look may work.
+        }
+    }
+
+    /** Hears of friends' games and friend requests at once, until cancelled. */
+    suspend fun keepInviteLine() = coroutineScope {
+        state.map { it.me != null && !it.needsProfile }.distinctUntilChanged().collectLatest { wanted ->
+            if (wanted) inviteLine.keep { text ->
+                val said = runCatching { RelayApi.json.decodeFromString(WaitingReply.serializer(), text) }.getOrNull() ?: return@keep
+                saidOnLine++
+                if (take(said)) launch { loadFriends() }
+            }
+        }
+    }
+
+    /**
+     * Friends' games and friend requests. Quiet: the next look may work. False when there was
+     * nobody to ask or no answer.
+     */
+    suspend fun checkWaiting(): Boolean {
+        if (now.me == null || now.needsProfile || invitesUnknown) return false
+        val said = saidOnLine
+        val reply = try {
+            identity.call("GET", "v1/invites", WaitingReply.serializer())
+        } catch (e: RelayFailure) {
+            invitesUnknown = e.isUnknownRoute
+            return false
+        }
+        invitesSlow = reply.slow
+        if (said == saidOnLine && take(reply)) loadFriends()
+        return true
+    }
+
+    /** True when the friend requests changed: the count on Friends is old. */
+    private fun take(reply: WaitingReply): Boolean {
+        if (now.me == null || now.needsProfile) return false
+        // Answered and gone: a new request from them asks again.
+        quietRequests.retainAll(reply.requests.map { it.id }.toSet())
+        // The same for a game: taken off the team and added back, or a change of mind.
+        answeredCodes.retainAll(reply.invites.map { it.code }.toSet())
+        val before = now.newRequests
+        _state.update { s ->
+            s.copy(
+                gameInvites = reply.invites.filter { it.code !in answeredCodes },
+                newRequests = reply.requests.filter { it.id !in quietRequests },
+            )
+        }
+        reply.sent?.let(onSent)
+        return now.newRequests != before
+    }
+
+    /** Tells those who invited us what we're doing. Quiet: tried a few times, until cancelled. */
+    suspend fun report(status: OwnStatus) {
+        repeat(3) {
+            try {
+                identity.call("POST", "v1/invites", Empty.serializer(), RelayApi.json.encodeToString(Status.serializer(), Status(status.wire)))
+                return
+            } catch (e: RelayFailure) {
+                if (e.isUnknownRoute) return
+                delay(5_000)
+            }
+        }
+    }
+
+    /** Yes or no: it goes away here at once, then on the relay, which tells the sender of a no. */
+    suspend fun answered(invite: GameInvite, declined: Boolean) {
+        answeredCodes += invite.code
+        _state.update { s -> s.copy(gameInvites = s.gameInvites.filter { it.id != invite.id }) }
+        try {
+            identity.call("DELETE", "v1/invites/${invite.id}" + if (declined) "?declined=1" else "", Empty.serializer())
+        } catch (_: RelayFailure) {
+            // It runs out by itself.
+        }
+    }
+
+    /** Accept or Reject on the prompt. If that fails, it asks again. */
+    suspend fun answer(request: FriendRequest, accept: Boolean) {
+        putOff(request)
+        if (accept) add(request.id) else remove(request.id)
+        if (now.problem != null) quietRequests -= request.id
+    }
+
+    /** Later on the prompt. */
+    fun putOff(request: FriendRequest) {
+        quietRequests += request.id
+        _state.update { s -> s.copy(newRequests = s.newRequests.filter { it.id != request.id }) }
+    }
+
+    /** An empty nickname goes back to their own name. */
+    suspend fun edit(id: String, nickname: String? = null, pinned: Boolean? = null) = perform {
+        identity.call("PATCH", "v1/friends/$id", Empty.serializer(), RelayApi.json.encodeToString(Edit.serializer(), Edit(nickname, pinned)))
+        fetchFriends()
+    }
+
+    /** They can't find us, ask to be friends or join our online games any more. True once the relay has it. */
+    suspend fun block(id: String): Boolean {
+        var done = false
+        perform {
+            identity.call("POST", "v1/blocks/$id", Empty.serializer())
+            done = true
+            fetchAll()
+        }
+        return done
+    }
+
+    suspend fun unblock(id: String) = perform {
+        identity.call("DELETE", "v1/blocks/$id", Empty.serializer())
+        fetchAll()
+    }
+
+    /** True once the relay has it. */
+    suspend fun report(id: String, reason: ReportReason): Boolean {
+        var sent = false
+        perform {
+            identity.call("POST", "v1/reports/$id", Empty.serializer(), """{"reason":"${reason.wire}"}""")
+            sent = true
+        }
+        return sent
+    }
+
+    fun dismissProblem() = _state.update { it.copy(problem = null) }
+
+    private suspend fun perform(work: suspend () -> Unit) {
+        try {
+            work()
+            _state.update { it.copy(problem = null) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RelayFailure) {
+            _state.update { it.copy(problem = e.message) }
+        }
+    }
+
+    companion object {
+        private const val NOT_ALLOWED = "That name isn’t allowed. Pick another."
+        private const val ID_CHARACTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+        /** Shown and shared as 7KQ4-M2XP. */
+        fun formatted(id: String): String = if (id.length == 8) "${id.take(4)}-${id.drop(4)}" else id
+
+        /** As typed or pasted, dash and spaces dropped; null when it can't be an ID. */
+        fun cleanId(text: String): String? =
+            text.uppercase(Locale.ROOT).filter { it != '-' && !it.isWhitespace() }.takeIf { id -> id.length == 8 && id.all { it in ID_CHARACTERS } }
+    }
+}

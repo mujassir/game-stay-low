@@ -13,6 +13,13 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            PlayBackdrop(
+                zone: session.mapLevel.map(LevelMap.zoneNumber(ofLevel:)),
+                room: session.state == .title ? nil : session.room,
+                isLight: colorScheme == .light
+            )
+                .ignoresSafeArea()
+
             GameCanvasView(session: session)
                 .ignoresSafeArea()
 
@@ -24,7 +31,7 @@ struct ContentView: View {
             switch state {
             case .play, .countdown: SoundManager.shared.play(.game)
             case .dead: SoundManager.shared.playDeath(atBottom: session.diedAtBottom)
-            case .title, .paused: SoundManager.shared.play(.menu)
+            case .title, .paused, .cleared: SoundManager.shared.play(.menu)
             }
         }
         .onChange(of: session.level, initial: true) { _, level in

@@ -10,10 +10,10 @@ All music and sounds follow **Settings → Music**, which is **off by default**.
 | Setting | Default | What it changes |
 |---------|---------|-----------------|
 | Music (switch) | Off | Turns all music and sounds on or off. The sliders show only while it is on |
-| Background music (slider) | 50% | Music volume |
-| Pickup music (slider) | 50% | Pickup volume; letting go plays a sample. 0% is silent |
+| Background music (slider) | 50% | Music and death sound volume |
+| Pickup music (slider) | 25% | Pickup volume; letting go plays a sample. 0% is silent |
 
-Sliders go from 0% to 100% in steps of 5%. Burst and the death sounds have no slider. Saved on the device as `settings.musicVolume.v1` and `settings.pickupVolume.v1`.
+Sliders go from 0% to 100% in steps of 5%. Burst has no slider; the death sounds follow Background music. Saved on the device as `settings.musicVolume.v1` and `settings.pickupVolume.v1`.
 
 ## When each one plays
 
@@ -72,7 +72,7 @@ The ball's position is measured from the top of the screen, in points.
 
 ## Volume
 
-Heard loudness = file loudness + 20 × log10(volume). Loudness is measured with ffmpeg `ebur128`. The table shows the sliders at 100%. At the default 50%, the volume is half (−6.0 dB): music 0.45, −24.2 LUFS; pickup 0.5, −26.2 LUFS.
+Heard loudness = file loudness + 20 × log10(volume). Loudness is measured with ffmpeg `ebur128`. The table shows the sliders at 100%. Death sounds use the Background music slider. At the defaults: music 50% (−6.0 dB) 0.45, −24.2 LUFS; death 0.5, −21.5 LUFS at the top and −23.9 LUFS at the bottom; pickup 25% (−12.0 dB) 0.25, −32.2 LUFS. Defaults only apply until a slider is moved.
 
 | File | File loudness | Volume | Heard loudness |
 |------|---------------|--------|----------------|

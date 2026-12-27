@@ -1,0 +1,4 @@
+<resources>
+    <!-- The bell in Android's notifications. -->
+    <color name="notification">#3B8206</color>
+</resources>

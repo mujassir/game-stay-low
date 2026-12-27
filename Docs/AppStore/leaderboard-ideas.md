@@ -2,6 +2,8 @@
 
 Written December 2, 2026 from 1.0.0 (3); checked again the same day against the code of 1.1.0 (3). This is a proposal: nothing here is built or created in App Store Connect yet, except the existing survival leaderboard.
 
+**Next:** Highest Score and Rings in One Game are planned for 1.3.0 in [leaderboards-1.3.0.md](leaderboards-1.3.0.md).
+
 ## Fixed: the survival board received points, not seconds
 
 Builds up to 1.0.0 (3) sent the points total to `staylow_survival_seconds`. Since 1.1.0 (1) the app sends whole seconds survived, on game over and when recovering a run after an app kill, and drops any points still queued by an older build.

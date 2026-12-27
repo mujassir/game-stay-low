@@ -1,0 +1,80 @@
+# Stay Low for Android: release notes
+
+One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
+
+## 1.0.0 (4): not uploaded yet
+
+**Improvements**
+
+- **Notifications while the game is closed.** ([#75](https://github.com/mujassir/game-stay-low/issues/75))
+  - **Game invites and friend requests:** a friend's invite, a new friend request and an accepted one now reach a closed game. Tapping an invite opens its question; if it is over, the game says so.
+  - **Asked at the right moment:** after you add or invite a friend, never at first launch. Android 12 and older doesn't ask.
+  - **Your choice:** Settings > Notifications has a switch for each kind. Invites from recent players who aren't friends start off.
+  - **Hearts full:** off until you turn it on, in Settings or when your hearts run out. Android may show it some minutes late, and restarting the phone forgets it until the game is next opened.
+  - **Needs:** the new server version, and a build with the Firebase values filled in. Without them only Hearts full shows in Settings.
+- **Stay Low's own address, staylow.io.** Invite links, the support, privacy and terms pages, and the server for online games now use it.
+  - **Old invites still work:** links to mujassir.com/staylow from older versions open the game as before.
+  - **Players on older versions:** a staylow.io invite opens the web page first, where they tap Open Stay Low.
+  - **Nothing is lost:** both addresses reach the same server, so friends, profiles and games are shared.
+- **No menu for friends in a team or after a match.** ([#107](https://github.com/mujassir/game-stay-low/issues/107)) A friend's menu there only held Report and Block, so it is gone. Both are still in the Friends list, and other players keep their menu.
+
+## 1.0.0 (3): submitted December 25, 2026, closed testing
+
+**For testers (Google Play text)**
+
+> When you invite a friend, you now see what they are doing: Invited, In a game, Busy, Declined or Offline.
+>
+> New look: Arcade is now set in a gear works, and every multiplayer match takes place in one of five steel rooms.
+>
+> Clearer match results: a proper trophy, why the winner won, and only the number that game is about.
+>
+> During a match you see everyone's name and progress, and a new button hides the other players' balls.
+
+**Improvements**
+
+- **Five steel rooms behind Arcade and matches.** ([#99](https://github.com/mujassir/game-stay-low/issues/99))
+  - **Playing alone:** Arcade and Practice are always in Gear works. Map levels keep their own scenes.
+  - **Matches:** each one is in Steel panels, Factory hall, Pipe room, Gear works or Vault, picked at random. Everyone in the match sees the same room, on Android and iPhone. A player on an older version still sees the plain background.
+  - **Tablets:** each room has its own drawing for the wider screen.
+- **Match results that explain themselves.**
+  - **Trophy:** a big gold, silver or bronze cup with your place on it, and one for each of the top three in the list.
+  - **Why the winner won:** for example "First to 100 Rings", or "Last One Standing" when the winner had fewer rings but everyone else was out.
+  - **One number for each game:** time in Survive and Tag Team, rings or bars in those races, points in the others.
+  - **Headline:** "You Lose" is only for last place. Others see "2nd Place" or "3rd Place".
+- **Everyone's name and progress during a match,** two on the left and two on the right, on half see-through white boxes.
+- **What's New** now opens from Settings, with the main changes in this version.
+- **A button to show or hide the other players' balls.** It only changes your own screen, and your choice is kept. While you watch after going out, the balls always show.
+
+**Bug fixes**
+
+- **An invited player always showed "Waiting".** ([#98](https://github.com/mujassir/game-stay-low/issues/98))
+  - **What happened:** if you invited someone who was already playing, your screen only said "Waiting", so you couldn't tell whether to wait or ask someone else.
+  - **Fix:** the label under their name says how they stand, and changes by itself. "Busy" means they are in another team. "Declined" shows for 5 seconds, then they leave the list and you can ask again.
+  - **Also:** an invite to someone in a game or another team now waits up to 30 minutes instead of 5, and they get the full 5 minutes to answer once they are free.
+  - **Needs:** the new server version, and the new app on both phones. Until both have it, an invited player shows "Invited" or "Offline" only.
+  - **Checked:** on the staging server, between an Android emulator and an iPhone simulator, in both directions.
+
+## 1.0.0 (2): submitted December 24, 2026, closed testing
+
+**For testers (Google Play text)**
+
+> Fixed: the game closed when you joined an online game, or when a friend joined yours. Thank you for reporting it!
+
+**Bug fixes**
+
+- **The game closed when an online game started.** Reported by a tester on December 24, 2026, on a Samsung S25.
+  - **What happened:** the Android game closed when joining an iPhone player's game, and also when an iPhone player accepted an Android player's invite.
+  - **Affected:** every online game with voice chat in 1.0.0 (1) from Google Play. Test builds from Android Studio were fine, so it was missed.
+  - **Cause:** making the app smaller for release removed a class (`org.jni_zero.JniZero`) that the voice library needs when it starts.
+  - **Fix:** the release build now keeps that class (`app/proguard-rules.pro`).
+  - **Checked:** the crash was reproduced on an emulator without the fix. With it, voice starts on Android 10 and on the newest Android, and two emulators finished an online match on a release build. Still to check: Android against iPhone, on real phones.
+
+## 1.0.0 (1): December 24, 2026, closed testing
+
+**For testers (Google Play text)**
+
+> The first Android test of Stay Low. Climb the map of 100 levels, play endless Arcade, or play with friends. Please tell us what doesn't work.
+
+**Known problems**
+
+- The game closes when an online game starts. Fixed in 1.0.0 (2).

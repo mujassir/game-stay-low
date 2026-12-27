@@ -51,6 +51,15 @@ enum Haptics {
         medium.impactOccurred(intensity: 0.5)
     }
 
+    /// A new best score.
+    static func celebrate() {
+        guard enabled else { return }
+        notify.notificationOccurred(.success)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            medium.impactOccurred(intensity: 0.8)
+        }
+    }
+
     static func ui() {
         guard enabled else { return }
         light.impactOccurred(intensity: 0.45)

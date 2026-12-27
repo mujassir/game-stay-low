@@ -14,6 +14,8 @@ struct TutorialView: View {
     let onBegin: () -> Void
 
     @State private var page = 0
+    /// The power-up demo playing over the last page.
+    @State private var demo: PowerUpDemo?
 
     private let pages = TutorialPage.all
 
@@ -58,8 +60,10 @@ struct TutorialView: View {
 
                 TabView(selection: $page) {
                     ForEach(pages.indices, id: \.self) { index in
-                        TutorialPageView(page: pages[index], welcomeBonus: welcomeBonus)
-                            .tag(index)
+                        TutorialPageView(page: pages[index], welcomeBonus: welcomeBonus) { chosen in
+                            withAnimation(.easeInOut(duration: 0.25)) { demo = chosen }
+                        }
+                        .tag(index)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -93,6 +97,15 @@ struct TutorialView: View {
                 .frame(maxWidth: 420)
                 .padding(.horizontal, 28)
                 .padding(.bottom, 24)
+            }
+            .accessibilityHidden(demo != nil)
+
+            if let demo {
+                PowerUpDemoView(demo: demo) {
+                    withAnimation(.easeInOut(duration: 0.25)) { self.demo = nil }
+                }
+                .transition(.opacity)
+                .zIndex(1)
             }
         }
     }
@@ -142,6 +155,7 @@ private struct TutorialPageView: View {
     @Environment(\.appTheme) private var theme
     let page: TutorialPage
     var welcomeBonus: Int? = nil
+    var onWatch: (PowerUpDemo) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 22) {
@@ -153,7 +167,7 @@ private struct TutorialPageView: View {
                 case .move: MoveArt()
                 case .drop: DropArt()
                 case .rings: RingsArt()
-                case .powerUps: PowerUpsArt()
+                case .powerUps: PowerUpsArt(onWatch: onWatch)
                 }
             }
             .accessibilityHidden(page.art != .powerUps)
@@ -226,11 +240,9 @@ private struct WelcomeBonusBadge: View {
 
 // MARK: - Illustrations
 
-/// Ball colours by height, as in the game.
+/// The ball's colour, as in the game: orange at every height.
 private enum BallTint {
-    static let red = UIColor(red: 0.92, green: 0.18, blue: 0.18, alpha: 1)
-    static let orange = UIColor(red: 1.0, green: 0.55, blue: 0.12, alpha: 1)
-    static let green = UIColor(red: 0.30, green: 0.68, blue: 0.0, alpha: 1)
+    static let orange = BallStyle.orange
 }
 
 /// Mini playfield on a raised key: a 260×190 canvas in the in-game palette, shown larger.
@@ -408,7 +420,7 @@ private struct MoveArt: View {
                     .at(192, 72)
 
                 Bar(color: c.ink, width: 190).at(130, 164)
-                Ball(tint: BallTint.green).at(right ? 178 : 82, 146)
+                Ball(tint: BallTint.orange).at(right ? 178 : 82, 146)
                 Image(systemName: "arrow.left")
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(theme.game.accentInk.opacity(right ? 0 : 1))
@@ -479,7 +491,7 @@ private struct DropArt: View {
                         .offset(y: -30)
                         .opacity(fallen ? 0 : 1)
                     Ball(tint: BallTint.orange).opacity(fallen ? 0 : 1)
-                    Ball(tint: BallTint.green).opacity(fallen ? 1 : 0)
+                    Ball(tint: BallTint.orange).opacity(fallen ? 1 : 0)
                 }
                 .at(162, fallen ? 148 : 76)
 
@@ -510,7 +522,7 @@ private struct RingsArt: View {
                 FallStreaks(color: c.ink.opacity(0.25)).at(130, 70)
                 ScoreTag(text: "3x Combo", color: c.green, size: 16).at(130, 110)
                 Bar(color: c.ink, width: 170).at(130, 168)
-                Ball(tint: BallTint.green).at(130, 150)
+                Ball(tint: BallTint.orange).at(130, 150)
                 ForEach(0..<2, id: \.self) { i in
                     RingStyle.Icon(size: 18).at(72 + CGFloat(i) * 24, 148)
                     RingStyle.Icon(size: 18).at(164 + CGFloat(i) * 24, 148)
@@ -526,6 +538,8 @@ private struct PowerUpsArt: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
+    let onWatch: (PowerUpDemo) -> Void
+
     // Drawn once: a new image on every update would cross-fade.
     private static let magnet = MagnetStyle.makeImage(side: 40)
     private static let slowdown = SlowdownStyle.makeImage(side: 60)
@@ -539,6 +553,7 @@ private struct PowerUpsArt: View {
             GridRow {
                 PowerUpTile(
                     title: "Burst",
+                    onTap: { onWatch(.burst) },
                     detail: "Fill it with rings, tap to clear every bar.",
                     tag: "Button",
                     tint: Color(red: 0.95, green: 0.48, blue: 0.02),
@@ -552,6 +567,7 @@ private struct PowerUpsArt: View {
                 }
                 PowerUpTile(
                     title: "2×",
+                    onTap: { onWatch(.doubleSpeed) },
                     detail: "Faster rise. Double points down low.",
                     tag: "Button",
                     tint: theme.game.accentInk,
@@ -569,6 +585,7 @@ private struct PowerUpsArt: View {
             GridRow {
                 PowerUpTile(
                     title: "Magnet",
+                    onTap: { onWatch(.magnet) },
                     detail: "Pulls in all rings above the ball.",
                     tag: "From level 3",
                     tint: Color(uiColor: MagnetStyle.red),
@@ -580,6 +597,7 @@ private struct PowerUpsArt: View {
                 }
                 PowerUpTile(
                     title: "Slowdown",
+                    onTap: { onWatch(.slowdown) },
                     detail: "Slows the game for 10 seconds.",
                     tag: "From level 10",
                     tint: Color(uiColor: SlowdownStyle.cyanDeep),
@@ -605,6 +623,7 @@ private struct PowerUpsArt: View {
 private struct PowerUpTile<Icon: View>: View {
     @Environment(\.appTheme) private var theme
     let title: String
+    let onTap: () -> Void
     let detail: String
     let tag: String
     let tint: Color
@@ -613,8 +632,22 @@ private struct PowerUpTile<Icon: View>: View {
     @ViewBuilder let icon: () -> Icon
 
     var body: some View {
+        Button {
+            Haptics.ui()
+            onTap()
+        } label: {
+            tile
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(tag). \(detail)")
+        .accessibilityHint("Plays a short demo.")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var tile: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        VStack(spacing: 4) {
+        return VStack(spacing: 4) {
             icon()
                 .frame(width: 58, height: 58)
                 .background {
@@ -651,8 +684,13 @@ private struct PowerUpTile<Icon: View>: View {
             shape.fill(theme.game.key)
                 .background { shape.fill(theme.game.keyEdge).offset(y: 5) }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(tag). \(detail)")
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(tint)
+                .padding(8)
+        }
+        .contentShape(shape)
     }
 }
 

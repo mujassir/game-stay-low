@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.mujassir.staylow.join</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>staylow</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Voice chat in online games (#63). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voice chat in online games: your team hears you only while you have voice chat on.</string>
+	<!-- Never asked for: the voice chat library (WebRTC) contains camera code, so App Store
+	     Connect requires this text (ITMS-90683). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Stay Low doesn't use the camera. Voice chat uses only the microphone.</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
+	<key>StayLowRelayURL</key>
+	<string>$(RELAY_URL)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- A local relay (`wrangler dev`) during development; the real relay is HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_staylow._tcp</string>
+	</array>
+</dict>
+</plist>
