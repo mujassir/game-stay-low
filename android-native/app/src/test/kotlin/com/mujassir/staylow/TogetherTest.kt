@@ -350,11 +350,11 @@ class TogetherTest : Shots() {
         rule.onNode(hasText("The host left the game.")).assertExists()
     }
 
-    /** Online, the lobby is Arcade with only the team's card. */
+    /** Online, the lobby is Play with Friends with only the team's card. */
     @Test
     fun theLobbyOnlineIsArcade() {
         shadowOf(rule.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        fun single() = rule.onAllNodes(hasContentDescription("Single Player", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun players() = showing("Recently Played")
         val ana = friendly()
         ana.together.center.createGame()
         play(200)
@@ -367,7 +367,7 @@ class TogetherTest : Shots() {
                 play(300)
             }
         }
-        assertTrue(single())
+        assertTrue(players())
         tap("Start Game")
         val pilots = others.map { Bot(it.engine) }
         // Until she's out and the buttons work.
@@ -376,8 +376,8 @@ class TogetherTest : Shots() {
         play(1_500) { pilots.forEach(Bot::steer) }
         assertEquals(RunState.DEAD to MatchPhase.PLAYING, ana.runState to ana.together.match.phase)
         tap("Lobby")
-        assertTrue(showing("Arcade") && showing("still playing") && showing("once the match is over"))
-        assertFalse(showing("Your Team") || single() || showing("Recently Played"))
+        assertTrue(showing("Play with Friends") && showing("still playing") && showing("once the match is over"))
+        assertFalse(showing("Your Team") || players())
         rule.onNode(hasContentDescription("Share game code")).assertDoesNotExist()
         shot("lobby-online-playing")
         tap("Watch Zed")
@@ -405,7 +405,7 @@ class TogetherTest : Shots() {
         tap("Leave Game")
         tap("Leave")
         assertEquals(RunState.TITLE to Screen.ARCADE, ana.runState to ana.screen)
-        assertTrue(single())
+        assertTrue(players())
         assertTrue(zed.together.match.captainLeft)
     }
 
@@ -428,7 +428,7 @@ class TogetherTest : Shots() {
         assertEquals(Screen.HOME, ana.screen)
         assertNull("nothing is asked", ana.together.sheet)
         assertEquals(2, zed.together.match.members.size)
-        for (key in listOf("Arcade, 2 in your team", "Missions, 1 to claim", "Inventory, Hot forge ready")) rule.onNode(hasContentDescription(key)).assertExists()
+        for (key in listOf("Play with Friends, 2 in your team", "Missions, 1 to claim", "Inventory, Hot forge ready")) rule.onNode(hasContentDescription(key)).assertExists()
         shot("home-in-team")
 
         ana.open(Screen.SHOP)

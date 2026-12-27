@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.mujassir.staylow.engine.MoveInput
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.progression.PlayMode
 import com.mujassir.staylow.ui.GameRoot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,7 +76,7 @@ class InputTest {
         val game = testGame { earn(rings = 128_450) }
         show(game)
         val pages = mapOf(
-            "Map" to Screen.MAP, "Arcade" to Screen.ARCADE, "Missions" to Screen.MISSIONS, "Inventory, Hot forge ready" to Screen.INVENTORY,
+            "Map" to Screen.MAP, "Play with Friends" to Screen.ARCADE, "Missions" to Screen.MISSIONS, "Inventory, Hot forge ready" to Screen.INVENTORY,
             "Shop" to Screen.SHOP, "Leaderboard" to Screen.LEADERBOARD, "Practice" to Screen.PRACTICE, "Settings" to Screen.SETTINGS,
         )
         rule.onNodeWithContentDescription("Stay Low").assertIsDisplayed()
@@ -93,6 +94,17 @@ class InputTest {
         rule.onNodeWithContentDescription("How to Play").performClick()
         pass(300)
         assertTrue(game.tutorial != null)
+    }
+
+    /** Arcade starts the endless game at once: friends have their own key. */
+    @Test
+    fun arcadeOnHomeStartsARun() {
+        val game = testGame()
+        show(game)
+        rule.onNodeWithContentDescription("Arcade").performClick()
+        pass(300)
+        assertTrue(game.runState != RunState.TITLE)
+        assertEquals(PlayMode.ARCADE, game.profile.playMode)
     }
 
     /** The game behind Home moves by itself, holds still with reduced motion, and changes nothing. */

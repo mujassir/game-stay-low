@@ -334,7 +334,7 @@ fun PlayerCard(game: GameModel) {
             }
             // The share sheet has Copy too.
             if (me != null) SmallKey("Share ID", {
-                together.share("Add me on Stay Low! My player ID is ${PlayerProfile.formatted(me.id)}. In the game, open Arcade, tap … and Find Players.")
+                together.share("Add me on Stay Low! My player ID is ${PlayerProfile.formatted(me.id)}. In the game, open Play with Friends (Arcade in older versions), tap … and Find Players.")
             }, Modifier.weight(1f), R.drawable.ic_share, label = "Share player ID")
         }
         ProfileProblem(together)

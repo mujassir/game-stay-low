@@ -483,10 +483,11 @@ class PlayerProfile(
     }
 
     /** Who is online now, for the green dots, and with whom we played. Quiet: a problem with this is no news. */
-    suspend fun refresh() {
+    suspend fun refresh(withRecent: Boolean = true) {
         if (now.me == null || now.needsProfile) return
         try {
             fetchFriends()
+            if (!withRecent) return
             val recent = identity.call("GET", "v1/recent", FoundReply.serializer()).players
             _state.update { it.copy(recent = recent) }
         } catch (_: RelayFailure) {

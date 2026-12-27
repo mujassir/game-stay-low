@@ -1209,11 +1209,16 @@ struct GameOverlayView: View {
         case .map:
             startLevel(mapStore.progress.currentLevel)
         case .arcade:
-            if settings.hasSeenTutorial {
-                session.requestStart()
-            } else {
-                presentTutorial(startsGame: true)
-            }
+            startArcade()
+        }
+    }
+
+    /// The endless game alone. An online team waits meanwhile.
+    private func startArcade() {
+        if settings.hasSeenTutorial {
+            session.requestStart()
+        } else {
+            presentTutorial(startsGame: true)
         }
     }
 
@@ -1255,6 +1260,7 @@ struct GameOverlayView: View {
             playSubtitle: playLastSubtitle,
             missionsToClaim: challenges.claimableCount,
             teamSize: nearby.isInOnlineTeam ? nearby.members.count : 0,
+            friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
             isCovered: !homeIsQuiet || askPrompt != nil,
             menuScale: session.menuScale,
@@ -1265,13 +1271,19 @@ struct GameOverlayView: View {
             },
             onOpen: openFromHome
         )
+        // How many friends are online. Off while something covers Home.
+        .task(id: homeIsQuiet && profile.me != nil) {
+            guard homeIsQuiet else { return }
+            await profile.followFriends()
+        }
     }
 
     private func openFromHome(_ key: HomeKey) {
         Haptics.ui()
         switch key {
         case .map: menuScreen = .map
-        case .arcade: menuScreen = .arcade
+        case .arcade: startArcade()
+        case .friends: menuScreen = .arcade
         case .missions: menuScreen = .challenges
         case .inventory: menuScreen = .inventory
         case .shop: menuScreen = .shop
@@ -2233,7 +2245,7 @@ struct GameOverlayView: View {
     }
 
     private var arcadeMenu: some View {
-        ArcadeView(best: leaderboard.bestScore, onNearby: {
+        ArcadeView(onNearby: {
             menuScreen = .nearby
         }, onEnterCode: {
             nearbyOpening = .enterCode
@@ -2242,12 +2254,6 @@ struct GameOverlayView: View {
             friendsReturn = .arcade
             friendsPage = page
             menuScreen = .friends
-        }, onSinglePlayer: {
-            if settings.hasSeenTutorial {
-                session.requestStart()
-            } else {
-                presentTutorial(startsGame: true)
-            }
         }, onBack: {
             menuScreen = .root
         })

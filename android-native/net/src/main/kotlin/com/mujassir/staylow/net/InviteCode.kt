@@ -45,7 +45,7 @@ object InviteCode {
 
     fun shareText(code: String, from: String): String =
         "Race me in Stay Low! Tap to join my game: ${link(code, from)}\n\n" +
-            "Or open Arcade, tap … then Join with Code, and type ${formatted(code)}"
+            "Or open Play with Friends (Arcade in older versions), tap … then Join with Code, and type ${formatted(code)}"
 
     /** The invite in a link, if it is one. */
     fun parse(link: String): LinkInvite? {

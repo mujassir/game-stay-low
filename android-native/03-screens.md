@@ -64,8 +64,8 @@ App-wide: portrait only (phone and tablet), status bar hidden, **always light th
 ```
 Home ── Play ──────────► map level or Arcade run (whichever was played last)
   ├─ Map ──────────────► level card ─► level run ─► Level complete / Level death ─► Map
-  ├─ Arcade ─┬ Single Player ─► run ─► Game Over
-  │          ├ Multiplayer ─► team pages ─► match ─► match panel ─► Lobby or Home
+  ├─ Arcade ─► run ─► Game Over
+  ├─ Play with Friends ─┬ Multiplayer ─► team pages ─► match ─► match panel ─► Lobby or Home
   │          ├ Invite / Enter Code ─► Multiplayer, with that action already started
   │          └ Friends
   ├─ Practice ─► practice run ─► practice death ─► Practice
@@ -344,7 +344,7 @@ Drawn in code on iOS, to redraw as vectors: ring, gem, magnet, slowdown tortoise
 
 1. **Background**, the whole screen: sky, hills, saw strip, and a game that plays itself between the side keys (`Game/HomeGame.swift`). A picture only: no touches, sound or score. One still frame with Reduce Motion; it rests while something covers Home.
 2. **Bank pills**, top left: white capsules, 36 high. Read as "Rings {n}", "Gems {n}".
-3. **Title**: navy "STAY" 50, "LOW" 76 in three bands with an outline. Read as "Stay Low".
+3. **Title**: a picture, `home-title`. Read as "Stay Low".
 4. Only if the best score is above 0: crown and "BEST {score}", 14.
 5. **Play** key: 178 × 86, narrower on narrow phones. "Play" 30 UPPERCASE. Subtitle 13 UPPERCASE: "Map · Level {n}", "Map · Boss {n}" or "Arcade". Accessibility: "Play, {subtitle}".
 6. **Keys**, each with its name below:
@@ -359,9 +359,12 @@ Drawn in code on iOS, to redraw as vectors: ring, gem, magnet, slowdown tortoise
 | Right | Practice | Practice | Practice setup |
 | Right | How to Play | How to | Tutorial replay |
 | Bottom (74) | Map | Map | Level map |
-| Bottom | Arcade | Arcade | Arcade. Badge: players in your online team, read as "Arcade, {n} in your team" |
+| Bottom | Arcade | Arcade | A run at once, or the tutorial if it was never seen |
+| Above the bottom row (58, full width) | Play with Friends | On the key | The team page (`arcade`). Shows "{n} in team", else "{n} online"; read as "Play with Friends, {n} in your team" or "…, {n} online" |
 
 Sizes don't follow the phone's text size: everything has its fixed place.
+
+**Day and night:** Home is sunny from 6 AM to 7 PM and a starry night for the rest, by the phone's clock (`HomeTime`).
 
 **What Play does.** It starts the mode played last (`LastPlayed`, `Game/GameSession.swift` 214). With nothing stored: Map if any map level has been passed, otherwise Arcade.
 
@@ -1017,7 +1020,7 @@ There is also an app-wide alert titled "Game Center" with OK, showing "Sign in t
 
 `UI/ArcadeView.swift`
 
-1. **Single Player** key with a crown and "Best {n}". Starts a run (or the tutorial, if never seen).
+1. Titled "Play with Friends". The endless game alone starts from Arcade on Home, not here.
 2. **Play Together** card, lilac gradient (`.91,.88,.99` → `.85,.81,.97`), radius 22:
    - The player's avatar and three dashed "+" seats (56). A seat does the same as Invite. Hidden from screen readers.
    - "Play Together" 24, "Up to 4 players, nearby or online."

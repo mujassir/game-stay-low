@@ -215,7 +215,7 @@ final class OnlineMatchmaker {
             return
         }
         let link = Self.inviteLink(code, from: match.displayName)
-        let message = "Race me in Stay Low! Tap to join my game: \(link.absoluteString)\n\nOr open Arcade, tap … then Join with Code, and type \(Self.formatted(code))"
+        let message = "Race me in Stay Low! Tap to join my game: \(link.absoluteString)\n\nOr open Play with Friends (Arcade in older versions), tap … then Join with Code, and type \(Self.formatted(code))"
         let sheet = UIActivityViewController(activityItems: [message], applicationActivities: nil)
         if let popover = sheet.popoverPresentationController, let host = GameCenterManager.shared.topViewController() {
             popover.sourceView = host.view

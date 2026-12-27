@@ -69,7 +69,7 @@ const val ONLINE_MS = 15_000L
 private enum class PlayersTab(val title: String) { FRIENDS("Friends"), RECENT("Recently Played") }
 
 /**
- * The endless game alone at the top, then everyone to play with. + on a player makes an online
+ * Home → Play with Friends: everyone to play with. + on a player makes an online
  * game with them in it, on its own card above the list. Also where a player
  * out of an online match waits: then only that card, as nobody can join until the match is over.
  */
@@ -96,12 +96,11 @@ fun ArcadePage(safe: SafeArea) {
     // Leaving mid-match stays here, for another game.
     val back = { together.keepingTeam { game.open(if (lobby) Screen.ARCADE else Screen.HOME) } }
     BackHandler(lobby, back)
-    Page("Arcade", safe, back, corner = if (lobby) null else ({ ArcadeMenu(game) })) {
+    Page("Play with Friends", safe, back, corner = if (lobby) null else ({ ArcadeMenu(game) })) {
         if (lobby) {
             TeamCard(together, match)
             return@Page
         }
-        SinglePlayerKey(game)
         val problem = match.problem
         if (match.inTeam) {
             TeamCard(together, match)
@@ -118,25 +117,6 @@ fun ArcadePage(safe: SafeArea) {
 }
 
 @Composable
-private fun SinglePlayerKey(game: GameModel) {
-    val best = game.progress.bestScore
-    RaisedKey(
-        { game.together.keepingTeam(game::startArcade) }, Modifier.fillMaxWidth().heightIn(min = 60.dp), Ink.key, Ink.keyEdge, radius = 16, depth = 6,
-        label = if (best > 0) "Single Player, best ${number(best)}" else "Single Player",
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_person, 22, Ink.text)
-            Label("Single Player", Type.label(15), Modifier.weight(1f), align = TextAlign.Start, shrinkTo = 0.7f, caps = true)
-            if (best > 0) {
-                Glyph(R.drawable.ic_crown, 16, Ink.gold)
-                Label("Best ${number(best)}", Type.label(13), color = Ink.gold)
-            }
-            Glyph(R.drawable.ic_chevron_right, 22, Ink.mutedText)
-        }
-    }
-}
-
-@Composable
 private fun ShareCodeKey(together: Together) = RaisedKey(
     together::shareCode, Modifier.fillMaxWidth().heightIn(min = 58.dp), Ink.accent, Ink.accentEdge, radius = 18, depth = 6, label = "Share Game Code",
 ) {
@@ -146,14 +126,14 @@ private fun ShareCodeKey(together: Together) = RaisedKey(
     }
 }
 
-/** "…" on Arcade, with a red count while friend requests wait. */
+/** "…" on Play with Friends, with a red count while friend requests wait. */
 @Composable
 private fun ArcadeMenu(game: GameModel) = Box {
     val together = game.together
     val waiting = together.player.received.size
     IconKey(R.drawable.ic_more_horiz, if (waiting > 0) "More, ${count(waiting, "friend request")}" else "More", {
         together.sheet = Sheet.Menu(
-            "Arcade",
+            "Play with Friends",
             listOf(
                 Choice("Join with Code", R.drawable.ic_keyboard) { together.leavingFirst(together::enterCode) },
                 Choice("Share Game Code", R.drawable.ic_share, action = together::shareCode),

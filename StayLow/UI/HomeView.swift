@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Everywhere Home leads, besides Play.
 enum HomeKey: String, CaseIterable, Identifiable {
-    case map, arcade, missions, inventory, shop, leaderboard, practice, howToPlay, settings
+    case map, arcade, friends, missions, inventory, shop, leaderboard, practice, howToPlay, settings
 
     static let left: [HomeKey] = [.missions, .inventory, .shop]
     static let right: [HomeKey] = [.leaderboard, .practice, .howToPlay]
@@ -17,6 +17,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
         switch self {
         case .map: "Map"
         case .arcade: "Arcade"
+        case .friends: "Play with Friends"
         case .missions: "Missions"
         case .inventory: "Inventory"
         case .shop: "Shop"
@@ -47,6 +48,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
         switch self {
         case .map: Color(hex: 0x2FB84F)
         case .arcade: Color(hex: 0x7A3CF0)
+        case .friends: Color(hex: 0xFF9433)
         case .missions: Color(hex: 0x1466D8)
         case .inventory: Color(hex: 0x7C4A25)
         case .shop: Color(hex: 0xE0389A)
@@ -61,6 +63,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
         switch self {
         case .map: Color(hex: 0x176B2B)
         case .arcade: Color(hex: 0x45199C)
+        case .friends: Color(hex: 0xA84E00)
         case .missions: Color(hex: 0x0A3A86)
         case .inventory: Color(hex: 0x472610)
         case .shop: Color(hex: 0x8A1459)
@@ -84,7 +87,7 @@ private extension Color {
 
 /// Home's colors: a sunny day, or the same place at night.
 private struct HomeColors {
-    /// Outlines of keys, the title, the ball and the saw.
+    /// Outlines of keys.
     static let ink = Color(hex: 0x14102E)
 
     let sky: Color
@@ -93,36 +96,47 @@ private struct HomeColors {
     let hillFront: Color
     let cloud: Double
     let hasStars: Bool
-    let stay: Color
-    let stayDrop: Color
     /// Names, the best score and the popups.
     let text: Color
     let pill: Color
     let pillText: Color
+    // The game behind the menu is pale, without dark outlines, so the keys stand out.
+    let topLine: Color
     let bar: Color
     let barEdge: Color
+    let ring: Color
+    let ringEdge: Color
+    let ball: Color
+    let ballEdge: Color
+    let popup: Color
+    let saw: Color
+    let sawEdge: Color
 
     static let day = HomeColors(
         sky: Color(hex: 0x8FE0FF), skyMiddle: Color(hex: 0xD9F6FF),
         hillBack: Color(hex: 0x7FD66B), hillFront: Color(hex: 0x55B848),
         cloud: 0.95, hasStars: false,
-        stay: Color(hex: 0x1B1440), stayDrop: .white,
         text: Color(hex: 0x1B1440), pill: .white, pillText: Color(hex: 0x1B1440),
-        bar: Color(hex: 0x1B1440), barEdge: Color(hex: 0x5FB4DC)
+        topLine: Color(hex: 0xF3AEB8), bar: Color(hex: 0x8CC6E4), barEdge: Color(hex: 0x74B3D6),
+        ring: Color(hex: 0xFFEAA6), ringEdge: Color(hex: 0xE3C06A),
+        ball: Color(hex: 0xFFB08E), ballEdge: Color(hex: 0xE58F6B), popup: Color(hex: 0x5C93B5),
+        saw: Color(hex: 0x8FD58A), sawEdge: Color(hex: 0x74C46D)
     )
 
     static let night = HomeColors(
         sky: Color(hex: 0x121A52), skyMiddle: Color(hex: 0x2C3F96),
         hillBack: Color(hex: 0x235A4B), hillFront: Color(hex: 0x173F38),
         cloud: 0.12, hasStars: true,
-        stay: .white, stayDrop: ink,
         text: .white, pill: Color(hex: 0x1B1440), pillText: .white,
-        bar: Color(hex: 0xF2F0FB), barEdge: Color(hex: 0x6C7BD6)
+        topLine: Color(hex: 0x8A3F5C), bar: Color(hex: 0x4D5FB4), barEdge: Color(hex: 0x3C4C9C),
+        ring: Color(hex: 0xE9D596), ringEdge: Color(hex: 0xA88C4C),
+        ball: Color(hex: 0xD9785A), ballEdge: Color(hex: 0xB85C42), popup: Color(hex: 0xA9B4EA),
+        saw: Color(hex: 0x2C5F52), sawEdge: Color(hex: 0x376F60)
     )
 }
 
 struct HomeView: View {
-    @Environment(\.appTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
 
     let rings: Int
     let gems: Int
@@ -132,6 +146,7 @@ struct HomeView: View {
     let missionsToClaim: Int
     /// Players in the online team, or 0.
     let teamSize: Int
+    let friendsOnline: Int
     /// Today's hot forge is still unused.
     let isForgeHot: Bool
     /// Something covers Home, so the game behind it can rest.
@@ -140,9 +155,16 @@ struct HomeView: View {
     let onPlay: () -> Void
     let onOpen: (HomeKey) -> Void
 
-    private var colors: HomeColors { theme.isLight ? .day : .night }
-
     var body: some View {
+        // Looks at the clock again each minute, and on coming back to the app.
+        TimelineView(.everyMinute) { timeline in
+            // The phase is read so that this runs again when it changes.
+            let now = scenePhase == .active ? max(timeline.date, .now) : timeline.date
+            home(HomeTime(at: now) == .day ? .day : .night)
+        }
+    }
+
+    private func home(_ colors: HomeColors) -> some View {
         GeometryReader { geo in
             let insets = geo.safeAreaInsets
             let layout = HomeLayout(
@@ -155,7 +177,7 @@ struct HomeView: View {
             ZStack(alignment: .topLeading) {
                 HomeScene(layout: layout, colors: colors, isCovered: isCovered)
                     .accessibilityHidden(true)
-                menu(layout)
+                menu(layout, colors)
             }
             .frame(width: layout.width, height: layout.height, alignment: .topLeading)
             .scaleEffect(layout.scale, anchor: .topLeading)
@@ -163,18 +185,18 @@ struct HomeView: View {
         }
     }
 
-    private func menu(_ layout: HomeLayout) -> some View {
+    private func menu(_ layout: HomeLayout, _ colors: HomeColors) -> some View {
         let left = layout.menu.lowerBound + HomeLayout.margin
         let right = layout.menu.upperBound - HomeLayout.margin
         return ZStack(alignment: .topLeading) {
-            VStack(spacing: 6) {
-                HomeTitle(colors: colors)
-                    .scaleEffect(layout.titleScale, anchor: .top)
-                    .frame(height: HomeLayout.titleHeight * layout.titleScale, alignment: .top)
-                if bestScore > 0 { best }
+            HomeTitle(scale: layout.titleScale)
+                .frame(width: layout.width)
+                .offset(y: layout.titleTop)
+            if bestScore > 0 {
+                best(colors)
+                    .frame(width: layout.width)
+                    .offset(y: layout.bestTop)
             }
-            .frame(width: layout.width)
-            .offset(y: layout.titleTop)
 
             HStack(spacing: 8) {
                 HomePill(icon: "home-ring", name: "Rings", count: rings, colors: colors)
@@ -183,20 +205,23 @@ struct HomeView: View {
             .frame(maxWidth: right - left - HomeLayout.settingsKey - 12, alignment: .leading)
             .offset(x: left, y: layout.barTop + 4)
 
-            key(.settings, side: HomeLayout.settingsKey, showsName: false)
+            key(.settings, colors, side: HomeLayout.settingsKey, showsName: false)
                 .offset(x: right - HomeLayout.settingsKey, y: layout.barTop)
 
-            side(HomeKey.left, layout)
+            side(HomeKey.left, layout, colors)
                 .offset(x: left, y: layout.sideTop)
-            side(HomeKey.right, layout)
+            side(HomeKey.right, layout, colors)
                 .offset(x: right - HomeLayout.sideKey, y: layout.sideTop)
 
+            friendsKey(width: right - left)
+                .offset(x: left, y: layout.friendsTop)
+
             HStack(alignment: .top, spacing: 0) {
-                key(.map, side: HomeLayout.bottomKey)
+                key(.map, colors, side: HomeLayout.bottomKey)
                 Spacer(minLength: 0)
                 playKey(width: layout.playWidth)
                 Spacer(minLength: 0)
-                key(.arcade, side: HomeLayout.bottomKey)
+                key(.arcade, colors, side: HomeLayout.bottomKey)
             }
             .frame(width: right - left)
             .offset(x: left, y: layout.bottomTop)
@@ -204,7 +229,7 @@ struct HomeView: View {
         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
     }
 
-    private var best: some View {
+    private func best(_ colors: HomeColors) -> some View {
         HStack(spacing: 5) {
             Image(systemName: "crown.fill")
                 .font(.system(size: 12, weight: .bold))
@@ -216,6 +241,46 @@ struct HomeView: View {
         }
         .foregroundStyle(colors.text)
         .frame(height: HomeLayout.bestHeight)
+    }
+
+    /// The orange key above Play. Says who's there: the team, else friends online.
+    private func friendsKey(width: CGFloat) -> some View {
+        Button {
+            onOpen(.friends)
+        } label: {
+            HStack(spacing: 10) {
+                Image(HomeKey.friends.icon)
+                    .resizable()
+                    .frame(width: 42, height: 42)
+                Text(HomeKey.friends.name)
+                    .font(.gameDisplay(16))
+                    .textCase(.uppercase)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let company {
+                    Text(company)
+                        .font(.gameLabel(13))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background { Capsule().fill(.white) }
+                }
+            }
+            .padding(.horizontal, 10)
+            .foregroundStyle(HomeColors.ink)
+        }
+        .buttonStyle(HomeKeyStyle(
+            size: CGSize(width: width, height: HomeLayout.friendsHeight), radius: 20, depth: 6,
+            fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, shine: 0.4
+        ))
+        .accessibilityLabel(spokenName(.friends))
+    }
+
+    private var company: String? {
+        if teamSize > 0 { return "\(teamSize) in team" }
+        return friendsOnline > 0 ? "\(friendsOnline) online" : nil
     }
 
     private func playKey(width: CGFloat) -> some View {
@@ -240,13 +305,13 @@ struct HomeView: View {
         .accessibilityLabel("Play, \(playSubtitle)")
     }
 
-    private func side(_ keys: [HomeKey], _ layout: HomeLayout) -> some View {
+    private func side(_ keys: [HomeKey], _ layout: HomeLayout, _ colors: HomeColors) -> some View {
         VStack(spacing: layout.sideGap) {
-            ForEach(keys) { key($0, side: HomeLayout.sideKey) }
+            ForEach(keys) { key($0, colors, side: HomeLayout.sideKey) }
         }
     }
 
-    private func key(_ key: HomeKey, side: CGFloat, showsName: Bool = true) -> some View {
+    private func key(_ key: HomeKey, _ colors: HomeColors, side: CGFloat, showsName: Bool = true) -> some View {
         Button {
             onOpen(key)
         } label: {
@@ -274,9 +339,6 @@ struct HomeView: View {
         case .missions:
             NotificationBadge(count: missionsToClaim)
                 .background { Capsule().fill(.white).padding(-2) }
-        case .arcade:
-            NotificationBadge(count: teamSize)
-                .background { Capsule().fill(.white).padding(-2) }
         case .inventory where isForgeHot:
             Image(systemName: "flame.fill")
                 .font(.system(size: 11, weight: .heavy))
@@ -292,64 +354,32 @@ struct HomeView: View {
     private func spokenName(_ key: HomeKey) -> String {
         switch key {
         case .missions where missionsToClaim > 0: "Missions, \(missionsToClaim) to claim"
-        case .arcade where teamSize > 0: "Arcade, \(teamSize) in your team"
+        case .friends where teamSize > 0: "Play with Friends, \(teamSize) in your team"
+        case .friends where friendsOnline > 0: "Play with Friends, \(friendsOnline) online"
         case .inventory where isForgeHot: "Inventory, hot forge ready"
         default: key.name
         }
     }
 }
 
-/// Navy STAY over LOW in green, yellow and orange-red bands.
+/// Shiny blue STAY over LOW, which steps down with the ball on its W. A picture, so it's the same
+/// on every phone: made from Docs/home-redesign/title.html.
 private struct HomeTitle: View {
-    let colors: HomeColors
+    let scale: CGFloat
 
-    private static let line: CGFloat = 3.5
-    private static let drop: CGFloat = 6
+    /// The picture has this much room above the letters.
+    private static let margin: CGFloat = 8
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text("STAY")
-                .font(.gameDisplay(50))
-                .foregroundStyle(colors.stay)
-                .shadow(color: colors.stayDrop, radius: 0, y: 4)
-                .frame(height: 45)
-            low
-                .frame(height: 64)
-        }
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Stay Low")
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private var word: some View {
-        Text("LOW").font(.gameDisplay(76))
-    }
-
-    /// The word drawn around itself makes the outline, and once more lower down, its thickness.
-    private var low: some View {
-        ZStack {
-            ForEach(0..<32, id: \.self) { i in
-                let angle = Double(i % 16) / 16 * 2 * .pi
-                word
-                    .foregroundStyle(HomeColors.ink)
-                    .offset(
-                        x: CGFloat(cos(angle)) * Self.line,
-                        y: CGFloat(sin(angle)) * Self.line + (i < 16 ? Self.drop : 0)
-                    )
-            }
-            // The bands' places are shares of the text's line, whose capitals fill about 0.21 to 0.80.
-            word.foregroundStyle(LinearGradient(
-                stops: [
-                    .init(color: Color(hex: 0x7BE01E), location: 0.44),
-                    .init(color: Color(hex: 0xFFD21F), location: 0.44),
-                    .init(color: Color(hex: 0xFFD21F), location: 0.58),
-                    .init(color: Color(hex: 0xFF5A36), location: 0.58)
-                ],
-                startPoint: .top, endPoint: .bottom
-            ))
-        }
+        Image("home-title")
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 270 * scale, height: 164 * scale)
+            .padding(.top, -Self.margin * scale)
+            .frame(height: HomeLayout.titleHeight * scale, alignment: .top)
+            .accessibilityElement()
+            .accessibilityLabel("Stay Low")
+            .accessibilityAddTraits([.isHeader, .isImage])
     }
 }
 
@@ -486,7 +516,7 @@ private struct HomeScene: View {
     private func picture(of game: HomeGame) -> some View {
         Canvas { context, size in
             drawGame(game, context, size)
-            drawSaw(context, size, turn: Double(game.seconds) * 3)
+            drawSaw(context, size, turn: Double(game.seconds) * 0.45)
         }
     }
 
@@ -553,7 +583,7 @@ private struct HomeScene: View {
 
     private func drawGame(_ game: HomeGame, _ context: GraphicsContext, _ size: CGSize) {
         // The line at the top that ends a run.
-        context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 5)), with: .color(Color(hex: 0xE3263A)))
+        context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 5)), with: .color(colors.topLine))
 
         for bar in game.bars {
             let shown = min(1, (bar.y - layout.gameTop) / 24, (layout.gameBottom - bar.y) / 24)
@@ -565,8 +595,8 @@ private struct HomeScene: View {
             layer.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(colors.bar))
             for ring in bar.rings where !ring.isTaken {
                 let band = Path(ellipseIn: CGRect(x: ring.x - 6, y: bar.y - HomeGame.ringLift - 6, width: 12, height: 12))
-                layer.stroke(band, with: .color(Color(hex: 0x9A5B00)), lineWidth: 7)
-                layer.stroke(band, with: .color(Color(hex: 0xFFC71F)), lineWidth: 4.6)
+                layer.stroke(band, with: .color(colors.ringEdge), lineWidth: 7)
+                layer.stroke(band, with: .color(colors.ring), lineWidth: 4.6)
             }
         }
 
@@ -576,8 +606,8 @@ private struct HomeScene: View {
         ball.translateBy(x: game.ball.x, y: game.ball.y + radius)
         ball.scaleBy(x: 1 + game.squash * 0.22, y: 1 - game.squash * 0.25)
         let body = Path(ellipseIn: CGRect(x: -radius, y: -2 * radius, width: 2 * radius, height: 2 * radius))
-        ball.fill(body, with: .color(Color(hex: 0xFF5A1F)))
-        ball.stroke(body, with: .color(HomeColors.ink), lineWidth: 2.4)
+        ball.fill(body, with: .color(colors.ball))
+        ball.stroke(body, with: .color(colors.ballEdge), lineWidth: 2.4)
         ball.fill(
             Path(ellipseIn: CGRect(x: -6.6, y: -radius - 7.2, width: 7.2, height: 4.4)),
             with: .color(.white.opacity(0.85))
@@ -587,7 +617,7 @@ private struct HomeScene: View {
             var layer = context
             layer.opacity = Double(max(0, popup.alpha))
             layer.draw(
-                Text(popup.text).font(.gameLabel(14)).foregroundStyle(colors.text),
+                Text(popup.text).font(.gameLabel(14)).foregroundStyle(colors.popup),
                 at: CGPoint(x: popup.x, y: popup.y - 5)
             )
         }
@@ -597,32 +627,27 @@ private struct HomeScene: View {
         var path = Path()
         for i in 0..<11 {
             let angle = Double(i) / 11 * 2 * .pi
-            let tip = CGPoint(x: 18 * cos(angle), y: 18 * sin(angle))
+            let tip = CGPoint(x: 28 * cos(angle), y: 28 * sin(angle))
             if i == 0 { path.move(to: tip) } else { path.addLine(to: tip) }
-            path.addLine(to: CGPoint(x: 13 * cos(angle + 0.43), y: 13 * sin(angle + 0.43)))
+            path.addLine(to: CGPoint(x: 20.2 * cos(angle + 0.43), y: 20.2 * sin(angle + 0.43)))
         }
         path.closeSubpath()
         return path
     }()
 
+    /// Half sunk in the grass, in its colors.
     private func drawSaw(_ context: GraphicsContext, _ size: CGSize, turn: Double) {
-        let base = size.height - 14
-        for x in stride(from: CGFloat(0), to: size.width + 30, by: 30) {
+        for (i, x) in stride(from: CGFloat(0), to: size.width + 28, by: 48).enumerated() {
+            let center = CGPoint(x: x, y: size.height - 4)
             let blade = Self.blade.applying(
-                CGAffineTransform(translationX: x, y: base).rotated(by: CGFloat(turn) + x)
+                CGAffineTransform(translationX: center.x, y: center.y).rotated(by: CGFloat(turn) + CGFloat(i))
             )
-            context.fill(blade, with: .color(Color(hex: 0xCFD4E6)))
-            context.stroke(blade, with: .color(HomeColors.ink), lineWidth: 2)
+            context.fill(blade, with: .color(colors.saw))
+            context.stroke(blade, with: .color(colors.sawEdge), lineWidth: 1.5)
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - 8.4, y: center.y - 8.4, width: 16.8, height: 16.8)),
+                with: .color(colors.hillFront)
+            )
         }
-        context.fill(Path(CGRect(x: 0, y: base, width: size.width, height: 14)), with: .color(Color(hex: 0xC91F2C)))
-        var stripes = Path()
-        for x in stride(from: CGFloat(-14), to: size.width, by: 28) {
-            stripes.move(to: CGPoint(x: x, y: size.height))
-            stripes.addLine(to: CGPoint(x: x + 14, y: base))
-            stripes.addLine(to: CGPoint(x: x + 28, y: base))
-            stripes.addLine(to: CGPoint(x: x + 14, y: size.height))
-            stripes.closeSubpath()
-        }
-        context.fill(stripes, with: .color(Color(hex: 0x7D0D18)))
     }
 }
