@@ -136,15 +136,14 @@ struct HomeColors {
 }
 
 struct HomeView: View {
-    @Environment(\.scenePhase) private var scenePhase
-
+    let time: HomeTime
     let rings: Int
     let gems: Int
     let bestScore: Int
     /// What Play starts, such as "Map · Level 34".
     let playSubtitle: String
     let missionsToClaim: Int
-    /// Players in the online team, or 0.
+    /// Players in the online team, or 0 with nobody else in it.
     let teamSize: Int
     let friendsOnline: Int
     /// Today's hot forge is still unused.
@@ -156,12 +155,7 @@ struct HomeView: View {
     let onOpen: (HomeKey) -> Void
 
     var body: some View {
-        // Looks at the clock again each minute, and on coming back to the app.
-        TimelineView(.everyMinute) { timeline in
-            // The phase is read so that this runs again when it changes.
-            let now = scenePhase == .active ? max(timeline.date, .now) : timeline.date
-            home(HomeTime(at: now) == .day ? .day : .night)
-        }
+        home(time == .day ? .day : .night)
     }
 
     private func home(_ colors: HomeColors) -> some View {

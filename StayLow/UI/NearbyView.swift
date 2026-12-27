@@ -560,6 +560,7 @@ struct NearbyView: View {
             .autocorrectionDisabled()
             .submitLabel(.done)
             .focused($nameFocused)
+            .tint(theme.cursor)
             .onSubmit { match.refreshAdvertisement() }
             .onChange(of: nameFocused) { _, focused in
                 guard !focused else { return }

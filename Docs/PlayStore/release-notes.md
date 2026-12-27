@@ -9,7 +9,7 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 - **A new home screen.**
   - **Play with Friends** has its own wide orange key. It shows how many friends are online, or how many are in your team, and opens the page that was called Arcade.
   - **Arcade** on Home now starts the endless game for one player at once.
-  - **Day and night:** Home is sunny from 6 AM to 7 PM and dark for the rest, by the phone's clock.
+  - **Day and night:** Home and the menus follow the phone's own light or dark look. Settings > **Theme** has System, Light and Dark. The map and the runs stay light.
   - **Clearer icons** and a new shiny title, and the game behind the menu is paler, so the keys stand out.
 - **Every menu in the new Home look.** Blue sky by day and stars by night, outlined cards, raised keys and big shiny titles. The level map, the run screen and its controls keep their look.
   - **Missions** is a notepad. The **Overall** tab is now called **Global**; the missions and rewards in it are the same.
@@ -21,6 +21,11 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Full teams:** the icon shows a lock. If the team fills up while you wait, or they say no, an alert at the top says so and fades out.
   - **During a match:** the question waits until their team is back on the team page.
   - **Needs:** the new server version, and both players on this version. Others keep the normal +.
+- **Play with Friends is easier to use.**
+  - **Your player ID** is at the top. A long press copies it.
+  - **No profile yet?** The page offers to make one as soon as it opens. The name starts as Player and four digits until you type your own, and a tap anywhere around it starts typing.
+  - **The team's card** is now blue, with an orange **Start Game** key and a proper **Leave Game** key. **Share Game Code** is smaller.
+  - **Fixed:** Home no longer says "1 in team" after everyone else has left.
 - **Online players on top.** Friends and Recently Played, in Play with Friends and on the Friends page, list whoever is online first. The rest keep their order: pinned friends then by name, and the latest game first.
 - **Notifications while the game is closed.** ([#75](https://github.com/mujassir/game-stay-low/issues/75))
   - **Game invites and friend requests:** a friend's invite, a new friend request and an accepted one now reach a closed game. Tapping an invite opens its question; if it is over, the game says so.

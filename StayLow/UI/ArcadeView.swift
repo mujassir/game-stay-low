@@ -56,6 +56,7 @@ struct ArcadeView: View {
             // Leaving mid-match stays here, for another game.
             PageHeader(title: "Play with Friends", tint: .orange) { keepingTeam(match.inMatchLobby ? {} : onBack) }
                 .overlay(alignment: .topTrailing) { if !match.inMatchLobby { menu } }
+                .overlay(alignment: .top) { playerID }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -86,6 +87,8 @@ struct ArcadeView: View {
         // Someone comes online and moves up.
         .animation(.easeInOut(duration: 0.25), value: profile.friends.map(\.id))
         .animation(.easeInOut(duration: 0.25), value: profile.recentStrangers.map(\.id))
+        // Nothing here works without a profile, but Not Now still leads to Play Offline.
+        .onAppear { if profile.needsProfile, !inTeam, !match.isInMatch { online {} } }
         .task(id: profile.me?.id) {
             if profile.me == nil { await profile.load() }
             await profile.loadAll()
@@ -131,6 +134,30 @@ struct ArcadeView: View {
                 return true
             }
         )
+    }
+
+    /// Between Back and the menu, for a friend to type in Find Players. A long press copies it.
+    @ViewBuilder
+    private var playerID: some View {
+        if !profile.needsProfile, let id = profile.me?.id {
+            VStack(spacing: 1) {
+                Text("Player ID")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.mutedText)
+                    .accessibilityHidden(true)
+                Text(PlayerProfile.formatted(id))
+                    .font(.gameLabel(17))
+                    .monospacedDigit()
+                    .tracking(0.6)
+                    .foregroundStyle(theme.primaryText)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(height: 49)
+            .padding(.horizontal, 58)
+        }
     }
 
     /// Other screens and a run alone leave the team together: it's here on coming back, and the
@@ -203,20 +230,20 @@ struct ArcadeView: View {
             Haptics.ui()
             shareCode()
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .accessibilityHidden(true)
                 Text("Share Game Code")
-                    .font(.gameDisplay(17))
+                    .font(.gameDisplay(14))
                     .textCase(.uppercase)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(game.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 58)
+            .frame(maxWidth: .infinity, minHeight: 42)
         }
-        .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 18, depth: 6))
+        .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 15, depth: 5))
         .accessibilityHint("Makes an online game and shares its code")
     }
 
@@ -287,6 +314,7 @@ struct ArcadeView: View {
                     benchPlace("Add") {
                         Image(systemName: "plus")
                             .font(.system(size: 22, weight: .black))
+                            .foregroundStyle(MenuInk.text)
                             .frame(width: 54, height: 54)
                             .background { Circle().fill(.white.opacity(0.45)) }
                             .overlay {
@@ -301,11 +329,11 @@ struct ArcadeView: View {
                 .accessibilityHidden(place > 0)
             }
         }
-        .foregroundStyle(MenuInk.text)
+        .foregroundStyle(theme.onTeam)
         .padding(.horizontal, 14)
         .padding(.top, 13)
         .padding(.bottom, 17)
-        .background { MenuBox(fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, radius: 22, depth: 7) }
+        .background { MenuBox(fill: theme.teamFill, edge: theme.teamEdge, radius: 22, depth: 7, shine: 0.25) }
     }
 
     private func benchPlace(_ name: String, @ViewBuilder _ player: () -> some View) -> some View {
@@ -374,8 +402,8 @@ struct ArcadeView: View {
                     }
                     .foregroundStyle(isOpen ? game.onAccent : game.onKey)
                     .padding(.horizontal, 8)
-                    // Recently Played is the longer one.
-                    .frame(maxWidth: choice == .friends ? nil : .infinity, minHeight: 41)
+                    // Recently Played is the longer one; an iPad has room for two halves.
+                    .frame(maxWidth: choice == .friends && UIDevice.current.userInterfaceIdiom != .pad ? nil : .infinity, minHeight: 41)
                     .frame(minWidth: choice == .friends ? 124 : nil)
                 }
                 .buttonStyle(GameKeyStyle(

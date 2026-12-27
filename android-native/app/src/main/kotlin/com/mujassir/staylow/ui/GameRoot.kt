@@ -149,7 +149,7 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
         val lobbyOpen = game.matchPart { it.lobbyOpen }
         val isOnline = game.matchPart { it.isOnlineGame }
-        val time = rememberHomeTime()
+        val time = homeTime()
         // Over a run it's always day, as the playfield is light.
         val colors = if (time == HomeTime.DAY || inRun && !lobbyOpen) MenuDay else MenuNight
         when {

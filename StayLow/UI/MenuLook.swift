@@ -37,6 +37,16 @@ struct MenuBox: View {
     }
 }
 
+extension AppTheme {
+    /// The box behind a team: the sky by day and by night, a step away from the page's own.
+    var teamFill: Color { Color(hex: isLight ? 0x6CC3EE : 0x4354AE) }
+    var teamEdge: Color { Color(hex: isLight ? 0x3587B5 : 0x25307A) }
+    /// What's written straight on it.
+    var onTeam: Color { isLight ? MenuInk.text : .white }
+    /// The cursor in text fields: iOS's blue hardly shows on the night cards.
+    var cursor: Color { isLight ? MenuInk.text : Color(hex: 0xFFD21F) }
+}
+
 /// One of the menus' drawn icons: Docs/menu-redesign/icons, or Home's (`home-…`).
 struct MenuIcon: View {
     let name: String

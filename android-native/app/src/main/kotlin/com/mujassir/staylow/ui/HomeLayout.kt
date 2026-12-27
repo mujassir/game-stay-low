@@ -1,5 +1,6 @@
 package com.mujassir.staylow.ui
 
+import com.mujassir.staylow.progression.MenuTheme
 import kotlin.math.max
 import kotlin.math.min
 
@@ -68,12 +69,15 @@ class HomeLayout(screenWidth: Float, screenHeight: Float, safe: SafeArea, showsB
     }
 }
 
-/** Home shows day or night by the player's own clock, wherever they are. */
+/** Home and the menus are drawn by day or by night: Theme in Settings. */
 enum class HomeTime {
     DAY, NIGHT;
 
     companion object {
-        /** Night is from 7 PM to 6 AM. */
-        fun at(hour: Int) = if (hour in 6..18) DAY else NIGHT
+        fun of(theme: MenuTheme, systemIsDark: Boolean) = when (theme) {
+            MenuTheme.SYSTEM -> if (systemIsDark) NIGHT else DAY
+            MenuTheme.LIGHT -> DAY
+            MenuTheme.DARK -> NIGHT
+        }
     }
 }

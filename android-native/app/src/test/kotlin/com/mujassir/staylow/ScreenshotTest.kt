@@ -44,15 +44,12 @@ import com.mujassir.staylow.ui.SafeArea
 import com.mujassir.staylow.ui.WhatsNew
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.Calendar
-import java.util.TimeZone
 
 private const val PHONE = "w393dp-h852dp-xhdpi"
 
@@ -63,18 +60,10 @@ abstract class Shots {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** By the phone's clock, which the menus follow: noon, or night in NightShots. */
-    protected open val hour = 12
-    private val zone = TimeZone.getDefault()
-
     @Before
     fun holdTime() {
         rule.mainClock.autoAdvance = false
-        TimeZone.setDefault(zoneAt(hour))
     }
-
-    @After
-    fun giveTimeBack() = TimeZone.setDefault(zone)
 
     protected fun show(game: GameModel, after: Long = 1_200) {
         rule.setContent { GameRoot(game) }
@@ -91,22 +80,20 @@ abstract class Shots {
     protected fun shot(name: String) =
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.6)))
 
-    /** With the phone's clock at this hour, as Home follows it. */
-    protected fun atHour(hour: Int, work: () -> Unit) {
-        val before = TimeZone.getDefault()
-        TimeZone.setDefault(zoneAt(hour))
-        try { work() } finally { TimeZone.setDefault(before) }
-    }
-
-    private fun zoneAt(hour: Int): TimeZone {
-        val away = (hour - Calendar.getInstance(TimeZone.getTimeZone("GMT")).get(Calendar.HOUR_OF_DAY)).mod(24).let { if (it > 12) it - 24 else it }
-        return TimeZone.getTimeZone("GMT%+d".format(away))
-    }
-
     protected fun screen(screen: Screen, name: String = screen.name.lowercase()) {
         val game = testGame { experienced() }
         game.screen = screen
         show(game)
+        shot(name)
+    }
+
+    /** Play with Friends, once its question for a profile is put off. */
+    protected fun friendsPage(name: String) {
+        val game = testGame { experienced() }
+        game.screen = Screen.ARCADE
+        show(game)
+        rule.press("Not Now")
+        pass(600)
         shot(name)
     }
 
@@ -144,9 +131,8 @@ abstract class Shots {
 }
 
 class MenuShots : Shots() {
-    @Test fun home() = atHour(12) { screen(Screen.HOME) }
-    @Test fun homeAtNight() = atHour(22) { screen(Screen.HOME, "home-night") }
-    @Test fun arcade() = screen(Screen.ARCADE)
+    @Test fun home() = screen(Screen.HOME)
+    @Test fun arcade() = friendsPage("arcade")
     @Test fun nearby() = screen(Screen.MULTIPLAYER, "nearby")
     @Test fun whatsNew() = whatsNew("whats-new")
     @Test fun practice() = screen(Screen.PRACTICE)
@@ -221,11 +207,11 @@ class MenuShots : Shots() {
     }
 }
 
-/** The menus from 7 PM to 6 AM. */
+/** The menus while the phone is dark, as Theme in Settings follows it. */
+@Config(qualifiers = "+night")
 class NightShots : Shots() {
-    override val hour = 22
-
-    @Test fun arcade() = screen(Screen.ARCADE, "night-arcade")
+    @Test fun home() = screen(Screen.HOME, "home-night")
+    @Test fun arcade() = friendsPage("night-arcade")
     @Test fun practice() = screen(Screen.PRACTICE, "night-practice")
     @Test fun missions() = screen(Screen.MISSIONS, "night-missions")
     @Test fun inventory() = screen(Screen.INVENTORY, "night-inventory")
@@ -417,7 +403,7 @@ class TutorialShots : Shots() {
 
 @Config(qualifiers = "w800dp-h1280dp-xhdpi")
 class TabletShots : Shots() {
-    @Test fun home() = atHour(12) { screen(Screen.HOME, "tablet-home") }
+    @Test fun home() = screen(Screen.HOME, "tablet-home")
     @Test fun map() = screen(Screen.MAP, "tablet-map")
     @Test fun shop() = screen(Screen.SHOP, "tablet-shop")
     @Test fun missions() = screen(Screen.MISSIONS, "tablet-missions")
@@ -428,14 +414,14 @@ class TabletShots : Shots() {
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")
 class SmallShots : Shots() {
-    @Test fun home() = atHour(12) { screen(Screen.HOME, "small-home") }
+    @Test fun home() = screen(Screen.HOME, "small-home")
     @Test fun shop() = screen(Screen.SHOP, "small-shop")
     @Test fun missions() = screen(Screen.MISSIONS, "small-missions")
     @Test fun inventory() = screen(Screen.INVENTORY, "small-inventory")
     @Test fun forge() = screen(Screen.FORGE, "small-forge")
     @Test fun leaderboard() = screen(Screen.LEADERBOARD, "small-leaderboard")
     @Test fun practice() = screen(Screen.PRACTICE, "small-practice")
-    @Test fun arcade() = screen(Screen.ARCADE, "small-arcade")
+    @Test fun arcade() = friendsPage("small-arcade")
 
     @Test
     fun gift() {

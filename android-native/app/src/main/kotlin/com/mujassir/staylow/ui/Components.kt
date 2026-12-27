@@ -322,10 +322,14 @@ fun IconKey(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier
 fun PageHeader(
     title: String, onBack: () -> Unit, modifier: Modifier = Modifier, backLabel: String = "Back", tint: TitleTint = TitleTint.BLUE,
     corner: (@Composable () -> Unit)? = null,
+    middle: (@Composable () -> Unit)? = null,
 ) = Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        IconKey(R.drawable.ic_chevron_left, backLabel, onBack)
-        corner?.invoke()
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            IconKey(R.drawable.ic_chevron_left, backLabel, onBack)
+            corner?.invoke()
+        }
+        if (middle != null) Box(Modifier.padding(horizontal = 58.dp)) { middle() }
     }
     GameTitle(title, size = 34, tint = tint)
 }

@@ -124,18 +124,33 @@ fun MultiplayerPage(safe: SafeArea) {
     }
 }
 
+/** Start Game for the captain, Ready for the others. [orange] on Play with Friends, like Home's key. */
 @Composable
-fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
+fun TeamButton(together: Together, match: MatchState, lobby: Boolean, orange: Boolean = false) {
     val center = together.center
+    val key = @Composable { text: String, action: () -> Unit, primary: Boolean, enabled: Boolean, greysOut: Boolean ->
+        if (orange && primary) OrangeKey(text, action, enabled) else MenuButton(text, action, primary = primary, enabled = enabled, greysOut = greysOut)
+    }
     when {
-        lobby && match.isHost ->
-            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.canStartAgain, greysOut = true)
-        lobby -> MenuButton(
-            if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, primary = !match.meWantsRematch,
-            enabled = match.canRematch && !match.meWantsRematch, greysOut = !match.meWantsRematch,
+        lobby && match.isHost -> key("Start Game", center::requestRematch, true, match.canStartAgain, true)
+        lobby -> key(
+            if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, !match.meWantsRematch,
+            match.canRematch && !match.meWantsRematch, !match.meWantsRematch,
         )
-        match.isHost -> MenuButton("Start Game", center::startGame, primary = true, enabled = match.canStart, greysOut = true)
-        else -> MenuButton(if (match.isReady) "Ready ✓" else "Ready", center::toggleReady, primary = !match.isReady)
+        match.isHost -> key("Start Game", center::startGame, true, match.canStart, true)
+        else -> key(if (match.isReady) "Ready ✓" else "Ready", center::toggleReady, !match.isReady, true, false)
+    }
+}
+
+/** The team's big key: pale until it can be tapped. */
+@Composable
+private fun OrangeKey(text: String, onClick: () -> Unit, enabled: Boolean) {
+    val (fill, edge) = if (enabled) KeyColor.friends else KeyColor.friendsOff
+    RaisedKey(onClick, Modifier.fillMaxWidth().heightIn(min = 59.dp), fill, edge, enabled = enabled, dimmed = 1f) {
+        Label(
+            text, Type.display(20), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MenuText.copy(alpha = if (enabled) 1f else 0.65f),
+            shrinkTo = 0.6f, caps = true,
+        )
     }
 }
 

@@ -21,6 +21,14 @@ enum class SlideArea(val title: String) {
     THUMB_STRIP("Thumb strip"),
 }
 
+/** The look of Home and the menus. The map and the runs are always light. */
+enum class MenuTheme(val title: String) {
+    /** The phone's own light or dark look. */
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
 @Serializable
 data class Settings(
     val music: Boolean = true,
@@ -37,6 +45,7 @@ data class Settings(
     val buttonsOnRightChoice: Boolean? = null,
     /** In a match, the other players' balls are drawn. */
     val showsOthers: Boolean = true,
+    val menuTheme: MenuTheme = MenuTheme.SYSTEM,
     override val updatedAt: Long = 0,
     override val updatedBy: String = "",
 ) : Stamped {

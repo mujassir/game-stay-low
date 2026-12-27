@@ -45,8 +45,9 @@ struct GameOverlayView: View {
     @StateObject private var updateChecker = UpdateChecker()
     /// The play screen's and the level map's look.
     @Environment(\.appTheme) private var playTheme
-    /// The menus are day or night by the player's clock, like Home.
-    @State private var clock = HomeTime(at: .now)
+    @ObservedObject private var systemLook = SystemLook.shared
+    /// Home and the menus are by day or by night: the player's Theme, in Settings.
+    private var menuTime: HomeTime { settings.menuTheme.time(systemIsDark: systemLook.isDark) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
     @Environment(\.openURL) private var openURL
@@ -597,15 +598,7 @@ struct GameOverlayView: View {
             }
             // Keep menuScreen as-is so Game Over → Leaderboard can land on that page.
         }
-        .task {
-            // Home looks at the clock each minute by itself.
-            while !Task.isCancelled {
-                clock = HomeTime(at: .now)
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            clock = HomeTime(at: .now)
             leaderboard.refreshDailyBonusAvailability()
             leaderboard.refreshForge()
             challenges.refresh()
@@ -794,9 +787,9 @@ struct GameOverlayView: View {
     /// The menus' look. The level map keeps its own; over a run it's always day, like the run.
     private var theme: AppTheme {
         if session.state == .title {
-            return menuScreen == .map ? playTheme : .menu(clock)
+            return menuScreen == .map ? playTheme : .menu(menuTime)
         }
-        return showsTeamOverMatch ? .menu(clock) : .menuDay
+        return showsTeamOverMatch ? .menu(menuTime) : .menuDay
     }
 
     /// Out of a match, watching the others with the panel tucked away.
@@ -1278,12 +1271,13 @@ struct GameOverlayView: View {
 
     private var home: some View {
         HomeView(
+            time: menuTime,
             rings: leaderboard.totalRings,
             gems: leaderboard.totalGems,
             bestScore: leaderboard.bestScore,
             playSubtitle: playLastSubtitle,
             missionsToClaim: challenges.claimableCount,
-            teamSize: nearby.isInOnlineTeam ? nearby.members.count : 0,
+            teamSize: nearby.teamSize,
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
             isCovered: !homeIsQuiet || askPrompt != nil,
@@ -1525,6 +1519,11 @@ struct GameOverlayView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background { GameCard() }
+
+            SettingsChoiceRow(title: "Theme", choices: MenuTheme.allCases, label: \.title, selection: $settings.menuTheme)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background { GameCard() }
 
             VStack(spacing: 6) {
                 controlsRows(chipHeight: 44, slideAreaNote: nil)

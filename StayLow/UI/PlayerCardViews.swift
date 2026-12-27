@@ -313,6 +313,7 @@ struct EditPlayerView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .focused($nameFocused)
+                .tint(theme.cursor)
                 .frame(minHeight: 36)
                 .onChange(of: name) { _, new in
                     if new.count > 24 { name = String(new.prefix(24)) }

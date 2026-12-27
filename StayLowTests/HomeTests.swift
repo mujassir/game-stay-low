@@ -62,19 +62,12 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(layout.gameBottom, 580)
     }
 
-    func testDayAndNightFollowThePlayersClock() throws {
-        func time(_ hour: Int, _ minute: Int = 0, zone: String) throws -> HomeTime {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
-            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: hour, minute: minute)))
-            return HomeTime(at: date, calendar: calendar)
-        }
-        for zone in ["Asia/Riyadh", "America/Los_Angeles", "Asia/Tokyo"] {
-            XCTAssertEqual(try time(5, 59, zone: zone), .night)
-            XCTAssertEqual(try time(6, zone: zone), .day)
-            XCTAssertEqual(try time(18, 59, zone: zone), .day)
-            XCTAssertEqual(try time(19, zone: zone), .night)
-            XCTAssertEqual(try time(0, zone: zone), .night)
+    func testDayAndNightFollowTheThemeInSettings() {
+        XCTAssertEqual(MenuTheme.system.time(systemIsDark: false), .day)
+        XCTAssertEqual(MenuTheme.system.time(systemIsDark: true), .night)
+        for systemIsDark in [false, true] {
+            XCTAssertEqual(MenuTheme.light.time(systemIsDark: systemIsDark), .day)
+            XCTAssertEqual(MenuTheme.dark.time(systemIsDark: systemIsDark), .night)
         }
     }
 

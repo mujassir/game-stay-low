@@ -48,6 +48,11 @@ open class Palette(
     val pill: Color = Color.White,
     /** Ink outlines, raised titles and the game's ball on bars and switches: MenuLook. */
     val isOutlined: Boolean = false,
+    /** The box behind a team, a step away from the page's own sky, and its lip. What's written on it is [text]. */
+    val team: Color = Color(0xFF6CC3EE),
+    val teamEdge: Color = Color(0xFF3587B5),
+    /** In text fields. */
+    val cursor: Color = Color(0xFF1B1440),
 ) {
     val ringGold = Color(1f, .84f, .18f)
     val badge = Color(.90f, .18f, .20f)
@@ -76,7 +81,7 @@ object MenuNight : Palette(
     keyEdge = Color(0xFFB9CBDD), keyOff = Color(0xFFC3CDDD), card = Color(0xFF26317D), cardEdge = Color(0xFF3D4A9E), well = Color(0xFF1B2464),
     gold = Color(0xFFFFD62E), gem = Color(0xFFDDB0FF), flame = Color(0xFFFFA15C), sky = Color(0xFF7FD4FF), divider = Color(0xFF3D4A9E),
     controlTint = Color(0xFF8CEB5C), gameOver = Color(0xFFFF9A9F), track = Color(0xFF4D5FB4), trackEdge = Color(0xFF3C4C9C), pill = Color(0xFF1B1440),
-    isOutlined = true,
+    isOutlined = true, team = Color(0xFF4354AE), teamEdge = Color(0xFF25307A), cursor = Color(0xFFFFD21F),
 )
 
 val LocalInk = staticCompositionLocalOf<Palette> { Ink }

@@ -177,6 +177,8 @@ internal fun OnKey(content: @Composable () -> Unit) =
 /** Colours of Home's keys that menu screens use again: face and lip. */
 internal object KeyColor {
     val friends = Color(0xFFFF9433) to Color(0xFFA84E00)
+    /** The friends' orange while it can't be tapped yet. */
+    val friendsOff = Color(0xFFF3C196) to Color(0xFFB98456)
     val missions = Color(0xFF1466D8) to Color(0xFF0A3A86)
     val ranks = Color(0xFF3D4A86) to Color(0xFF1F2856)
     val arcade = Color(0xFF7A3CF0) to Color(0xFF45199C)

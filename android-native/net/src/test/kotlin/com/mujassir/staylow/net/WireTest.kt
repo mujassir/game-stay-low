@@ -129,6 +129,8 @@ class NamesAndCodesTest {
         for (bad in listOf("fuck", "FuCk3r", "f u c k", "sh1t", "fu\u200Bck", "Fück", "xXfuckXx")) assertTrue(bad, PlayerName.isOffensive(bad))
         for (good in listOf("Scunthorpe", "grape", "Dickens", "José", "山田", "A B")) assertFalse(good, PlayerName.isOffensive(good))
         assertEquals(24, PlayerName.shown("a".repeat(40)).length)
+        assertEquals("Ana", PlayerName.starting(" Ana "))
+        for (none in listOf("", "  ", "Player")) repeat(50) { assertTrue(PlayerName.starting(none).matches(Regex("Player[1-9][0-9]{3}"))) }
         assertEquals("😀".repeat(24), PlayerName.shown("😀".repeat(30)))
     }
 

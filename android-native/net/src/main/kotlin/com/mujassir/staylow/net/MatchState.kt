@@ -201,6 +201,9 @@ data class MatchState(
      */
     val isInOnlineTeam: Boolean get() = isOnlineGame && (phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.GUEST_LOBBY)
 
+    /** How many are in the online team, for Home. 0 while the captain is alone: that isn't a team yet. */
+    val teamSize: Int get() = if (isInOnlineTeam && members.size > 1) members.size else 0
+
     /** Captain: friends can join before a game, and online also once a match is over. */
     val takesPlayers: Boolean get() = isHost && (phase == MatchPhase.HOST_LOBBY || phase == MatchPhase.RESULTS && isOnlineGame)
 

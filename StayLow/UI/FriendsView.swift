@@ -324,6 +324,7 @@ struct FriendsView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($searchFocused)
+                    .tint(theme.cursor)
                 if searching {
                     ProgressView()
                         .controlSize(.small)

@@ -388,6 +388,12 @@ final class NearbyMatch: ObservableObject {
         }
     }
 
+    /// The name the player typed on this phone, if any.
+    var typedName: String? {
+        let name = playerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == PlayerName.standIn ? nil : PlayerName.shown(name)
+    }
+
     /// The name other players see.
     var displayName: String {
         if let name = services.name { return PlayerName.shown(name) }
@@ -653,6 +659,9 @@ final class NearbyMatch: ObservableObject {
     /// In an online team that hasn't started: it stays together on every screen, and a run alone
     /// ends when the game starts.
     var isInOnlineTeam: Bool { isOnlineGame && (phase == .hostLobby || phase == .guestLobby) }
+
+    /// Players in the online team, for Home. 0 while you're alone in an open game: that's no team yet.
+    var teamSize: Int { isInOnlineTeam && members.count > 1 ? members.count : 0 }
 
     /// Captain: who was just told to get ready.
     @Published private(set) var nudged: Set<String> = []

@@ -58,6 +58,7 @@ import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.progression.Achievement
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.progression.Settings
+import com.mujassir.staylow.progression.MenuTheme
 import com.mujassir.staylow.progression.SlideArea
 import com.mujassir.staylow.progression.TopRun
 import java.time.Instant
@@ -243,6 +244,9 @@ fun SettingsPage(safe: SafeArea) {
             }
             VolumeRow("Voice chat", settings.voiceVolume, { set { copy(voiceVolume = it) } }, max = 2f)
             ToggleRow("Haptics", settings.haptics, { set { copy(haptics = it) } })
+        }
+        SettingsCard("Theme") {
+            Chips(MenuTheme.entries, settings.menuTheme, { set { copy(menuTheme = it) } }) { it.title }
         }
         SettingsCard("Controls") {
             Chips(ControlStyle.entries, settings.controls, { set { copy(controls = it) } }) { it.title }

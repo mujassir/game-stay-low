@@ -83,9 +83,4 @@ struct HomeLayout: Equatable {
 /// Home shows day or night by the player's own clock, wherever they are.
 enum HomeTime: Equatable {
     case day, night
-
-    /// Night is from 7 PM to 6 AM.
-    init(at date: Date, calendar: Calendar = .current) {
-        self = (6..<19).contains(calendar.component(.hour, from: date)) ? .day : .night
-    }
 }

@@ -10,9 +10,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,6 +49,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -61,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
 import com.mujassir.staylow.game.Sprites
+import com.mujassir.staylow.net.PlayerName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -322,12 +328,18 @@ fun GameField(
     onAction: () -> Unit = {},
 ) {
     val focus = LocalFocusManager.current
+    // The caret starts behind what's there already, also when a tap beside it starts the typing.
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     BasicTextField(
-        value, onChange,
+        typed.copy(text = value),
+        {
+            typed = it
+            if (it.text != value) onChange(it.text)
+        },
         modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
         textStyle = Type.text(17, FontWeight.SemiBold).copy(color = ink.text),
         singleLine = true,
-        cursorBrush = SolidColor(ink.accentInk),
+        cursorBrush = SolidColor(ink.cursor),
         keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, imeAction = action),
         keyboardActions = KeyboardActions(onAny = {
             focus.clearFocus()
@@ -340,6 +352,16 @@ fun GameField(
             }
         },
     )
+}
+
+/** A name to type, under its title. A tap anywhere here starts typing, not only one on the letters. */
+@Composable
+fun NameField(name: String, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { focus.requestFocus() } }) {
+        Tag("Name")
+        GameField(name, { onChange(PlayerName.cut(it)) }, "Name", Modifier.focusRequester(focus), hint = "Your name")
+    }
 }
 
 /** A game code as it is typed. The caret stays behind a dash that was added. */
@@ -361,7 +383,7 @@ fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(ink.well).semantics { contentDescription = "Code" },
         textStyle = style,
         singleLine = true,
-        cursorBrush = SolidColor(ink.accentInk),
+        cursorBrush = SolidColor(ink.cursor),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onAny = {
             focus.clearFocus()

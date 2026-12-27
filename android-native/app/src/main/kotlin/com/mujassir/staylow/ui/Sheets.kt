@@ -173,7 +173,7 @@ private fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, prob
 
 @Composable
 private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: SafeArea) {
-    var name by remember { mutableStateOf(together.typedName.trim()) }
+    var name by remember { mutableStateOf(PlayerName.starting(together.typedName)) }
     var findable by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -204,8 +204,7 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
     }) {
         Label("Online games and friends need a player profile. No email or password.", Type.text(15), Modifier.fillMaxWidth(), ink.softText)
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
-            Tag("Name")
-            GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
+            NameField(name) { name = it }
             FindMeByName(findable) { findable = it }
         }
         GameCard(spacing = 12) {
@@ -281,8 +280,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
     }) {
         AvatarView(avatar, name, 88, Modifier.align(Alignment.CenterHorizontally))
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
-            Tag("Name")
-            GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
+            NameField(name) { name = it }
             Label("Other players see this name.", Type.text(13), color = ink.mutedText)
             FindMeByName(findable) { findable = it }
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -28,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -59,7 +59,6 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.Screen
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.progression.PlayMode
-import java.util.Calendar
 import kotlinx.coroutines.delay
 
 // Home: the game plays itself behind the menu, with the buttons along the edges.
@@ -96,20 +95,9 @@ internal class HomeColors(
 
 private val LocalHomeColors = staticCompositionLocalOf { HomeColors.day }
 
-/** Day or night by the phone's clock. Looks again each time the app is opened, and every minute. */
+/** Day or night by Theme in Settings; System changes along with the phone. */
 @Composable
-internal fun rememberHomeTime(): HomeTime {
-    val owner = LocalLifecycleOwner.current
-    val time by produceState(HomeTime.at(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)), owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                value = HomeTime.at(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
-                delay(60_000L - System.currentTimeMillis() % 60_000L)
-            }
-        }
-    }
-    return time
-}
+internal fun homeTime(): HomeTime = HomeTime.of(LocalGame.current.progress.settings.menuTheme, isSystemInDarkTheme())
 
 /** Text over a solid copy of itself, [drop] dp lower. */
 @Composable
@@ -125,7 +113,7 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
     val best = game.progress.bestScore
     val layout = remember(maxWidth, maxHeight, safe, best > 0) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = best > 0) }
     val density = LocalDensity.current
-    val colors = HomeColors.at(rememberHomeTime())
+    val colors = HomeColors.at(homeTime())
     CountFriends(isCovered)
     // Everything has its place here, so sizes don't follow the phone's text size.
     CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f), LocalHomeColors provides colors) {
@@ -247,7 +235,7 @@ private fun SideKeys(layout: HomeLayout, x: Float, keys: @Composable () -> Unit)
 @Composable
 private fun FriendsKey(layout: HomeLayout) {
     val game = LocalGame.current
-    val team = game.matchPart { if (it.isInOnlineTeam) it.members.size else 0 }
+    val team = game.matchPart { it.teamSize }
     val player = game.together.player
     val online = if (player.needsProfile) 0 else player.friends.count { it.online == true }
     val title = "Play with Friends"

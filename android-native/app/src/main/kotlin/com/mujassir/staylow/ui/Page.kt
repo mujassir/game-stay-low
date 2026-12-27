@@ -28,6 +28,8 @@ fun Page(
     tint: TitleTint = TitleTint.BLUE,
     /** At the top right. */
     corner: (@Composable () -> Unit)? = null,
+    /** Between Back and the corner. */
+    middle: (@Composable () -> Unit)? = null,
     pinned: (@Composable ColumnScope.() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -36,7 +38,7 @@ fun Page(
         Modifier.fillMaxSize().widthIn(max = 460.dp).padding(horizontal = 16.dp).padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PageHeader(title, onBack, backLabel = backLabel, tint = tint, corner = corner)
+        PageHeader(title, onBack, backLabel = backLabel, tint = tint, corner = corner, middle = middle)
         pinned?.invoke(this)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp, bottom = (if (footer == null) 24 + safe.bottom else 12f).dp),

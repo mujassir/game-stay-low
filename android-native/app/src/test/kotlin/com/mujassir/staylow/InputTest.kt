@@ -86,6 +86,12 @@ class InputTest {
                 rule.onNodeWithContentDescription(name).assertIsDisplayed().performClick()
                 pass(300)
                 assertEquals(page, game.screen)
+                // Without a profile this page asks for one first: Back closes that, then the page.
+                if (page == Screen.ARCADE) {
+                    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                    pass(300)
+                    assertEquals(Screen.ARCADE to null, game.screen to game.together.sheet)
+                }
                 rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
                 pass(300)
                 assertEquals(Screen.HOME, game.screen)

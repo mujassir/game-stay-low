@@ -22,7 +22,7 @@ Built 2026-12-27 for iPhone and Android, after the new Home ([home-redesign.md](
 
 ## Rules
 
-- **Day and night** follow the phone's clock like Home: night from 7 PM to 6 AM. Panels over a run and the controls picture in Settings are always by day.
+- **Day and night** follow Theme in Settings, on Home too: System (the phone's own Light or Dark, the default), Light or Dark. Panels over a run and the controls picture in Settings are always by day.
 - **Colors** come from a palette: `MenuDay` and `MenuNight` for menus, and the old one for the run and the map. A screen takes its palette from its surroundings, so shared parts fit both looks.
 - **Icons** are drawn once in `menu-redesign/icons` and used by both apps.
 
