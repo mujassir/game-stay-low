@@ -3,6 +3,39 @@ import XCTest
 
 @MainActor
 final class PlayerProfileTests: XCTestCase {
+    // MARK: - Asking to join a team
+
+    func testAnAskWaitsUntilTheRelayListsItThenFollowsIt() {
+        var asking = PlayerProfile.Asking(id: "B2", name: "Bo")
+        func hear(_ status: String?, invited: Bool = false) -> (PlayerProfile.Asking?, note: String?) {
+            PlayerProfile.next(asking, asked: status.map { [.init(id: "B2", status: $0)] } ?? [], invited: invited)
+        }
+        XCTAssertEqual(hear("declined").0, asking, "an older no, while ours is on its way")
+        asking.isSending = false
+        XCTAssertEqual(hear(nil).0, asking, "a list from before it")
+        asking = hear("asked").0!
+        XCTAssertTrue(asking.isListed)
+        XCTAssertEqual(hear("playing").0?.waitsForMatch, true)
+        XCTAssertNotNil(hear("accepted").0)
+        XCTAssertEqual(hear(nil, invited: true).0, asking, "their yes")
+        for (status, note) in [("declined", "Bo said not now."), ("full", "Their team is full now."), ("gone", "Bo isn't in a team any more."), (nil, "Bo didn't answer.")] {
+            XCTAssertNil(hear(status).0, note)
+            XCTAssertEqual(hear(status).note, note)
+        }
+    }
+
+    func testAnOlderRelaySaysNothingOfTeams() throws {
+        let friends = try JSONDecoder().decode([PlayerProfile.Friend].self, from: Data(#"[{"id":"A2","name":"Ann","pinned":false,"state":"friends"},{"id":"B2","name":"Bo","pinned":false,"state":"friends","game":"open"},{"id":"C2","name":"Cy","pinned":false,"state":"friends","game":"new"}]"#.utf8))
+        XCTAssertEqual(friends.map(\.team), [nil, .open, nil])
+        let waiting = try JSONDecoder().decode(PlayerProfile.Waiting.self, from: Data(#"{"invites":[],"requests":[]}"#.utf8))
+        XCTAssertNil(waiting.asks)
+    }
+
+    func testOnlinePlayersComeFirstAndTheRestKeepTheirOrder() {
+        let players: [(String, Bool?)] = [("Ann", false), ("Bo", true), ("Cy", nil), ("Dee", true)]
+        XCTAssertEqual(PlayerProfile.onlineFirst(players) { $0.1 == true }.map(\.0), ["Bo", "Dee", "Ann", "Cy"])
+    }
+
     func testPlayerIDsAreReadHoweverTheyAreTyped() {
         for typed in ["7KQ4M2XP", "7KQ4-M2XP", " 7kq4 m2xp\n"] {
             XCTAssertEqual(PlayerProfile.cleanID(typed), "7KQ4M2XP", typed)

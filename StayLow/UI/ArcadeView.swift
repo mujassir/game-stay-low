@@ -82,6 +82,10 @@ struct ArcadeView: View {
         .animation(.easeInOut(duration: 0.25), value: match.phase)
         .animation(.easeInOut(duration: 0.2), value: match.members)
         .animation(.easeInOut(duration: 0.2), value: match.waitingFriends.map(\.id))
+        .animation(.easeInOut(duration: 0.2), value: profile.asking)
+        // Someone comes online and moves up.
+        .animation(.easeInOut(duration: 0.25), value: profile.friends.map(\.id))
+        .animation(.easeInOut(duration: 0.25), value: profile.recentStrangers.map(\.id))
         .task(id: profile.me?.id) {
             if profile.me == nil { await profile.load() }
             await profile.loadAll()
@@ -392,7 +396,7 @@ struct ArcadeView: View {
             .accessibilityElement(children: .combine)
             .accessibilityValue(player.online == true ? "Online" : "")
             Spacer(minLength: 4)
-            plusButton(player.invitee)
+            addButton(player.invitee, team: player.team)
             PlayerSafetyMenu(
                 person: SafetyPerson(id: player.id, name: player.name),
                 relation: profile.friendsLoaded ? profile.relation(with: player.id) : player.relation,
@@ -429,9 +433,47 @@ struct ArcadeView: View {
                 .lineLimit(1)
                 .accessibilityValue(friend.online == true ? "Online" : "")
             Spacer(minLength: 4)
-            plusButton(friend.invitee)
+            addButton(friend.invitee, team: friend.team)
         }
         .frame(minHeight: 52)
+    }
+
+    /// Someone in a team already, while we're in none: ask to join them.
+    @ViewBuilder
+    private func addButton(_ person: NearbyMatch.WaitingFriend, team: PlayerProfile.TeamState?) -> some View {
+        if let team, !inTeam, !match.isInMatch { joinButton(person, team: team) } else { plusButton(person) }
+    }
+
+    /// The group with a + asks, the hourglass waits (and takes it back), and a lock shows a full team.
+    private func joinButton(_ person: NearbyMatch.WaitingFriend, team: PlayerProfile.TeamState) -> some View {
+        let asking = profile.asking.flatMap { $0.id == person.id ? $0 : nil }
+        let isFull = asking == nil && team == .full
+        return Button {
+            Haptics.ui()
+            if asking == nil { profile.askToJoin(person.id, name: person.name) } else { profile.stopAsking() }
+        } label: {
+            Image(systemName: asking == nil ? "person.3.fill" : "hourglass")
+                .font(.system(size: asking == nil ? 14 : 17, weight: .bold))
+                .foregroundStyle(isFull ? theme.mutedText : .white)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(isFull ? game.softText.opacity(0.16) : asking == nil ? game.sky : game.gem))
+                .overlay(alignment: .topTrailing) {
+                    if asking == nil {
+                        Image(systemName: isFull ? "lock.fill" : "plus")
+                            .font(.system(size: isFull ? 9 : 10, weight: .black))
+                            .foregroundStyle(isFull ? .white : game.onAccent)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(isFull ? game.softText : game.accent))
+                            .offset(x: 4, y: -4)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isFull)
+        .accessibilityLabel(isFull ? "\(person.name)'s team is full" : asking == nil ? "Ask to join \(person.name)'s team" : "Asked to join \(person.name)'s team")
+        .accessibilityValue(asking?.waitsForMatch == true || asking == nil && team == .playing ? "In a match" : "")
+        .accessibilityHint(asking == nil ? "" : "Takes the request back")
     }
 
     /// + asks them in, making the game first if there is none. A tick once they're asked or in;

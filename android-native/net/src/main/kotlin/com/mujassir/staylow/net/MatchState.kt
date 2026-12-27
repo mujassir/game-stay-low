@@ -214,6 +214,18 @@ data class MatchState(
     /** Places left, with everyone invited in theirs. */
     val openSeats: Int get() = maxOf(0, (mode.requiredPlayers ?: MatchRules.MAX_PLAYERS) - nextTeam.size - waiting.size)
 
+    /** The online team we're in, for friends who may want to join it. */
+    val teamState: TeamState?
+        get() = when {
+            !isOnlineGame || !(isInMatch || isInOnlineTeam) || captainLeft -> null
+            openSeats == 0 -> TeamState.FULL
+            isInMatch -> TeamState.PLAYING
+            else -> TeamState.OPEN
+        }
+
+    /** Someone who wants to join can: also one with a place kept already. */
+    fun hasPlace(playerId: String): Boolean = isInOnlineTeam && !isMember(playerId) && (openSeats > 0 || waiting.any { it.id == playerId })
+
     /** A player's public ID: from the relay online, from their own phone over Wi‑Fi. */
     fun profileId(member: String): String? = playerIds[member] ?: members.firstOrNull { it.id == member }?.profile
 

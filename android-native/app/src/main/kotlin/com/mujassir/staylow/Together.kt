@@ -19,8 +19,10 @@ import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.GameInvites
+import com.mujassir.staylow.net.GameInvite
 import com.mujassir.staylow.net.InviteLine
 import com.mujassir.staylow.net.InvitePlace
+import com.mujassir.staylow.net.JoinAsk
 import com.mujassir.staylow.net.MatchCenter
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchStage
@@ -126,6 +128,10 @@ class Together(private val game: GameModel, private val context: Context, parts:
             center.state.collect { match = it }
         }
         scope.launch { profile.state.collect { player = it } }
+        // The yes to our own ask: we join without a question.
+        scope.launch { snapshotFlow { acceptedInvite }.collect { it?.let(game::join) } }
+        // In another game now.
+        scope.launch { snapshotFlow { canBeInvited }.collect { if (!it) profile.stopAsking() } }
         profile.onSent = center::heard
         profile.onAdded = notifications::offer
         scope.launch {
@@ -239,6 +245,11 @@ class Together(private val game: GameModel, private val context: Context, parts:
             looking = scope.launch {
                 launch { profile.keepInviteLine() }
                 launch { snapshotFlow { ownReport }.collectLatest { report -> report?.let { profile.report(it.first) } } }
+                // Friends see that we're in a team; again when it changes or the profile is another.
+                launch {
+                    snapshotFlow { player.me?.id?.takeUnless { player.needsProfile }?.let { it to match.teamState } }
+                        .collectLatest { report -> report?.let { profile.report(it.second) } }
+                }
                 // The line came or went: look at once, for what was missed. With it the place doesn't matter.
                 combine(snapshotFlow { invitePlace }, profile.invitesLive) { place, live -> place.takeUnless { live } }
                     .distinctUntilChanged().collectLatest { place ->
@@ -304,6 +315,35 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     /** On a menu and in no game or team: a friend's invite can show. */
     val canBeInvited: Boolean get() = match.phase == MatchPhase.IDLE || match.phase == MatchPhase.DISCOVERING
+
+    /** The yes to our own ask, once we're on a menu. */
+    val acceptedInvite: GameInvite?
+        get() {
+            val asking = player.asking ?: return null
+            if (!canBeInvited || game.runState != RunState.TITLE || game.tutorial != null) return null
+            return player.gameInvites.firstOrNull { it.id == asking.id }
+        }
+
+    fun askToJoin(person: Person) {
+        scope.launch { profile.askToJoin(person.id, person.shownName) }
+    }
+
+    fun stopAsking() {
+        scope.launch { profile.stopAsking() }
+    }
+
+    /** Someone who wants to join our team, while there is a place. After a match, not during it. */
+    val joinAsk: JoinAsk? get() = player.joinAsks.firstOrNull { match.hasPlace(it.id) }
+
+    /** Yes: a place is kept for them, and their phone takes our invite by itself. */
+    fun letIn(ask: JoinAsk) {
+        scope.launch {
+            if (!profile.answer(ask, yes = true)) return@launch
+            // Else started or filled meanwhile.
+            if (center.state.value.hasPlace(ask.id)) center.invite(ask.invitee()) else profile.answer(ask, yes = false)
+        }
+    }
+
     fun enterCode() = online { sheet = Sheet.EnterCode }
 
     fun join(code: String) {

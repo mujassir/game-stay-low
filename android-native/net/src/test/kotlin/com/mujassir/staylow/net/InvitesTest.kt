@@ -453,6 +453,28 @@ class InvitesTest {
     }
 
     @Test
+    fun friendsSeeWhetherATeamHasAPlace() = world { world ->
+        val (ana, bo) = anaAndBo(world)
+        assertEquals(listOf(TeamState.OPEN, TeamState.OPEN), listOf(ana, bo).map { it.state.teamState })
+        assertTrue(bo.state.hasPlace(CY))
+        assertFalse("in it already", bo.state.hasPlace(ANA))
+        // Let in by a member: places are kept, and the team is full for others.
+        bo.center.invite(cy)
+        bo.center.invite(di)
+        seconds(0.5)
+        assertEquals(listOf(TeamState.FULL, TeamState.FULL), listOf(ana, bo).map { it.state.teamState })
+        assertTrue("theirs", ana.state.hasPlace(CY))
+        assertFalse(ana.state.hasPlace(EM))
+        // One is taken off: there is a place again.
+        ana.center.stopWaiting(DI)
+        seconds(0.5)
+        assertEquals(listOf(TeamState.OPEN, TeamState.OPEN), listOf(ana, bo).map { it.state.teamState })
+        assertTrue(ana.state.hasPlace(EM))
+        ana.center.leave()
+        assertNull(ana.state.teamState)
+    }
+
+    @Test
     fun anOlderCaptainsLobbyLeavesTheListAlone() = world { world ->
         val bo = world.phone("Bo", "B0000000")
         val host = world.relay.open("UYU234", RoomRole.HOST, "OLD") {}

@@ -6,6 +6,11 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **Improvements**
 
+- **Ask to join a friend's team.** Players who are in an online team show a group icon with a + in Arcade. Tapping it asks them; when they let you in, your game joins by itself.
+  - **Full teams:** the icon shows a lock. If the team fills up while you wait, or they say no, an alert at the top says so and fades out.
+  - **During a match:** the question waits until their team is back on the team page.
+  - **Needs:** the new server version, and both players on this version. Others keep the normal +.
+- **Online players on top.** Friends and Recently Played, in Arcade and on the Friends page, list whoever is online first. The rest keep their order: pinned friends then by name, and the latest game first.
 - **Notifications while the game is closed.** ([#75](https://github.com/mujassir/game-stay-low/issues/75))
   - **Game invites and friend requests:** a friend's invite, a new friend request and an accepted one now reach a closed game. Tapping an invite opens its question; if it is over, the game says so.
   - **Asked at the right moment:** after you add or invite a friend, never at first launch. Android 12 and older doesn't ask.

@@ -924,6 +924,34 @@ struct RunAlert: View {
     }
 }
 
+/// What came of asking to join a team, at the top of any screen for a moment.
+struct TopAlert: View {
+    let text: String
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.3.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(theme.game.sky)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.controlLabel)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(theme.panelFill))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(theme.game.sky.opacity(0.5), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .frame(maxWidth: 340)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Tag Team: a heart that fills as the partner collects rings. Both partners see the same
 /// heart (the downed phone's count); when it's full the downed player is back.
 struct RescueBanner: View {

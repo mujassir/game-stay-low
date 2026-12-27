@@ -1,5 +1,6 @@
 // Recently played players, blocks and reports (#66, #71), in D1.
 
+import { forgetAsks, shownGame } from "./asks";
 import type { Env } from "./env";
 import { BadRequest, json, readJson } from "./http";
 import { forgetInvites } from "./invites";
@@ -33,6 +34,7 @@ export async function forgetOld(env: Env, now = Date.now()): Promise<void> {
     env.DB.prepare("DELETE FROM recent WHERE played < ?").bind(now - RECENT_DAYS * DAY_MS),
     env.DB.prepare("DELETE FROM reports WHERE created < ?").bind(now - REPORT_DAYS * DAY_MS),
     forgetInvites(env, now),
+    forgetAsks(env, now),
     ...forgetPushes(env, now),
     env.DB.prepare("DELETE FROM checks WHERE day < ?").bind(Math.floor(now / DAY_MS) - 30),
   ]);
@@ -64,10 +66,10 @@ export async function roomPlayer(env: Env, pid: string): Promise<{ profile: stri
   return { profile, banned, blocks: new Set(blocks.results.map((row) => row.id)) };
 }
 
-/** GET /v1/recent → {players: [{id, name, avatar, relation, played, online}]}, newest first, no blocked ones. */
+/** GET /v1/recent → {players: [{id, name, avatar, relation, played, online, game}]}, newest first, no blocked ones. */
 export async function listRecent(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.name, p.avatar, coalesce(f.state, 'none') AS relation, max(r.played) AS played, p.seen
+    `SELECT p.id, p.name, p.avatar, coalesce(f.state, 'none') AS relation, max(r.played) AS played, p.seen, p.game
      FROM devices mine
      JOIN recent r ON r.pid = mine.pid
      JOIN devices theirs ON theirs.pid = r.other
@@ -78,8 +80,8 @@ export async function listRecent(env: Env, me: string): Promise<Response> {
      GROUP BY p.id ORDER BY played DESC LIMIT ?3`,
   )
     .bind(me, Date.now() - RECENT_DAYS * DAY_MS, MAX_RECENT)
-    .all<{ id: string; name: string; avatar: string | null; relation: Relation; played: number; seen: number }>();
-  return json({ players: rows.results.map(({ seen, ...row }) => ({ ...row, online: isOnline(seen) })) });
+    .all<{ id: string; name: string; avatar: string | null; relation: Relation; played: number; seen: number; game: string | null }>();
+  return json({ players: rows.results.map(({ seen, game, ...row }) => ({ ...row, online: isOnline(seen), game: shownGame(game, seen) })) });
 }
 
 /** GET /v1/blocks → {players: [{id, name, avatar}]}, the ones we blocked. */

@@ -3,6 +3,7 @@
 // the phone's Keychain gets it back when a reinstall makes a new App Attest key.
 // Players only ever see each other's public ID and name, never a `pid`.
 
+import { answerAsk, ask, reportGame, shownGame, takeBackAsk } from "./asks";
 import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
 import { BadRequest, json, readJson, string } from "./http";
@@ -69,9 +70,9 @@ const notBlocked = (a: string, b: string) =>
 
 /** The routes about players and what they are to each other; null when it's another path. */
 export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
-  const sent = /^\/v1\/invites\/([^/]+)\/sent$/.exec(path);
-  const one = /^\/v1\/(friends|blocks|reports|invites)\/([^/]+)$/.exec(path);
-  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/inbox", "/v1/push"].includes(path)) return null;
+  const sent = /^\/v1\/(invites|asks)\/([^/]+)\/sent$/.exec(path);
+  const one = /^\/v1\/(friends|blocks|reports|invites|asks)\/([^/]+)$/.exec(path);
+  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/game", "/v1/inbox", "/v1/push"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
   // Suspended players can still delete their profile.
@@ -91,6 +92,10 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
     for (const sender of await reportStatus(request, env, me.id)) ring(env, sender);
     return json({});
   }
+  if (path === "/v1/game" && request.method === "POST") {
+    for (const sender of await reportGame(request, env, me.id)) ring(env, sender);
+    return json({});
+  }
   if (path === "/v1/push" && request.method === "PUT") return savePush(request, env, player);
   if (path === "/v1/push" && request.method === "DELETE") return forgetPush(env, player);
   if (path === "/v1/inbox" && request.method === "GET") {
@@ -98,9 +103,9 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
     return openInbox(request, env, player, me.id);
   }
   if (sent && request.method === "DELETE") {
-    const id = cleanPlayerId(sent[1]);
+    const id = cleanPlayerId(sent[2]);
     if (!id) return problem("That isn't a player ID.", 400);
-    const response = await takeBackInvite(env, me.id, id);
+    const response = await (sent[1] === "asks" ? takeBackAsk : takeBackInvite)(env, me.id, id);
     ring(env, id);
     return response;
   }
@@ -108,10 +113,16 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
     const id = cleanPlayerId(one[2]);
     if (!id) return problem("That isn't a player ID.", 400);
     const call = `${request.method} ${one[1]}`;
+    if (call === "POST asks") {
+      const { response, dropped } = await ask(env, me.id, id);
+      if (response.ok) for (const player of [id, me.id, ...dropped]) ring(env, player);
+      return response;
+    }
     const response = await about(call, request, env, me.id, id);
     // What waits for them may have changed; an answered invite goes from our other phones.
     if (response?.ok && ["POST friends", "DELETE friends", "POST blocks", "POST invites"].includes(call)) ring(env, id);
     if (response?.ok && call === "DELETE invites") ring(env, me.id);
+    if (response?.ok && call === "DELETE asks") for (const player of [id, me.id]) ring(env, player);
     // The sender hears how the one they asked stands, or that it was a no.
     if (response?.ok && call === "POST invites") ring(env, me.id);
     if (response?.ok && call === "DELETE invites" && declined(request)) ring(env, id);
@@ -132,6 +143,7 @@ async function about(call: string, request: Request, env: Env, me: string, id: s
     case "DELETE blocks": return unblock(env, me, id);
     case "POST invites": return invite(request, env, me, id);
     case "DELETE invites": return clearInvite(env, me, id, declined(request));
+    case "DELETE asks": return answerAsk(request, env, me, id);
     case "POST reports": return report(request, env, me, id);
     default: return null;
   }
@@ -216,6 +228,7 @@ async function deleteProfile(env: Env, me: string): Promise<Response> {
     env.DB.prepare("DELETE FROM friends WHERE profile = ?1 OR friend = ?1").bind(me),
     env.DB.prepare("DELETE FROM blocks WHERE profile = ?1 OR blocked = ?1").bind(me),
     env.DB.prepare("DELETE FROM invites WHERE profile = ?1 OR sender = ?1").bind(me),
+    env.DB.prepare("DELETE FROM asks WHERE profile = ?1 OR sender = ?1").bind(me),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?").bind(me),
     // Before `devices`, which says which rows are theirs.
     ...deletePushes(env, me),
@@ -264,15 +277,20 @@ async function search(request: Request, env: Env, me: string): Promise<Response>
   return json({ players: players.map((p) => ({ ...p, relation: relations.get(p.id) ?? "none" })) });
 }
 
-/** GET /v1/friends → {friends: [{id, name, avatar, gender, nickname, pinned, state, online}]}, requests included. Only friends show as online. */
+/** GET /v1/friends → {friends: [{id, name, avatar, gender, nickname, pinned, state, online, game}]}, requests included. Only friends show as online. */
 async function listFriends(env: Env, me: string): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.name, p.avatar, CASE WHEN f.state = 'friends' THEN p.gender END AS gender, f.nickname, f.pinned, f.state, p.seen FROM friends f JOIN profiles p ON p.id = f.friend
+    `SELECT p.id, p.name, p.avatar, CASE WHEN f.state = 'friends' THEN p.gender END AS gender, f.nickname, f.pinned, f.state, p.seen, p.game FROM friends f JOIN profiles p ON p.id = f.friend
      WHERE f.profile = ? ORDER BY f.pinned DESC, p.name_key, p.id`,
   )
     .bind(me)
-    .all<Listed & { gender: string | null; nickname: string | null; pinned: number; state: Relation; seen: number }>();
-  return json({ friends: rows.results.map(({ seen, ...row }) => ({ ...row, pinned: row.pinned === 1, online: row.state === "friends" && isOnline(seen) })) });
+    .all<Listed & { gender: string | null; nickname: string | null; pinned: number; state: Relation; seen: number; game: string | null }>();
+  return json({
+    friends: rows.results.map(({ seen, game, ...row }) => {
+      const isFriend = row.state === "friends";
+      return { ...row, pinned: row.pinned === 1, online: isFriend && isOnline(seen), game: isFriend ? shownGame(game, seen) : null };
+    }),
+  });
 }
 
 /** POST /v1/friends/<ID> → {state}: asks them, or says yes when they asked first. */

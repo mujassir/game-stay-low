@@ -72,6 +72,57 @@ interface Person {
 
     /** Has the game open now. Null when the relay doesn't say. */
     val online: Boolean? get() = null
+
+    /** A [TeamState], for [team]. */
+    val game: String? get() = null
+}
+
+/** The online team someone is in: a place is free, a match is on with a place in the next one, or full. */
+enum class TeamState(val wire: String) { OPEN("open"), PLAYING("playing"), FULL("full") }
+
+/** Null: in no online team, as far as we know. */
+val Person.team: TeamState? get() = TeamState.entries.firstOrNull { it.wire == game }
+
+/** Someone asks to join our team. */
+@Serializable
+data class JoinAsk(
+    val id: String,
+    /** Our nickname for them, if any. */
+    val name: String,
+    val publicName: String,
+    val avatar: String? = null,
+    val friend: Boolean = true,
+) {
+    fun invitee() = WaitingFriend(id, name, publicName, avatar)
+}
+
+/** How the one whose team we asked to join stands, as the relay says it. */
+@Serializable
+data class Asked(val id: String, val status: String)
+
+/** Whose team we asked to join. */
+data class Asking(
+    val id: String,
+    val name: String,
+    /** Not at the relay yet. */
+    val isSending: Boolean = true,
+    /** The relay has listed it: once gone from there, it's over. */
+    val isListed: Boolean = false,
+    /** Their match is on: they're asked after it. */
+    val waitsForMatch: Boolean = false,
+) {
+    /** After the relay's latest word: how it stands, or null when it's over, and what to tell the player then. */
+    fun next(asked: List<Asked>, invited: Boolean): Pair<Asking?, String?> {
+        // Their yes. Lists from before the relay had our ask say nothing about it.
+        if (invited || isSending) return this to null
+        return when (val status = asked.firstOrNull { it.id == id }?.status) {
+            null -> if (isListed) null to "$name didn’t answer." else this to null
+            "declined" -> null to "$name said not now."
+            "full" -> null to "Their team is full now."
+            "gone" -> null to "$name isn’t in a team any more."
+            else -> copy(isListed = true, waitsForMatch = status == "playing") to null
+        }
+    }
 }
 
 /** As asked into a game: the others see their own name, not our nickname for them. */
@@ -87,6 +138,7 @@ data class Friend(
     val pinned: Boolean = false,
     val state: Relation,
     override val online: Boolean? = null,
+    override val game: String? = null,
 ) : Person {
     override val shownName: String get() = nickname ?: name
 }
@@ -101,6 +153,7 @@ data class Found(
     /** Recent players: milliseconds since 1970. */
     val played: Double = 0.0,
     override val online: Boolean? = null,
+    override val game: String? = null,
 ) : Person {
     override val shownName: String get() = name
 }
@@ -139,6 +192,9 @@ enum class ReportReason(val wire: String, val title: String) {
     OTHER("other", "Something else"),
 }
 
+/** Players to play with now on top; otherwise the order stays. */
+private fun <T : Person> List<T>.onlineFirst(): List<T> = sortedByDescending { it.online == true }
+
 data class ProfileState(
     val me: MyProfile? = null,
     /** Friends and requests both ways, pinned first, then by name. */
@@ -155,19 +211,29 @@ data class ProfileState(
     val gameInvites: List<GameInvite> = emptyList(),
     /** Friend requests to ask about now, newest first: not answered, nor put off with Later. */
     val newRequests: List<FriendRequest> = emptyList(),
+    /** Who wants to join our team, first come first, without the answered ones. */
+    val joinAsks: List<JoinAsk> = emptyList(),
+    /** We asked to join this player's team. Their yes is an invite, taken without asking us again. */
+    val asking: Asking? = null,
+    /** Why that came to nothing. */
+    val askNote: String? = null,
 ) {
     /** Online play and friends wait for one. */
     val needsProfile: Boolean get() = isDeleted || !hasAgreed
-    val friends: List<Friend> get() = people.filter { it.state == Relation.FRIENDS }
+    /** Online first, then as in [people]. */
+    val friends: List<Friend> get() = people.filter { it.state == Relation.FRIENDS }.onlineFirst()
     val received: List<Friend> get() = people.filter { it.state == Relation.RECEIVED }
     val sent: List<Friend> get() = people.filter { it.state == Relation.SENT }
 
-    /** Recent players who aren't friends: those have their own list, which knows better than the older answer in [recent]. */
+    /**
+     * Recent players who aren't friends: those have their own list, which knows better than the
+     * older answer in [recent]. Online first, then newest.
+     */
     val recentStrangers: List<Found>
         get() = recent.filter { player ->
             val relation = if (friendsLoaded) people.firstOrNull { it.id == player.id }?.state else player.relation
             relation != Relation.FRIENDS
-        }
+        }.onlineFirst()
 
     fun relation(id: String): Relation =
         people.firstOrNull { it.id == id }?.state ?: recent.firstOrNull { it.id == id }?.relation ?: Relation.NONE
@@ -239,8 +305,19 @@ class PlayerProfile(
         val requests: List<FriendRequest> = emptyList(),
         /** Null from an older relay. */
         val sent: List<SentInvite>? = null,
+        val asks: List<JoinAsk> = emptyList(),
+        val asked: List<Asked> = emptyList(),
         val slow: Boolean = false,
     )
+
+    @Serializable
+    private class Game(val game: String)
+
+    /** Answered here, while the relay still lists them. */
+    private val answeredAsks = HashSet<String>()
+
+    /** An ask that came to nothing here, still to take back. */
+    private var lostAsk: String? = null
 
     /** The server asks for fewer looks for invites, until tomorrow. */
     var invitesSlow = false
@@ -424,6 +501,7 @@ class PlayerProfile(
                 val said = runCatching { RelayApi.json.decodeFromString(WaitingReply.serializer(), text) }.getOrNull() ?: return@keep
                 saidOnLine++
                 if (take(said)) launch { loadFriends() }
+                launch { dropLostAsk() }
             }
         }
     }
@@ -443,6 +521,7 @@ class PlayerProfile(
         }
         invitesSlow = reply.slow
         if (said == saidOnLine && take(reply)) loadFriends()
+        dropLostAsk()
         return true
     }
 
@@ -453,12 +532,20 @@ class PlayerProfile(
         quietRequests.retainAll(reply.requests.map { it.id }.toSet())
         // The same for a game: taken off the team and added back, or a change of mind.
         answeredCodes.retainAll(reply.invites.map { it.code }.toSet())
+        answeredAsks.retainAll(reply.asks.map { it.id }.toSet())
         val before = now.newRequests
+        val asking = now.asking
         _state.update { s ->
             s.copy(
                 gameInvites = reply.invites.filter { it.code !in answeredCodes },
                 newRequests = reply.requests.filter { it.id !in quietRequests },
+                joinAsks = reply.asks.filter { it.id !in answeredAsks },
             )
+        }
+        if (asking != null) {
+            val (next, note) = asking.next(reply.asked, invited = now.gameInvites.any { it.id == asking.id })
+            _state.update { it.copy(asking = next, askNote = note ?: it.askNote) }
+            if (next == null) lostAsk = asking.id
         }
         reply.sent?.let(onSent)
         return now.newRequests != before
@@ -480,11 +567,80 @@ class PlayerProfile(
     /** Yes or no: it goes away here at once, then on the relay, which tells the sender of a no. */
     suspend fun answered(invite: GameInvite, declined: Boolean) {
         answeredCodes += invite.code
-        _state.update { s -> s.copy(gameInvites = s.gameInvites.filter { it.id != invite.id }) }
+        _state.update { s -> s.copy(gameInvites = s.gameInvites.filter { it.id != invite.id }, asking = s.asking?.takeIf { it.id != invite.id }) }
         try {
             identity.call("DELETE", "v1/invites/${invite.id}" + if (declined) "?declined=1" else "", Empty.serializer())
         } catch (_: RelayFailure) {
             // It runs out by itself.
+        }
+    }
+
+    // MARK: - Asking to join a team
+
+    /** May we join their team? One at a time: asking another takes the last one back. */
+    suspend fun askToJoin(id: String, name: String) {
+        _state.update { it.copy(asking = Asking(id, name), askNote = null) }
+        try {
+            identity.call("POST", "v1/asks/$id", Empty.serializer())
+            if (now.asking == null) takeBackAsk(id)
+            else _state.update { s -> s.copy(asking = s.asking?.let { if (it.id == id) it.copy(isSending = false) else it }) }
+        } catch (e: RelayFailure) {
+            if (now.asking?.id != id) return
+            _state.update { it.copy(asking = null, askNote = e.message) }
+            // Their team changed since the lists came.
+            refresh()
+        }
+    }
+
+    /** Not any more: a change of mind, or another game. */
+    suspend fun stopAsking() {
+        val id = now.asking?.id ?: return
+        _state.update { it.copy(asking = null) }
+        takeBackAsk(id)
+    }
+
+    fun askNoteSeen() = _state.update { it.copy(askNote = null) }
+
+    private suspend fun dropLostAsk() {
+        val id = lostAsk ?: return
+        lostAsk = null
+        takeBackAsk(id)
+        // Their button goes with what we just said.
+        refresh()
+    }
+
+    private suspend fun takeBackAsk(id: String) {
+        try {
+            identity.call("DELETE", "v1/asks/$id/sent", Empty.serializer())
+        } catch (_: RelayFailure) {
+            // It runs out by itself.
+        }
+    }
+
+    /** Yes or no to someone who wants to join. After a yes comes our invite. True once the relay has it. */
+    suspend fun answer(ask: JoinAsk, yes: Boolean): Boolean {
+        answeredAsks += ask.id
+        _state.update { s -> s.copy(joinAsks = s.joinAsks.filter { it.id != ask.id }) }
+        return try {
+            identity.call("DELETE", "v1/asks/${ask.id}?answer=" + if (yes) "yes" else "no", Empty.serializer())
+            true
+        } catch (_: RelayFailure) {
+            // It asks again.
+            answeredAsks -= ask.id
+            false
+        }
+    }
+
+    /** Tells friends and recent players which team we're in, if any. Quiet: until the relay has it, or cancelled. */
+    suspend fun report(team: TeamState?) {
+        while (true) {
+            try {
+                identity.call("POST", "v1/game", Empty.serializer(), RelayApi.json.encodeToString(Game.serializer(), Game(team?.wire ?: "none")))
+                return
+            } catch (e: RelayFailure) {
+                if (e.isUnknownRoute) return
+                delay(10_000)
+            }
         }
     }
 
