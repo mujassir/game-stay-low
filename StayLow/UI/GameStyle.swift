@@ -116,8 +116,6 @@ struct GameTile: View {
     let icon: String
     let tint: Color
     var height: CGFloat = 92
-    var badge: Int = 0
-    var badgeMeaning = "to claim"
     let action: () -> Void
 
     var body: some View {
@@ -139,10 +137,6 @@ struct GameTile: View {
             .frame(maxWidth: .infinity, minHeight: height)
         }
         .buttonStyle(GameKeyStyle(fill: palette.key, edge: palette.keyEdge))
-        .overlay(alignment: .topTrailing) {
-            NotificationBadge(count: badge, meaning: badgeMeaning)
-                .offset(x: 6, y: -6)
-        }
     }
 }
 

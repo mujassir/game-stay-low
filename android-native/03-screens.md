@@ -132,7 +132,7 @@ Bottom to top (`GameOverlayView.body`, lines 72–358):
 
 **Android proposal:** a plain 88–90% scrim looks almost the same. Real blur (`RenderEffect`, API 31+) is optional.
 
-**Panel width:** at most 420, with 24 side margins in non-title states. Home and other title pages have 28 side margins; the Map has 0.
+**Panel width:** at most 420, with 24 side margins in non-title states. Title pages have 28 side margins; the Map and Home have 0.
 
 ### 1.5 Launch and overlay sequence
 
@@ -340,26 +340,28 @@ Drawn in code on iOS, to redraw as vectors: ring, gem, magnet, slowdown tortoise
 
 ## 4. Home
 
-`mainMenuRoot`, `UI/GameOverlayView.swift` 1088–1212. Vertically centred, spacing 14.
+`HomeView`, `UI/HomeView.swift`; sizes and places in `Game/HomeLayout.swift`. Design, colors and icons: [`Docs/home-redesign.md`](../Docs/home-redesign.md).
 
-1. **Bank pills**, pinned 12 from the top.
-2. **Logo**, two lines overlapping by 12. "STAY" 58 in `text`, hard shadow `glow` y 4. "LOW" 82 in `accent`, hard shadow `accentEdge` y 5. Read as "Stay Low".
-3. "Stay down. Don’t hit the top." 15 medium, `softText`.
-4. Only if the best score is above 0: crown and "BEST {score}", 15, gold.
-5. **Play** key: min height 84, radius 22, depth 8. Play icon 26 and "Play" 34 UPPERCASE. Subtitle 13 UPPERCASE at 75%: "Map · Level {n}", "Map · Boss {n}" or "Arcade". Accessibility: "Play, {subtitle}".
-6. **Tiles** in three rows, gap 12:
+1. **Background**, the whole screen: sky, hills, saw strip, and a game that plays itself between the side keys (`Game/HomeGame.swift`). A picture only: no touches, sound or score. One still frame with Reduce Motion; it rests while something covers Home.
+2. **Bank pills**, top left: white capsules, 36 high. Read as "Rings {n}", "Gems {n}".
+3. **Title**: navy "STAY" 50, "LOW" 76 in three bands with an outline. Read as "Stay Low".
+4. Only if the best score is above 0: crown and "BEST {score}", 14.
+5. **Play** key: 178 × 86, narrower on narrow phones. "Play" 30 UPPERCASE. Subtitle 13 UPPERCASE: "Map · Level {n}", "Map · Boss {n}" or "Arcade". Accessibility: "Play, {subtitle}".
+6. **Keys**, each with its name below:
 
-| Row | Tile | Icon | Tint | Opens |
-|---|---|---|---|---|
-| 1 | Map | `map.fill` | accentInk | Level map |
-| 1 | Arcade | `infinity` | gold | Arcade |
-| 1 | Practice | `figure.play` | sky | Practice setup |
-| 2 | Missions | `target` | sky | Missions. Badge: missions ready to claim |
-| 2 | Inventory | `backpack.fill` | flame | Inventory. 22 flame badge while today's hot forge is unused, read as "Hot forge ready" |
-| 2 | Shop | `bag.fill` | gem | Shop |
-| 3 (height 78) | Leaderboard | `trophy.fill` | gold | Leaderboard |
-| 3 | How to Play | `questionmark.circle.fill` | accentInk | Tutorial replay |
-| 3 | Settings | `gearshape.fill` | gem | Settings |
+| Place | Key | Name shown | Opens |
+|---|---|---|---|
+| Top right (46, no name) | Settings | | Settings |
+| Left (56) | Missions | Missions | Missions. Badge: missions ready to claim, read as "Missions, {n} to claim" |
+| Left | Inventory | Inventory | Inventory. Flame badge while today's hot forge is unused, read as "Inventory, hot forge ready" |
+| Left | Shop | Shop | Shop |
+| Right (56) | Leaderboard | Ranks | Leaderboard |
+| Right | Practice | Practice | Practice setup |
+| Right | How to Play | How to | Tutorial replay |
+| Bottom (74) | Map | Map | Level map |
+| Bottom | Arcade | Arcade | Arcade. Badge: players in your online team, read as "Arcade, {n} in your team" |
+
+Sizes don't follow the phone's text size: everything has its fixed place.
 
 **What Play does.** It starts the mode played last (`LastPlayed`, `Game/GameSession.swift` 214). With nothing stored: Map if any map level has been passed, otherwise Arcade.
 
@@ -1272,7 +1274,7 @@ Material dialogs hold at most three buttons comfortably. **Android proposal:** s
 | World | max(1, (height − strip) / 700) | Ball, bars, saw |
 
 - The thumb strip is 56 instead of 112 before scaling.
-- Home and panels stay 420 × menu scale wide. Other pages use the full width.
+- Home fills the screen, with its keys in the middle 560 × menu scale. Panels stay 420 × menu scale wide. Other pages use the full width.
 
 **Android proposal:** apply these when the smallest width is 600dp or more, by overriding `LocalDensity` for each layer. That scales touch areas and text together, unlike `graphicsLayer`. Recalculate when the window changes (split screen, foldables), but never in the middle of a run: the course is laid out for the starting size.
 

@@ -1,10 +1,13 @@
 package com.mujassir.staylow
 
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +20,7 @@ import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.ui.GameRoot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +67,53 @@ class InputTest {
         touch { up(1); up(0) }
         pass(100)
         assertEquals(MoveInput.NONE, game.engine.moveInput)
+    }
+
+    /** Every key is read by its full name and opens its page, however often Home is opened and left. */
+    @Test
+    fun homeLeadsEverywhere() {
+        val game = testGame { earn(rings = 128_450) }
+        show(game)
+        val pages = mapOf(
+            "Map" to Screen.MAP, "Arcade" to Screen.ARCADE, "Missions" to Screen.MISSIONS, "Inventory, Hot forge ready" to Screen.INVENTORY,
+            "Shop" to Screen.SHOP, "Leaderboard" to Screen.LEADERBOARD, "Practice" to Screen.PRACTICE, "Settings" to Screen.SETTINGS,
+        )
+        rule.onNodeWithContentDescription("Stay Low").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Rings 128,950").assertIsDisplayed()
+        repeat(3) {
+            for ((name, page) in pages) {
+                rule.onNodeWithContentDescription(name).assertIsDisplayed().performClick()
+                pass(300)
+                assertEquals(page, game.screen)
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                pass(300)
+                assertEquals(Screen.HOME, game.screen)
+            }
+        }
+        rule.onNodeWithContentDescription("How to Play").performClick()
+        pass(300)
+        assertTrue(game.tutorial != null)
+    }
+
+    /** The game behind Home moves by itself, holds still with reduced motion, and changes nothing. */
+    @Test
+    fun homePlaysItself() {
+        val game = testGame()
+        show(game)
+        fun picture() = rule.onRoot().captureToImage().toPixelMap().buffer.contentHashCode()
+        val progress = game.progress
+        val first = picture()
+        pass(500)
+        assertNotEquals(first, picture())
+        Settings.Global.putFloat(rule.activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        game.enterForeground()
+        assertTrue(game.reduceMotion)
+        pass(100)
+        val still = picture()
+        pass(500)
+        assertEquals(still, picture())
+        assertEquals(progress, game.progress)
+        assertEquals(RunState.TITLE, game.runState)
     }
 
     @Test

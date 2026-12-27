@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -242,20 +241,11 @@ fun GameTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     height: Int = 92,
-    badge: Int = 0,
-    mark: (@Composable () -> Unit)? = null,
-    label: String? = null,
-) = Box(modifier) {
-    RaisedKey(
-        onClick, Modifier.fillMaxWidth().height((height + 5).dp),
-        label = label ?: if (badge > 0) "$title, ${number(badge)} to claim" else null,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Glyph(icon, (height * 0.36).roundToInt(), tint)
-            Label(title, Type.label(13), Modifier.padding(horizontal = 6.dp), shrinkTo = 0.7f, caps = true)
-        }
+) = RaisedKey(onClick, modifier.fillMaxWidth().height((height + 5).dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Glyph(icon, (height * 0.36).roundToInt(), tint)
+        Label(title, Type.label(13), Modifier.padding(horizontal = 6.dp), shrinkTo = 0.7f, caps = true)
     }
-    Box(Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp)) { mark?.invoke() ?: Badge(badge) }
 }
 
 @Composable
