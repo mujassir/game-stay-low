@@ -98,6 +98,12 @@ dependencies {
     implementation(libs.play.review)
     implementation(libs.play.update)
 
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Google Play services asks for 1.1.0, which Play Console reports as outdated")
+        }
+    }
+
     testImplementation(testFixtures(project(":engine")))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
