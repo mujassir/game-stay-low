@@ -225,7 +225,7 @@ struct EditPlayerView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Edit Player")
+            GameTitle(text: "Edit Player", tint: .orange)
                 .padding(.top, 24)
 
             ScrollView {

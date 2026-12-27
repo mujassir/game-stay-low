@@ -9,7 +9,7 @@ enum ChallengePeriod: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .daily: return "Daily"
         case .weekly: return "Weekly"
-        case .overall: return "Overall"
+        case .overall: return "Global"
         }
     }
 }

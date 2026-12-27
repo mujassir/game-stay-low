@@ -19,7 +19,7 @@ struct WinCelebration: View {
             VStack(spacing: 6) {
                 PlaceTrophy(place: 1, size: 84)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
-                GameTitle(text: "You Win!", size: 52, color: game.accent)
+                GameTitle(text: "You Win!", size: 52, color: game.accent, tint: .gold)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
                 Text(reason)
                     .font(.gameLabel(17))

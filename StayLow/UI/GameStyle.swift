@@ -23,6 +23,13 @@ struct GamePalette {
     let flame: Color
     let sky: Color
     let glow: Color
+    /// Cards. The menus' stay apart from their white keys at night.
+    var card: Color?
+    var cardEdge: Color?
+    /// Words on a neutral key, when they aren't `text`.
+    var keyText: Color?
+
+    var onKey: Color { keyText ?? text }
 
     static let dark = GamePalette(
         canvas: Color(red: 0.043, green: 0.035, blue: 0.125),
@@ -60,6 +67,28 @@ struct GamePalette {
         glow: Color(red: 0.725, green: 0.651, blue: 1.0)
     )
 
+    static let menuDay = GamePalette(
+        canvas: Color(hex: 0x8FE0FF),
+        text: Color(hex: 0x1B1440), softText: Color(hex: 0x3A3456),
+        accent: Color(hex: 0xFFD21F), accentEdge: Color(hex: 0xB87700), onAccent: Color(hex: 0x1B1440),
+        accentInk: Color(hex: 0x2C7A12),
+        key: .white, keyEdge: Color(hex: 0xB9CBDD), keyOff: Color(hex: 0xE3E9F2),
+        gold: Color(hex: 0x8F5B00), gem: Color(hex: 0x8A1FD6), flame: Color(hex: 0xC24E00), sky: Color(hex: 0x0B6CA6),
+        glow: .white,
+        card: .white, cardEdge: Color(hex: 0xDCE6F2)
+    )
+
+    static let menuNight = GamePalette(
+        canvas: Color(hex: 0x121A52),
+        text: .white, softText: Color(hex: 0xE4E8FF),
+        accent: Color(hex: 0xFFD21F), accentEdge: Color(hex: 0xB87700), onAccent: Color(hex: 0x1B1440),
+        accentInk: Color(hex: 0x8CEB5C),
+        key: .white, keyEdge: Color(hex: 0xB9CBDD), keyOff: Color(hex: 0xC3CDDD),
+        gold: Color(hex: 0xFFD62E), gem: Color(hex: 0xDDB0FF), flame: Color(hex: 0xFFA15C), sky: Color(hex: 0x7FD4FF),
+        glow: Color(hex: 0x2C3F96),
+        card: Color(hex: 0x26317D), cardEdge: Color(hex: 0x3D4A9E), keyText: Color(hex: 0x1B1440)
+    )
+
     static func resolve(isLight: Bool) -> GamePalette {
         isLight ? .light : .dark
     }
@@ -78,7 +107,9 @@ extension Font {
 }
 
 extension AppTheme {
-    var game: GamePalette { .resolve(isLight: isLight) }
+    var game: GamePalette {
+        isOutlined ? (isLight ? .menuDay : .menuNight) : .resolve(isLight: isLight)
+    }
 }
 
 extension UIFont {
@@ -89,6 +120,7 @@ extension UIFont {
 }
 
 /// Raised arcade key: the face sinks into a solid lip when pressed.
+/// In the menus it has their ink outline.
 struct GameKeyStyle: ButtonStyle {
     let fill: Color
     let edge: Color
@@ -96,8 +128,36 @@ struct GameKeyStyle: ButtonStyle {
     var depth: CGFloat = 5
 
     func makeBody(configuration: Configuration) -> some View {
+        Key(configuration: configuration, fill: fill, edge: edge, radius: radius, depth: depth)
+    }
+
+    private struct Key: View {
+        @Environment(\.appTheme) private var theme
+        let configuration: Configuration
+        let fill: Color
+        let edge: Color
+        let radius: CGFloat
+        let depth: CGFloat
+
+        var body: some View {
+            if theme.isOutlined {
+                configuration.label
+                    .offset(y: configuration.isPressed ? depth - 1 : 0)
+                    .padding(.bottom, depth)
+                    .background {
+                        MenuBox(fill: fill, edge: edge, radius: radius, depth: depth, isPressed: configuration.isPressed)
+                    }
+                    .compositingGroup()
+                    .contentShape(Rectangle())
+                    .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            } else {
+                plain
+            }
+        }
+
+        private var plain: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        configuration.label
+        return configuration.label
             .background { shape.fill(fill) }
             .offset(y: configuration.isPressed ? depth : 0)
             .background { shape.fill(edge).offset(y: depth) }
@@ -106,6 +166,7 @@ struct GameKeyStyle: ButtonStyle {
             .compositingGroup()
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
     }
 }
 
@@ -129,7 +190,7 @@ struct GameTile: View {
                 Text(title)
                     .font(.gameLabel(13))
                     .textCase(.uppercase)
-                    .foregroundStyle(palette.text)
+                    .foregroundStyle(palette.onKey)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -158,15 +219,29 @@ struct BankPills: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            pill(RingStyle.Icon(size: 18), rings, theme.game.gold, "Rings", bump: ringsBump) {
+            pill(ringIcon, rings, theme.game.gold, "Rings", bump: ringsBump) {
                 ringCenter = $0
                 onCenters?(ringCenter, gemCenter)
             }
-            pill(GemStyle.Icon(size: 19), gems, theme.game.gem, "Gems", bump: gemsBump) {
+            pill(gemIcon, gems, theme.game.gem, "Gems", bump: gemsBump) {
                 gemCenter = $0
                 onCenters?(ringCenter, gemCenter)
             }
         }
+    }
+
+    private var pillFill: Color {
+        theme.isOutlined ? (theme.isLight ? .white : Color(hex: 0x1B1440)) : theme.game.key
+    }
+
+    @ViewBuilder
+    private var ringIcon: some View {
+        if theme.isOutlined { Image("home-ring").resizable().frame(width: 22, height: 22) } else { RingStyle.Icon(size: 18) }
+    }
+
+    @ViewBuilder
+    private var gemIcon: some View {
+        if theme.isOutlined { Image("home-gem").resizable().frame(width: 22, height: 22) } else { GemStyle.Icon(size: 19) }
     }
 
     private func pill(
@@ -178,13 +253,15 @@ struct BankPills: View {
             Text(count.formatted())
                 .font(.gameLabel(16))
                 .monospacedDigit()
-                .foregroundStyle(tint)
+                .foregroundStyle(theme.isOutlined ? theme.game.text : tint)
+                .lineLimit(1)
+                .fixedSize()
                 .contentTransition(.numericText(value: Double(count)))
                 .animation(.snappy(duration: 0.25), value: count)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 38)
-        .background { Capsule().fill(theme.game.key) }
+        .padding(.horizontal, theme.isOutlined ? 11 : 14)
+        .frame(minHeight: theme.isOutlined ? 36 : 38)
+        .background { Capsule().fill(pillFill) }
         .keyframeAnimator(initialValue: CGFloat(1), trigger: bump) { view, scale in
             view.scaleEffect(scale)
         } keyframes: { _ in
@@ -202,11 +279,24 @@ struct BankPills: View {
     }
 }
 
-/// Solid canvas with a soft violet glow near the top.
+/// The menus: Home's place, standing still. Elsewhere a solid canvas with a soft violet glow.
 struct GameBackdrop: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
+        if theme.isOutlined {
+            Canvas { context, size in
+                let place = HomePlace(colors: theme.isLight ? .day : .night)
+                place.draw(context, size)
+                place.drawSaw(context, size, turn: 0)
+            }
+            .accessibilityHidden(true)
+        } else {
+            glow
+        }
+    }
+
+    private var glow: some View {
         ZStack {
             theme.game.canvas
             RadialGradient(
@@ -226,8 +316,18 @@ struct GameTitle: View {
     let text: String
     var size: CGFloat = 30
     var color: Color?
+    /// Its colors in the menus, where titles are raised letters.
+    var tint: TitleTint = .blue
 
     var body: some View {
+        if theme.isOutlined {
+            RaisedTitle(text: text, size: size, tint: tint)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         Text(text)
             .font(.gameDisplay(size))
             .textCase(.uppercase)
@@ -251,28 +351,44 @@ struct BackButton: View {
             action()
         } label: {
             Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
+                .font(.system(size: 20, weight: .heavy))
+                .foregroundStyle(theme.game.onKey)
+                .frame(width: 48, height: 44)
         }
-        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15, depth: 5))
         .accessibilityLabel(label)
     }
 }
 
-/// A menu page's title, with Back at the top left.
-struct PageHeader: View {
+/// The top of a menu page: Back, what goes at the right (the bank, or a "…" key), and the title below.
+struct PageHeader<Trailing: View>: View {
     let title: String
-    var backLabel = "Back"
+    let tint: TitleTint
+    let backLabel: String
     let onBack: () -> Void
+    let trailing: Trailing
+
+    init(
+        title: String, tint: TitleTint, backLabel: String = "Back",
+        onBack: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) {
+        self.title = title
+        self.tint = tint
+        self.backLabel = backLabel
+        self.onBack = onBack
+        self.trailing = trailing()
+    }
 
     var body: some View {
-        GameTitle(text: title)
-            .padding(.horizontal, 52)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay(alignment: .topLeading) {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
                 BackButton(label: backLabel, action: onBack)
+                Spacer(minLength: 0)
+                trailing
             }
+            .frame(minHeight: 49)
+            GameTitle(text: title, size: 33, tint: tint)
+        }
     }
 }
 
@@ -284,11 +400,37 @@ struct GameChip: View {
     let selected: Bool
     var size: CGFloat = 14
     var height: CGFloat = 44
+    /// The chosen chip's colors in the menus: yellow, or the page's own.
+    var picked: (fill: Color, edge: Color, text: Color)?
 
     /// Depth of the key's bottom edge.
     private static let lip: CGFloat = 3
 
     var body: some View {
+        if theme.isOutlined {
+            Text(text)
+                .font(.gameLabel(size))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 7)
+                .foregroundStyle(selected ? picked?.text ?? theme.game.onAccent : theme.game.onKey)
+                .frame(maxWidth: .infinity, minHeight: height)
+                .padding(.bottom, 4)
+                .background {
+                    MenuBox(
+                        fill: selected ? picked?.fill ?? theme.game.accent : theme.game.key,
+                        edge: selected ? picked?.edge ?? theme.game.accentEdge : theme.game.keyEdge,
+                        radius: 13, depth: 4
+                    )
+                }
+                .contentShape(Rectangle())
+                .animation(.easeOut(duration: 0.15), value: selected)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         Text(text)
             .font(.gameLabel(size))
             .textCase(.uppercase)
@@ -325,6 +467,20 @@ struct GameCard: View {
     var outline: Color = .clear
 
     var body: some View {
+        if theme.isOutlined {
+            // The lip hangs below, so what's on the card keeps its padding.
+            MenuBox(
+                fill: theme.game.card ?? theme.game.key,
+                edge: outline == .clear ? theme.game.cardEdge ?? theme.game.keyEdge : outline,
+                radius: radius + 2, depth: 5, shine: 0
+            )
+            .padding(.bottom, -5)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(theme.game.key)
             .overlay {
@@ -341,6 +497,15 @@ struct GameProgressBar: View {
     let color: Color
 
     var body: some View {
+        if theme.isOutlined {
+            BallTrack(fraction: fraction, ball: 19)
+                .accessibilityHidden(true)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(theme.divider)

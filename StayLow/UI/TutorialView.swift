@@ -32,31 +32,33 @@ struct TutorialView: View {
 
             VStack(spacing: 0) {
                 HStack {
-                    Text("\(page + 1) / \(pages.count)")
-                        .font(.gameDisplay(13))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.game.softText)
+                    if page > 0 {
+                        BackButton(label: "Previous page") {
+                            withAnimation(.easeInOut(duration: 0.25)) { page -= 1 }
+                        }
+                    }
                     Spacer()
                     Button {
                         Haptics.ui()
                         onSkip()
                     } label: {
                         Text("Skip")
-                            .font(.gameDisplay(13))
-                            .textCase(.uppercase)
-                            .foregroundStyle(theme.game.text)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 34)
-                            .background { Capsule().fill(theme.game.key) }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .font(.gameLabel(15))
+                            .foregroundStyle(theme.game.onKey)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15, depth: 5))
                     .opacity(isLastPage ? 0 : 1)
                     .disabled(isLastPage)
                 }
-                .padding(.horizontal, 24)
+                .frame(minHeight: 49)
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
+
+                GameTitle(text: "How to Play", size: 32, tint: .gold)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
 
                 TabView(selection: $page) {
                     ForEach(pages.indices, id: \.self) { index in
@@ -75,18 +77,26 @@ struct TutorialView: View {
                     advance()
                 }
 
-                HStack(spacing: 8) {
+                // Rings for the pages so far.
+                HStack(spacing: 7) {
                     ForEach(pages.indices, id: \.self) { index in
-                        Capsule()
-                            .fill(index == page ? theme.game.accentInk : theme.dimText.opacity(0.5))
-                            .frame(width: index == page ? 24 : 8, height: 8)
+                        if index <= page {
+                            MenuIcon("home-ring", size: 24)
+                        } else {
+                            Circle().fill(.white)
+                                .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }
+                                .frame(width: 14, height: 14)
+                                .frame(width: 24)
+                        }
                     }
                 }
+                .frame(height: 24)
                 .animation(.easeOut(duration: 0.2), value: page)
-                .padding(.bottom, 20)
-                .accessibilityHidden(true)
+                .padding(.bottom, 14)
+                .accessibilityElement()
+                .accessibilityLabel("Page \(page + 1) of \(pages.count)")
 
-                MenuButton(title: isLastPage ? finishTitle : "Next", style: .primary) {
+                MenuButton(title: isLastPage ? finishTitle : "Next", style: .primary, size: 24) {
                     Haptics.ui()
                     if isLastPage {
                         onBegin()
@@ -95,8 +105,8 @@ struct TutorialView: View {
                     }
                 }
                 .frame(maxWidth: 420)
-                .padding(.horizontal, 28)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
             }
             .accessibilityHidden(demo != nil)
 
@@ -158,44 +168,62 @@ private struct TutorialPageView: View {
     var onWatch: (PowerUpDemo) -> Void = { _ in }
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 14) {
             Spacer(minLength: 0)
 
-            Group {
-                switch page.art {
-                case .rise: RiseArt()
-                case .move: MoveArt()
-                case .drop: DropArt()
-                case .rings: RingsArt()
-                case .powerUps: PowerUpsArt(onWatch: onWatch)
+            if page.art == .powerUps {
+                PowerUpsArt(onWatch: onWatch)
+                VStack(spacing: 6) {
+                    words
+                    if let welcomeBonus {
+                        WelcomeBonusBadge(rings: welcomeBonus, gems: LocalLeaderboard.welcomeBonusGems)
+                            .padding(.top, 4)
+                    }
                 }
-            }
-            .accessibilityHidden(page.art != .powerUps)
-
-            VStack(spacing: 12) {
-                GameTitle(text: page.title, size: 28)
-
-                // The welcome bonus takes the text's place.
-                if welcomeBonus == nil || page.art != .powerUps {
-                    Text(page.body)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(theme.softText)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 24)
+            } else {
+                // The scene over its words, on one card.
+                VStack(spacing: 0) {
+                    Group {
+                        switch page.art {
+                        case .rise: RiseArt()
+                        case .move: MoveArt()
+                        case .drop: DropArt()
+                        case .rings, .powerUps: RingsArt()
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    Rectangle().fill(MenuInk.line).frame(height: MenuInk.width)
+                    VStack(spacing: 8) { words }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 18)
                 }
-            }
-            .padding(.horizontal, 32)
-            .frame(maxWidth: 440)
-
-            if page.art == .powerUps, let welcomeBonus {
-                WelcomeBonusBadge(rings: welcomeBonus, gems: LocalLeaderboard.welcomeBonusGems)
-                    .padding(.top, 8)
+                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                .padding(MenuInk.width)
+                .background { GameCard(radius: 22) }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: 420)
             }
 
-            // Twice the space below as above: content sits in the upper part of the page.
             Spacer(minLength: 0)
-            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        Text(page.title)
+            .font(.gameDisplay(22))
+            .foregroundStyle(theme.primaryText)
+            .multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
+        // The welcome bonus takes the text's place.
+        if welcomeBonus == nil || page.art != .powerUps {
+            Text(page.body)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(theme.mutedText)
+                .multilineTextAlignment(.center)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -214,11 +242,11 @@ private struct WelcomeBonusBadge: View {
 
             HStack(spacing: 20) {
                 HStack(spacing: 8) {
-                    RingStyle.Icon(size: 24)
+                    MenuIcon("home-ring", size: 28)
                     Text("\(rings)").foregroundStyle(theme.game.gold)
                 }
                 HStack(spacing: 8) {
-                    GemStyle.Icon(size: 24)
+                    MenuIcon("home-gem", size: 28)
                     Text("\(gems)").foregroundStyle(theme.game.gem)
                 }
             }
@@ -227,12 +255,7 @@ private struct WelcomeBonusBadge: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 14)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-            shape.fill(theme.game.key)
-                .overlay { shape.strokeBorder(RingStyle.gold, lineWidth: 3) }
-                .background { shape.fill(RingStyle.gold).offset(y: 5) }
-        }
+        .background { GameCard(outline: Color(hex: 0xF7B500)) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Welcome bonus, \(rings) rings and \(gems) gems")
     }
@@ -245,19 +268,25 @@ private enum BallTint {
     static let orange = BallStyle.orange
 }
 
-/// Mini playfield on a raised key: a 260×190 canvas in the in-game palette, shown larger.
+/// Mini playfield: a 260×190 canvas, drawn to the width it gets.
 private struct Playfield<Content: View>: View {
     @Environment(\.appTheme) private var theme
     var showsGreenZone = false
     @ViewBuilder let content: (PlayfieldColors) -> Content
 
     private static var size: CGSize { CGSize(width: 260, height: 190) }
-    private static var zoom: CGFloat { 1.15 }
 
     var body: some View {
-        let colors = PlayfieldColors(isLight: theme.isLight)
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack(alignment: .topLeading) {
+        GeometryReader { geo in
+            scene
+                .scaleEffect(geo.size.width / Self.size.width, anchor: .topLeading)
+        }
+        .aspectRatio(Self.size, contentMode: .fit)
+    }
+
+    private var scene: some View {
+        let colors = PlayfieldColors()
+        return ZStack(alignment: .topLeading) {
             colors.background
             if showsGreenZone {
                 colors.green.opacity(0.18)
@@ -271,28 +300,16 @@ private struct Playfield<Content: View>: View {
                 .frame(height: 11)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(theme.game.key, lineWidth: 5) }
-        .background { shape.fill(theme.game.keyEdge).offset(y: 6) }
-        .scaleEffect(Self.zoom)
-        .frame(width: Self.size.width * Self.zoom, height: Self.size.height * Self.zoom)
-        .padding(.bottom, 6)
+        .clipped()
     }
 }
 
+/// The lesson's place is always a sunny day.
 private struct PlayfieldColors {
-    let background: Color
-    let ink: Color
-    let green: Color
-    let danger: Color
-
-    init(isLight: Bool) {
-        let p = PlayfieldTheme.resolve(isLight: isLight)
-        background = Color(uiColor: p.background)
-        ink = Color(uiColor: p.ink)
-        green = Color(uiColor: p.green)
-        danger = Color(uiColor: p.danger)
-    }
+    let background = LinearGradient(colors: [Color(hex: 0xA9E6FF), Color(hex: 0xDDF6FF)], startPoint: .top, endPoint: .bottom)
+    let ink = MenuInk.text
+    let green = Color(hex: 0x2C8A2A)
+    let danger = Color(hex: 0xFF4D57)
 }
 
 /// Positions a view by its center within the playfield.
@@ -308,11 +325,8 @@ private struct Bar: View {
     var width: CGFloat = 90
     var strength: Double = 1
     var body: some View {
-        Capsule()
-            .fill(color)
-            .frame(width: width, height: 12)
-            .background { Capsule().fill(color.opacity(0.15)).offset(y: 4) }
-            .compositingGroup()
+        MenuBox(fill: Color(hex: 0x8CC6E4), edge: Color(hex: 0x5E9FC4), radius: 6.5, depth: 2.5, shine: 0)
+            .frame(width: width, height: 13)
             .opacity(strength)
     }
 }
@@ -320,10 +334,7 @@ private struct Bar: View {
 private struct Ball: View {
     let tint: UIColor
     var body: some View {
-        Image(uiImage: BallStyle.image(tint))
-            .resizable()
-            .interpolation(.high)
-            .frame(width: 24, height: 24)
+        MenuIcon("ball", size: 25)
     }
 }
 
@@ -524,8 +535,8 @@ private struct RingsArt: View {
                 Bar(color: c.ink, width: 170).at(130, 168)
                 Ball(tint: BallTint.orange).at(130, 150)
                 ForEach(0..<2, id: \.self) { i in
-                    RingStyle.Icon(size: 18).at(72 + CGFloat(i) * 24, 148)
-                    RingStyle.Icon(size: 18).at(164 + CGFloat(i) * 24, 148)
+                    MenuIcon("home-ring", size: 18).at(72 + CGFloat(i) * 24, 148)
+                    MenuIcon("home-ring", size: 18).at(164 + CGFloat(i) * 24, 148)
                 }
                 ScoreTag(text: "+25", color: theme.game.gold).at(230, 148)
             }
@@ -652,8 +663,8 @@ private struct PowerUpTile<Icon: View>: View {
                 .frame(width: 58, height: 58)
                 .background {
                     Circle().fill(fill)
-                        .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2.5) }
-                        .background { Circle().fill(edge).offset(y: 4) }
+                        .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }
+                        .background { Circle().fill(edge).overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }.offset(y: 4) }
                 }
                 .padding(.bottom, 6)
                 .padding(.top, -20)
@@ -680,10 +691,7 @@ private struct PowerUpTile<Icon: View>: View {
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
         .frame(height: 140)
-        .background {
-            shape.fill(theme.game.key)
-                .background { shape.fill(theme.game.keyEdge).offset(y: 5) }
-        }
+        .background { GameCard(radius: 18) }
         .overlay(alignment: .topTrailing) {
             Image(systemName: "play.circle.fill")
                 .font(.system(size: 20, weight: .bold))

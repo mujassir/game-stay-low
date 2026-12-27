@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Daily / Weekly / Overall challenges with progress and Claim buttons.
+/// Daily / Weekly / Global challenges with progress and Claim buttons.
 struct ChallengesView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var leaderboard: LocalLeaderboard
@@ -26,9 +26,9 @@ struct ChallengesView: View {
 
     private var resetNote: String {
         switch period {
-        case .daily: return "New missions at midnight."
-        case .weekly: return "New missions every Monday."
-        case .overall: return "Claim each one once."
+        case .daily: return "New missions at midnight"
+        case .weekly: return "New missions every Monday"
+        case .overall: return "Claim each one once"
         }
     }
 
@@ -42,21 +42,21 @@ struct ChallengesView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            PageHeader(title: "Missions", onBack: onBack)
-
-            BankPills(
-                rings: leaderboard.totalRings - inFlight(.rings),
-                gems: leaderboard.totalGems - inFlight(.gems),
-                ringsBump: ringsBump,
-                gemsBump: gemsBump,
-                space: Self.space
-            ) { rings, gems in
-                ringPill = rings
-                gemPill = gems
+        VStack(spacing: 14) {
+            PageHeader(title: "Missions", tint: .blue, onBack: onBack) {
+                BankPills(
+                    rings: leaderboard.totalRings - inFlight(.rings),
+                    gems: leaderboard.totalGems - inFlight(.gems),
+                    ringsBump: ringsBump,
+                    gemsBump: gemsBump,
+                    space: Self.space
+                ) { rings, gems in
+                    ringPill = rings
+                    gemPill = gems
+                }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ForEach(ChallengePeriod.allCases) { tab in
                     periodTab(tab)
                 }
@@ -70,13 +70,15 @@ struct ChallengesView: View {
                 }
             }
 
-            Text(resetNote)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(theme.mutedText)
-
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     ForEach(visibleChallenges) { challenge in
+                        if challenge.id != visibleChallenges.first?.id {
+                            Rectangle()
+                                .fill(theme.divider)
+                                .frame(height: 2)
+                                .padding(.horizontal, 14)
+                        }
                         ChallengeRow(
                             challenge: challenge,
                             value: store.value(challenge),
@@ -94,12 +96,14 @@ struct ChallengesView: View {
                         }
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.bottom, 4)
+                .modifier(Notepad(title: resetNote))
+                .padding(.bottom, 10)
             }
             .id("\(period.rawValue)-\(overallCategory.rawValue)")
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 8)
         .coordinateSpace(name: Self.space)
         .overlay {
             ZStack {
@@ -145,7 +149,7 @@ struct ChallengesView: View {
             Haptics.ui()
             period = tab
         } label: {
-            GameChip(text: tab.title, selected: selected)
+            GameChip(text: tab.title, selected: selected, size: 15, picked: (HomeKey.missions.fill, HomeKey.missions.edge, .white))
                 .overlay(alignment: .topTrailing) {
                     NotificationBadge(count: store.claimableCount(tab))
                         .offset(x: 6, y: -6)
@@ -161,7 +165,7 @@ struct ChallengesView: View {
             Haptics.ui()
             overallCategory = category
         } label: {
-            GameChip(text: category.title, selected: selected, size: 12, height: 44)
+            GameChip(text: category.title, selected: selected, size: 13, height: 40, picked: (HomeKey.missions.fill, HomeKey.missions.edge, .white))
                 .overlay(alignment: .topTrailing) {
                     NotificationBadge(count: store.claimableCount(category))
                         .offset(x: 6, y: -6)
@@ -175,6 +179,7 @@ struct ChallengesView: View {
 
 /// Red count bubble; hidden at zero.
 struct NotificationBadge: View {
+    @Environment(\.appTheme) private var theme
     let count: Int
     var meaning = "to claim"
 
@@ -185,7 +190,8 @@ struct NotificationBadge: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .frame(minWidth: 22, minHeight: 22)
-                .background(Capsule().fill(Color(red: 0.90, green: 0.18, blue: 0.20)))
+                .background(Capsule().fill(Color(red: 0.84, green: 0.12, blue: 0.17)))
+                .background { if theme.isOutlined { Capsule().fill(.white).padding(-2) } }
                 .accessibilityLabel("\(count) \(meaning)")
         }
     }
@@ -237,49 +243,73 @@ private struct ChallengeRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .center, spacing: 10) {
+            checkBox
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .heavy))
                     .foregroundStyle(theme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                GameProgressBar(fraction: fraction, color: fraction >= 1 ? theme.game.accent : RingStyle.gold)
+                BallTrack(fraction: fraction)
+                    .accessibilityHidden(true)
 
                 HStack(spacing: 8) {
                     Text(progressText)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(theme.mutedText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
-                    rewardLabel
+                    if canClaim { rewardLabel(16) }
                 }
             }
 
-            claimButton
+            Group {
+                if canClaim {
+                    claimButton
+                } else {
+                    rewardLabel(23)
+                        .opacity(isClaimed ? 0.45 : 1)
+                }
+            }
+            .frame(width: 78)
         }
-        .padding(12)
-        .background {
-            GameCard(radius: 16, outline: canClaim ? theme.game.accentInk : .clear)
-        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .opacity(isClaimed ? 0.75 : 1)
     }
 
-    private var rewardLabel: some View {
-        HStack(spacing: 4) {
+    private var checkBox: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return shape.fill(canClaim || isClaimed ? .white : theme.secondaryStrongFill)
+            .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+            .frame(width: 30, height: 30)
+            .overlay {
+                if canClaim || isClaimed {
+                    MenuIcon("check", size: 34).offset(x: 2, y: -3)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(isClaimed ? "Claimed" : canClaim ? "Done" : "Not done yet")
+    }
+
+    private func rewardLabel(_ size: CGFloat) -> some View {
+        HStack(spacing: 5) {
             switch challenge.reward {
             case .rings(let count):
-                RingStyle.Icon(size: 14)
+                MenuIcon("home-ring", size: size)
                 Text(count.formatted())
             case .gems(let count):
-                GemStyle.Icon(size: 15)
+                MenuIcon("home-gem", size: size)
                 Text(count.formatted())
             }
         }
-        .font(.gameLabel(13))
+        .font(.gameLabel(size > 20 ? 17 : 14))
         .foregroundStyle(theme.primaryText)
-        .fixedSize()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(rewardDescription)
     }
@@ -293,31 +323,62 @@ private struct ChallengeRow: View {
 
     private var claimButton: some View {
         Button { onClaim(buttonCenter) } label: {
-            Group {
-                if isClaimed {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 15, weight: .bold))
-                } else {
-                    Text("Claim")
-                        .font(.gameLabel(12))
-                        .tracking(0.3)
-                        .textCase(.uppercase)
-                }
-            }
-            .foregroundStyle(canClaim ? theme.primaryButtonText : theme.mutedText)
-            .frame(width: 70, height: 44)
+            Text("Claim")
+                .font(.gameLabel(15))
+                .foregroundStyle(theme.game.onAccent)
+                .frame(width: 78, height: 42)
         }
-        .buttonStyle(GameKeyStyle(
-            fill: canClaim ? theme.game.accent : theme.secondaryStrongFill,
-            edge: canClaim ? theme.game.accentEdge : .clear,
-            radius: 12,
-            depth: 4
-        ))
-        .disabled(!canClaim)
+        .buttonStyle(GameKeyStyle(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 14, depth: 5))
         .onGeometryChange(for: CGPoint.self) { proxy in
             let frame = proxy.frame(in: .named(space))
             return CGPoint(x: frame.midX, y: frame.midY)
         } action: { buttonCenter = $0 }
-        .accessibilityLabel(isClaimed ? "\(title), claimed" : "Claim \(title)")
+        .accessibilityLabel("Claim \(title)")
+    }
+}
+
+/// A spiral notepad: a red top with the rings, and the list on its paper.
+private struct Notepad: ViewModifier {
+    @Environment(\.appTheme) private var theme
+    let title: String
+
+    private static let red: CGFloat = 46
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            Text(title)
+                .font(.gameLabel(14))
+                .foregroundStyle(MenuInk.text)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.red)
+                .accessibilityAddTraits(.isHeader)
+            content
+        }
+        .background {
+            GameCard()
+                .overlay(alignment: .top) {
+                    let shape = UnevenRoundedRectangle(topLeadingRadius: 17, topTrailingRadius: 17, style: .continuous)
+                    shape.fill(Color(hex: 0xFF4D57))
+                        .frame(height: Self.red - 3)
+                        .overlay(alignment: .bottom) { Rectangle().fill(MenuInk.line).frame(height: 3).offset(y: 3) }
+                        .padding(MenuInk.width)
+                }
+        }
+        .overlay(alignment: .top) {
+            HStack {
+                ForEach(0..<7, id: \.self) { index in
+                    if index > 0 { Spacer(minLength: 0) }
+                    Capsule().fill(Color(hex: 0xE8EDF6))
+                        .frame(width: 4, height: 24)
+                        .padding(2.5)
+                        .background { Capsule().fill(MenuInk.line) }
+                }
+            }
+            .padding(.horizontal, 30)
+            .offset(y: -15)
+            .accessibilityHidden(true)
+        }
+        .padding(.top, 16)
     }
 }

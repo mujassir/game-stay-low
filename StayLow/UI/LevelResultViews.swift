@@ -138,13 +138,11 @@ struct LevelCompletePanel: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: level.isBoss ? "Boss beaten!" : "Level \(result.level) passed", size: 26, color: level.isBoss ? game.flame : game.accentInk)
+            GameTitle(text: level.isBoss ? "Boss beaten!" : "Level \(result.level) passed", size: 26, color: level.isBoss ? game.flame : game.accentInk, tint: level.isBoss ? .fire : .green)
 
             HStack(spacing: 10) {
                 ForEach(0..<3, id: \.self) { i in
-                    Image(systemName: i < shownStars ? "star.fill" : "star")
-                        .font(.system(size: 44, weight: .heavy))
-                        .foregroundStyle(i < shownStars ? game.gold : game.softText.opacity(0.35))
+                    MenuIcon(i < shownStars ? "star" : "star-off", size: 58)
                         .scaleEffect(i < shownStars ? 1 : 0.85)
                         .offset(y: i == 1 ? -8 : 0)
                 }
@@ -181,7 +179,7 @@ struct LevelCompletePanel: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity)
-                .background { GameCard(radius: 14) }
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.secondaryStrongFill) }
                 .opacity(showsRewards ? 1 : 0)
                 .scaleEffect(showsRewards ? 1 : 0.9)
             }

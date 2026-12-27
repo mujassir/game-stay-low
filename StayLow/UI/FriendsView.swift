@@ -32,7 +32,7 @@ struct PlayerProfileCard: View {
                         .accessibilityLabel("Getting your player ID")
                 }
                 HStack(spacing: 12) {
-                    FriendsButton(title: "Friends", icon: "person.2.fill", primary: true, badge: profile.received.count, action: onFriends)
+                    FriendsButton(title: "Friends", icon: "home-friends", primary: true, badge: profile.received.count, action: onFriends)
                     if let me = profile.me { shareKey(PlayerProfile.formatted(me.id)) }
                 }
             }
@@ -78,14 +78,10 @@ struct PlayerProfileCard: View {
                 Haptics.ui()
                 editing = true
             } label: {
-                Image(systemName: "pencil")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(theme.game.gem)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(theme.game.gem.opacity(0.12)))
-                    .contentShape(Circle())
+                MenuIcon("pencil", size: 25)
+                    .frame(width: 46, height: 42)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15))
             .accessibilityLabel("Edit player card")
         }
         if me.nameRefused == true {
@@ -107,11 +103,8 @@ struct PlayerProfileCard: View {
                     .tracking(0.3)
                     .textCase(.uppercase)
             }
-            .foregroundStyle(theme.controlLabel)
+            .foregroundStyle(theme.game.onKey)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.game.keyEdge, lineWidth: 1.5)
-            }
         }
         .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
         .accessibilityLabel("Share player ID")
@@ -170,7 +163,7 @@ struct FriendsView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            PageHeader(title: page.title, backLabel: page == first ? "Back" : "Back to Friends") {
+            PageHeader(title: page.title, tint: .orange, backLabel: page == first ? "Back" : "Back to Friends") {
                 searchFocused = false
                 if page == first { onBack() } else { page = .friends }
             }
@@ -270,16 +263,11 @@ struct FriendsView: View {
             Button("Blocked Players", systemImage: "hand.raised") { open(.blocked) }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(theme.game.keyEdge)
-                        .offset(y: 4)
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(theme.game.key)
-                }
+                .font(.system(size: 20, weight: .black))
+                .foregroundStyle(theme.game.onKey)
+                .frame(width: 48, height: 44)
+                .padding(.bottom, 5)
+                .background { MenuBox(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15) }
                 .overlay(alignment: .topTrailing) {
                     if waiting > 0 {
                         Text("\(waiting)")
@@ -587,12 +575,18 @@ struct FriendsView: View {
                 .font(.gameLabel(13))
                 .tracking(0.3)
                 .textCase(.uppercase)
-                .foregroundStyle(primary ? theme.game.onAccent : theme.controlLabel)
+                .foregroundStyle(primary ? theme.game.onAccent : theme.game.onKey)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(primary ? theme.game.accent : theme.secondaryStrongFill))
+                .padding(.top, 9)
+                .padding(.bottom, 13)
+                .background {
+                    MenuBox(
+                        fill: primary ? theme.game.accent : theme.game.key, edge: primary ? theme.game.accentEdge : theme.game.keyEdge,
+                        radius: 13, depth: 4
+                    )
+                }
         }
         .buttonStyle(.plain)
         .disabled(busy.contains(id))
@@ -606,13 +600,8 @@ struct FriendsView: View {
             Text(title)
                 .font(.gameLabel(14))
                 .textCase(.uppercase)
-                .foregroundStyle(primary ? theme.game.onAccent : theme.controlLabel)
+                .foregroundStyle(primary ? theme.game.onAccent : theme.game.onKey)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .overlay {
-                    if !primary {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.game.keyEdge, lineWidth: 1.5)
-                    }
-                }
         }
         .buttonStyle(GameKeyStyle(
             fill: primary ? theme.game.accent : theme.game.key, edge: primary ? theme.game.accentEdge : theme.game.keyEdge, radius: 12, depth: 4
@@ -715,14 +704,21 @@ private struct FriendsButton: View {
     var badge = 0
     let action: () -> Void
 
+    /// Home's orange Friends key.
+    private var isFriends: Bool { icon == HomeKey.friends.icon }
+
     var body: some View {
         Button {
             Haptics.ui()
             action()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .bold))
+                if icon.hasPrefix("home-") {
+                    MenuIcon(icon, size: 28)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 15, weight: .bold))
+                }
                 Text(title)
                     .font(.gameLabel(14))
                     .tracking(0.3)
@@ -737,12 +733,12 @@ private struct FriendsButton: View {
                         .accessibilityLabel("\(badge) friend request\(badge == 1 ? "" : "s")")
                 }
             }
-            .foregroundStyle(primary ? theme.primaryButtonText : theme.controlLabel)
+            .foregroundStyle(primary ? theme.primaryButtonText : theme.game.onKey)
             .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(GameKeyStyle(
-            fill: primary ? theme.game.accent : theme.game.key,
-            edge: primary ? theme.game.accentEdge : theme.game.keyEdge,
+            fill: isFriends ? HomeKey.friends.fill : primary ? theme.game.accent : theme.game.key,
+            edge: isFriends ? HomeKey.friends.edge : primary ? theme.game.accentEdge : theme.game.keyEdge,
             radius: 12,
             depth: 4
         ))

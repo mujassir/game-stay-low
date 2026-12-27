@@ -20,10 +20,10 @@ struct TeamCard: View {
         VStack(spacing: 8) {
             if case .joining = match.phase {
                 HStack(spacing: 10) {
-                    ProgressView().tint(theme.mutedText)
+                    ProgressView().tint(MenuInk.text)
                     Text("Joining…")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(theme.controlLabel)
+                        .foregroundStyle(MenuInk.text)
                 }
                 .frame(maxWidth: .infinity, minHeight: 80)
             } else {
@@ -41,7 +41,7 @@ struct TeamCard: View {
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(theme.mutedText)
+                    .foregroundStyle(MenuInk.text)
                     .frame(minWidth: 120, minHeight: 36)
                     .contentShape(Rectangle())
                     .padding(.bottom, -8)
@@ -49,18 +49,8 @@ struct TeamCard: View {
             }
         }
         .padding(14)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [Color(red: 0.91, green: 0.88, blue: 0.99), Color(red: 0.85, green: 0.81, blue: 0.97)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(game.gem.opacity(0.25), lineWidth: 1.5)
-                }
-        }
+        .background { MenuBox(fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, radius: 22, depth: 6).padding(.bottom, -6) }
+        .padding(.bottom, 6)
     }
 
     // MARK: - Code
@@ -71,7 +61,7 @@ struct TeamCard: View {
                 Text(OnlineMatchmaker.formatted(code))
                     .font(.gameLabel(23))
                     .tracking(1.5)
-                    .foregroundStyle(theme.controlLabel)
+                    .foregroundStyle(MenuInk.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .textSelection(.enabled)
@@ -82,16 +72,16 @@ struct TeamCard: View {
             } else if match.hostCode != nil {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(theme.mutedText)
+                    .tint(MenuInk.text)
                 Text("Getting your code…")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
+                    .foregroundStyle(MenuInk.text)
                 Spacer(minLength: 0)
             } else {
                 // The room didn't open; the note says why.
                 Text("No code yet")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
+                    .foregroundStyle(MenuInk.text)
                 Spacer(minLength: 4)
                 smallKey("Try Again", icon: "arrow.clockwise") { OnlineMatchmaker.shared.createGame() }
             }
@@ -114,7 +104,7 @@ struct TeamCard: View {
                     .textCase(.uppercase)
                     .lineLimit(1)
             }
-            .foregroundStyle(theme.controlLabel)
+            .foregroundStyle(MenuInk.text)
             .padding(.horizontal, 16)
             .frame(minHeight: 42)
             .fixedSize()
@@ -129,7 +119,7 @@ struct TeamCard: View {
         if let text = match.problem?.text ?? match.friendsNote ?? hint {
             Text(text)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(match.problem == nil ? theme.mutedText : theme.controlLabel)
+                .foregroundStyle(match.problem == nil ? MenuInk.text : MenuInk.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
@@ -173,7 +163,7 @@ struct TeamCard: View {
             Text(title)
                 .font(.gameDisplay(18))
                 .textCase(.uppercase)
-                .foregroundStyle(isOff ? theme.mutedText : primary ? game.onAccent : theme.controlLabel)
+                .foregroundStyle(isOff ? theme.mutedText : primary ? game.onAccent : theme.game.onKey)
                 .frame(maxWidth: .infinity, minHeight: 52)
         }
         .buttonStyle(GameKeyStyle(fill: isOff ? game.keyOff : primary ? game.accent : game.key, edge: isOff || !primary ? game.keyEdge : game.accentEdge, radius: 16, depth: 6))
@@ -184,7 +174,8 @@ struct TeamCard: View {
 struct TeamGameRow: View {
     @ObservedObject var match: NearbyMatch
     let onChange: () -> Void
-    @Environment(\.appTheme) private var theme
+    /// Its keys are white, day and night.
+    private let theme = AppTheme.menuDay
 
     private var game: GamePalette { theme.game }
 
@@ -210,7 +201,7 @@ struct TeamGameRow: View {
             .accessibilityHint("Opens the list of games")
         } else {
             label(match.isHost ? "You can change the game once the match is over." : "\(match.hostName) picks the game.") { EmptyView() }
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(game.key.opacity(0.5)))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.6)))
                 .accessibilityElement(children: .combine)
         }
     }
@@ -491,7 +482,7 @@ struct GamePickerSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                GameTitle(text: "Pick a Game", size: 22)
+                GameTitle(text: "Pick a Game", size: 28, tint: .orange)
                 section("Survive", .survive, MatchMode.survives)
                 section("Sprint", .sprint, MatchMode.sprints)
                 section("Team", .team, MatchMode.teams)
@@ -501,7 +492,7 @@ struct GamePickerSheet: View {
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color(red: 0.95, green: 0.94, blue: 0.99).ignoresSafeArea())
+        .presentationBackground(theme.panelFill)
         .presentationDetents([.height(500), .large])
         .presentationDragIndicator(.visible)
         // Not the captain any more, or the game began.
@@ -532,7 +523,7 @@ struct GamePickerSheet: View {
                             .textCase(.uppercase)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .foregroundStyle(isPicked ? game.onAccent : theme.controlLabel)
+                            .foregroundStyle(isPicked ? game.onAccent : theme.game.onKey)
                             .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity, minHeight: 46)
                     }

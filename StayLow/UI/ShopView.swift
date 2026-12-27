@@ -32,64 +32,273 @@ struct ShopView: View {
         return prices.min() ?? 0
     }
 
-    var body: some View {
-        VStack(spacing: 16) {
-            PageHeader(title: "Shop", onBack: onBack)
+    /// Something on the shelves. Tapping it opens its prices.
+    private enum Item: String, Identifiable, CaseIterable {
+        case autoBurst, headStart, doubleSpeed, rings, gems, burst, landing, bar
 
-            BankPills(rings: leaderboard.totalRings, gems: gems)
+        var id: String { rawValue }
+
+        var name: String {
+            switch self {
+            case .autoBurst: "Auto Burst"
+            case .headStart: "Head start"
+            case .doubleSpeed: "2× Speed"
+            case .rings: Doubler.rings.title
+            case .gems: Doubler.gems.title
+            case .burst: LookKind.burst.title
+            case .landing: LookKind.landing.title
+            case .bar: LookKind.bar.title
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .autoBurst: "burst"
+            case .headStart: "head"
+            case .doubleSpeed: "speed"
+            case .rings: "home-ring"
+            case .gems: "home-gem"
+            case .burst: "effects"
+            case .landing: "landing"
+            case .bar: "bars"
+            }
+        }
+
+        var prices: [Int] {
+            switch self {
+            case .autoBurst: ShopStore.autoBurstPacks.map(\.gems) + AutoBurstPass.allCases.map(\.gems)
+            case .headStart: HeadStart.allCases.map(\.gems)
+            case .doubleSpeed: [ShopStore.doubleSpeedGems]
+            case .rings: Doubler.rings.packs.map(\.gems)
+            case .gems: Doubler.gems.packs.map(\.gems)
+            case .burst: LookKind.burst.passes.map(\.gems)
+            case .landing: LookKind.landing.passes.map(\.gems)
+            case .bar: LookKind.bar.passes.map(\.gems)
+            }
+        }
+    }
+
+    @State private var opened: Item?
+    @State private var openedHeight: CGFloat = 420
+
+    var body: some View {
+        VStack(spacing: 14) {
+            PageHeader(title: "Shop", tint: .pink, onBack: onBack) {
+                BankPills(rings: leaderboard.totalRings, gems: gems)
+            }
 
             if gems < cheapest {
                 Button {
                     Haptics.ui()
                     onForge()
                 } label: {
-                    Label("Get gems in the Forge", systemImage: "flame.fill")
-                        .font(.gameLabel(13))
-                        .foregroundStyle(theme.game.flame)
+                    HStack(spacing: 8) {
+                        MenuIcon("flame", size: 26)
+                        Text("Get gems in the Forge")
+                            .font(.gameLabel(15))
+                            .foregroundStyle(MenuInk.text)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GameKeyStyle(fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, radius: 15))
             }
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    sectionTitle("Power")
-                    autoBurstCard
-                    headStartCard
-                    doubleSpeedCard
-                    ForEach(Doubler.allCases) { doubler in
-                        doublerCard(doubler)
-                    }
-
-                    sectionTitle("Looks")
-                        .padding(.top, 8)
-                    lookCard(BurstStyle.self)
-                    lookCard(LandingStyle.self)
-                    lookCard(BarStyle.self)
-                }
-                .padding(.vertical, 2)
+                stall
+                    .padding(.vertical, 2)
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(.vertical, 16)
-        .alert(
-            confirming.map { "Buy \($0.title)?" } ?? "",
-            isPresented: Binding(
-                get: { confirming != nil },
-                set: { if !$0 { confirming = nil } }
-            ),
-            presenting: confirming
-        ) { purchase in
-            Button("Buy for \(purchase.gems) gems") {
-                if purchase.buy() {
-                    Haptics.blast()
+        .padding(.vertical, 8)
+        .sheet(item: $opened) { item in
+            ScrollView {
+                prices(of: item)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 34)
+                    .padding(.bottom, 20)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { openedHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents([.height(openedHeight)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
+            .presentationBackground(theme.panelFill)
+            .environment(\.appTheme, theme)
+            .modifier(ConfirmPurchase(confirming: $confirming, gems: gems))
+        }
+    }
+
+    /// Asks before gems are spent.
+    private struct ConfirmPurchase: ViewModifier {
+        @Binding var confirming: Purchase?
+        let gems: Int
+
+        func body(content: Content) -> some View {
+            content.alert(
+                confirming.map { "Buy \($0.title)?" } ?? "",
+                isPresented: Binding(
+                    get: { confirming != nil },
+                    set: { if !$0 { confirming = nil } }
+                ),
+                presenting: confirming
+            ) { purchase in
+                Button("Buy for \(purchase.gems) gems") {
+                    if purchase.buy() {
+                        Haptics.blast()
+                    }
+                    confirming = nil
                 }
-                confirming = nil
+                Button("Cancel", role: .cancel) {
+                    confirming = nil
+                }
+            } message: { purchase in
+                Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. \(purchase.whereFound)")
             }
-            Button("Cancel", role: .cancel) {
-                confirming = nil
+        }
+    }
+
+    // MARK: - The stall
+
+    private var stall: some View {
+        VStack(spacing: 0) {
+            sectionTitle("Power")
+            shelf([.autoBurst, .headStart, .doubleSpeed])
+            shelf([.rings, .gems])
+            sectionTitle("Looks")
+            shelf([.burst, .landing, .bar])
+        }
+        .padding(.top, 36)
+        .padding(.horizontal, MenuInk.width)
+        .padding(.bottom, MenuInk.width)
+        .background {
+            let shape = UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
+            shape.fill(theme.isLight ? Color(hex: 0xFFF3DC) : theme.panelFill)
+                .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 20)
+        .overlay(alignment: .top) { Awning().frame(height: 62) }
+    }
+
+    private func shelf(_ items: [Item]) -> some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(items) { ware($0) }
             }
-        } message: { purchase in
-            Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. \(purchase.whereFound)")
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            // The plank.
+            VStack(spacing: 0) {
+                Rectangle().fill(MenuInk.line).frame(height: 3)
+                Rectangle().fill(Color(hex: 0xB5753C)).frame(height: 7)
+                Rectangle().fill(Color(hex: 0x8A5426)).frame(height: 4)
+                Rectangle().fill(MenuInk.line).frame(height: 3)
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func ware(_ item: Item) -> some View {
+        let owned = item == .doubleSpeed && shop.ownsDoubleSpeed
+        let locked = item == .doubleSpeed && !owned && shop.bestLevel < ShopStore.doubleSpeedRequiredLevel
+        let price = item.prices.min() ?? 0
+        let priceText = item.prices.count > 1 ? "from \(price)" : "\(price)"
+        return Button {
+            Haptics.ui()
+            opened = item
+        } label: {
+            VStack(spacing: 7) {
+                HStack(spacing: 3) {
+                    MenuIcon(item.icon, size: 44)
+                    if item == .rings || item == .gems {
+                        Text("×2").font(.gameDisplay(19))
+                    }
+                }
+                .frame(height: 46)
+                Text(item.name)
+                    .font(.gameLabel(14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                HStack(spacing: 5) {
+                    if owned {
+                        MenuIcon("check", size: 20)
+                        Text("Yours")
+                    } else if locked {
+                        MenuIcon("lock", size: 18)
+                        Text("Level \(ShopStore.doubleSpeedRequiredLevel)")
+                    } else {
+                        MenuIcon("home-gem", size: 19)
+                        Text(priceText)
+                    }
+                }
+                .font(.gameLabel(15))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(MenuInk.text)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .padding(.bottom, 5)
+                .background {
+                    if owned || locked {
+                        MenuBox(fill: Color(hex: 0xE3E9F2), edge: Color(hex: 0xC3CDDD), radius: 13)
+                    } else {
+                        MenuBox(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 13)
+                    }
+                }
+            }
+            .foregroundStyle(theme.primaryText)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WareStyle())
+        .accessibilityElement()
+        .accessibilityLabel("\(item.name), \(owned ? "unlocked" : locked ? "opens at level \(ShopStore.doubleSpeedRequiredLevel)" : "\(priceText) gems")")
+        .accessibilityHint("Opens its prices")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private struct WareStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.95 : 1)
+                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        }
+    }
+
+    /// Pink and white stripes with round ends.
+    private struct Awning: View {
+        var body: some View {
+            Canvas { context, size in
+                let line = MenuInk.width
+                let count = 9
+                let width = (size.width - line) / CGFloat(count)
+                for i in 0..<count {
+                    let stripe = Path(
+                        roundedRect: CGRect(x: line / 2 + CGFloat(i) * width, y: line / 2, width: width, height: size.height - line),
+                        cornerRadii: RectangleCornerRadii(bottomLeading: width / 2, bottomTrailing: width / 2)
+                    )
+                    context.fill(stripe, with: .color(i.isMultiple(of: 2) ? Color(hex: 0xE0389A) : .white))
+                    context.stroke(stripe, with: .color(MenuInk.line), lineWidth: line)
+                }
+                context.fill(Path(CGRect(x: line, y: line, width: size.width - 2 * line, height: 3)), with: .color(.white.opacity(0.45)))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func prices(of item: Item) -> some View {
+        switch item {
+        case .autoBurst: autoBurstCard
+        case .headStart: headStartCard
+        case .doubleSpeed: doubleSpeedCard
+        case .rings: doublerCard(.rings)
+        case .gems: doublerCard(.gems)
+        case .burst: lookCard(BurstStyle.self)
+        case .landing: lookCard(LandingStyle.self)
+        case .bar: lookCard(BarStyle.self)
         }
     }
 
@@ -123,15 +332,12 @@ struct ShopView: View {
                     .foregroundStyle(theme.mutedText)
             }
         }
-        .padding(14)
-        .background { GameCard() }
     }
 
     private var headStartCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             itemHeader(
-                icon: "forward.fill",
-                tint: theme.game.accentInk,
+                icon: "head",
                 title: "Head start",
                 blurb: "Start the next run at a higher level, with its speed. Score and time start at zero. One use per run."
             )
@@ -149,15 +355,12 @@ struct ShopView: View {
                 }
             }
         }
-        .padding(14)
-        .background { GameCard() }
     }
 
     private var doubleSpeedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             itemHeader(
-                icon: "hare.fill",
-                tint: theme.game.accentInk,
+                icon: "speed",
                 title: "2× Speed",
                 blurb: "Adds a 2× button next to Burst during play. Tap it to double the game speed and your score while you are in the lower part of the screen; it switches off when you climb above it. Double tap or hold to set it to Auto, so it turns back on by itself each time you drop low again. One-time unlock, yours to keep."
             )
@@ -192,15 +395,12 @@ struct ShopView: View {
                 }
             }
         }
-        .padding(14)
-        .background { GameCard() }
     }
 
     private func doublerCard(_ doubler: Doubler) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             itemHeader(
-                icon: doubler == .rings ? "circle.circle.fill" : "diamond.fill",
-                tint: doubler == .rings ? theme.game.gold : theme.game.gem,
+                icon: doubler == .rings ? "home-ring" : "home-gem",
                 title: doubler.title,
                 blurb: doubler.blurb
             )
@@ -220,8 +420,6 @@ struct ShopView: View {
                     .foregroundStyle(theme.mutedText)
             }
         }
-        .padding(14)
-        .background { GameCard() }
     }
 
     // MARK: - Looks
@@ -229,9 +427,12 @@ struct ShopView: View {
     /// Each style is sold for a time; buying while it runs adds the time on.
     private func lookCard<Style: LookStyle>(_ type: Style.Type) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(Style.kind.title)
-                .font(.gameDisplay(16))
-                .foregroundStyle(theme.primaryText)
+            HStack(spacing: 12) {
+                MenuIcon(Style.kind == .burst ? "effects" : Style.kind == .landing ? "landing" : "bars", size: 40)
+                Text(Style.kind.title)
+                    .font(.gameDisplay(20))
+                    .foregroundStyle(theme.primaryText)
+            }
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(Style.allCases).filter { !$0.isClassic }) { style in
@@ -240,17 +441,16 @@ struct ShopView: View {
                 }
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { GameCard() }
     }
 
     private func lookRow<Style: LookStyle>(_ style: Style, now: Date) -> some View {
         let left = shop.remaining(style, now: now)
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(spacing: 8) {
+                LookSwatch(colors: style.swatch, width: 40)
                 Text(style.title)
-                    .font(.gameLabel(14))
+                    .font(.gameLabel(16))
                     .foregroundStyle(theme.primaryText)
                 Spacer(minLength: 0)
                 if left > 0 {
@@ -282,26 +482,23 @@ struct ShopView: View {
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(.gameLabel(13))
-            .textCase(.uppercase)
-            .foregroundStyle(theme.mutedText)
+            .font(.gameDisplay(16))
+            .foregroundStyle(theme.primaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .accessibilityAddTraits(.isHeader)
     }
 
-    private func itemHeader(icon: String, tint: Color, title: String, blurb: String) -> some View {
+    private func itemHeader(icon: String, title: String, blurb: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 24, weight: .heavy))
-                .foregroundStyle(tint)
-                .frame(width: 30)
-                .accessibilityHidden(true)
+            MenuIcon(icon, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.gameDisplay(18))
+                    .font(.gameDisplay(20))
                     .foregroundStyle(theme.primaryText)
                 Text(blurb)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -327,33 +524,35 @@ struct ShopView: View {
             VStack(spacing: 4) {
                 if let label {
                     Text(label)
-                        .font(.gameLabel(13))
-                        .textCase(.uppercase)
+                        .font(.gameLabel(14))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 HStack(spacing: 4) {
-                    GemStyle.Icon(size: 16)
+                    MenuIcon("home-gem", size: 19)
                     Text("\(price)")
                         .font(.gameDisplay(compact ? 16 : 18))
                         .monospacedDigit()
                 }
-                if !compact || note != nil {
-                    Text(note ?? " ")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(theme.mutedText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                if let note {
+                    HStack(spacing: 3) {
+                        if lockedNote != nil { MenuIcon("lock", size: 14) }
+                        Text(note)
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 }
             }
-            .foregroundStyle(theme.primaryText)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: compact ? 48 : 76)
-            .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(theme.appearanceIdleFill)
-            }
-            .opacity(enabled ? 1 : 0.45)
+            .foregroundStyle(enabled ? MenuInk.text : Color(hex: 0x4F566B))
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: compact ? 52 : 62)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GameKeyStyle(
+            fill: enabled ? theme.game.accent : theme.game.keyOff,
+            edge: enabled ? theme.game.accentEdge : Color(hex: 0xA9B4C8),
+            radius: 14
+        ))
         .disabled(!enabled)
         .accessibilityLabel("\(label ?? "Buy") for \(price) gems")
         .accessibilityHint(note ?? "")
@@ -368,10 +567,7 @@ struct AutoBurstInfo: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BurstShape()
-                .fill(Color(red: 1.0, green: 0.62, blue: 0.08))
-                .frame(width: 30, height: 30)
-                .accessibilityHidden(true)
+            MenuIcon("burst", size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("Auto Burst")
@@ -392,5 +588,37 @@ struct AutoBurstInfo: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A look's colors on a little bar.
+struct LookSwatch: View {
+    let colors: (fill: UInt32, edge: UInt32)
+    var width: CGFloat = 60
+
+    var body: some View {
+        MenuBox(fill: Color(hex: colors.fill), edge: Color(hex: colors.edge), radius: 7.5, depth: 3, shine: 0)
+            .frame(width: width, height: 15)
+            .accessibilityHidden(true)
+    }
+}
+
+extension LookStyle {
+    var swatch: (fill: UInt32, edge: UInt32) {
+        switch (Self.kind, rawValue) {
+        case (.burst, "classic"): (0xFF7A1F, 0xC24E00)
+        case (.burst, "fireworks"): (0xE0389A, 0x8A1459)
+        case (.burst, "gemShatter"): (0x9B4DFF, 0x5A1FB0)
+        case (.burst, "lightning"): (0x4AA8FF, 0x1466D8)
+        case (.landing, "dust"): (0xD8C9B0, 0xA8946F)
+        case (.landing, "ripple"): (0x4FD0E8, 0x17839B)
+        case (.landing, "stars"): (0xFFD62E, 0xB87700)
+        case (.bar, "classic"): (0x4A4560, 0x2A2540)
+        case (.bar, "neon"): (0x2BE0CC, 0x0E9C8E)
+        case (.bar, "wood"): (0xB5753C, 0x8A5426)
+        case (.bar, "ice"): (0xBFEFFF, 0x8FD0EA)
+        case (.bar, "candy"): (0xFF8CC6, 0xD94F95)
+        default: (0x8CC6E4, 0x5E9FC4)
+        }
     }
 }

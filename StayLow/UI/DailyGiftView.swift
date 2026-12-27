@@ -35,45 +35,27 @@ struct DailyGiftView: View {
     }
 
     var body: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 8) {
-                GameTitle(text: "Welcome Back", size: 28)
+        VStack(spacing: 14) {
+            GameTitle(text: "Welcome Back", size: 32, tint: .blue)
 
+            stairs
+                .frame(minHeight: 230, maxHeight: 430)
+
+            VStack(spacing: 4) {
                 Text("Day \(shown.day) of \(DailyStreak.length)")
-                    .font(.gameLabel(13))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.softText)
+                    .font(.gameDisplay(18))
+                    .foregroundStyle(theme.primaryText)
+                Text(message)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.primaryText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(1...DailyStreak.length, id: \.self) { day in
-                    dayMark(day)
-                }
-            }
-            .accessibilityHidden(true)
-
-            HStack(spacing: 8) {
-                RingStyle.Icon(size: 22)
-                Text(shown.rings.formatted())
-                    .font(.gameDisplay(36))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.game.gold)
-            }
-            .overlay { ringBurst }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(shown.rings) rings")
-
-            Text(message)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(theme.dimText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
 
             if choosing {
                 recoveryChoice
             } else {
-                MenuButton(title: claimed == nil ? "Claim" : "Continue", style: .primary) {
+                MenuButton(title: claimed == nil ? "Claim" : "Continue", style: .primary, size: 24) {
                     if claimed == nil {
                         claim(keepStreak: false)
                     } else {
@@ -82,6 +64,81 @@ struct DailyGiftView: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - The seven days
+
+    private static let barWidth: CGFloat = 80
+
+    /// One bar a day, stepping down to the present, with the ball on today's.
+    private var stairs: some View {
+        GeometryReader { geo in
+            let count = DailyStreak.length
+            let step = (geo.size.height - 74) / CGFloat(count - 1)
+            ForEach(1...count, id: \.self) { day in
+                let share = CGFloat(day - 1) / CGFloat(count - 1)
+                let x = Self.barWidth / 2 + share * (geo.size.width - Self.barWidth)
+                let y = 58 + CGFloat(day - 1) * step
+                bar(day)
+                    .position(x: x, y: y)
+                reward(day)
+                    .fixedSize()
+                    .frame(width: 120, alignment: day <= 4 ? .leading : .trailing)
+                    .position(x: x + (day <= 4 ? 1 : -1) * (Self.barWidth / 2 + 68), y: y)
+                if day == count, shown.day != count || claimed == nil {
+                    MenuIcon("gift", size: 50)
+                        .position(x: x, y: y - 36)
+                }
+            }
+            let share = CGFloat(shown.day - 1) / CGFloat(count - 1)
+            MenuIcon("ball", size: 32)
+                .position(
+                    x: Self.barWidth / 2 + share * (geo.size.width - Self.barWidth) - (shown.isFinalDay ? 40 : 0),
+                    y: 58 + CGFloat(shown.day - 1) * step - (shown.isFinalDay ? 0 : 29)
+                )
+                .opacity(shown.isFinalDay ? 0 : 1)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(shown.rings) rings")
+    }
+
+    private func bar(_ day: Int) -> some View {
+        let isToday = day == shown.day, isDone = day < shown.day || (isToday && claimed != nil)
+        let colors: (UInt32, UInt32) = isDone ? (0x7FDB4B, 0x3E8F1C) : isToday ? (0xFFD21F, 0xB87700)
+            : day == DailyStreak.length ? (0xE7A6FF, 0x9B4DCC) : (0x8CC6E4, 0x5E9FC4)
+        return Text("Day \(day)")
+            .font(.gameLabel(14))
+            .foregroundStyle(MenuInk.text)
+            .padding(.bottom, 3)
+            .frame(width: Self.barWidth, height: 28)
+            .background { MenuBox(fill: Color(hex: colors.0), edge: Color(hex: colors.1), radius: 14, depth: 3) }
+    }
+
+    @ViewBuilder
+    private func reward(_ day: Int) -> some View {
+        let isToday = day == shown.day
+        let rings = isToday ? shown.rings : DailyStreak.rings(forDay: day)
+        if isToday {
+            HStack(spacing: 6) {
+                MenuIcon("home-ring", size: 26)
+                Text("+\(rings.formatted())")
+                    .font(.gameDisplay(20))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(MenuInk.text)
+            .padding(.horizontal, 10)
+            .frame(height: 42)
+            .background { MenuBox(fill: .white, edge: .white, radius: 21, depth: 0, shine: 0) }
+            .overlay { ringBurst }
+        } else {
+            HStack(spacing: 5) {
+                MenuIcon(day < shown.day ? "check" : "home-ring", size: 20)
+                Text(rings.formatted())
+                    .font(.gameLabel(15))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(theme.primaryText)
         }
     }
 
@@ -97,7 +154,7 @@ struct DailyGiftView: View {
                     onOpenForge()
                 } label: {
                     HStack(spacing: 6) {
-                        GemStyle.Icon(size: 14)
+                        MenuIcon("home-gem", size: 18)
                         Text("You have \(gems). Get gems in the Forge")
                             .underline()
                     }
@@ -117,7 +174,7 @@ struct DailyGiftView: View {
             } label: {
                 Text("Decide later")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.dimText)
+                    .foregroundStyle(theme.primaryText)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -145,52 +202,13 @@ struct DailyGiftView: View {
         }
     }
 
-    private func dayMark(_ day: Int) -> some View {
-        let isFinal = day == DailyStreak.length
-        let isToday = day == shown.day
-        let isDone = day < shown.day || (isToday && claimed != nil)
-        let size: CGFloat = isFinal ? 38 : 27
-
-        return VStack(spacing: 5) {
-            ZStack {
-                Circle()
-                    .fill(isDone ? RingStyle.gold : Color.clear)
-                Circle()
-                    .strokeBorder(
-                        isToday || isDone ? RingStyle.gold : theme.panelStroke,
-                        lineWidth: isToday ? 3 : 1.5
-                    )
-                if isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(.black)
-                } else {
-                    Text("\(day)")
-                        .font(.gameLabel(size * 0.42))
-                        .foregroundStyle(isToday ? theme.primaryText : theme.mutedText)
-                }
-            }
-            .frame(width: size, height: size)
-            // Line the small marks up with the centre of the bigger day 7.
-            .frame(height: 38)
-
-            if isFinal {
-                Text("+\(DailyStreak.finalDayBonus.formatted())")
-                    .font(.gameLabel(10))
-                    .foregroundStyle(theme.softText)
-                    .fixedSize()
-                    .frame(width: size)
-            }
-        }
-    }
-
     /// Day 7 only: rings fly outward from the amount.
     @ViewBuilder
     private var ringBurst: some View {
         if claimed?.isFinalDay == true {
             ForEach(0..<14, id: \.self) { index in
                 let angle = Double(index) / 14 * 2 * .pi
-                RingStyle.Icon(size: 12)
+                MenuIcon("home-ring", size: 16)
                     .offset(
                         x: burst ? cos(angle) * 120 : 0,
                         y: burst ? sin(angle) * 90 : 0

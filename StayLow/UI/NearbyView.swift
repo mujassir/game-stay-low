@@ -36,14 +36,14 @@ struct NearbyView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            VStack(spacing: 6) {
-                GameTitle(text: title)
-                networkLabel
-            }
-            .padding(.horizontal, showsTopBack ? 52 : 0)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay(alignment: .topLeading) {
-                if showsTopBack { topBackButton }
+            VStack(spacing: 10) {
+                HStack {
+                    if showsTopBack { topBackButton }
+                    Spacer(minLength: 8)
+                    networkLabel
+                }
+                .frame(minHeight: showsTopBack ? 49 : 0)
+                GameTitle(text: title, size: 32, tint: .orange)
             }
 
             ScrollView {
@@ -534,7 +534,7 @@ struct NearbyView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(primary ? theme.primaryButtonText : theme.controlLabel)
+            .foregroundStyle(primary ? theme.primaryButtonText : theme.game.onKey)
             .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(GameKeyStyle(
@@ -895,17 +895,10 @@ struct NearbyView: View {
                 .minimumScaleFactor(0.75)
                 .tracking(0.3)
                 .textCase(.uppercase)
-                .foregroundStyle(selected ? game.onAccent : theme.controlLabel)
+                .foregroundStyle(selected ? game.onAccent : theme.game.onKey)
                 // Room at the sides, so long names like Sudden Death don't touch the edges.
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: small ? 40 : 44)
-                // A white key on a white card: an outline shows its top and sides.
-                .overlay {
-                    if !selected {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(game.keyEdge, lineWidth: 1.5)
-                    }
-                }
         }
         .buttonStyle(GameKeyStyle(
             fill: selected ? game.accent : game.key,
@@ -1075,7 +1068,7 @@ struct NearbyView: View {
                         .font(.gameLabel(14))
                         .tracking(0.3)
                         .textCase(.uppercase)
-                        .foregroundStyle(theme.controlLabel)
+                        .foregroundStyle(theme.game.onKey)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))

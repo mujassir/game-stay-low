@@ -118,7 +118,7 @@ struct MakeProfileView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Make a Profile")
+            GameTitle(text: "Make a Profile", tint: .orange)
                 .padding(.top, 24)
 
             ScrollView {
