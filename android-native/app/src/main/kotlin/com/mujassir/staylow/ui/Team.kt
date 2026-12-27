@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,19 +59,19 @@ fun TeamGameRow(match: MatchState, onChange: () -> Unit) {
     val note = if (match.canPickGame) null else if (match.isHost) "You can change the game once the match is over." else "${match.hostName} picks the game."
     val content = @Composable {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(match.mode.group.icon, 24, Ink.accentInk)
+            Glyph(match.mode.group.icon, 24, ink.accentInk)
             Column(Modifier.weight(1f)) {
                 Label(match.mode.title, Type.text(16, FontWeight.Bold), align = TextAlign.Start, shrinkTo = 0.8f)
-                Label(note ?: match.mode.summary, Type.text(13), color = Ink.mutedText, align = TextAlign.Start)
+                Label(note ?: match.mode.summary, Type.text(13), color = ink.mutedText, align = TextAlign.Start)
             }
             if (note == null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Change", Type.label(12), color = Ink.gem, caps = true)
-                Glyph(R.drawable.ic_chevron_right, 18, Ink.gem)
+                Label("Change", Type.label(12), color = ink.gem, caps = true)
+                Glyph(R.drawable.ic_chevron_right, 18, ink.gem)
             }
         }
     }
     if (note == null) RaisedKey(onChange, Modifier.fillMaxWidth(), radius = 14, depth = 4, label = "Change the game, ${match.mode.title}") { content() }
-    else Box(Modifier.fillMaxWidth().background(Ink.key.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).semantics(mergeDescendants = true) {}) { content() }
+    else Box(Modifier.fillMaxWidth().menuBox(Color(0xFFFFE3C4), Color(0xFFFFE3C4), 14, 0, 0f).semantics(mergeDescendants = true) {}) { OnKey(content) }
 }
 
 /**
@@ -136,7 +137,7 @@ private fun TeamRow(together: Together, match: MatchState, member: MatchPlayer, 
                 gone -> Standing("Left", false)
                 else -> {
                     val text = if (ready) "Ready" else if (nudged) "Notified" else if (lobby && !match.isOnlineGame) "Not ready" else "Joined"
-                    if (ready) Glyph(R.drawable.ic_check, 14, Ink.accentInk)
+                    if (ready) Glyph(R.drawable.ic_check, 14, ink.accentInk)
                     Standing(listOfNotNull(text, team).joinToString(" · "), ready)
                 }
             }
@@ -171,8 +172,8 @@ private fun TeamFace(
             Column(Modifier.padding(vertical = 4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
-                    if (isLeader) Glyph(R.drawable.ic_crown, 16, Ink.gold, label = "Leader")
-                    if (menu != null) Glyph(R.drawable.ic_chevron_right, 16, Ink.mutedText, Modifier.rotate(90f))
+                    if (isLeader) Glyph(R.drawable.ic_crown, 16, ink.gold, label = "Leader")
+                    if (menu != null) Glyph(R.drawable.ic_chevron_right, 16, ink.mutedText, Modifier.rotate(90f))
                 }
                 Spacer(Modifier.height(height + if (tall) 2.dp else 0.dp))
             }
@@ -188,7 +189,7 @@ private fun TeamFace(
 @Composable
 private fun Standing(text: String, isStrong: Boolean, spoken: String = text) =
     Label(
-        text, Type.text(13, FontWeight.SemiBold), if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken }, color = if (isStrong) Ink.accentInk else Ink.mutedText, align = TextAlign.Start, lines = 1,
+        text, Type.text(13, FontWeight.SemiBold), if (spoken == text) Modifier else Modifier.clearAndSetSemantics { contentDescription = spoken }, color = if (isStrong) ink.accentInk else ink.mutedText, align = TextAlign.Start, lines = 1,
     )
 
 @Composable
@@ -198,8 +199,8 @@ private fun UnderPill(text: String, label: String, onClick: () -> Unit) {
     Box(
         Modifier.requiredHeight(40.dp).press(source, action = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.height(26.dp).background(Ink.accent, CircleShape).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Label(text, Type.label(12), color = Ink.onAccent, lines = 1, caps = true)
+        Box(Modifier.height(26.dp).background(ink.accent, CircleShape).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Label(text, Type.label(12), color = ink.onAccent, lines = 1, caps = true)
         }
     }
 }
@@ -208,6 +209,6 @@ private fun UnderPill(text: String, label: String, onClick: () -> Unit) {
 private fun RemoveKey(label: String, onRemove: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(Modifier.offset(x = 6.dp).size(40.dp, 44.dp).press(source, action = onRemove).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(28.dp).background(Ink.divider.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_close, 16, Ink.mutedText) }
+        Box(Modifier.size(28.dp).background(ink.divider.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_close, 16, ink.mutedText) }
     }
 }

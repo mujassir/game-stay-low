@@ -34,6 +34,8 @@ import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.ui.GameRoot
 import com.mujassir.staylow.ui.LocalGame
+import com.mujassir.staylow.ui.LocalInk
+import com.mujassir.staylow.ui.MenuDay
 import com.mujassir.staylow.ui.Panel
 import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
@@ -42,6 +44,7 @@ import com.mujassir.staylow.ui.SafeArea
 import com.mujassir.staylow.ui.WhatsNew
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,10 +63,18 @@ abstract class Shots {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
+    /** By the phone's clock, which the menus follow: noon, or night in NightShots. */
+    protected open val hour = 12
+    private val zone = TimeZone.getDefault()
+
     @Before
     fun holdTime() {
         rule.mainClock.autoAdvance = false
+        TimeZone.setDefault(zoneAt(hour))
     }
+
+    @After
+    fun giveTimeBack() = TimeZone.setDefault(zone)
 
     protected fun show(game: GameModel, after: Long = 1_200) {
         rule.setContent { GameRoot(game) }
@@ -83,9 +94,13 @@ abstract class Shots {
     /** With the phone's clock at this hour, as Home follows it. */
     protected fun atHour(hour: Int, work: () -> Unit) {
         val before = TimeZone.getDefault()
-        val away = (hour - Calendar.getInstance(TimeZone.getTimeZone("GMT")).get(Calendar.HOUR_OF_DAY)).mod(24).let { if (it > 12) it - 24 else it }
-        TimeZone.setDefault(TimeZone.getTimeZone("GMT%+d".format(away)))
+        TimeZone.setDefault(zoneAt(hour))
         try { work() } finally { TimeZone.setDefault(before) }
+    }
+
+    private fun zoneAt(hour: Int): TimeZone {
+        val away = (hour - Calendar.getInstance(TimeZone.getTimeZone("GMT")).get(Calendar.HOUR_OF_DAY)).mod(24).let { if (it > 12) it - 24 else it }
+        return TimeZone.getTimeZone("GMT%+d".format(away))
     }
 
     protected fun screen(screen: Screen, name: String = screen.name.lowercase()) {
@@ -132,6 +147,7 @@ class MenuShots : Shots() {
     @Test fun home() = atHour(12) { screen(Screen.HOME) }
     @Test fun homeAtNight() = atHour(22) { screen(Screen.HOME, "home-night") }
     @Test fun arcade() = screen(Screen.ARCADE)
+    @Test fun nearby() = screen(Screen.MULTIPLAYER, "nearby")
     @Test fun whatsNew() = whatsNew("whats-new")
     @Test fun practice() = screen(Screen.PRACTICE)
     @Test fun missions() = screen(Screen.MISSIONS)
@@ -149,6 +165,31 @@ class MenuShots : Shots() {
         rule.onNode(hasText("Licences")).performScrollTo()
         rule.mainClock.autoAdvance = false
         shot("settings-end")
+    }
+
+    /** What a tap on the stall opens. */
+    @Test
+    fun shopPrices() {
+        val game = testGame { experienced() }
+        game.screen = Screen.SHOP
+        show(game)
+        for (ware in listOf("Auto Burst", "Burst effect")) {
+            rule.press("$ware, from", part = true)
+            pass(600)
+            shot("shop-${ware.lowercase().replace(' ', '-')}")
+            rule.press("Close")
+            pass(600)
+        }
+    }
+
+    @Test
+    fun missionsGlobal() {
+        val game = testGame { experienced() }
+        game.screen = Screen.MISSIONS
+        show(game)
+        rule.press("Global", part = true)
+        pass(400)
+        shot("missions-global")
     }
 
     @Test
@@ -177,6 +218,27 @@ class MenuShots : Shots() {
         rule.press("Claim")
         pass(600)
         shot("gift-claimed")
+    }
+}
+
+/** The menus from 7 PM to 6 AM. */
+class NightShots : Shots() {
+    override val hour = 22
+
+    @Test fun arcade() = screen(Screen.ARCADE, "night-arcade")
+    @Test fun practice() = screen(Screen.PRACTICE, "night-practice")
+    @Test fun missions() = screen(Screen.MISSIONS, "night-missions")
+    @Test fun inventory() = screen(Screen.INVENTORY, "night-inventory")
+    @Test fun shop() = screen(Screen.SHOP, "night-shop")
+    @Test fun forge() = screen(Screen.FORGE, "night-forge")
+    @Test fun leaderboard() = screen(Screen.LEADERBOARD, "night-leaderboard")
+    @Test fun settings() = screen(Screen.SETTINGS, "night-settings")
+    @Test fun nearby() = screen(Screen.MULTIPLAYER, "night-nearby")
+
+    @Test
+    fun gift() {
+        show(testGame(giftReady = true) { experienced() })
+        shot("night-gift")
     }
 }
 
@@ -245,7 +307,7 @@ class RunShots : Shots() {
         val names = listOf("Ana", "Bo", "Chidi", "Dana")
         var shown by mutableStateOf(ends[0])
         rule.setContent {
-            CompositionLocalProvider(LocalGame provides game) {
+            CompositionLocalProvider(LocalGame provides game, LocalInk provides MenuDay) {
                 Box(Modifier.fillMaxSize().background(ComposeColor(.87f, .89f, .91f)), contentAlignment = Alignment.Center) {
                     val (_, mode, runs) = shown
                     val outcome = if (mode.isTeam) MatchRules.teamOutcome(runs.filterIndexed { i, _ -> i % 2 == 0 }, runs.filterIndexed { i, _ -> i % 2 == 1 })
@@ -357,6 +419,8 @@ class TutorialShots : Shots() {
 class TabletShots : Shots() {
     @Test fun home() = atHour(12) { screen(Screen.HOME, "tablet-home") }
     @Test fun map() = screen(Screen.MAP, "tablet-map")
+    @Test fun shop() = screen(Screen.SHOP, "tablet-shop")
+    @Test fun missions() = screen(Screen.MISSIONS, "tablet-missions")
     @Test fun matchRooms() = rooms("tablet-room")
     @Test fun whatsNew() = whatsNew("tablet-whats-new")
     @Test fun arcadeRun() { run("tablet-run-arcade", 8.0) { startArcade() } }
@@ -366,4 +430,16 @@ class TabletShots : Shots() {
 class SmallShots : Shots() {
     @Test fun home() = atHour(12) { screen(Screen.HOME, "small-home") }
     @Test fun shop() = screen(Screen.SHOP, "small-shop")
+    @Test fun missions() = screen(Screen.MISSIONS, "small-missions")
+    @Test fun inventory() = screen(Screen.INVENTORY, "small-inventory")
+    @Test fun forge() = screen(Screen.FORGE, "small-forge")
+    @Test fun leaderboard() = screen(Screen.LEADERBOARD, "small-leaderboard")
+    @Test fun practice() = screen(Screen.PRACTICE, "small-practice")
+    @Test fun arcade() = screen(Screen.ARCADE, "small-arcade")
+
+    @Test
+    fun gift() {
+        show(testGame(giftReady = true) { experienced() })
+        shot("small-gift")
+    }
 }

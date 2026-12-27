@@ -214,7 +214,7 @@ private val onlineGreen = Color(.13f, .77f, .29f)
 private fun Picture(avatar: String?, name: String, size: Int) {
     val found = Avatar.known(avatar)
     Box(
-        Modifier.size(size.dp).background(if (found == null) Ink.gem else found.color ?: Color.Black.copy(alpha = .08f), CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
+        Modifier.size(size.dp).background(if (found == null) (if (ink.isOutlined) ink.track else ink.gem) else found.color ?: Color.Black.copy(alpha = .08f), CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
     ) {
         if (found != null && found.color == null) {
             picture(found.art)?.let { Image(it, null, Modifier.fillMaxSize().clip(CircleShape)) }
@@ -222,7 +222,7 @@ private fun Picture(avatar: String?, name: String, size: Int) {
             Glyph(found.art, (size * 0.58f).toInt(), Color.White)
         } else {
             val letter = name.trim().let { if (it.isEmpty()) "?" else it.substring(0, it.offsetByCodePoints(0, 1)) }
-            Label(letter, Type.label((size * 0.44f).toInt()), color = Color.White, caps = true)
+            Label(letter, Type.label((size * 0.44f).toInt()), color = if (ink.isOutlined) ink.text else Color.White, caps = true)
         }
     }
 }
@@ -248,11 +248,12 @@ fun PlayerBall(place: Int, isMe: Boolean = false, size: Int = 12, number: Int? =
 @Composable
 fun Spinner(modifier: Modifier = Modifier, size: Int = 20) {
     val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spinner")
+    val color = ink.mutedText
     Box(
         modifier.size(size.dp).drawBehind {
             val line = 2.5.dp.toPx()
             drawArc(
-                Ink.mutedText, turn, 260f, false, Offset(line / 2, line / 2), androidx.compose.ui.geometry.Size(this.size.width - line, this.size.height - line),
+                color, turn, 260f, false, Offset(line / 2, line / 2), androidx.compose.ui.geometry.Size(this.size.width - line, this.size.height - line),
                 style = Stroke(line, cap = StrokeCap.Round),
             )
         },
@@ -263,10 +264,10 @@ fun Spinner(modifier: Modifier = Modifier, size: Int = 20) {
 @Composable
 fun SmallKey(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, primary: Boolean = false, enabled: Boolean = true, label: String? = null) =
     RaisedKey(
-        onClick, modifier.heightIn(min = 48.dp), if (primary) Ink.accent else Ink.key, if (primary) Ink.accentEdge else Ink.keyEdge,
-        radius = 12, depth = 4, enabled = enabled, outline = if (primary) null else Ink.keyEdge, outlineWidth = 1.5f, label = label,
+        onClick, modifier.heightIn(min = 48.dp), if (primary) ink.accent else ink.key, if (primary) ink.accentEdge else ink.keyEdge,
+        radius = 12, depth = 4, enabled = enabled, outline = if (primary) null else ink.keyEdge, outlineWidth = 1.5f, label = label,
     ) {
-        val color = if (primary) Ink.onAccent else Ink.text
+        val color = if (primary) ink.onAccent else ink.text
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) Glyph(icon, 20, color)
             Label(text, Type.label(14), Modifier.weight(1f, fill = false), color, shrinkTo = 0.7f, caps = true)
@@ -285,15 +286,15 @@ fun Pill(text: String, onClick: () -> Unit, primary: Boolean = true, enabled: Bo
     ) {
         Label(
             text, Type.label(13),
-            Modifier.background(if (primary) Ink.accent else Ink.divider, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
-            if (primary) Ink.onAccent else Ink.text, lines = 1, caps = true,
+            Modifier.background(if (primary) ink.accent else ink.divider, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            if (primary) ink.onAccent else ink.text, lines = 1, caps = true,
         )
     }
 }
 
 /** An icon that acts, with no key around it. */
 @Composable
-fun IconTap(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ink.text, enabled: Boolean = true) {
+fun IconTap(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = ink.text, enabled: Boolean = true) {
     val source = remember { MutableInteractionSource() }
     Box(
         modifier.size(40.dp, 44.dp).alpha(if (enabled) 1f else 0.4f).press(source, enabled, action = onClick).semantics { contentDescription = label },
@@ -303,10 +304,10 @@ fun IconTap(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier
 
 /** How things stand, at the end of a row. */
 @Composable
-fun Tag(text: String, color: Color = Ink.mutedText, modifier: Modifier = Modifier) = Label(text, Type.label(12), modifier, color, TextAlign.End, lines = 1, caps = true)
+fun Tag(text: String, color: Color = ink.mutedText, modifier: Modifier = Modifier) = Label(text, Type.label(12), modifier, color, TextAlign.End, lines = 1, caps = true)
 
 @Composable
-fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(Ink.divider))
+fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(ink.divider))
 
 /** One line of typing. */
 @Composable
@@ -324,9 +325,9 @@ fun GameField(
     BasicTextField(
         value, onChange,
         modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
-        textStyle = Type.text(17, FontWeight.SemiBold).copy(color = Ink.text),
+        textStyle = Type.text(17, FontWeight.SemiBold).copy(color = ink.text),
         singleLine = true,
-        cursorBrush = SolidColor(Ink.accentInk),
+        cursorBrush = SolidColor(ink.accentInk),
         keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, imeAction = action),
         keyboardActions = KeyboardActions(onAny = {
             focus.clearFocus()
@@ -334,7 +335,7 @@ fun GameField(
         }),
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Label(hint, Type.text(17, FontWeight.SemiBold), Modifier.clearAndSetSemantics {}, Ink.mutedText, TextAlign.Start, lines = 1)
+                if (value.isEmpty()) Label(hint, Type.text(17, FontWeight.SemiBold), Modifier.clearAndSetSemantics {}, ink.mutedText, TextAlign.Start, lines = 1)
                 field()
             }
         },
@@ -346,7 +347,7 @@ fun GameField(
 fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
     val focus = LocalFocusManager.current
     var selection by remember { mutableStateOf(TextRange(code.length)) }
-    val style = Type.label(28).copy(color = Ink.text, textAlign = TextAlign.Center)
+    val style = Type.label(28).copy(color = ink.text, textAlign = TextAlign.Center)
     BasicTextField(
         TextFieldValue(code, selection),
         {
@@ -357,10 +358,10 @@ fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
                 selection = it.selection
             }
         },
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Ink.key).semantics { contentDescription = "Code" },
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(ink.well).semantics { contentDescription = "Code" },
         textStyle = style,
         singleLine = true,
-        cursorBrush = SolidColor(Ink.accentInk),
+        cursorBrush = SolidColor(ink.accentInk),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onAny = {
             focus.clearFocus()
@@ -368,7 +369,7 @@ fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
         }),
         decorationBox = { field ->
             Box(contentAlignment = Alignment.Center) {
-                if (code.isEmpty()) Label("UYU-234", style, Modifier.clearAndSetSemantics {}, Ink.mutedText.copy(alpha = 0.45f), lines = 1)
+                if (code.isEmpty()) Label("UYU-234", style, Modifier.clearAndSetSemantics {}, ink.mutedText.copy(alpha = 0.45f), lines = 1)
                 field()
             }
         },
@@ -378,7 +379,7 @@ fun CodeField(code: String, onChange: (String) -> Unit, onAction: () -> Unit) {
 /** The field on its own white card, inside a sheet. */
 @Composable
 fun BoxedField(value: String, onChange: (String) -> Unit, label: String, hint: String = "", capitals: KeyboardCapitalization = KeyboardCapitalization.Words, onAction: () -> Unit = {}) =
-    Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Ink.key).padding(horizontal = 14.dp)) {
+    Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(ink.well).padding(horizontal = 14.dp)) {
         GameField(value, onChange, label, hint = hint, capitals = capitals, onAction = onAction)
     }
 

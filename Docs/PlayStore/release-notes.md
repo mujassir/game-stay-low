@@ -11,6 +11,12 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Arcade** on Home now starts the endless game for one player at once.
   - **Day and night:** Home is sunny from 6 AM to 7 PM and dark for the rest, by the phone's clock.
   - **Clearer icons** and a new shiny title, and the game behind the menu is paler, so the keys stand out.
+- **Every menu in the new Home look.** Blue sky by day and stars by night, outlined cards, raised keys and big shiny titles. The level map, the run screen and its controls keep their look.
+  - **Missions** is a notepad. The **Overall** tab is now called **Global**; the missions and rewards in it are the same.
+  - **Shop** is a market stall. Tap an item to see its prices in a sheet at the bottom.
+  - **Forge** is a brick oven with a Skip key. Choose how many times to forge with − and +, or Max, instead of ×1, ×5 and Max.
+  - **Daily gift** is a full page: seven steps, one for each day.
+  - **Leaderboard, Practice, Inventory, Settings, Play with Friends** and the panels over a run (Pause, Game Over, results) are redrawn to match.
 - **Ask to join a friend's team.** Players who are in an online team show a group icon with a + in Play with Friends. Tapping it asks them; when they let you in, your game joins by itself.
   - **Full teams:** the icon shows a lock. If the team fills up while you wait, or they say no, an alert at the top says so and fades out.
   - **During a match:** the question waits until their team is back on the team page.

@@ -25,6 +25,7 @@ fun Page(
     safe: SafeArea,
     onBack: () -> Unit = LocalGame.current.let { { it.open(Screen.HOME) } },
     backLabel: String = "Back",
+    tint: TitleTint = TitleTint.BLUE,
     /** At the top right. */
     corner: (@Composable () -> Unit)? = null,
     pinned: (@Composable ColumnScope.() -> Unit)? = null,
@@ -32,10 +33,10 @@ fun Page(
     content: @Composable ColumnScope.() -> Unit,
 ) = Box(Modifier.fillMaxSize().padding(top = safe.top.dp), contentAlignment = Alignment.TopCenter) {
     Column(
-        Modifier.fillMaxSize().widthIn(max = 460.dp).padding(horizontal = 20.dp).padding(top = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().widthIn(max = 460.dp).padding(horizontal = 16.dp).padding(top = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PageHeader(title, onBack, backLabel = backLabel, corner = corner)
+        PageHeader(title, onBack, backLabel = backLabel, tint = tint, corner = corner)
         pinned?.invoke(this)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp, bottom = (if (footer == null) 24 + safe.bottom else 12f).dp),
@@ -49,10 +50,10 @@ fun Page(
 
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) =
-    Label(text, Type.text(13), modifier, Ink.mutedText, align)
+    Label(text, Type.text(13), modifier, ink.mutedText, align)
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) = Label(text, Type.display(16), modifier, caps = true)
 
 @Composable
-fun CardText(text: String, modifier: Modifier = Modifier) = Label(text, Type.text(13, FontWeight.Medium), modifier, Ink.softText, TextAlign.Start)
+fun CardText(text: String, modifier: Modifier = Modifier) = Label(text, Type.text(13, FontWeight.Medium), modifier, ink.softText, TextAlign.Start)

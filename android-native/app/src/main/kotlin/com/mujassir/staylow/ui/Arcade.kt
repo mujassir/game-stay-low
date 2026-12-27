@@ -12,15 +12,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,10 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -51,8 +62,8 @@ import com.mujassir.staylow.Together
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.ModeGroup
-import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.Found
+import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
@@ -96,7 +107,7 @@ fun ArcadePage(safe: SafeArea) {
     // Leaving mid-match stays here, for another game.
     val back = { together.keepingTeam { game.open(if (lobby) Screen.ARCADE else Screen.HOME) } }
     BackHandler(lobby, back)
-    Page("Play with Friends", safe, back, corner = if (lobby) null else ({ ArcadeMenu(game) })) {
+    Page("Play with Friends", safe, back, tint = TitleTint.ORANGE, corner = if (lobby) null else ({ ArcadeMenu(game) })) {
         if (lobby) {
             TeamCard(together, match)
             return@Page
@@ -107,6 +118,7 @@ fun ArcadePage(safe: SafeArea) {
         } else {
             match.linkInvite?.let { LinkCard(together, it) }
             if (problem != null) ProblemCard(problem, together.center::dismissProblem)
+            if (!match.isInMatch) Bench(player, together::shareCode)
         }
         PlayersCard(game, match, player)
         // Few players to tap: a code reaches everyone else.
@@ -116,13 +128,51 @@ fun ArcadePage(safe: SafeArea) {
     }
 }
 
+/** You and three empty places: tapping one makes a game and shares its code. */
+@Composable
+private fun Bench(player: ProfileState, onAdd: () -> Unit) = Row(
+    Modifier.fillMaxWidth().menuBox(KeyColor.friends.first, KeyColor.friends.second, 22, 7).padding(start = 12.dp, end = 12.dp, top = 13.dp, bottom = 17.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    BenchPlace("You", Modifier.weight(1f).clearAndSetSemantics { contentDescription = "You" }) {
+        AvatarView(player.me?.avatar, player.me?.name ?: "You", 54, Modifier.border(3.dp, HomeInk, CircleShape))
+    }
+    repeat(3) { place ->
+        val source = remember { MutableInteractionSource() }
+        val spoken = if (place > 0) Modifier.clearAndSetSemantics {} else Modifier.clearAndSetSemantics {
+            contentDescription = "Add a player"
+            role = Role.Button
+            onClick("Make an online game and share its code") { onAdd(); true }
+        }
+        BenchPlace("Add", Modifier.weight(1f).press(source, action = onAdd).then(spoken)) {
+            Box(
+                Modifier.size(54.dp).drawBehind {
+                    drawCircle(Color.White.copy(alpha = 0.45f))
+                    drawCircle(
+                        HomeInk, size.width / 2 - 1.5.dp.toPx(),
+                        style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
+                    )
+                },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(R.drawable.ic_add, 30, HomeInk) }
+        }
+    }
+}
+
+@Composable
+private fun BenchPlace(name: String, modifier: Modifier, face: @Composable () -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    face()
+    Spacer(Modifier.offset(y = (-1).dp).widthIn(max = 74.dp).fillMaxWidth().height(15.dp).menuBox(KeyColor.bar.first, KeyColor.bar.second, 7, 3))
+    Label(name, Type.label(14), Modifier.padding(top = 4.dp), MenuText, lines = 1)
+}
+
 @Composable
 private fun ShareCodeKey(together: Together) = RaisedKey(
-    together::shareCode, Modifier.fillMaxWidth().heightIn(min = 58.dp), Ink.accent, Ink.accentEdge, radius = 18, depth = 6, label = "Share Game Code",
+    together::shareCode, Modifier.fillMaxWidth().heightIn(min = 58.dp), ink.accent, ink.accentEdge, radius = 18, depth = 6, label = "Share Game Code",
 ) {
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(R.drawable.ic_share, 22, Ink.onAccent)
-        Label("Share Game Code", Type.display(17), Modifier.weight(1f, fill = false), Ink.onAccent, shrinkTo = 0.7f, caps = true)
+        Glyph(R.drawable.ic_share, 22, ink.onAccent)
+        Label("Share Game Code", Type.display(17), Modifier.weight(1f, fill = false), ink.onAccent, shrinkTo = 0.7f, caps = true)
     }
 }
 
@@ -158,7 +208,7 @@ private fun PlayersCard(game: GameModel, match: MatchState, player: ProfileState
     // The one tapped; until then whichever has players.
     var picked by remember { mutableStateOf<PlayersTab?>(null) }
     val tab = picked ?: if (player.friendsLoaded && friends.isEmpty() && recent.isNotEmpty()) PlayersTab.RECENT else PlayersTab.FRIENDS
-    Row(Modifier.fillMaxWidth().background(Ink.divider, RoundedCornerShape(15.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (choice in PlayersTab.entries) {
             val size = if (choice == PlayersTab.FRIENDS) friends.size else recent.size
             // Recently Played is the longer one.
@@ -181,7 +231,7 @@ private fun PlayersCard(game: GameModel, match: MatchState, player: ProfileState
         }
         player.friendsLoaded && tab == PlayersTab.FRIENDS ->
             Nobody("No friends yet. Add some to play together.", "Find Players", R.drawable.ic_search) { game.openFriends(FriendsPart.FIND) }
-        player.friendsLoaded -> Label("Players from your online games show up here.", Type.text(15), Modifier.fillMaxWidth().padding(vertical = 16.dp), Ink.mutedText)
+        player.friendsLoaded -> Label("Players from your online games show up here.", Type.text(15), Modifier.fillMaxWidth().padding(vertical = 16.dp), ink.mutedText)
         player.problem != null -> Nobody("Couldn’t load your friends.", "Open Friends", R.drawable.ic_group) { game.openFriends() }
         else -> Spinner(Modifier.align(Alignment.CenterHorizontally).padding(12.dp), 28)
     }
@@ -193,20 +243,18 @@ internal fun tabCount(size: Int): String = if (size > 10) "10+" else "$size"
 @Composable
 private fun RowScope.TabKey(title: String, size: Int?, isOpen: Boolean, share: Float, onOpen: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(11.dp)
     Row(
-        Modifier.weight(share).heightIn(min = 44.dp).press(source, action = onOpen)
-            .then(if (isOpen) Modifier.shadow(3.dp, shape).background(Color.White, shape) else Modifier)
-            .semantics { selected = isOpen }.padding(horizontal = 8.dp),
+        Modifier.weight(share).heightIn(min = 48.dp).press(source, action = onOpen)
+            .menuBox(if (isOpen) ink.accent else ink.key, if (isOpen) ink.accentEdge else ink.keyEdge, 14, 4)
+            .semantics { selected = isOpen }.padding(start = 10.dp, end = 10.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (isOpen) Ink.accentInk else Ink.mutedText
-        Label(title, Type.label(12), Modifier.weight(1f, fill = false), color, shrinkTo = 0.7f, caps = true)
+        Label(title, Type.label(14), Modifier.weight(1f, fill = false), MenuText, shrinkTo = 0.7f)
         if (size != null) {
             Label(
                 tabCount(size), Type.label(11),
-                Modifier.background(if (isOpen) Ink.accent.copy(alpha = 0.25f) else Ink.softText.copy(alpha = 0.16f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
-                color, lines = 1,
+                Modifier.background(MenuText.copy(alpha = 0.14f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+                MenuText, lines = 1,
             )
         }
     }
@@ -214,7 +262,7 @@ private fun RowScope.TabKey(title: String, size: Int?, isOpen: Boolean, share: F
 
 @Composable
 private fun Nobody(text: String, button: String, icon: Int, action: () -> Unit) {
-    Label(text, Type.text(15), Modifier.fillMaxWidth().padding(vertical = 6.dp), Ink.mutedText)
+    Label(text, Type.text(15), Modifier.fillMaxWidth().padding(vertical = 6.dp), ink.mutedText)
     SmallKey(button, action, Modifier.fillMaxWidth(), icon)
 }
 
@@ -238,7 +286,7 @@ private fun RecentRow(together: Together, match: MatchState, person: Found) = Pl
     AvatarView(person.avatar, person.name, 40, isOnline = isOnline)
     Column(Modifier.weight(1f).online(isOnline)) {
         Label(person.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
-        Label(ago(person.played), Type.text(13), color = Ink.mutedText, align = TextAlign.Start, lines = 1)
+        Label(ago(person.played), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
     }
     AddKey(together, match, person)
     SafetyMenu(together, SafetyPerson(person.id, person.name), person.id !in together.busy)
@@ -269,13 +317,11 @@ private fun JoinKey(together: Together, person: Person, team: TeamState) {
         },
         contentAlignment = Alignment.Center,
     ) {
-        val fill = if (isFull) Ink.softText.copy(alpha = 0.16f) else if (asking == null) Ink.sky else Ink.gem
-        Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(if (asking == null) R.drawable.ic_groups else R.drawable.ic_hourglass_top, if (asking == null) 26 else 24, if (isFull) Ink.mutedText else Color.White)
-        }
+        val face = if (isFull) KeyColor.off else if (asking == null) KeyColor.missions else KeyColor.arcade
+        FaceKey(face, if (asking == null) R.drawable.ic_groups else R.drawable.ic_hourglass_top, if (isFull) Color(0xFF4F566B) else Color.White)
         if (asking == null) {
-            Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(if (isFull) Ink.softText else Ink.accent, CircleShape), contentAlignment = Alignment.Center) {
-                Glyph(if (isFull) R.drawable.ic_lock else R.drawable.ic_add, if (isFull) 11 else 14, if (isFull) Color.White else Ink.onAccent)
+            Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(HomeInk, CircleShape).padding(2.dp).background(if (isFull) Color(0xFF4F566B) else ink.accent, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(if (isFull) R.drawable.ic_lock else R.drawable.ic_add, if (isFull) 11 else 14, if (isFull) Color.White else ink.onAccent)
             }
         }
     }
@@ -300,11 +346,15 @@ private fun PlusKey(together: Together, match: MatchState, person: Person) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(40.dp).background(if (isIn) Ink.gem else Ink.accent, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(if (isIn) R.drawable.ic_check else R.drawable.ic_add, 26, if (isIn) Color.White else Ink.onAccent)
-        }
+        FaceKey(if (isIn) KeyColor.done else ink.accent to ink.accentEdge, if (isIn) R.drawable.ic_check else R.drawable.ic_add, MenuText)
     }
 }
+
+/** A small key at the end of a player's row. */
+@Composable
+internal fun FaceKey(face: Pair<Color, Color>, icon: Int, tint: Color) = Box(
+    Modifier.size(42.dp).menuBox(face.first, face.second, 14, 4).padding(bottom = 4.dp), contentAlignment = Alignment.Center,
+) { Glyph(icon, 24, tint) }
 
 // MARK: - The team
 
@@ -315,12 +365,14 @@ private fun PlusKey(together: Together, match: MatchState, person: Person) {
  */
 @Composable
 private fun TeamCard(together: Together, match: MatchState) {
-    val shape = RoundedCornerShape(22.dp)
     val lobby = match.inMatchLobby
+    val around = ink
+    // Orange day and night, so what's on it is as by day. The players' card follows the clock.
+    CompositionLocalProvider(LocalInk provides MenuDay) {
     Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(.91f, .88f, .99f), Color(.85f, .81f, .97f))), shape)
-            .border(1.5.dp, Ink.gem.copy(alpha = 0.25f), shape).padding(14.dp).animateContentSize(),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().menuBox(KeyColor.friends.first, KeyColor.friends.second, 24, 7, 0.3f)
+            .padding(start = 14.dp, end = 14.dp, top = 15.dp, bottom = 21.dp).animateContentSize(),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (match.phase == MatchPhase.JOINING) {
             Row(Modifier.heightIn(min = 80.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -330,14 +382,16 @@ private fun TeamCard(together: Together, match: MatchState) {
             return@Column
         }
         TeamGameRow(match) { together.sheet = Sheet.PickGame }
-        GameCard(padding = PaddingValues(horizontal = 12.dp), spacing = 0) { TeamPlayers(together, match) }
+        CompositionLocalProvider(LocalInk provides around) { GameCard(padding = PaddingValues(horizontal = 12.dp), spacing = 0) { TeamPlayers(together, match) } }
+        Spacer(Modifier)
         if (!lobby) CodeRow(together, match)
         val problem = match.problem
         (problem?.text ?: match.friendsNote ?: if (lobby && !match.reconnecting) lobbyHint(match) else teamHint(match))?.let {
-            Label(it, Type.text(14), Modifier.fillMaxWidth(), if (problem == null) Ink.mutedText else Ink.text)
+            Label(it, Type.text(14, FontWeight.SemiBold), Modifier.fillMaxWidth(), MenuText)
         }
         TeamButton(together, match, lobby)
-        if (match.isInOnlineTeam) TextLink("Leave Game", { together.leavingFirst {} })
+        if (match.isInOnlineTeam) TextLink("Leave Game", { together.leavingFirst {} }, color = MenuText)
+    }
     }
 }
 
@@ -352,11 +406,11 @@ private fun CodeRow(together: Together, match: MatchState) = PlayerRow {
         }
         match.hostCode != null -> {
             Spinner()
-            Label("Getting your code…", Type.text(15), Modifier.weight(1f), Ink.mutedText, TextAlign.Start)
+            Label("Getting your code…", Type.text(15), Modifier.weight(1f), ink.softText, TextAlign.Start)
         }
         else -> {
             // The room didn't open; the note says why.
-            Label("No code yet", Type.text(15), Modifier.weight(1f), Ink.mutedText, TextAlign.Start)
+            Label("No code yet", Type.text(15), Modifier.weight(1f), ink.softText, TextAlign.Start)
             CodeKey("Try Again", R.drawable.ic_replay, "Try again", together::createGame)
         }
     }
@@ -365,7 +419,7 @@ private fun CodeRow(together: Together, match: MatchState) = PlayerRow {
 @Composable
 private fun CodeKey(text: String, icon: Int, label: String, action: () -> Unit) = RaisedKey(action, Modifier.heightIn(min = 46.dp), radius = 12, depth = 4, label = label) {
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, 18, Ink.text)
+        Glyph(icon, 18, ink.text)
         Label(text, Type.label(13), caps = true, lines = 1)
     }
 }
@@ -388,8 +442,8 @@ private fun teamHint(match: MatchState): String? {
 fun ColumnScope.GamePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
     for (group in ModeGroup.entries) {
         Row(Modifier.align(Alignment.Start), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(group.icon, 18, Ink.mutedText)
-            Label(group.title, Type.label(14), color = Ink.mutedText, caps = true)
+            Glyph(group.icon, 18, ink.mutedText)
+            Label(group.title, Type.label(14), color = ink.mutedText, caps = true)
         }
         for (modes in MatchMode.entries.filter { it.group == group }.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (mode in modes) GameChip(mode.option, mode == match.mode, { onPick(mode) }, Modifier.weight(1f), size = 12)

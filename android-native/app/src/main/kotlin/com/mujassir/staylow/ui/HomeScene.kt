@@ -35,6 +35,50 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** Sky, clouds and hills, at Home and behind the other menus. */
+@Composable
+internal fun HomePlace(colors: HomeColors) {
+    val density = LocalDensity.current
+    Spacer(
+        Modifier.fillMaxSize().drawWithCache {
+            val sky = Brush.radialGradient(
+                listOf(colors.skyMiddle, colors.sky), Offset(size.width / 2, size.height * 0.42f),
+                0.75f * hypot(size.width / 2, size.height * 0.58f),
+            )
+            val back = hill(size, density.density, middle = 768f, swing = 45f, start = 4.14f, turns = 1.5f)
+            val front = hill(size, density.density, middle = 803.5f, swing = 39f, start = 5.24f, turns = 1f)
+            val cloud = cloud()
+            val random = Random(34)
+            val stars = if (!colors.hasStars) emptyList() else List(60) {
+                listOf(random.nextFloat() * size.width, random.nextFloat() * size.height * 0.8f, 1.4f + 1.8f * random.nextFloat(), 0.35f + 0.55f * random.nextFloat())
+            }
+            val width = size.width / density.density
+            val height = size.height / density.density
+            onDrawBehind {
+                drawRect(sky)
+                for ((x, y, side, alpha) in stars) drawCircle(Color.White, side / 2 * density.density, Offset(x, y), alpha)
+                scale(density.density, Offset.Zero) {
+                    for ((x, y, scale, alpha) in listOf(
+                        listOf(width - 78, height * 0.275f, 1.25f, 1f),
+                        listOf(-22f, height * 0.232f, 1.35f, 1f),
+                        listOf(width * 0.246f, height * 0.616f, 0.95f, 0.8f),
+                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) { drawPath(cloud, Color.White, alpha * colors.cloud) }
+                }
+                drawPath(back, colors.hillBack)
+                drawPath(front, colors.hillFront)
+            }
+        },
+    )
+}
+
+/** The other menus' background: Home's place, with its saw at rest. */
+@Composable
+internal fun MenuPlace() {
+    val colors = if (ink === MenuNight) HomeColors.night else HomeColors.day
+    HomePlace(colors)
+    Canvas(Modifier.fillMaxSize()) { scale(density, Offset.Zero) { drawSaw(size.width / density, size.height / density, colors, 0f) } }
+}
+
 /** Sky, hills, the self-playing game and the saw behind Home. Nothing here is touched, heard or saved. */
 @Composable
 internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
@@ -52,39 +96,12 @@ internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val words = remember(density) { listOf("+25", "+100").associateWith { measurer.measure(it, Type.label(14), density = density) } }
-    Spacer(
-        Modifier.fillMaxSize().drawWithCache {
-            val sky = Brush.radialGradient(
-                listOf(colors.skyMiddle, colors.sky), Offset(size.width / 2, size.height * 0.42f),
-                0.75f * hypot(size.width / 2, size.height * 0.58f),
-            )
-            val back = hill(size, density.density, middle = 768f, swing = 45f, start = 4.14f, turns = 1.5f)
-            val front = hill(size, density.density, middle = 803.5f, swing = 39f, start = 5.24f, turns = 1f)
-            val cloud = cloud()
-            val random = Random(34)
-            val stars = if (!colors.hasStars) emptyList() else List(60) {
-                listOf(random.nextFloat() * size.width, random.nextFloat() * size.height * 0.8f, 1.4f + 1.8f * random.nextFloat(), 0.35f + 0.55f * random.nextFloat())
-            }
-            onDrawBehind {
-                drawRect(sky)
-                for ((x, y, side, alpha) in stars) drawCircle(Color.White, side / 2 * density.density, Offset(x, y), alpha)
-                scale(density.density, Offset.Zero) {
-                    for ((x, y, scale, alpha) in listOf(
-                        listOf(layout.width - 78, layout.height * 0.275f, 1.25f, 1f),
-                        listOf(-22f, layout.height * 0.232f, 1.35f, 1f),
-                        listOf(layout.width * 0.246f, layout.height * 0.616f, 0.95f, 0.8f),
-                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) { drawPath(cloud, Color.White, alpha * colors.cloud) }
-                }
-                drawPath(back, colors.hillBack)
-                drawPath(front, colors.hillFront)
-            }
-        },
-    )
+    HomePlace(colors)
     Canvas(Modifier.fillMaxSize()) {
         frame
         scale(density.density, Offset.Zero) {
             drawGame(game, layout, colors)
-            drawSaw(layout, colors, game.seconds * 0.45f)
+            drawSaw(layout.width, layout.height, colors, game.seconds * 0.45f)
         }
         for (popup in game.popups) drawPopup(words.getValue(popup.text), popup, colors.popup, density.density)
     }
@@ -151,9 +168,9 @@ private val blade = Path().apply {
 }
 
 /** Half sunk in the grass, in its colors. */
-private fun DrawScope.drawSaw(layout: HomeLayout, colors: HomeColors, turn: Float) {
-    for (i in 0..(layout.width / 48).toInt() + 1) withTransform({
-        translate(i * 48f, layout.height - 4)
+private fun DrawScope.drawSaw(width: Float, height: Float, colors: HomeColors, turn: Float) {
+    for (i in 0..(width / 48).toInt() + 1) withTransform({
+        translate(i * 48f, height - 4)
         rotate((turn + i) * 180 / PI.toFloat(), Offset.Zero)
     }) {
         drawPath(blade, colors.saw)

@@ -87,7 +87,7 @@ fun Sheets(together: Together, safe: SafeArea) {
                 Column {
                     for (choice in sheet.choices) {
                         val source = remember { MutableInteractionSource() }
-                        val color = if (choice.isDanger) Ink.gameOver else Ink.text
+                        val color = if (choice.isDanger) ink.gameOver else ink.text
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (choice.enabled) 1f else 0.5f).press(source, choice.enabled) {
                                 // First, as the choice may open the next sheet.
@@ -149,8 +149,8 @@ private fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null, 
         Modifier.imePadding().padding(horizontal = 24.dp, vertical = 12.dp).widthIn(max = 380.dp).blockTaps(),
         padding = PaddingValues(22.dp), spacing = 14, scrolls = true,
     ) {
-        GameTitle(title, size = 20)
-        if (text != null) Label(text, Type.text(15), color = Ink.softText)
+        GameTitle(title, size = 22)
+        if (text != null) Label(text, Type.text(15), color = ink.softText)
         content()
     }
 }
@@ -158,14 +158,15 @@ private fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null, 
 /** A page of its own, scrolling, with its buttons always in reach. */
 @Composable
 private fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, problem: String?, buttons: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    Box(Modifier.fillMaxSize().backdrop().blockTaps().imePadding().padding(top = safe.top.dp, bottom = safe.bottom.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().blockTaps(), contentAlignment = Alignment.TopCenter) {
+        MenuPlace()
         BackHandler { onClose?.invoke() }
         Column(
-            Modifier.fillMaxSize().widthIn(max = 460.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxSize().imePadding().padding(top = safe.top.dp, bottom = safe.bottom.dp).widthIn(max = 460.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            GameTitle(title, size = 26)
+            GameTitle(title, size = 30, tint = TitleTint.ORANGE)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
-            if (problem != null) Label(problem, Type.text(14, FontWeight.SemiBold), color = Ink.gameOver)
+            if (problem != null) Label(problem, Type.text(14, FontWeight.SemiBold), color = ink.gameOver)
             buttons()
         }
     }
@@ -201,7 +202,7 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             MenuButton(if (saving) "Saving…" else "Make It", ::make, Modifier.weight(1f), primary = true, enabled = !saving && name.isNotBlank())
         }
     }) {
-        Label("Online games and friends need a player profile. No email or password.", Type.text(15), Modifier.fillMaxWidth(), Ink.softText)
+        Label("Online games and friends need a player profile. No email or password.", Type.text(15), Modifier.fillMaxWidth(), ink.softText)
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             Tag("Name")
             GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
@@ -213,10 +214,10 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             Fact(R.drawable.ic_mic, "Voice chat is live and never recorded.")
             Fact(R.drawable.ic_delete, "Delete your profile any time in Settings.")
         }
-        Label("By making a profile you agree to the Terms of Use: no offensive names, abuse or cheating. See also the Privacy Policy.", Type.text(13), Modifier.fillMaxWidth(), Ink.softText)
+        Label("By making a profile you agree to the Terms of Use: no offensive names, abuse or cheating. See also the Privacy Policy.", Type.text(13), Modifier.fillMaxWidth(), ink.softText)
         if (activity != null) Row(Modifier.align(Alignment.CenterHorizontally)) {
-            TextLink("Terms of Use", { PlayStore.open(activity, "https://staylow.io/terms/") }, color = Ink.sky)
-            TextLink("Privacy Policy", { PlayStore.open(activity, "https://staylow.io/privacy/") }, color = Ink.sky)
+            TextLink("Terms of Use", { PlayStore.open(activity, "https://staylow.io/terms/") }, color = ink.sky)
+            TextLink("Privacy Policy", { PlayStore.open(activity, "https://staylow.io/privacy/") }, color = ink.sky)
         }
     }
 }
@@ -230,8 +231,8 @@ private fun FindMeByName(isOn: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 private fun Fact(icon: Int, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Glyph(icon, 22, Ink.accentInk)
-    Label(text, Type.text(14), Modifier.weight(1f), Ink.softText, TextAlign.Start)
+    Glyph(icon, 22, ink.accentInk)
+    Label(text, Type.text(14), Modifier.weight(1f), ink.softText, TextAlign.Start)
 }
 
 @Composable
@@ -282,7 +283,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             Tag("Name")
             GameField(name, { name = PlayerName.cut(it) }, "Name", hint = "Your name")
-            Label("Other players see this name.", Type.text(13), color = Ink.mutedText)
+            Label("Other players see this name.", Type.text(13), color = ink.mutedText)
             FindMeByName(findable) { findable = it }
         }
         GameCard(spacing = 12) {
@@ -297,7 +298,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
                             // Again clears it, back to the name's first letter.
                             Modifier.size(64.dp).press(source) { avatar = if (chosen) null else choice.id }
                                 .semantics { contentDescription = choice.name; selected = chosen }
-                                .then(if (chosen) Modifier.border(3.dp, Ink.accentEdge, CircleShape) else Modifier),
+                                .then(if (chosen) Modifier.border(3.dp, ink.accentEdge, CircleShape) else Modifier),
                             contentAlignment = Alignment.Center,
                         ) { AvatarView(choice.id, "", 52) }
                     }
@@ -362,9 +363,9 @@ private fun MicReason(together: Together, asking: Sheet.Mic) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { together.micAnswered(asking, it) }
     val notNow = { together.micNotNow(asking) }
     Dialog("Voice chat", notNow, "Voice chat in online games: your team hears you only while you have voice chat on.") {
-        Glyph(R.drawable.ic_mic, 44, Ink.accentInk)
+        Glyph(R.drawable.ic_mic, 44, ink.accentInk)
         MenuButton("Continue", { launcher.launch(Manifest.permission.RECORD_AUDIO) }, primary = true)
         MenuButton("Not Now", notNow)
-        Label("Without it you can still hear the others.", Type.text(13), color = Ink.mutedText)
+        Label("Without it you can still hear the others.", Type.text(13), color = ink.mutedText)
     }
 }

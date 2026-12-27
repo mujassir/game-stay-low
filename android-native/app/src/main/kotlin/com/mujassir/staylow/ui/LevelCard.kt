@@ -83,8 +83,8 @@ val Hurdle.icon: Int
 fun CloseButton(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.size(48.dp).press(source, action = onClose), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(36.dp).background(Ink.key, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_close, 20, Ink.softText, label = "Close")
+        Box(Modifier.size(36.dp).background(if (ink.isOutlined) ink.well else Ink.key, CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_close, 20, ink.softText, label = "Close")
         }
     }
 }

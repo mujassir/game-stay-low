@@ -48,11 +48,11 @@ fun ControlsPreview(settings: Settings, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .aspectRatio(WIDTH / HEIGHT)
             .clip(RoundedCornerShape(16.dp))
-            .border(3.dp, Ink.text, RoundedCornerShape(16.dp))
+            .border(3.dp, MenuDay.text, RoundedCornerShape(16.dp))
             .semantics { contentDescription = spoken }
             .drawBehind {
                 val t = time?.value ?: 0.2f
-                drawRect(Ink.field)
+                drawRect(MenuDay.field)
                 game.artist.canvas(this, WIDTH) {
                     if (two) twoThumbs(game.artist, t, left, right) else oneThumb(game.artist, t, settings, left, right)
                     drawRect(FieldDanger, size = Size(WIDTH, 7f))
@@ -65,13 +65,13 @@ private fun DrawScope.twoThumbs(art: Artist, t: Float, leftArrow: Painter, right
     // Hold left, cross over, hold right, then back as the loop restarts.
     val right = if (t < 0.75f) eased((t - 0.42f) / 0.12f) else 1 - eased((t - 0.92f) / 0.08f)
     val left = 1 - right
-    drawRect(Ink.accent.copy(alpha = 0.24f * left), size = Size(WIDTH / 2, HEIGHT))
-    drawRect(Ink.accent.copy(alpha = 0.24f * right), Offset(WIDTH / 2, 0f), Size(WIDTH / 2, HEIGHT))
+    drawRect(MenuDay.accent.copy(alpha = 0.24f * left), size = Size(WIDTH / 2, HEIGHT))
+    drawRect(MenuDay.accent.copy(alpha = 0.24f * right), Offset(WIDTH / 2, 0f), Size(WIDTH / 2, HEIGHT))
     drawRoundRect(FieldInk.copy(alpha = 0.18f), Offset(179f, 26f), Size(2f, 100f), CornerRadius(1f))
     art.bar(this, 180f, 92f, 230f)
     art.ball(this, 110 + 140 * right, 75f, 22f)
-    art.glyph(this, leftArrow, 74f, 74f, 20f, Ink.accentInk, left)
-    art.glyph(this, rightArrow, 286f, 74f, 20f, Ink.accentInk, right)
+    art.glyph(this, leftArrow, 74f, 74f, 20f, MenuDay.accentInk, left)
+    art.glyph(this, rightArrow, 286f, 74f, 20f, MenuDay.accentInk, right)
     art.thumb(this, 66f, 118f, 32f, left)
     art.thumb(this, 294f, 118f, -32f, right)
 }
@@ -85,7 +85,7 @@ private fun DrawScope.oneThumb(art: Artist, t: Float, settings: Settings, leftAr
     val ballX = 110 + 140 * swings((t + 0.96f) % 1)
     val goingRight = t < 0.5f
     if (strip) {
-        drawRect(Ink.keyEdge.copy(alpha = 0.45f), Offset(0f, stripTop), Size(WIDTH, HEIGHT - stripTop))
+        drawRect(MenuDay.keyEdge.copy(alpha = 0.45f), Offset(0f, stripTop), Size(WIDTH, HEIGHT - stripTop))
         drawRect(FieldInk.copy(alpha = 0.12f), Offset(0f, stripTop), Size(WIDTH, 1.5f))
     }
     drawRoundRect(FieldInk.copy(alpha = 0.15f), Offset(80f, thumbY - 1), Size(200f, 2f), CornerRadius(1f))
@@ -96,11 +96,11 @@ private fun DrawScope.oneThumb(art: Artist, t: Float, settings: Settings, leftAr
         else -> listOf(Offset(30f, 100f), Offset(30f, 127f))
     }
     for (button in buttons) {
-        drawCircle(Ink.key, 11f, button)
-        drawCircle(Ink.keyEdge, 10f, button, style = Stroke(2f))
+        drawCircle(MenuDay.key, 11f, button)
+        drawCircle(MenuDay.keyEdge, 10f, button, style = Stroke(2f))
     }
     art.bar(this, 180f, barY, 230f)
     art.ball(this, ballX, barY - 17, 22f)
-    art.glyph(this, if (goingRight) rightArrow else leftArrow, thumbX + if (goingRight) 30 else -30, thumbY, 20f, Ink.accentInk, 0.9f)
+    art.glyph(this, if (goingRight) rightArrow else leftArrow, thumbX + if (goingRight) 30 else -30, thumbY, 20f, MenuDay.accentInk, 0.9f)
     art.thumb(this, thumbX, thumbY, -28f, 1f)
 }

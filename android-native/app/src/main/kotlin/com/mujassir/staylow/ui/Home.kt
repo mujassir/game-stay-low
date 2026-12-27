@@ -77,6 +77,8 @@ internal class HomeColors(
     val ball: Color, val ballEdge: Color, val popup: Color, val saw: Color, val sawEdge: Color,
 ) {
     companion object {
+        fun at(time: HomeTime) = if (time == HomeTime.DAY) day else night
+
         val day = HomeColors(
             sky = Color(0xFF8FE0FF), skyMiddle = Color(0xFFD9F6FF), hillBack = Color(0xFF7FD66B), hillFront = Color(0xFF55B848),
             cloud = 0.95f, hasStars = false, text = Ink.text, pill = Color.White, pillText = Ink.text,
@@ -94,9 +96,9 @@ internal class HomeColors(
 
 private val LocalHomeColors = staticCompositionLocalOf { HomeColors.day }
 
-/** Looks at the clock again each time the app is opened, and every minute. */
+/** Day or night by the phone's clock. Looks again each time the app is opened, and every minute. */
 @Composable
-private fun homeColors(): HomeColors {
+internal fun rememberHomeTime(): HomeTime {
     val owner = LocalLifecycleOwner.current
     val time by produceState(HomeTime.at(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)), owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -106,7 +108,7 @@ private fun homeColors(): HomeColors {
             }
         }
     }
-    return if (time == HomeTime.DAY) HomeColors.day else HomeColors.night
+    return time
 }
 
 /** Text over a solid copy of itself, [drop] dp lower. */
@@ -123,7 +125,7 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
     val best = game.progress.bestScore
     val layout = remember(maxWidth, maxHeight, safe, best > 0) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = best > 0) }
     val density = LocalDensity.current
-    val colors = homeColors()
+    val colors = HomeColors.at(rememberHomeTime())
     CountFriends(isCovered)
     // Everything has its place here, so sizes don't follow the phone's text size.
     CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f), LocalHomeColors provides colors) {

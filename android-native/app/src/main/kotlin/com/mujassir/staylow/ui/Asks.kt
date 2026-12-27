@@ -131,11 +131,11 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
 private fun TopAlert(text: String) {
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.widthIn(max = 340.dp).background(Ink.canvas, shape).border(1.5.dp, Ink.sky.copy(alpha = 0.5f), shape)
+        Modifier.widthIn(max = 340.dp).background(ink.card, shape).border(3.dp, HomeInk, shape)
             .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_groups, 22, Ink.sky)
+        Glyph(R.drawable.ic_groups, 22, ink.sky)
         Label(text, Type.text(15, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start)
     }
 }
@@ -204,9 +204,9 @@ private fun AskPrompt(ask: Ask) = Box(Modifier.fillMaxSize(), contentAlignment =
         padding = PaddingValues(22.dp), spacing = 20,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ask.icon != null) Glyph(ask.icon, 48, Ink.accentInk, Modifier.padding(bottom = 6.dp)) else AvatarView(ask.avatar, ask.name, 76, Modifier.padding(bottom = 6.dp))
+            if (ask.icon != null) Glyph(ask.icon, 48, ink.accentInk, Modifier.padding(bottom = 6.dp)) else AvatarView(ask.avatar, ask.name, 76, Modifier.padding(bottom = 6.dp))
             Label(ask.title, Type.text(21, FontWeight.Bold))
-            Label(ask.detail, Type.text(15), color = Ink.mutedText)
+            Label(ask.detail, Type.text(15), color = ink.mutedText)
         }
         MenuButton(ask.yes.first, ask.yes.second, primary = true)
         if (ask.others.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -218,7 +218,7 @@ private fun AskPrompt(ask: Ask) = Box(Modifier.fillMaxSize(), contentAlignment =
 /** See-through, as the ball can be behind it, and narrow enough to leave Pause clear. */
 @Composable
 private fun NotePill(note: RunNote) = Row(
-    Modifier.widthIn(max = 250.dp).background(Ink.canvas.copy(alpha = 0.55f), CircleShape).border(1.dp, Ink.gem.copy(alpha = 0.5f), CircleShape)
+    Modifier.widthIn(max = 250.dp).background(ink.card.copy(alpha = 0.6f), CircleShape).border(1.dp, ink.gem.copy(alpha = 0.5f), CircleShape)
         .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {

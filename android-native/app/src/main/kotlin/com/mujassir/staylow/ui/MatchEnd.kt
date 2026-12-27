@@ -290,7 +290,7 @@ fun MatchEnd(game: GameModel, modifier: Modifier) {
             when {
                 match.cancelled -> {
                     GameTitle("Match Ended")
-                    Label("The host left, so this match doesn’t count.", Type.text(15, FontWeight.SemiBold), color = Ink.softText)
+                    Label("The host left, so this match doesn’t count.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
                     LobbyAndExit(game)
                 }
                 match.outcome != null -> Results(game, match, mode, match.outcome!!)
@@ -310,7 +310,7 @@ private fun Winner(game: GameModel, reason: String) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PlaceTrophy(1, 110)
-        BlockText("YOU WIN!", 52, Ink.accent, Ink.accentEdge, 5)
+        RaisedTitle("You Win!", 50, TitleTint.GOLD)
         Label(reason, Type.label(17), Modifier.padding(horizontal = 24.dp), caps = true)
     }
 }
@@ -326,7 +326,7 @@ private fun LobbyAndExit(game: GameModel) = TouchGuard {
 private class Line(val id: String, val name: String, val ball: Int, val detail: String?, val value: String, val place: Int? = null)
 
 @Composable
-private fun Table(together: Together, match: MatchState, mode: MatchMode, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.key)) {
+private fun Table(together: Together, match: MatchState, mode: MatchMode, lines: List<Line>) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ink.well)) {
     // Whose "…" to show: not your own, and not a friend's (#107). Theirs is in the Friends list.
     val people = lines.associate { line ->
         line.id to if (line.id == ME) null else match.profileId(line.id)?.takeIf { together.player.relation(it) != Relation.FRIENDS }
@@ -336,13 +336,13 @@ private fun Table(together: Together, match: MatchState, mode: MatchMode, lines:
         Modifier.fillMaxWidth().padding(start = 14.dp, end = if (anyMenu) 42.dp else 14.dp, top = 7.dp, bottom = 7.dp).clearAndSetSemantics {},
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Label("Player", Type.label(11), color = Ink.mutedText, lines = 1, caps = true)
-        Label(mode.measure.title, Type.label(11), color = Ink.mutedText, lines = 1, caps = true)
+        Label("Player", Type.label(11), color = ink.mutedText, lines = 1, caps = true)
+        Label(mode.measure.title, Type.label(11), color = ink.mutedText, lines = 1, caps = true)
     }
     lines.forEach { line ->
         Rule()
         Row(
-            Modifier.fillMaxWidth().then(if (line.id == ME) Modifier.background(Ink.accent.copy(alpha = 0.14f)) else Modifier)
+            Modifier.fillMaxWidth().then(if (line.id == ME) Modifier.background(ink.accent.copy(alpha = 0.35f)) else Modifier)
                 .heightIn(min = 66.dp).padding(start = 12.dp, end = if (anyMenu) 2.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -372,7 +372,7 @@ private fun PlayerLine(together: Together, match: MatchState, line: Line, modifi
             Label(line.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
             val detail = listOfNotNull(line.place?.let(::ordinal), line.detail).joinToString(" · ")
             if (detail.isNotEmpty()) {
-                Label(detail, Type.text(13, FontWeight.SemiBold), color = if (line.place == 1) Ink.accentInk else Ink.mutedText, align = TextAlign.Start, shrinkTo = 0.65f)
+                Label(detail, Type.text(13, FontWeight.SemiBold), color = if (line.place == 1) ink.accentInk else ink.mutedText, align = TextAlign.Start, shrinkTo = 0.65f)
             }
         }
         Label(line.value, Type.label(19), Modifier.widthIn(max = room), align = TextAlign.End, shrinkTo = 0.5f)
@@ -403,7 +403,7 @@ private fun PlaceTrophy(place: Int, size: Int) = Box(Modifier.size(size.dp).clea
     BasicText(
         "$place",
         if (colors == null) Modifier else Modifier.align(Alignment.TopCenter).offset(y = (size * 0.13f).dp),
-        TextStyle(color = if (colors == null) Ink.mutedText else Color.White, fontSize = digit, lineHeight = digit, fontWeight = FontWeight.Black),
+        TextStyle(color = if (colors == null) ink.mutedText else Color.White, fontSize = digit, lineHeight = digit, fontWeight = FontWeight.Black),
     )
 }
 
@@ -427,7 +427,7 @@ private fun Waiting(game: GameModel, match: MatchState, mode: MatchMode) {
             1 -> "${playing[0].name} is still playing."
             else -> "${playing.size} players are still playing."
         },
-        Type.text(15, FontWeight.SemiBold), color = Ink.softText,
+        Type.text(15, FontWeight.SemiBold), color = ink.softText,
     )
     Table(
         game.together, match, mode,
@@ -458,7 +458,7 @@ internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcom
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         verdict.lines.first().place?.takeIf { it <= 3 }?.let { PlaceTrophy(it, 72) }
-        GameTitle(headline, size = 34, color = if (outcome == MatchOutcome.WIN) Ink.accentInk else Ink.text)
+        GameTitle(headline, size = 34, tint = if (outcome == MatchOutcome.WIN) TitleTint.GOLD else TitleTint.BLUE)
         Tag(mode.title)
     }
     // Why it ended this way, so a winner with fewer rings makes sense.
@@ -467,10 +467,10 @@ internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcom
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Label(verdict.title, Type.label(15), caps = true)
-        if (verdict.detail.isNotEmpty()) Label(verdict.detail, Type.text(14, FontWeight.SemiBold), color = Ink.softText)
+        if (verdict.detail.isNotEmpty()) Label(verdict.detail, Type.text(14, FontWeight.SemiBold), color = ink.softText)
     }
     Table(game.together, match, mode, ranked(match, mode, runs, verdict))
-    if (mode.isTeam) Label("Your team made ${count(match.teamRescues, "rescue")}.", Type.text(15, FontWeight.SemiBold), color = Ink.softText)
+    if (mode.isTeam) Label("Your team made ${count(match.teamRescues, "rescue")}.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
     if (match.gemsWon > 0) {
         val reasons = buildList {
             if (match.gemsWon > match.teamGemsWon + match.rescueGemsWon) add("the win")
@@ -478,15 +478,15 @@ internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcom
             if (match.teamGemsWon > 0) add("a team score of ${number(runs.filter { it.team == runs[0].team }.sumOf { it.result.score })}")
         }
         Row(
-            Modifier.background(Ink.key, CircleShape).padding(horizontal = 16.dp, vertical = 7.dp),
+            Modifier.background(ink.well, CircleShape).padding(horizontal = 16.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Picture(Token.GEM, 20)
             Label("+${count(match.gemsWon, "gem")} for ${andList(reasons)}", Type.text(15, FontWeight.Bold), Modifier.weight(1f, fill = false))
         }
     }
-    if (match.winGemsMissed) Label("Clear ${MatchRules.WIN_GEM_MIN_BARS} bars to earn gems for a win.", Type.text(14, FontWeight.SemiBold), color = Ink.mutedText)
-    rematchNote(match)?.let { Label(it, Type.text(14, FontWeight.SemiBold), color = if (match.canRematch) Ink.accentInk else Ink.mutedText) }
+    if (match.winGemsMissed) Label("Clear ${MatchRules.WIN_GEM_MIN_BARS} bars to earn gems for a win.", Type.text(14, FontWeight.SemiBold), color = ink.mutedText)
+    rematchNote(match)?.let { Label(it, Type.text(14, FontWeight.SemiBold), color = if (match.canRematch) ink.accentInk else ink.mutedText) }
     TouchGuard {
         MenuButton(
             if (match.meWantsRematch) "Waiting…" else "Rematch", game.together.center::requestRematch, primary = true,
@@ -522,11 +522,11 @@ private fun rematchNote(match: MatchState): String? {
 private fun WatchingBar(together: Together, modifier: Modifier) {
     val still = together.match.stillPlaying
     Row(
-        modifier.padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 420.dp).background(Ink.key.copy(alpha = 0.95f), CircleShape)
+        modifier.padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 420.dp).background(ink.key.copy(alpha = 0.95f), CircleShape)
             .padding(start = 18.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_visibility, 20, Ink.mutedText)
+        Glyph(R.drawable.ic_visibility, 20, ink.mutedText)
         Label(
             when (still.size) {
                 0 -> "Finishing…"

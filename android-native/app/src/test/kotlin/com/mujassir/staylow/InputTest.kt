@@ -181,6 +181,8 @@ class InputTest {
         game.screen = Screen.SHOP
         show(game)
         val gems = game.progress.gems
+        rule.press("Auto Burst, from 4 gems")
+        pass(500)
         rule.press("1 save for 4 gems")
         pass(500)
         assertEquals("Not bought yet", gems, game.progress.gems)

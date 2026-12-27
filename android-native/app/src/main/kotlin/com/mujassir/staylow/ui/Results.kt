@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +81,7 @@ fun Countdown(game: GameModel) {
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Ink.canvas.copy(alpha = 0.55f)) }, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BlockText(
-                "$number", 140, Ink.accent, Ink.accentEdge, 8,
+                "$number", 140, ink.accent, ink.accentEdge, 8,
                 Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }.semantics { liveRegion = LiveRegionMode.Polite },
             )
             Label("Get ready", Type.display(18), caps = true)
@@ -120,15 +122,15 @@ fun SlidingPanel(game: GameModel, modifier: Modifier) {
     Scrim()
     Panel(modifier.verticalScroll(rememberScrollState()), padding = PaddingValues(22.dp), spacing = 14) {
         GameTitle("Sliding?")
-        Label("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.", Type.text(15), color = Ink.softText)
+        Label("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.", Type.text(15), color = ink.softText)
         Chips(ControlStyle.entries, settings.controls, { game.profile.changeSettings { copy(controls = it) } }, height = 40) { it.title }
         if (settings.controls == ControlStyle.ONE_THUMB) {
             Chips(SlideArea.entries, settings.slideArea, { game.profile.changeSettings { copy(slideArea = it) } }, height = 40) { it.title }
-            Label("From the next run", Type.text(12, FontWeight.SemiBold), color = Ink.mutedText)
+            Label("From the next run", Type.text(12, FontWeight.SemiBold), color = ink.mutedText)
         }
         ControlsPreview(settings)
         MenuButton("Resume", game::unpause, primary = true)
-        Label("You can change this any time in Settings.", Type.text(12, FontWeight.SemiBold), color = Ink.mutedText)
+        Label("You can change this any time in Settings.", Type.text(12, FontWeight.SemiBold), color = ink.mutedText)
     }
 }
 
@@ -212,17 +214,17 @@ fun GameOver(game: GameModel, modifier: Modifier) {
     if (stage > 0) {
         Panel(
             modifier.offset(y = (-24).dp).entering(entry.value, still, rise = 100, from = 0.8f),
-            stroke = Ink.gameOverStroke, padding = PaddingValues(horizontal = 22.dp, vertical = 24.dp), spacing = 14,
+            stroke = ink.gameOverStroke, padding = PaddingValues(horizontal = 22.dp, vertical = 24.dp), spacing = 14,
         ) {
             NewBestTitle(newBest, still)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Label("Score", Type.label(13), color = Ink.mutedText, caps = true)
+                Label("Score", Type.label(13), color = ink.mutedText, caps = true)
                 val size = if (score >= 100_000_000) 34 else if (score >= 10_000_000) 38 else if (score >= 1_000_000) 44 else 54
                 Label(
                     number((score * shown.value.toDouble()).toInt()), Type.display(size),
                     Modifier.clearAndSetSemantics { contentDescription = "Score ${number(score)}" }, shrinkTo = 0.5f,
                 )
-                toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(14), color = Ink.gold) }
+                toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(14), color = ink.gold) }
             }
             PopIn(stage >= 2, 0) { Tiles("Level" to "${game.hud.level}", "Rings" to number(game.hud.rings)) }
             PopIn(stage >= 2, 1) { BankPills() }
@@ -231,10 +233,10 @@ fun GameOver(game: GameModel, modifier: Modifier) {
                     val tip = game.session.helpTip
                     MenuButton("Play Again", game::startArcade, primary = tip == null)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GameTile("Leaderboard", R.drawable.ic_trophy, Ink.gold, { game.leaveRun(Screen.LEADERBOARD) }, Modifier.weight(1f), 70)
-                        GameTile("Main Menu", R.drawable.ic_home, Ink.sky, { game.leaveRun(Screen.HOME) }, Modifier.weight(1f), 70)
+                        GameTile("Leaderboard", R.drawable.ic_trophy, ink.gold, { game.leaveRun(Screen.LEADERBOARD) }, Modifier.weight(1f), 70)
+                        GameTile("Main Menu", R.drawable.ic_home, ink.sky, { game.leaveRun(Screen.HOME) }, Modifier.weight(1f), 70)
                     }
-                    if (tip != null) Label(tip, Type.text(14, FontWeight.SemiBold), color = Ink.softText)
+                    if (tip != null) Label(tip, Type.text(14, FontWeight.SemiBold), color = ink.softText)
                     ResumeOrFree(game)
                     if (tip != null) TextLink("Go to Practice", { game.leaveRun(Screen.PRACTICE) }, icon = R.drawable.ic_arrow_forward)
                 }
@@ -270,13 +272,9 @@ private fun NewBestTitle(newBest: Boolean, still: Boolean) {
     } else {
         null
     }
-    val style = Type.display(32).let {
-        if (newBest) it.copy(shadow = Shadow(Color(1f, .56f, .06f, .55f), Offset.Zero, 24f)) else it
-    }
-    Label(
-        if (newBest) "New Best!" else "Game Over", style,
+    RaisedTitle(
+        if (newBest) "New Best!" else "Game Over", 34, if (newBest) TitleTint.GOLD else TitleTint.RED,
         Modifier.graphicsLayer { scaleX = stamp.value * (throb?.value ?: 1f); scaleY = scaleX },
-        if (newBest) Ink.gold else Ink.gameOver, shrinkTo = 0.6f, caps = true,
     )
 }
 
@@ -296,10 +294,10 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
     val visible = entry.value > 0
     Scrim(visible)
     if (!visible) return
-    Panel(modifier.entering(entry.value, game.reduceMotion, rise = 80, from = 1f), stroke = Ink.gameOverStroke, spacing = 14) {
-        GameTitle(if (level.isBoss) "Boss · Level $number" else "Level $number", color = Ink.gameOver)
+    Panel(modifier.entering(entry.value, game.reduceMotion, rise = 80, from = 1f), stroke = ink.gameOverStroke, spacing = 14) {
+        GameTitle(if (level.isBoss) "Boss · Level $number" else "Level $number", tint = TitleTint.RED)
         Label("${game.hud.barsPassed} / ${level.goalBars} bars", Type.display(26), shrinkTo = 0.6f)
-        GameProgressBar(game.hud.barsPassed / level.goalBars.toFloat(), Ink.flame, Modifier.widthIn(max = 220.dp).fillMaxWidth())
+        GameProgressBar(game.hud.barsPassed / level.goalBars.toFloat(), ink.flame, Modifier.widthIn(max = 220.dp).fillMaxWidth())
         if (game.profile.costsHeart(number)) HeartsLine()
         val best = game.progress.map.stars(number)
         if (best > 0) {
@@ -307,7 +305,7 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
                 Modifier.clearAndSetSemantics { contentDescription = "Best $best of 3 stars" },
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                Label("Best", Type.label(13), color = Ink.mutedText, caps = true)
+                Label("Best", Type.label(13), color = ink.mutedText, caps = true)
                 Stars(best, 18, spacing = 1)
             }
         }
@@ -316,7 +314,7 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
             MenuButton("Map", { game.leaveRun(Screen.MAP) })
             ResumeOrFree(game)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StarText("Resuming rules out ★★★", Type.text(12, FontWeight.SemiBold), Ink.mutedText)
+                StarText("Resuming rules out ★★★", Type.text(12, FontWeight.SemiBold), ink.mutedText)
             }
         }
     }
@@ -359,7 +357,7 @@ fun LevelComplete(game: GameModel, modifier: Modifier) {
         padding = PaddingValues(horizontal = 22.dp, vertical = 26.dp), spacing = 14,
     ) {
         GameTitle(
-            if (level.isBoss) "Boss beaten!" else "Level ${result.level} passed", size = 26, color = if (level.isBoss) Ink.flame else Ink.accentInk,
+            if (level.isBoss) "Boss beaten!" else "Level ${result.level} passed", size = 26, tint = if (level.isBoss) TitleTint.FIRE else TitleTint.GREEN,
         )
         Row(
             Modifier.clearAndSetSemantics { contentDescription = "${result.stars} of 3 stars" }, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -379,10 +377,10 @@ fun LevelComplete(game: GameModel, modifier: Modifier) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Picture(Token.RING, 18)
-            Label("Rings ${(result.ringShare * 100).toInt()}%", Type.label(16), color = Ink.gold, caps = true)
+            Label("Rings ${(result.ringShare * 100).toInt()}%", Type.label(16), color = ink.gold, caps = true)
         }
         StarRating.missedReason(result.level, result.ringShare, result.usedResume, result.starGoal, result.feats)?.let {
-            StarText(it, Type.text(13, FontWeight.SemiBold), Ink.softText)
+            StarText(it, Type.text(13, FontWeight.SemiBold), ink.softText)
         }
         Column(
             Modifier.graphicsLayer { alpha = rewards.value },
@@ -419,10 +417,10 @@ private fun Rewards(result: LevelResult, boss: Boolean) {
         if (reward.newStarRings > 0) add("New stars" to "+${count(reward.newStarRings, "ring")}")
     }
     if (rows.isEmpty()) return
-    GameCard(spacing = 8) {
+    Column(Modifier.fillMaxWidth().background(ink.well, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((name, value) in rows) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label(name, Type.label(14), color = Ink.softText)
-            Label(value, Type.label(14), color = if ("gem" in value && "ring" !in value) Ink.gem else Ink.gold)
+            Label(name, Type.label(14), color = ink.softText)
+            Label(value, Type.label(14), color = if ("gem" in value && "ring" !in value) ink.gem else ink.gold)
         }
     }
 }
@@ -440,10 +438,10 @@ fun PracticeDeath(game: GameModel, modifier: Modifier) {
     Scrim(visible)
     if (!visible) return
     Panel(modifier.graphicsLayer { alpha = entry.value }) {
-        GameTitle("Practice", size = 32)
+        GameTitle("Practice", size = 32, tint = TitleTint.SKY)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("Time", clock(game.hud.seconds.toLong()), Modifier.weight(1f))
-            StatTile("Deaths", number(game.hud.practiceDeaths), Modifier.weight(1f), Ink.flame)
+            StatTile("Deaths", number(game.hud.practiceDeaths), Modifier.weight(1f), ink.flame)
         }
         TouchGuard(onUnlock = { unlocked = true }) {
             MenuButton("Continue", game::resumeAfterDeath, primary = true)
