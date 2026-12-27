@@ -1,6 +1,6 @@
 # Stay Low: home screen redesign
 
-Written December 27, 2026 from the code of 1.5.4 (34) on `develop`. Status: design picked, no code yet. No release number yet. Tasks in issue #117.
+Written December 27, 2026 from the code of 1.5.4 (34) on `develop`. Status: built on iPhone and Android. The iPhone version still has to be built in Xcode and checked on a device. No release number yet. Tasks in issue #117.
 
 ![The picked home screen](home-redesign/home.png)
 
@@ -85,19 +85,27 @@ The drawing leaves these out or shows only part of them:
 - **Arcade** badge: players in your online team.
 - VoiceOver names for every key, the title and Play.
 
-## Still to decide
+## Decided while building
 
-1. **Dark mode.** Not drawn. Suggestion: the "Candy night" sky (deep blue with stars) in this same layout.
-2. **Best score.** Not in the drawing. Suggestion: keep it, small, under the title.
-3. **"Stay down. Don't hit the top."** Not in the drawing. Suggestion: drop it.
-4. **Small sizes.** Three bands can blur in a tiny title. Suggestion: the all-green LOW there.
-5. **iPad.** Not drawn.
-6. **Other menus.** Whether Shop, Missions and the rest take the new icons and colors too, or only Home for now.
+1. **Dark mode** (iPhone; Android is always light): a deep blue sky with stars over dark hills, in the same layout.
+2. **Best score:** small, under the title.
+3. **"Stay down. Don't hit the top."** is gone.
+4. **Small sizes:** the title keeps its three bands. It is never drawn below 80% of its size on Home.
+5. **iPad and tablets:** the same layout, drawn larger like the other menus. The keys stay within the middle 560 points.
+6. **Other menus** keep their icons and colors for now.
+7. **Narrow phones** (under 390 points): Play gets narrower, so it keeps 12 points from Map and Arcade.
 
-## Where it goes in the code
+## Where it is in the code
 
-- **iPhone:** `mainMenuRoot` and `homeLogo` in `StayLow/UI/GameOverlayView.swift`; colors and keys in `StayLow/UI/GameStyle.swift` (`GamePalette`, `GameKeyStyle`, `GameTile`). `PowerUpDemoView.swift` already draws a small self-playing game for the power-up demos and may be a starting point for the background.
-- **Android:** `android-native`, `Screen.HOME` in `ui/GameRoot.kt` and the shared parts in `ui/Components.kt`. Build it after iPhone, from the same colors and SVG files.
+| | iPhone | Android |
+|---|---|---|
+| Sizes and places | `StayLow/Game/HomeLayout.swift` | `ui/HomeLayout.kt` |
+| The self-playing game | `StayLow/Game/HomeGame.swift` | `game/HomeGame.kt` |
+| Keys, title, sky and drawing | `StayLow/UI/HomeView.swift` | `ui/Home.kt`, `ui/HomeScene.kt` |
+| Icons | `HomeIcons` in `Assets.xcassets` | `res/drawable/ic_home_*.xml` |
+| Tests | `StayLowTests/HomeTests.swift` | `HomeTest.kt`, and Home in `InputTest.kt` |
+
+The two layouts and games are the same, number for number: change both. In the app's copies of the icons, Practice's dashed path is drawn as short lines, because Android's vector pictures have no dashes.
 
 ## Checking it
 

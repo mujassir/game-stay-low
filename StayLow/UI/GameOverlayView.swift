@@ -263,11 +263,8 @@ struct GameOverlayView: View {
                     .allowsHitTesting(false)
 
                 if isHome {
-                    homeBankHeader
-                        .scaleEffect(session.menuScale, anchor: .top)
-                        .padding(.top, 12)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .allowsHitTesting(false)
+                    // The whole screen, at its own scale.
+                    Deferred { home }
                 }
 
                 Group {
@@ -386,6 +383,8 @@ struct GameOverlayView: View {
 
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
+                // Empty on Home, which is underneath.
+                .allowsHitTesting(!isHome)
             }
 
             if session.state == .dead, isNewBest, gameOverShows(.results), !reduceMotion {
@@ -765,7 +764,7 @@ struct GameOverlayView: View {
     /// Shop, Inventory and the like) use the full width. iPhone: 420 as before.
     private var menuMaxWidth: CGFloat {
         guard session.menuScale > 1 else { return 420 }
-        if session.state == .title, menuScreen != .root { return .infinity }
+        if session.state == .title { return .infinity }
         return 420 * session.menuScale
     }
 
@@ -1081,11 +1080,6 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Home screen top bar: lifetime ring bank and gem bank.
-    private var homeBankHeader: some View {
-        BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
-    }
-
     private var scoreHeader: some View {
         Text(session.isInRun ? (session.isPlayground ? "Practice" : session.score.formatted()) : "")
             .font(.gameLabel(session.isPlayground ? 14 : 20))
@@ -1134,7 +1128,8 @@ struct GameOverlayView: View {
     private var mainMenu: some View {
         switch menuScreen {
         case .root:
-            Deferred { mainMenuRoot }
+            // Drawn on its own, without the menu column: see `home`.
+            EmptyView()
         case .settings:
             Deferred { settingsMenu }
         case .leaderboard:
@@ -1252,136 +1247,41 @@ struct GameOverlayView: View {
         session.requestMenu()
     }
 
-    private var mainMenuRoot: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 12) {
-                homeLogo
-
-                Text("Stay down. Don’t hit the top.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(game.softText)
-                    .multilineTextAlignment(.center)
-
-                if leaderboard.bestScore > 0 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .accessibilityHidden(true)
-                        Text("BEST \(leaderboard.bestScore.formatted())")
-                            .font(.gameLabel(15))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                    }
-                    .foregroundStyle(game.gold)
-                }
-            }
-            .padding(.bottom, 14)
-
-            // Plays the mode played last: the next map level, or an Arcade run.
-            Button {
+    private var home: some View {
+        HomeView(
+            rings: leaderboard.totalRings,
+            gems: leaderboard.totalGems,
+            bestScore: leaderboard.bestScore,
+            playSubtitle: playLastSubtitle,
+            missionsToClaim: challenges.claimableCount,
+            teamSize: nearby.isInOnlineTeam ? nearby.members.count : 0,
+            isForgeHot: leaderboard.isForgeHot,
+            isCovered: !homeIsQuiet || askPrompt != nil,
+            menuScale: session.menuScale,
+            onPlay: {
+                // Plays the mode played last: the next map level, or an Arcade run.
                 Haptics.ui()
                 playLast()
-            } label: {
-                VStack(spacing: 2) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 26, weight: .black))
-                            .accessibilityHidden(true)
-                        Text("Play")
-                            .font(.gameDisplay(34))
-                            .textCase(.uppercase)
-                    }
-                    Text(playLastSubtitle)
-                        .font(.gameLabel(13))
-                        .textCase(.uppercase)
-                        .opacity(0.75)
-                }
-                .foregroundStyle(game.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 84)
-            }
-            .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 22, depth: 8))
-            .accessibilityLabel("Play, \(playLastSubtitle)")
-
-            HStack(spacing: 12) {
-                GameTile(palette: game, title: "Map", icon: "map.fill", tint: game.accentInk) {
-                    Haptics.ui()
-                    menuScreen = .map
-                }
-                GameTile(palette: game, title: "Arcade", icon: "infinity", tint: game.gold,
-                         badge: nearby.isInOnlineTeam ? nearby.members.count : 0, badgeMeaning: "in your team") {
-                    Haptics.ui()
-                    menuScreen = .arcade
-                }
-                GameTile(palette: game, title: "Practice", icon: "figure.play", tint: game.sky) {
-                    Haptics.ui()
-                    playgroundOptions = PlaygroundOptions.load()
-                    menuScreen = .playground
-                }
-            }
-
-            HStack(spacing: 12) {
-                GameTile(palette: game, title: "Missions", icon: "target", tint: game.sky, badge: challenges.claimableCount) {
-                    Haptics.ui()
-                    menuScreen = .challenges
-                }
-                // Owned items and the Forge (rings into gems); Shop spends gems.
-                GameTile(palette: game, title: "Inventory", icon: "backpack.fill", tint: game.flame) {
-                    Haptics.ui()
-                    menuScreen = .inventory
-                }
-                .overlay(alignment: .topTrailing) {
-                    // Today's hot forge is still unused.
-                    if leaderboard.isForgeHot {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 11, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill(game.flame))
-                            .offset(x: 6, y: -6)
-                            .allowsHitTesting(false)
-                            .accessibilityLabel("Hot forge ready")
-                    }
-                }
-                GameTile(palette: game, title: "Shop", icon: "bag.fill", tint: game.gem) {
-                    Haptics.ui()
-                    menuScreen = .shop
-                }
-            }
-
-            HStack(spacing: 12) {
-                GameTile(palette: game, title: "Leaderboard", icon: "trophy.fill", tint: game.gold, height: 78) {
-                    Haptics.ui()
-                    menuScreen = .leaderboard
-                }
-                GameTile(palette: game, title: "How to Play", icon: "questionmark.circle.fill", tint: game.accentInk, height: 78) {
-                    Haptics.ui()
-                    presentTutorial(startsGame: false)
-                }
-                GameTile(palette: game, title: "Settings", icon: "gearshape.fill", tint: game.gem, height: 78) {
-                    Haptics.ui()
-                    menuScreen = .settings
-                }
-            }
-        }
+            },
+            onOpen: openFromHome
+        )
     }
 
-    private var homeLogo: some View {
-        VStack(spacing: -12) {
-            Text("STAY")
-                .font(.gameDisplay(58))
-                .foregroundStyle(game.text)
-                .shadow(color: game.glow, radius: 0, y: 4)
-            Text("LOW")
-                .font(.gameDisplay(82))
-                .foregroundStyle(game.accent)
-                .shadow(color: game.accentEdge, radius: 0, y: 5)
+    private func openFromHome(_ key: HomeKey) {
+        Haptics.ui()
+        switch key {
+        case .map: menuScreen = .map
+        case .arcade: menuScreen = .arcade
+        case .missions: menuScreen = .challenges
+        case .inventory: menuScreen = .inventory
+        case .shop: menuScreen = .shop
+        case .leaderboard: menuScreen = .leaderboard
+        case .practice:
+            playgroundOptions = PlaygroundOptions.load()
+            menuScreen = .playground
+        case .howToPlay: presentTutorial(startsGame: false)
+        case .settings: menuScreen = .settings
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Stay Low")
-        .accessibilityAddTraits(.isHeader)
     }
 
     /// Title and bank at the top, the board scrolls.

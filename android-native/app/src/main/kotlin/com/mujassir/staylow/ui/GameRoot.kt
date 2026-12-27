@@ -211,8 +211,9 @@ private fun BackActions(game: GameModel) {
 
 @Composable
 private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().backdrop()) {
+    val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     when (game.screen) {
-        Screen.HOME -> Home(safe)
+        Screen.HOME -> Home(safe, isCovered = !quiet)
         Screen.MAP -> MapScreen(safe)
         Screen.ARCADE -> ArcadePage(safe)
         Screen.PRACTICE -> PracticePage(safe)
@@ -225,7 +226,6 @@ private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().b
         Screen.MULTIPLAYER -> MultiplayerPage(safe)
         Screen.FRIENDS -> FriendsPage(safe)
     }
-    val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     val activity = LocalActivity.current
     LaunchedEffect(quiet) {
         if (!quiet || activity == null) return@LaunchedEffect

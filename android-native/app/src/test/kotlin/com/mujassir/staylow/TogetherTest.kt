@@ -22,6 +22,7 @@ import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import com.mujassir.staylow.engine.MatchOutcome
+import com.mujassir.staylow.engine.PlayDelta
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.MatchPhase
@@ -415,7 +416,11 @@ class TogetherTest : Shots() {
         val zed = player("Zed").also { others += it }
         zed.together.center.createGame()
         play(200)
-        val ana = friendly()
+        // With every mark Home can have, and large counts.
+        val ana = friendly {
+            earn(rings = 128_450, gems = 1_240)
+            recordPlay(PlayDelta(seconds = 60.0))
+        }
         ana.together.join(zed.together.match.hostCode!!)
         play(400)
         rule.activity.onBackPressedDispatcher.onBackPressed()
@@ -423,7 +428,7 @@ class TogetherTest : Shots() {
         assertEquals(Screen.HOME, ana.screen)
         assertNull("nothing is asked", ana.together.sheet)
         assertEquals(2, zed.together.match.members.size)
-        rule.onNode(hasContentDescription("Arcade, 2 in your team")).assertExists()
+        for (key in listOf("Arcade, 2 in your team", "Missions, 1 to claim", "Inventory, Hot forge ready")) rule.onNode(hasContentDescription(key)).assertExists()
         shot("home-in-team")
 
         ana.open(Screen.SHOP)
@@ -537,8 +542,8 @@ class TogetherTest : Shots() {
         assertEquals(MatchProblem.HostLeft, bo.together.match.problem)
     }
 
-    private fun friendly(): GameModel {
-        val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true,"avatar":"cat"}""") } }
+    private fun friendly(setUp: Profile.() -> Unit = {}): GameModel {
+        val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true,"avatar":"cat"}""") }; setUp() }
         ana.open(Screen.ARCADE)
         wait("friends") { ana.together.player.friendsLoaded && ana.together.player.recent.isNotEmpty() }
         play(200)
