@@ -149,12 +149,12 @@ class FieldText(typeface: android.graphics.Typeface) {
         return paint.measureText(text)
     }
 
-    fun draw(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, alpha: Float = 1f, outline: Int? = null) {
+    fun draw(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, alpha: Float = 1f, outline: Int? = null, outlineWidth: Float = size * 0.12f) {
         paint.textSize = size
         val baseline = y - (paint.ascent() + paint.descent()) / 2
         if (outline != null) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = size * 0.12f
+            paint.strokeWidth = outlineWidth
             paint.color = outline
             paint.alpha = (alpha * 255).roundToInt().coerceIn(0, 255)
             canvas.drawText(text, x, baseline, paint)

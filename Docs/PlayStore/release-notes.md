@@ -17,6 +17,13 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Forge** is a brick oven with a Skip key. Choose how many times to forge with − and +, or Max, instead of ×1, ×5 and Max.
   - **Daily gift** is a full page: seven steps, one for each day.
   - **Leaderboard, Practice, Inventory, Settings, Play with Friends** and the panels over a run (Pause, Game Over, results) are redrawn to match.
+- **A new How to Play, where everything moves.** ([#123](https://github.com/mujassir/game-stay-low/issues/123))
+  - **Learn by playing:** new players are taught on the real play screen, one step at a time: roll, drop, rings, combo, Burst, then rising bars. A miss just starts the step again. Skip is always there.
+  - **Two thumbs or One thumb:** the lesson first shows both and asks which one you want, then teaches you that way.
+  - **Guidebook:** six short chapters (Basics, Score, Power-ups, Levels, Friends, Rings), 22 cards in all, showing which ones you have seen. Every picture acts out its lesson.
+  - **Try It:** a chapter's key starts its own steps, or opens the map, Play with Friends or the Forge.
+  - **Bars:** the nine kinds of bar, each added when you reach its zone on the map. Tap one to see what it does.
+  - **Remove animations:** with it on in the phone's settings, the pictures stand still.
 - **Ask to join a friend's team.** Players who are in an online team show a group icon with a + in Play with Friends. Tapping it asks them; when they let you in, your game joins by itself.
   - **Full teams:** the icon shows a lock. If the team fills up while you wait, or they say no, an alert at the top says so and fades out.
   - **During a match:** the question waits until their team is back on the team page.

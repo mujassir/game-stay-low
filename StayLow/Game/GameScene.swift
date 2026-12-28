@@ -127,6 +127,8 @@ final class GameScene: SKScene {
     private var isPlayground: Bool { playground != nil }
     /// A map level being played; nil in Arcade, Practice and matches.
     private var mapLevel: MapLevel?
+    /// Learn by playing: a Practice run with bars set out one step at a time.
+    private var lesson: LessonRunState?
     /// Map levels: what decides the third star, and the ring share.
     private var levelUsedResume = false
     private var levelUsedBurst = false
@@ -273,6 +275,13 @@ final class GameScene: SKScene {
     private let sawNode = SKNode()
     private let flashNode = SKSpriteNode(color: .white, size: .zero)
     private let virtualFloorNode = SKShapeNode()
+    /// Learn by playing: the pale ball that shows the move.
+    private lazy var lessonGuideNode: SKSpriteNode = {
+        let node = SKSpriteNode(texture: BallStyle.texture(BallStyle.orange))
+        node.size = ballNode.size
+        node.zPosition = 9.5
+        return node
+    }()
 
     private var bars: [BarData] = []
     private var barNodes: [SKShapeNode] = []
@@ -809,17 +818,7 @@ final class GameScene: SKScene {
 
     private static func hurdleColor(_ bar: BarData) -> SKColor? {
         if bar.isFinish { return Constants.ringGold }
-        switch bar.hurdle {
-        case nil: return nil
-        case .side?: return SKColor(red: 0.55, green: 0.62, blue: 0.82, alpha: 1)
-        case .icy?: return SKColor(red: 0.5, green: 0.82, blue: 1.0, alpha: 1)
-        case .bouncy?: return SKColor(red: 1.0, green: 0.42, blue: 0.74, alpha: 1)
-        case .moving?: return SKColor(red: 1.0, green: 0.6, blue: 0.2, alpha: 1)
-        case .crumbling?: return SKColor(red: 0.7, green: 0.5, blue: 0.32, alpha: 1)
-        case .sticky?: return SKColor(red: 0.5, green: 0.56, blue: 0.16, alpha: 1)
-        case .blinking?: return SKColor(red: 0.72, green: 0.52, blue: 1.0, alpha: 1)
-        case .conveyor?: return SKColor(red: 0.2, green: 0.8, blue: 0.7, alpha: 1)
-        }
+        return bar.hurdle?.color
     }
 
     /// Colors from the bar style worn this run.
@@ -1025,6 +1024,7 @@ final class GameScene: SKScene {
         playground = nil
         match = nil
         mapLevel = nil
+        endLesson()
         spectateClock = nil
         removeGhosts()
         clearAttacks()
@@ -1066,6 +1066,7 @@ final class GameScene: SKScene {
         playground = options
         match = nil
         mapLevel = nil
+        endLesson()
         spectateClock = nil
         removeGhosts()
         playgroundDeaths = 0
@@ -1088,6 +1089,7 @@ final class GameScene: SKScene {
         Haptics.start()
         playground = nil
         match = nil
+        endLesson()
         spectateClock = nil
         removeGhosts()
         playgroundDeaths = 0
@@ -1113,6 +1115,7 @@ final class GameScene: SKScene {
         endRunEarly()
         playground = nil
         mapLevel = nil
+        endLesson()
         match = MatchRun(seed: seed, mode: mode)
         highTime = 0
         suddenDeathSteps = 0
@@ -1858,6 +1861,8 @@ final class GameScene: SKScene {
     }
 
     private func updatePlay(dt: CGFloat) {
+        // Its last words are up: the game stands still behind them.
+        guard lesson?.progress.phase != .finished else { return }
         elapsed += TimeInterval(dt)
         if let limit = match?.mode.timeLimit, elapsed >= limit {
             elapsed = limit
@@ -1930,6 +1935,9 @@ final class GameScene: SKScene {
         }
         if speedSpikeLeft > 0 {
             riseSpeed *= MatchAttack.speedFactor
+        }
+        if lesson != nil {
+            riseSpeed = lessonRiseSpeed
         }
 
         for i in bars.indices {
@@ -2067,6 +2075,11 @@ final class GameScene: SKScene {
         collectNearbyGems()
 
         syncBallNode()
+
+        if lesson != nil {
+            updateLesson(dt: TimeInterval(dt))
+            guard gameState == .play else { return }
+        }
 
         if ballY + Constants.ballRadius >= sawTop {
             kill(atBottom: true)
@@ -2462,6 +2475,10 @@ final class GameScene: SKScene {
     func activateBlast(autoNote: String? = nil) {
         // Map levels have no Burst.
         guard gameState == .play, mapLevel == nil, blastCharge >= blastCapacity else { return }
+        if lesson != nil {
+            guard lesson?.progress.step == .burst, lesson?.progress.phase == .doing else { return }
+            lesson?.hasBurst = true
+        }
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
         if playground?.burstAlwaysFull == true {
@@ -2865,6 +2882,7 @@ final class GameScene: SKScene {
             return
         }
         bankPendingSkipScore()
+        lesson?.landed = skipStreak
         if skipStreak > 1 {
             // Bars skipped in the drop, green when it paid double.
             spawnComboPopup(
@@ -3044,6 +3062,8 @@ final class GameScene: SKScene {
     }
 
     private func ensureBars() {
+        // A lesson sets out its own bars until they rise.
+        if let lesson, !lesson.flows { return }
         while nextBarY < size.height + 200 {
             if let mapLevel {
                 guard !finishSpawned else { break }
@@ -3087,6 +3107,10 @@ final class GameScene: SKScene {
 
     private func kill(atBottom: Bool, forfeit: Bool = false) {
         guard gameState == .play else { return }
+        if lesson != nil {
+            retryLessonStep()
+            return
+        }
         // Auto Burst (Shop): a full Burst fires instead, paid by a pass or one save. Both deaths are saved.
         // Not in a match: it would work like a paid resume.
         if !isPlayground, match == nil, mapLevel == nil, blastCharge >= blastCapacity, let source = ShopStore.shared.useAutoBurst() {
@@ -3252,7 +3276,8 @@ final class GameScene: SKScene {
     private func publishSession() {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
-        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28
+        // In a lesson, not before the bars rise.
+        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28 && lesson?.flows != false
         let hint = gameState == .play
         let publishedState = gameState
         // Whole seconds in play, as shown: every write redraws the whole screen.
@@ -3268,6 +3293,7 @@ final class GameScene: SKScene {
         let publishedDoubleMode = doubleSpeedMode
         let publishedCountdown = countdownRemaining
         let publishedPlayground = isPlayground
+        let publishedLesson = lesson?.progress
         let publishedDeaths = playgroundDeaths
         let publishedGems = playgroundGems
         let publishedAutoBurst = playground?.autoBurst == true
@@ -3320,6 +3346,7 @@ final class GameScene: SKScene {
             session.publish(\.resumePrice, publishedResumePrice)
             session.publish(\.freeResume, publishedFreeResume)
             session.publish(\.isPlayground, publishedPlayground)
+            session.publish(\.lesson, publishedLesson)
             session.publish(\.playgroundDeaths, publishedDeaths)
             session.publish(\.playgroundGems, publishedGems)
             session.publish(\.practiceAutoBurst, publishedAutoBurst)
@@ -3332,6 +3359,293 @@ final class GameScene: SKScene {
             session.publish(\.showControlsHint, hint)
             session.publish(\.countdownRemaining, publishedCountdown)
         }
+    }
+
+    // MARK: - Learn by playing
+
+    /// A lesson in progress. Its bars stand still while the player tries each move.
+    private struct LessonRunState {
+        var progress: LessonProgress
+        /// Praise showing for this much longer.
+        var praiseLeft: TimeInterval = 0
+        /// Where the ball was when the step began.
+        var startX: CGFloat = 0
+        /// Bars fallen past in the drop that just ended; nil until one does.
+        var landed: Int?
+        var hasBurst = false
+        /// Bars cleared when the last step began.
+        var barsAtStart = 0
+        /// The bar with the rings to take.
+        var ringBar: UUID?
+        /// Seconds without a thumb down, before the pale ball shows the move.
+        var idle: TimeInterval = 0
+        /// Where the pale ball drops off, how far it falls, and where it rolls to.
+        var guide: (exit: CGFloat, fall: CGFloat, end: CGFloat)?
+
+        /// New bars come from below, as in a run.
+        var flows: Bool { hasBurst || progress.step == .rise }
+    }
+
+    private static let lessonRise: CGFloat = 55
+
+    func startLesson(_ steps: [LessonStep] = LessonProgress.everything) {
+        guard !steps.isEmpty else { return }
+        startPlay(playground: PlaygroundOptions())
+        lesson = LessonRunState(progress: LessonProgress(steps: steps))
+        beginLessonStep(fresh: true)
+        publishSession()
+    }
+
+    private func endLesson() {
+        lesson = nil
+        lessonGuideNode.removeFromParent()
+    }
+
+    /// How far down the ball's bar waits: high up for the long drop, low for Burst.
+    private var lessonBarY: CGFloat {
+        switch lesson?.progress.step {
+        case .combo?: return playHeight * 0.3
+        case .burst?: return playHeight * 0.64
+        case .rise?: return playHeight * 0.55
+        default: return playHeight * 0.4
+        }
+    }
+
+    private var lessonRiseSpeed: CGFloat {
+        guard let lesson, lesson.progress.phase == .doing else { return 0 }
+        if lesson.progress.step == .rise { return Self.lessonRise }
+        // Bring the ball's bar up to where the next move starts.
+        guard let riding = ridingBar, riding.y > lessonBarY + 1 else { return 0 }
+        return min(420, (riding.y - lessonBarY) * 5 + 30)
+    }
+
+    /// Sets out the bars for the step. `fresh` also puts the ball on a bar of its own:
+    /// the first step, and after a miss. Otherwise it goes on from the bar it is on.
+    private func beginLessonStep(fresh: Bool) {
+        guard let step = lesson?.progress.step else { return }
+        let width = size.width
+        discardPendingSkipScore()
+        hideLessonGuide()
+        if fresh {
+            clearBars()
+            let y = lessonBarY
+            let (x, w, ball): (CGFloat, CGFloat, CGFloat)
+            switch step {
+            case .roll, .drop, .rise: (x, w, ball) = (width / 2 - 100, 200, width / 2)
+            case .rings: (x, w, ball) = (width / 2, width / 2 - 20, width * 0.72)
+            case .combo: (x, w, ball) = (0, width - 80, width / 2)
+            case .burst: (x, w, ball) = (width - 190, 188, width - 96)
+            }
+            onBar = addBar(x: x, y: y, w: w, scored: true, ringCount: 0)
+            ballX = ball
+            ballY = y - Constants.ballRadius
+            ballVX = 0
+            ballVY = 0
+            slideTargetX = ball
+        } else {
+            for i in bars.indices { bars[i].scored = true }
+        }
+        guard let riding = ridingBar else { return }
+        let y = riding.y
+        // Bars under the ball from the step before are done with.
+        if step != .drop || fresh {
+            for bar in bars where bar.y > y + 1 { removeNodes(of: bar) }
+            bars.removeAll { $0.y > y + 1 }
+        } else {
+            for i in bars.indices where bars[i].y > y + 1 { bars[i].scored = false }
+        }
+        let kept = bars.count
+        lesson?.startX = ballX
+        lesson?.landed = nil
+        lesson?.ringBar = nil
+        lesson?.hasBurst = false
+        lesson?.barsAtStart = barsCleared
+        lesson?.idle = 0
+
+        let gap = Constants.barGap
+        switch step {
+        case .roll, .drop:
+            if step == .roll || fresh {
+                // One on each side, out to the wall: either way off lands, thumb held or not.
+                _ = addBar(x: 0, y: y + gap * 1.3, w: width / 2 - 10, ringCount: 0)
+                _ = addBar(x: width / 2, y: y + gap * 2.1, w: width / 2, ringCount: 0)
+            }
+            if step == .roll {
+                lesson?.guide = (ballX + 70, 0, ballX + 70)
+            } else {
+                let right = bars.map(\.y).max() ?? y
+                lesson?.guide = (riding.x + riding.w + 14, right - y, riding.x + riding.w + 14)
+            }
+        case .rings:
+            let w = width - 80
+            let bar = addLessonRings(x: 0, y: y + gap * 1.5, w: w)
+            lesson?.ringBar = bar.id
+            // Off the end nearer the middle.
+            let exit = riding.x + riding.w / 2 > width / 2 ? riding.x - 14 : riding.x + riding.w + 14
+            lesson?.guide = (exit, bar.y - y, w - 24)
+        case .combo:
+            // Short screens: the same drop, a little closer together.
+            let drop = min(gap, (playHeight - Constants.sawHeight - 40 - lessonBarY) / CGFloat(LessonStep.barsToSkip + 1))
+            for i in 1...LessonStep.barsToSkip {
+                _ = addBar(x: 12 + CGFloat(i % 2) * 14, y: y + drop * CGFloat(i), w: width * 0.42, ringCount: 0)
+            }
+            let landing = y + drop * CGFloat(LessonStep.barsToSkip + 1)
+            _ = addBar(x: width - 190, y: landing, w: 188, ringCount: 0)
+            lesson?.guide = (riding.x + riding.w + 14, landing - y, riding.x + riding.w + 14)
+        case .burst:
+            if fresh {
+                for i in 1...3 {
+                    _ = addBar(x: 20 + CGFloat(i % 2) * width * 0.35, y: y - gap * CGFloat(i), w: 130, scored: true, ringCount: 0)
+                }
+            }
+            blastCharge = blastCapacity
+            lesson?.guide = nil
+        case .rise:
+            lesson?.guide = nil
+            nextBarY = y + gap
+            ensureBars()
+        }
+        // The new ones fade in.
+        for bar in bars.dropFirst(kept) {
+            for node in [bar.node, bar.shadow] as [SKNode] + bar.rings.map(\.node) {
+                node.alpha = 0
+                node.run(.fadeIn(withDuration: 0.25))
+            }
+        }
+        syncBallNode()
+    }
+
+    /// Four rings at the far end of the bar, to roll through.
+    private func addLessonRings(x: CGFloat, y: CGFloat, w: CGFloat) -> BarData {
+        _ = addBar(x: x, y: y, w: w, ringCount: 0)
+        let i = bars.count - 1
+        bars[i].rings = (0..<Constants.maxRingsPerBar).map { place in
+            RingData(node: makeRingNode(), localX: w - 14 - CGFloat(place) * Constants.ringSpacing)
+        }
+        bars[i].sweepable = true
+        positionBar(&bars[i])
+        return bars[i]
+    }
+
+    /// Fell to the saw, or landed short: the step starts over.
+    private func retryLessonStep() {
+        guard lesson?.progress.phase == .doing else {
+            // Down after it was done: on to the next one, on a bar of its own.
+            nextLessonStep(fresh: true)
+            return
+        }
+        Haptics.leaveBar()
+        moveInput = .none
+        spawnComboPopup("Try again", fontSize: 22, fill: playfield.ink, at: CGPoint(x: size.width / 2, y: playHeight * 0.45))
+        beginLessonStep(fresh: true)
+        publishSession()
+    }
+
+    private func updateLesson(dt: TimeInterval) {
+        guard var state = lesson else { return }
+        if state.progress.phase == .praise {
+            state.praiseLeft -= dt
+            lesson = state
+            if state.praiseLeft <= 0, onBar != nil { nextLessonStep(fresh: false) }
+            return
+        }
+        let isDone: Bool
+        switch state.progress.step {
+        case .roll:
+            isDone = abs(ballX - state.startX) >= 55 || state.landed != nil
+        case .drop:
+            isDone = state.landed != nil
+        case .rings:
+            isDone = bars.first { $0.id == state.ringBar }?.rings.isEmpty == true
+            // On the bar: from here it's only the roll.
+            if state.landed != nil, let guide = state.guide, guide.fall > 0 {
+                state.guide = (guide.end, 0, guide.end)
+            }
+        case .combo:
+            isDone = (state.landed ?? 0) >= LessonStep.barsToSkip
+            if !isDone, state.landed != nil {
+                retryLessonStep()
+                return
+            }
+        case .burst:
+            isDone = state.hasBurst
+        case .rise:
+            isDone = barsCleared - state.barsAtStart >= LessonStep.barsToPass && onBar != nil
+        }
+        if isDone {
+            hideLessonGuide()
+            lesson?.progress.phase = .praise
+            lesson?.praiseLeft = state.progress.step.praiseSeconds
+            Haptics.start()
+            return
+        }
+        state.idle = moveInput == .none && onBar != nil && lessonRiseSpeed == 0 ? state.idle + dt : 0
+        lesson = state
+        if state.idle == 0 {
+            hideLessonGuide()
+        } else if state.idle > 0.5, lessonGuideNode.parent == nil {
+            showLessonGuide()
+        }
+    }
+
+    private func nextLessonStep(fresh: Bool) {
+        guard let progress = lesson?.progress else { return }
+        // Dropped off while still being told how to roll: that step is done too.
+        let alreadyDropped = progress.step == .roll && lesson?.landed != nil
+        if progress.index + 1 >= progress.steps.count {
+            lesson?.progress.phase = .finished
+            moveInput = .none
+            Haptics.celebrate()
+            publishSession()
+            return
+        }
+        lesson?.progress.index += 1
+        lesson?.progress.phase = .doing
+        if alreadyDropped, lesson?.progress.step == .drop, !fresh {
+            lesson?.progress.phase = .praise
+            lesson?.praiseLeft = LessonStep.drop.praiseSeconds
+        } else {
+            beginLessonStep(fresh: fresh)
+        }
+        publishSession()
+    }
+
+    /// A pale ball that makes the move, over and over, until the player does.
+    private func showLessonGuide() {
+        guard let guide = lesson?.guide else { return }
+        let node = lessonGuideNode
+        node.removeAllActions()
+        let start = CGPoint(x: ballX, y: size.height - ballY)
+        let landingY = start.y - guide.fall
+        node.position = start
+        worldNode.addChild(node)
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            // Where the ball should end up.
+            node.position = CGPoint(x: guide.end, y: landingY)
+            node.alpha = 0.45
+            return
+        }
+        node.alpha = 0
+        func roll(to x: CGFloat, from: CGFloat, y: CGFloat) -> SKAction {
+            .move(to: CGPoint(x: x, y: y), duration: TimeInterval(abs(x - from) / 170))
+        }
+        let fall = SKAction.moveTo(y: landingY, duration: TimeInterval(sqrt(max(0, start.y - landingY) / 520)))
+        fall.timingMode = .easeIn
+        node.run(.repeatForever(.sequence([
+            .move(to: start, duration: 0),
+            .fadeAlpha(to: 0.5, duration: 0.2),
+            roll(to: guide.exit, from: start.x, y: start.y),
+            fall,
+            roll(to: guide.end, from: guide.exit, y: landingY),
+            .wait(forDuration: 0.25),
+            .fadeOut(withDuration: 0.25),
+            .wait(forDuration: 0.35)
+        ])))
+    }
+
+    private func hideLessonGuide() {
+        lessonGuideNode.removeAllActions()
+        lessonGuideNode.removeFromParent()
     }
 
     // MARK: - Input (driven from SwiftUI hold zones — more reliable than SK edge touches)
@@ -3377,6 +3691,22 @@ final class GameScene: SKScene {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
 }
 
+extension Hurdle {
+    /// Its bars' color, in a run and in How to Play.
+    var color: SKColor {
+        switch self {
+        case .side: return SKColor(red: 0.55, green: 0.62, blue: 0.82, alpha: 1)
+        case .icy: return SKColor(red: 0.5, green: 0.82, blue: 1.0, alpha: 1)
+        case .bouncy: return SKColor(red: 1.0, green: 0.42, blue: 0.74, alpha: 1)
+        case .moving: return SKColor(red: 1.0, green: 0.6, blue: 0.2, alpha: 1)
+        case .crumbling: return SKColor(red: 0.7, green: 0.5, blue: 0.32, alpha: 1)
+        case .sticky: return SKColor(red: 0.5, green: 0.56, blue: 0.16, alpha: 1)
+        case .blinking: return SKColor(red: 0.72, green: 0.52, blue: 1.0, alpha: 1)
+        case .conveyor: return SKColor(red: 0.2, green: 0.8, blue: 0.7, alpha: 1)
+        }
+    }
+}
+
 #if DEBUG
 /// Test hooks: the same pickup and death paths play uses, without steering the ball.
 extension GameScene {
@@ -3404,6 +3734,10 @@ extension GameScene {
     var debugBallY: CGFloat { ballY }
     var debugBallX: CGFloat { ballX }
     var debugIsOnBar: Bool { onBar != nil }
+    var debugLesson: LessonProgress? { lesson?.progress }
+    /// How far the pale ball falls, below the ball's bar.
+    var debugLessonGuideFall: CGFloat? { lesson?.guide?.fall }
+    var debugScore: Int { score }
     func debugBurst() { blastCharge = blastCapacity; activateBlast() }
     static var debugBallRadius: CGFloat { Constants.ballRadius }
     static var debugMoveSpeed: CGFloat { Constants.moveSpeed }

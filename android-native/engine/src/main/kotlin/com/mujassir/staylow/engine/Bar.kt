@@ -65,6 +65,10 @@ class Bar internal constructor(
     var returning = false
         internal set
 
+    /** Learn by playing: when it began to fade in, on the engine's clock; null for bars that are simply there. */
+    var appearsAt: Double? = null
+        internal set
+
     /** Map levels: its rings were counted as skipped; its landing was counted. */
     internal var skipCounted = false
     internal var landingCounted = false

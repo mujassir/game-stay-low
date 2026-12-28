@@ -1,28 +1,39 @@
 import SwiftUI
 import UIKit
 
-/// Five-page illustrated walkthrough. Shown on first launch (with a welcome bonus on
-/// the last page) and replayable from How to Play. The last page's button starts the run.
+// How to Play: a guidebook of short chapters where every picture moves, Learn by playing on the real
+// play screen (LessonOverlay), and the bars found so far. Design: Docs/how-to-play.md.
+
 struct TutorialView: View {
-    @Environment(\.appTheme) private var theme
+    /// Which page is open. Kept by the parent, so a lesson comes back to its chapter.
+    indirect enum Page: Equatable {
+        /// The first launch: what the game is, then the lesson.
+        case welcome
+        case chapters
+        case chapter(HowToChapter)
+        case bars
+        /// Two thumbs or One thumb, before a lesson that teaches rolling. The lesson comes back to `back`.
+        case controls(steps: [LessonStep], back: Page)
+    }
 
-    /// Rings shown as a welcome bonus on the last page (first run only); nil hides it.
-    var welcomeBonus: Int? = nil
-    /// Last page's button label: "Let’s Begin" on first run, "Back" when replayed.
-    var finishTitle: String = "Let’s Begin"
-    let onSkip: () -> Void
-    let onBegin: () -> Void
+    /// Where a chapter's key leads.
+    enum Place { case map, friends, forge }
 
-    @State private var page = 0
-    /// The power-up demo playing over the last page.
+    @Binding var page: Page
+    let onLearn: ([LessonStep]) -> Void
+    let onOpen: (Place) -> Void
+    /// Skip on the first launch, and Back from the chapters.
+    let onClose: () -> Void
+
     @State private var demo: PowerUpDemo?
 
-    private let pages = TutorialPage.all
+    private func go(_ next: Page) {
+        withAnimation(.easeInOut(duration: 0.22)) { page = next }
+    }
 
-    private var isLastPage: Bool { page == pages.count - 1 }
-
-    private func advance() {
-        withAnimation(.easeInOut(duration: 0.25)) { page += 1 }
+    /// Lessons that start with how to roll ask for the controls first.
+    private func learn(_ steps: [LessonStep]) {
+        if steps.contains(.roll) { go(.controls(steps: steps, back: page)) } else { onLearn(steps) }
     }
 
     var body: some View {
@@ -30,84 +41,32 @@ struct TutorialView: View {
             GameBackdrop()
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                HStack {
-                    if page > 0 {
-                        BackButton(label: "Previous page") {
-                            withAnimation(.easeInOut(duration: 0.25)) { page -= 1 }
-                        }
-                    }
-                    Spacer()
-                    Button {
-                        Haptics.ui()
-                        onSkip()
-                    } label: {
-                        Text("Skip")
-                            .font(.gameLabel(15))
-                            .foregroundStyle(theme.game.onKey)
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15, depth: 5))
-                    .opacity(isLastPage ? 0 : 1)
-                    .disabled(isLastPage)
+            Group {
+                switch page {
+                case .welcome:
+                    WelcomePage(onLearn: { learn(LessonProgress.everything) }, onSkip: onClose)
+                case .chapters:
+                    ChaptersPage(onOpen: { go(.chapter($0)) }, onBars: { go(.bars) }, onLearn: { learn(LessonProgress.everything) }, onBack: onClose)
+                case .chapter(let chapter):
+                    ChapterPage(
+                        chapter: chapter,
+                        onChapter: { go(.chapter($0)) },
+                        onBars: { go(.bars) },
+                        onWatch: { chosen in withAnimation(.easeInOut(duration: 0.25)) { demo = chosen } },
+                        onLearn: learn, onOpen: onOpen,
+                        onBack: { go(.chapters) }
+                    )
+                    .id(chapter)
+                case .bars:
+                    BarsPage { go(.chapters) }
+                case .controls(let steps, let back):
+                    ControlsPage(
+                        isFirst: back == .welcome, onPick: { onLearn(steps) }, onSkip: onClose,
+                        onBack: { go(back) }
+                    )
                 }
-                .frame(minHeight: 49)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-
-                GameTitle(text: "How to Play", size: 32, tint: .gold)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
-                TabView(selection: $page) {
-                    ForEach(pages.indices, id: \.self) { index in
-                        TutorialPageView(page: pages[index], welcomeBonus: welcomeBonus) { chosen in
-                            withAnimation(.easeInOut(duration: 0.25)) { demo = chosen }
-                        }
-                        .tag(index)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .contentShape(Rectangle())
-                // Tap anywhere on a page for the next one; the last page only finishes via its button.
-                .onTapGesture {
-                    guard !isLastPage else { return }
-                    Haptics.ui()
-                    advance()
-                }
-
-                // Rings for the pages so far.
-                HStack(spacing: 7) {
-                    ForEach(pages.indices, id: \.self) { index in
-                        if index <= page {
-                            MenuIcon("home-ring", size: 24)
-                        } else {
-                            Circle().fill(.white)
-                                .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }
-                                .frame(width: 14, height: 14)
-                                .frame(width: 24)
-                        }
-                    }
-                }
-                .frame(height: 24)
-                .animation(.easeOut(duration: 0.2), value: page)
-                .padding(.bottom, 14)
-                .accessibilityElement()
-                .accessibilityLabel("Page \(page + 1) of \(pages.count)")
-
-                MenuButton(title: isLastPage ? finishTitle : "Next", style: .primary, size: 24) {
-                    Haptics.ui()
-                    if isLastPage {
-                        onBegin()
-                    } else {
-                        advance()
-                    }
-                }
-                .frame(maxWidth: 420)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
             }
+            .transition(.opacity)
             .accessibilityHidden(demo != nil)
 
             if let demo {
@@ -121,588 +80,853 @@ struct TutorialView: View {
     }
 }
 
-// MARK: - Pages
+// MARK: - First launch
 
-private struct TutorialPage {
-    let title: String
-    let body: String
-    let art: Art
-
-    enum Art {
-        case rise, move, drop, rings, powerUps
-    }
-
-    static let all: [TutorialPage] = [
-        TutorialPage(
-            title: "Stay low",
-            body: "Bars rise forever and carry you up with them. Touch the red line at the top or the saw at the bottom and it’s game over.",
-            art: .rise
-        ),
-        TutorialPage(
-            title: "Hold to move",
-            body: "Hold the left or right half of the screen to roll that way. Let go to stop.",
-            art: .move
-        ),
-        TutorialPage(
-            title: "Walk off to drop",
-            body: "Roll off the edge of a bar to fall to a lower one. Each landing is +100, or +200 in the green zone.",
-            art: .drop
-        ),
-        TutorialPage(
-            title: "Rings and combos",
-            body: "Rings are +25 each, and +100 for all 3 or 4 on a bar. Fall past several bars for a combo, double from the lower half. Land safely to keep it.",
-            art: .rings
-        ),
-        TutorialPage(
-            title: "Power-ups",
-            body: "Use these to get out of trouble and score bigger.",
-            art: .powerUps
-        )
-    ]
-}
-
-private struct TutorialPageView: View {
+private struct WelcomePage: View {
     @Environment(\.appTheme) private var theme
-    let page: TutorialPage
-    var welcomeBonus: Int? = nil
-    var onWatch: (PowerUpDemo) -> Void = { _ in }
+    let onLearn: () -> Void
+    let onSkip: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Spacer(minLength: 0)
-
-            if page.art == .powerUps {
-                PowerUpsArt(onWatch: onWatch)
-                VStack(spacing: 6) {
-                    words
-                    if let welcomeBonus {
-                        WelcomeBonusBadge(rings: welcomeBonus, gems: LocalLeaderboard.welcomeBonusGems)
-                            .padding(.top, 4)
-                    }
-                }
-                .padding(.horizontal, 24)
-            } else {
-                // The scene over its words, on one card.
-                VStack(spacing: 0) {
-                    Group {
-                        switch page.art {
-                        case .rise: RiseArt()
-                        case .move: MoveArt()
-                        case .drop: DropArt()
-                        case .rings, .powerUps: RingsArt()
-                        }
-                    }
-                    .accessibilityHidden(true)
-                    Rectangle().fill(MenuInk.line).frame(height: MenuInk.width)
-                    VStack(spacing: 8) { words }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 18)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-                .padding(MenuInk.width)
-                .background { GameCard(radius: 22) }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: 420)
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                SkipKey(action: onSkip)
             }
+            .padding(.top, 8)
 
-            Spacer(minLength: 0)
-        }
-    }
-
-    @ViewBuilder
-    private var words: some View {
-        Text(page.title)
-            .font(.gameDisplay(22))
-            .foregroundStyle(theme.primaryText)
-            .multilineTextAlignment(.center)
-            .accessibilityAddTraits(.isHeader)
-        // The welcome bonus takes the text's place.
-        if welcomeBonus == nil || page.art != .powerUps {
-            Text(page.body)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(theme.mutedText)
+            Spacer(minLength: 8)
+            GameTitle(text: "Stay Low", size: 40, tint: .green)
+            Spacer(minLength: 12)
+            PictureCard {
+                LessonClipView(.drop, .tooHigh, .tooLow)
+            } words: {
+                VStack(spacing: 8) {
+                    Text("Bars carry you up. Drop back down.")
+                        .font(.gameDisplay(19))
+                        .foregroundStyle(theme.game.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Don’t touch the red line at the top or the saw at the bottom.")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(theme.game.softText)
+                }
                 .multilineTextAlignment(.center)
-                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            }
+            Spacer(minLength: 12)
+            MenuButton(title: "Learn by Playing", style: .primary, size: 22) {
+                Haptics.ui()
+                onLearn()
+            }
+            .padding(.bottom, 14)
         }
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
     }
 }
 
-private struct WelcomeBonusBadge: View {
+/// Both ways to steer, each acting itself out. A tap picks one and starts the lesson with it.
+private struct ControlsPage: View {
     @Environment(\.appTheme) private var theme
-    let rings: Int
-    let gems: Int
+    @ObservedObject private var settings = AppSettings.shared
+    let isFirst: Bool
+    let onPick: () -> Void
+    let onSkip: () -> Void
+    let onBack: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text("Welcome Bonus")
-                .font(.gameDisplay(13))
-                .textCase(.uppercase)
-                .foregroundStyle(theme.primaryText)
-
-            HStack(spacing: 20) {
-                HStack(spacing: 8) {
-                    MenuIcon("home-ring", size: 28)
-                    Text("\(rings)").foregroundStyle(theme.game.gold)
-                }
-                HStack(spacing: 8) {
-                    MenuIcon("home-gem", size: 28)
-                    Text("\(gems)").foregroundStyle(theme.game.gem)
-                }
+        VStack(spacing: 0) {
+            PageHeader(title: "Controls", tint: .sky, onBack: onBack) {
+                if isFirst { SkipKey(action: onSkip) }
             }
-            .font(.gameDisplay(24))
-            .monospacedDigit()
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 14)
-        .background { GameCard(outline: Color(hex: 0xF7B500)) }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Welcome bonus, \(rings) rings and \(gems) gems")
-    }
-}
+            .padding(.top, 8)
+            .padding(.bottom, 12)
 
-// MARK: - Illustrations
-
-/// The ball's colour, as in the game: orange at every height.
-private enum BallTint {
-    static let orange = BallStyle.orange
-}
-
-/// Mini playfield: a 260×190 canvas, drawn to the width it gets.
-private struct Playfield<Content: View>: View {
-    @Environment(\.appTheme) private var theme
-    var showsGreenZone = false
-    @ViewBuilder let content: (PlayfieldColors) -> Content
-
-    private static var size: CGSize { CGSize(width: 260, height: 190) }
-
-    var body: some View {
-        GeometryReader { geo in
-            scene
-                .scaleEffect(geo.size.width / Self.size.width, anchor: .topLeading)
-        }
-        .aspectRatio(Self.size, contentMode: .fit)
-    }
-
-    private var scene: some View {
-        let colors = PlayfieldColors()
-        return ZStack(alignment: .topLeading) {
-            colors.background
-            if showsGreenZone {
-                colors.green.opacity(0.18)
-                    .frame(height: Self.size.height * 0.36)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            LinearGradient(colors: [colors.danger.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 40)
-            content(colors)
-            colors.danger
-                .frame(height: 11)
-        }
-        .frame(width: Self.size.width, height: Self.size.height)
-        .clipped()
-    }
-}
-
-/// The lesson's place is always a sunny day.
-private struct PlayfieldColors {
-    let background = LinearGradient(colors: [Color(hex: 0xA9E6FF), Color(hex: 0xDDF6FF)], startPoint: .top, endPoint: .bottom)
-    let ink = MenuInk.text
-    let green = Color(hex: 0x2C8A2A)
-    let danger = Color(hex: 0xFF4D57)
-}
-
-/// Positions a view by its center within the playfield.
-private extension View {
-    func at(_ x: CGFloat, _ y: CGFloat) -> some View {
-        position(x: x, y: y)
-    }
-}
-
-/// Pill bar with the in-game shadow. Its ball sits 18 points above its center.
-private struct Bar: View {
-    let color: Color
-    var width: CGFloat = 90
-    var strength: Double = 1
-    var body: some View {
-        MenuBox(fill: Color(hex: 0x8CC6E4), edge: Color(hex: 0x5E9FC4), radius: 6.5, depth: 2.5, shine: 0)
-            .frame(width: width, height: 13)
-            .opacity(strength)
-    }
-}
-
-private struct Ball: View {
-    let tint: UIColor
-    var body: some View {
-        MenuIcon("ball", size: 25)
-    }
-}
-
-/// Streaks above a falling ball, as on the app icon.
-private struct FallStreaks: View {
-    let color: Color
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 5) {
-            Capsule().frame(width: 3, height: 14)
-            Capsule().frame(width: 3, height: 22).padding(.bottom, 5)
-            Capsule().frame(width: 3, height: 14)
-        }
-        .foregroundStyle(color)
-    }
-}
-
-private struct ScoreTag: View {
-    let text: String
-    let color: Color
-    var size: CGFloat = 14
-    var body: some View {
-        Text(text)
-            .font(.gameDisplay(size))
-            .foregroundStyle(color)
-            .fixedSize()
-    }
-}
-
-private struct RiseArt: View {
-    // Drawn once. Its lower edge sits under the frame.
-    private static let saw = SawStyle.stripImage(width: 260, height: 28)
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lift = false
-
-    var body: some View {
-        Playfield { c in
-            ZStack {
-                Group {
-                    Bar(color: c.ink, width: 80, strength: 0.35).at(64, 82)
-                    Bar(color: c.ink, width: 86, strength: 0.6).at(188, 118)
-                    Bar(color: c.ink, width: 112).at(100, 156)
-                    Ball(tint: BallTint.orange).at(100, 138)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    Text("How do you want to play?")
+                        .font(.gameDisplay(18))
+                        .foregroundStyle(theme.game.text)
+                    ForEach(ControlStyle.allCases) { card($0) }
+                    Text("You can change it any time in Settings.")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.game.softText)
                 }
-                .offset(y: lift ? -16 : 0)
-                .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: lift)
-
-                ForEach([60, 130, 200], id: \.self) { x in
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 14, weight: .black))
-                        .foregroundStyle(c.danger.opacity(0.5))
-                        .at(CGFloat(x), 48)
-                }
-                Text("Don’t touch")
-                    .font(.gameLabel(11))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background { Capsule().fill(c.danger) }
-                    .at(130, 27)
-
-                Image(uiImage: Self.saw)
-                    .at(130, 176)
+                .multilineTextAlignment(.center)
+                .padding(.top, 6)
+                .padding(.bottom, 16)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .onAppear {
-            guard !reduceMotion else { return }
-            lift = true
-        }
-    }
-}
-
-private struct MoveArt: View {
-    @Environment(\.appTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var right = false
-
-    var body: some View {
-        Playfield { c in
-            ZStack {
-                HStack(spacing: 0) {
-                    theme.game.accent.opacity(right ? 0 : 0.28)
-                    theme.game.accent.opacity(right ? 0.28 : 0)
-                }
-                Capsule()
-                    .fill(c.ink.opacity(0.18))
-                    .frame(width: 2, height: 110)
-                    .at(130, 78)
-
-                HoldHand(label: "Left", mirrored: false, pressed: !right, ink: theme.game.text)
-                    .at(68, 72)
-                HoldHand(label: "Right", mirrored: true, pressed: right, ink: theme.game.text)
-                    .at(192, 72)
-
-                Bar(color: c.ink, width: 190).at(130, 164)
-                Ball(tint: BallTint.orange).at(right ? 178 : 82, 146)
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 14, weight: .black))
-                    .foregroundStyle(theme.game.accentInk.opacity(right ? 0 : 1))
-                    .at(54, 146)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 14, weight: .black))
-                    .foregroundStyle(theme.game.accentInk.opacity(right ? 1 : 0))
-                    .at(206, 146)
-            }
-            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: right)
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            right = true
-        }
-    }
-}
-
-/// One thumb per screen half; the pressed one is solid with a touch ripple.
-private struct HoldHand: View {
-    let label: String
-    let mirrored: Bool
-    let pressed: Bool
-    let ink: Color
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(ink.opacity(pressed ? 0.14 : 0))
-                    .frame(width: 46, height: 46)
-                    .offset(x: mirrored ? 6 : -6, y: -8)
-                Image(systemName: "hand.point.up.left.fill")
-                    .font(.system(size: 30))
-                    .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                    .foregroundStyle(ink.opacity(pressed ? 1 : 0.25))
-                    .scaleEffect(pressed ? 0.9 : 1)
-            }
-            Text(label)
-                .font(.gameLabel(12))
-                .textCase(.uppercase)
-                .foregroundStyle(ink.opacity(pressed ? 1 : 0.45))
-        }
-    }
-}
-
-private struct DropArt: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var fallen = false
-
-    var body: some View {
-        Playfield(showsGreenZone: true) { c in
-            ZStack {
-                Bar(color: c.ink, width: 110, strength: 0.6).at(78, 76)
-                Bar(color: c.ink, width: 120).at(162, 166)
-
-                Circle()
-                    .stroke(c.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                    .frame(width: 22, height: 22)
-                    .at(112, 58)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 12, weight: .black))
-                    .foregroundStyle(c.ink.opacity(0.4))
-                    .at(134, 58)
-
-                ZStack {
-                    FallStreaks(color: c.ink.opacity(0.25))
-                        .offset(y: -30)
-                        .opacity(fallen ? 0 : 1)
-                    Ball(tint: BallTint.orange).opacity(fallen ? 0 : 1)
-                    Ball(tint: BallTint.orange).opacity(fallen ? 1 : 0)
-                }
-                .at(162, fallen ? 148 : 76)
-
-                ScoreTag(text: "+100", color: c.ink.opacity(0.6)).at(48, 54)
-                ScoreTag(text: "+200", color: c.green, size: 18)
-                    .at(216, 140)
-                    .opacity(fallen ? 1 : 0)
-            }
-            .animation(.easeIn(duration: 0.9).delay(0.3).repeatForever(autoreverses: false), value: fallen)
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            fallen = true
-        }
-    }
-}
-
-private struct RingsArt: View {
-    @Environment(\.appTheme) private var theme
-
-    var body: some View {
-        Playfield { c in
-            ZStack {
-                Bar(color: c.ink, width: 74, strength: 0.35).at(202, 58)
-                Bar(color: c.ink, width: 74, strength: 0.35).at(58, 92)
-                Bar(color: c.ink, width: 74, strength: 0.35).at(202, 126)
-
-                FallStreaks(color: c.ink.opacity(0.25)).at(130, 70)
-                ScoreTag(text: "3x Combo", color: c.green, size: 16).at(130, 110)
-                Bar(color: c.ink, width: 170).at(130, 168)
-                Ball(tint: BallTint.orange).at(130, 150)
-                ForEach(0..<2, id: \.self) { i in
-                    MenuIcon("home-ring", size: 18).at(72 + CGFloat(i) * 24, 148)
-                    MenuIcon("home-ring", size: 18).at(164 + CGFloat(i) * 24, 148)
-                }
-                ScoreTag(text: "+25", color: theme.game.gold).at(230, 148)
-            }
-        }
-    }
-}
-
-private struct PowerUpsArt: View {
-    @Environment(\.appTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-
-    let onWatch: (PowerUpDemo) -> Void
-
-    // Drawn once: a new image on every update would cross-fade.
-    private static let magnet = MagnetStyle.makeImage(side: 40)
-    private static let slowdown = SlowdownStyle.makeImage(side: 60)
-    private static let burstInk = Color(red: 0.62, green: 0.26, blue: 0)
-    private static func gradient(_ top: Color, _ bottom: Color) -> AnyShapeStyle {
-        AnyShapeStyle(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
     }
 
-    var body: some View {
-        Grid(horizontalSpacing: 14, verticalSpacing: 30) {
-            GridRow {
-                PowerUpTile(
-                    title: "Burst",
-                    onTap: { onWatch(.burst) },
-                    detail: "Fill it with rings, tap to clear every bar.",
-                    tag: "Button",
-                    tint: Color(red: 0.95, green: 0.48, blue: 0.02),
-                    edge: Color(red: 0.70, green: 0.34, blue: 0),
-                    fill: Self.gradient(Color(red: 1.0, green: 0.90, blue: 0.36), Color(red: 1.0, green: 0.56, blue: 0.06))
-                ) {
-                    BurstShape().fill(.white)
-                        .shadow(color: Self.burstInk.opacity(0.7), radius: 0, y: 2)
-                        .frame(width: 32, height: 32)
-                        .scaleEffect(pulse ? 1.15 : 0.95)
-                }
-                PowerUpTile(
-                    title: "2×",
-                    onTap: { onWatch(.doubleSpeed) },
-                    detail: "Faster rise. Double points down low.",
-                    tag: "Button",
-                    tint: theme.game.accentInk,
-                    edge: theme.game.accentEdge,
-                    fill: AnyShapeStyle(theme.game.accent)
-                ) {
-                    VStack(spacing: 0) {
-                        Image(systemName: "forward.fill").font(.system(size: 15, weight: .black))
-                            .offset(x: pulse ? 3 : -2)
-                        Text("2×").font(.gameLabel(18))
+    private func card(_ style: ControlStyle) -> some View {
+        let text = style == .slide ? "Slide it. The ball follows." : "Hold the left or right side of the screen."
+        // A new player hasn't picked yet.
+        let isPicked = !isFirst && settings.controlStyle == style
+        return Button {
+            Haptics.ui()
+            settings.controlStyle = style
+            onPick()
+        } label: {
+            PictureCard {
+                LessonClipView([.roll], controls: style)
+            } words: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(style.title).font(.gameDisplay(18)).foregroundStyle(theme.game.text)
+                        Text(text).font(.system(size: 15, weight: .medium)).foregroundStyle(theme.game.softText)
                     }
-                    .foregroundStyle(theme.game.onAccent)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 28, weight: .black))
+                        .foregroundStyle(theme.game.accentInk)
                 }
             }
-            GridRow {
-                PowerUpTile(
-                    title: "Magnet",
-                    onTap: { onWatch(.magnet) },
-                    detail: "Pulls in all rings above the ball.",
-                    tag: "From level 3",
-                    tint: Color(uiColor: MagnetStyle.red),
-                    edge: Color(red: 0.62, green: 0.08, blue: 0.10),
-                    fill: Self.gradient(Color(red: 1.0, green: 0.80, blue: 0.78), Color(red: 0.98, green: 0.60, blue: 0.58))
-                ) {
-                    Image(uiImage: Self.magnet).resizable().frame(width: 38, height: 38)
-                        .rotationEffect(.degrees(pulse ? 10 : -10))
-                }
-                PowerUpTile(
-                    title: "Slowdown",
-                    onTap: { onWatch(.slowdown) },
-                    detail: "Slows the game for 10 seconds.",
-                    tag: "From level 10",
-                    tint: Color(uiColor: SlowdownStyle.cyanDeep),
-                    edge: Color(uiColor: SlowdownStyle.cyanDeep),
-                    fill: AnyShapeStyle(Color(uiColor: SlowdownStyle.cyan))
-                ) {
-                    Image(uiImage: Self.slowdown).resizable().frame(width: 52, height: 52)
-                        .offset(x: pulse ? 1.5 : -1.5)
-                }
+            .overlay(alignment: .topTrailing) {
+                if isPicked { MenuIcon("check", size: 30).offset(x: 5, y: -6) }
             }
         }
-        .frame(maxWidth: 350)
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
-        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(style.title). \(text)")
+        .accessibilityHint("Starts the lesson.")
+        .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 }
 
-/// Raised tile with the power-up's round key standing out of the top.
-private struct PowerUpTile<Icon: View>: View {
+/// Two thumbs or One thumb, the same choice as in Settings.
+private struct ControlsPicker: View {
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(ControlStyle.allCases) { style in
+                Button {
+                    Haptics.ui()
+                    settings.controlStyle = style
+                } label: {
+                    GameChip(text: style.title, selected: settings.controlStyle == style)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(settings.controlStyle == style ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Controls")
+    }
+}
+
+struct SkipKey: View {
     @Environment(\.appTheme) private var theme
-    let title: String
-    let onTap: () -> Void
-    let detail: String
-    let tag: String
-    let tint: Color
-    let edge: Color
-    let fill: AnyShapeStyle
-    @ViewBuilder let icon: () -> Icon
+    let action: () -> Void
 
     var body: some View {
         Button {
             Haptics.ui()
-            onTap()
+            action()
         } label: {
-            tile
+            Text("Skip")
+                .font(.gameLabel(15))
+                .foregroundStyle(theme.game.onKey)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 15, depth: 5))
+    }
+}
+
+/// A picture over its words, on one outlined card.
+private struct PictureCard<Picture: View, Words: View>: View {
+    var padding: CGFloat = 14
+    @ViewBuilder let picture: () -> Picture
+    @ViewBuilder let words: () -> Words
+
+    var body: some View {
+        VStack(spacing: 0) {
+            picture()
+            Rectangle().fill(MenuInk.line).frame(height: MenuInk.width)
+            words().padding(padding)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(MenuInk.width)
+        .background { GameCard(radius: 19) }
+        .padding(.bottom, 5)
+    }
+}
+
+// MARK: - The chapters
+
+private struct ChaptersPage: View {
+    @Environment(\.appTheme) private var theme
+    @ObservedObject private var store = HowToPlayStore.shared
+    @ObservedObject private var map = MapProgressStore.shared
+
+    let onOpen: (HowToChapter) -> Void
+    let onBars: () -> Void
+    let onLearn: () -> Void
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(title: "How to Play", tint: .gold, onBack: onBack) {
+                CountPill(text: "\(store.count) of \(HowToLesson.allCases.count)", label: "\(store.count) of \(HowToLesson.allCases.count) cards seen", showsRing: true)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    WideCard(title: "Learn by playing", text: "The real game, one step at a time.", clips: [.learnCard]) { onLearn() }
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                        ForEach(HowToChapter.allCases) { chapter in
+                            ChapterCard(chapter: chapter, store: store) { onOpen(chapter) }
+                        }
+                    }
+
+                    let found = HowToBar.all.filter { $0.isFound(atLevel: map.progress.currentLevel) }.count
+                    WideCard(title: "Bars", text: "\(found) of \(HowToBar.all.count) found on the map.", clips: [.barsCard]) { onBars() }
+                }
+                .padding(.bottom, 16)
+            }
+
+            MenuButton(title: store.next.map { "Next: \($0.title)" } ?? "Play the Lesson", style: .primary, size: 22) {
+                Haptics.ui()
+                if let next = store.next { onOpen(next) } else { onLearn() }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 14)
+        }
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
+    }
+}
+
+private struct CountPill: View {
+    @Environment(\.appTheme) private var theme
+    let text: String
+    let label: String
+    var showsRing = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if showsRing { MenuIcon("home-ring", size: 20) }
+            Text(text)
+                .font(.gameLabel(16))
+                .monospacedDigit()
+                .foregroundStyle(theme.game.text)
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+        .background { Capsule().fill(theme.isLight ? .white : Color(hex: 0x1B1440)) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct ChapterCard: View {
+    @Environment(\.appTheme) private var theme
+    let chapter: HowToChapter
+    @ObservedObject var store: HowToPlayStore
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            PictureCard(padding: 10) {
+                if chapter == .rings {
+                    ForgePicture(isSmall: true).aspectRatio(1.7, contentMode: .fit)
+                } else {
+                    LessonClipView(chapter.card)
+                }
+            } words: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(chapter.title)
+                        .font(.gameDisplay(16))
+                        .foregroundStyle(theme.game.text)
+                    Text(chapter.summary)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.game.softText)
+                    HStack(spacing: 5) {
+                        ForEach(chapter.lessons) { SeenDot(isOn: store.hasSeen($0), size: 13) }
+                    }
+                    .padding(.top, 3)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .topTrailing) {
+                if store.isDone(chapter) {
+                    MenuIcon("check", size: 30).offset(x: 5, y: -6)
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(tag). \(detail)")
-        .accessibilityHint("Plays a short demo.")
+        .accessibilityLabel("\(chapter.title). \(chapter.summary)")
+        .accessibilityValue("\(chapter.lessons.filter(store.hasSeen).count) of \(chapter.lessons.count) seen")
         .accessibilityAddTraits(.isButton)
     }
+}
 
-    private var tile: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return VStack(spacing: 4) {
-            icon()
-                .frame(width: 58, height: 58)
-                .background {
-                    Circle().fill(fill)
-                        .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }
-                        .background { Circle().fill(edge).overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }.offset(y: 4) }
+/// A ring once it's done.
+private struct SeenDot: View {
+    let isOn: Bool
+    let size: CGFloat
+
+    var body: some View {
+        Circle().fill(isOn ? Color(hex: 0xFFC71F) : .white)
+            .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: size * 0.17) }
+            .frame(width: size, height: size)
+    }
+}
+
+private struct WideCard: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let text: String
+    let clips: [LessonClip]
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack(spacing: 0) {
+                LessonClipView(clips).frame(width: 140)
+                Rectangle().fill(MenuInk.line).frame(width: MenuInk.width)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.gameDisplay(16)).foregroundStyle(theme.game.text)
+                    Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.game.softText)
                 }
-                .padding(.bottom, 6)
-                .padding(.top, -20)
-            Text(title)
-                .font(.gameDisplay(15))
-                .textCase(.uppercase)
-                .foregroundStyle(theme.game.text)
-            Text(tag)
-                .font(.gameLabel(10))
-                .textCase(.uppercase)
-                .foregroundStyle(tint)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background { Capsule().fill(tint.opacity(0.12)) }
-            Text(detail)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(theme.game.softText)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 12)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .black))
+                    .foregroundStyle(theme.game.softText)
+                    .padding(.trailing, 14)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(MenuInk.width)
+            .background { GameCard(radius: 19) }
+            .padding(.bottom, 5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title). \(text)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - One chapter
+
+private struct ChapterPage: View {
+    @Environment(\.appTheme) private var theme
+    let chapter: HowToChapter
+    let onChapter: (HowToChapter) -> Void
+    let onBars: () -> Void
+    let onWatch: (PowerUpDemo) -> Void
+    let onLearn: ([LessonStep]) -> Void
+    let onOpen: (TutorialView.Place) -> Void
+    let onBack: () -> Void
+
+    private var tint: TitleTint {
+        switch chapter {
+        case .basics: return .sky
+        case .score, .rings: return .gold
+        case .powerUps: return .fire
+        case .levels: return .green
+        case .friends: return .orange
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(title: chapter.title, tint: tint, onBack: onBack)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+            tabs
+
+            ScrollView(showsIndicators: false) {
+                // Lazy, so only the pictures on screen play, and a card counts as seen once it's there.
+                LazyVStack(spacing: 12) {
+                    if chapter == .friends {
+                        LessonCard(lesson: .together)
+                        ModesCard()
+                    } else {
+                        ForEach(chapter.lessons) { lesson in
+                            LessonCard(lesson: lesson, onWatch: lesson.demo.map { demo in { onWatch(demo) } }, onBars: lesson == .bars ? onBars : nil)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+
+            MenuButton(title: keyTitle, style: .primary, size: 22) {
+                Haptics.ui()
+                switch chapter {
+                case .basics, .score, .powerUps: onLearn(chapter.steps)
+                case .levels: onOpen(.map)
+                case .friends: onOpen(.friends)
+                case .rings: onOpen(.forge)
+                }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 14)
+            .padding(.horizontal, 16)
+        }
+        .frame(maxWidth: 420)
+    }
+
+    private var keyTitle: String {
+        switch chapter {
+        case .basics, .score: return "Try It"
+        case .powerUps: return "Try Burst"
+        case .levels: return "Open the Map"
+        case .friends: return "Play with Friends"
+        case .rings: return "Open the Forge"
+        }
+    }
+
+    private var tabs: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(HowToChapter.allCases) { other in
+                        Button {
+                            Haptics.ui()
+                            onChapter(other)
+                        } label: {
+                            GameChip(text: other.title, selected: other == chapter, size: 14, height: 40)
+                                .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(other == chapter ? .isSelected : [])
+                        .id(other)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .onAppear { reader.scrollTo(chapter, anchor: .center) }
+        }
+    }
+}
+
+/// Counts a card as seen after a moment on screen.
+private struct MarksSeen: ViewModifier {
+    let lessons: [HowToLesson]
+
+    func body(content: Content) -> some View {
+        content.task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            lessons.forEach(HowToPlayStore.shared.markSeen)
+        }
+    }
+}
+
+private struct LessonCard: View {
+    @Environment(\.appTheme) private var theme
+    @ObservedObject private var settings = AppSettings.shared
+    let lesson: HowToLesson
+    var onWatch: (() -> Void)?
+    var onBars: (() -> Void)?
+
+    private var action: (() -> Void)? { onWatch ?? onBars }
+
+    var body: some View {
+        if let action {
+            Button {
+                Haptics.ui()
+                action()
+            } label: { card }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(onWatch != nil ? "Plays a longer demo." : "Opens the bars.")
+                .accessibilityAddTraits(.isButton)
+        } else {
+            card.accessibilityElement(children: lesson == .roll ? .contain : .combine)
+        }
+    }
+
+    private var card: some View {
+        PictureCard {
+            switch lesson {
+            case .stars: StarsPicture()
+            case .hearts: HeartsPicture()
+            case .forge: ForgePicture().aspectRatio(2, contentMode: .fit)
+            default: LessonClipView(lesson.clips)
+            }
+        } words: {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(lesson.title)
+                        .font(.gameDisplay(18))
+                        .foregroundStyle(theme.game.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(lesson.text(slides: settings.controlStyle == .slide))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(theme.game.softText)
+                }
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
+                if action != nil {
+                    Image(systemName: onWatch != nil ? "play.circle.fill" : "chevron.right")
+                        .font(.system(size: onWatch != nil ? 28 : 17, weight: .black))
+                        .foregroundStyle(theme.game.accentInk)
+                }
+            }
+            if lesson == .roll {
+                // The picture and the words above follow it.
+                ControlsPicker().padding(.top, 8)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity)
-        .frame(height: 140)
-        .background { GameCard(radius: 18) }
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: "play.circle.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(tint)
-                .padding(8)
+        .modifier(MarksSeen(lessons: [lesson]))
+    }
+}
+
+/// Survive, Sprint and Tag Team, each with an icon that acts it out.
+private struct ModesCard: View {
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach([HowToLesson.survive, .sprint, .tagTeam]) { lesson in
+                if lesson != .survive { Rectangle().fill(theme.divider).frame(height: 1.5) }
+                HStack(spacing: 14) {
+                    ModeIcon(lesson: lesson)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(lesson.title).font(.gameDisplay(16)).foregroundStyle(theme.game.text)
+                        Text(lesson.text()).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.game.softText)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+            }
         }
-        .contentShape(shape)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .background { GameCard(radius: 19) }
+        .padding(.bottom, 5)
+        .modifier(MarksSeen(lessons: [.survive, .sprint, .tagTeam]))
+    }
+}
+
+/// 0 to 1 over and over, at the screen's pace; `still` with Reduce Motion on.
+private struct Looping<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let seconds: Double
+    let still: Double
+    @ViewBuilder let content: (Double) -> Content
+
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
+            let share = (timeline.date.timeIntervalSince(start) / seconds).truncatingRemainder(dividingBy: 1)
+            content(reduceMotion ? still : max(0, share))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// `time` from `start` to `end` as 0 to 1, eased.
+private func ease(_ time: Double, _ start: Double, _ end: Double) -> Double {
+    let share = min(1, max(0, (time - start) / (end - start)))
+    return share * share * (3 - 2 * share)
+}
+
+/// Up past its size and back, as something lands: 0 before `at`, 1 after.
+private func popped(_ time: Double, at: Double) -> Double {
+    let share = min(1, max(0, (time - at) / 0.07))
+    return share == 0 ? 0 : share + 0.45 * sin(share * .pi)
+}
+
+private struct ModeIcon: View {
+    let lesson: HowToLesson
+
+    var body: some View {
+        Looping(seconds: lesson == .sprint ? 4 : 2.4, still: 0.6) { time in
+            switch lesson {
+            case .sprint:
+                // The hand goes round.
+                ZStack {
+                    Circle().fill(.white).overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }.frame(width: 34, height: 34)
+                    Circle().trim(from: 0, to: time).stroke(Color(hex: 0x5AB8F5), lineWidth: 6).rotationEffect(.degrees(-90)).frame(width: 19, height: 19)
+                    Capsule().fill(MenuInk.line).frame(width: 3, height: 13).offset(y: -5).rotationEffect(.degrees(time * 360))
+                    RoundedRectangle(cornerRadius: 1.5).fill(MenuInk.line).frame(width: 10, height: 4).offset(y: -20)
+                }
+            case .tagTeam:
+                // Fills with the partner's rings, then beats.
+                let fill = ease(time, 0.05, 0.65)
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(Color(hex: 0xF2B8BE))
+                    .overlay {
+                        Image(systemName: "heart.fill").font(.system(size: 30)).foregroundStyle(Color(hex: 0xF0384A))
+                            .mask(alignment: .bottom) { Rectangle().frame(height: 34 * fill) }
+                    }
+                    .overlay { Image(systemName: "heart").font(.system(size: 30, weight: .bold)).foregroundStyle(MenuInk.line) }
+                    .scaleEffect(1 + 0.18 * max(0, sin((time - 0.65) / 0.35 * 2 * .pi)) * (time > 0.65 ? 1 : 0))
+            default:
+                MenuIcon("crown", size: 28)
+                    .rotationEffect(.degrees(7 * sin(time * 2 * .pi)))
+                    .offset(y: -2 * abs(sin(time * 2 * .pi)))
+            }
+        }
+        .frame(width: 54, height: 54)
+        .background { MenuBox(fill: color, edge: color, radius: 15, depth: 0, shine: 0) }
+    }
+
+    private var color: Color {
+        switch lesson {
+        case .sprint: return Color(hex: 0xD6F0FF)
+        case .tagTeam: return Color(hex: 0xFFD9DD)
+        default: return Color(hex: 0xFFEFB3)
+        }
+    }
+}
+
+// MARK: - Pictures that aren't play
+
+/// The sky behind a picture.
+private struct PictureSky: View {
+    var body: some View {
+        LinearGradient(colors: [Color(hex: 0xA9E6FF), Color(hex: 0xDDF6FF)], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// The stars come in one by one, each with what it takes.
+private struct StarsPicture: View {
+    private static let rows = ["Finish the level", "Collect half the rings", "60 to 75%, no resume"]
+
+    var body: some View {
+        Looping(seconds: 5, still: 0.8) { time in
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(0..<3, id: \.self) { row in
+                    let at = 0.06 + 0.24 * Double(row)
+                    HStack(spacing: 5) {
+                        ForEach(0..<3, id: \.self) { place in
+                            ZStack {
+                                MenuIcon("star-off", size: 27)
+                                if place <= row {
+                                    let pop = popped(time, at: at + 0.045 * Double(place))
+                                    MenuIcon("star", size: 27).scaleEffect(pop).opacity(pop > 0 ? 1 : 0)
+                                }
+                            }
+                        }
+                        Text(Self.rows[row])
+                            .font(.gameLabel(14))
+                            .foregroundStyle(MenuInk.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(.leading, 6)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(1 - ease(time, 0.95, 1) * 0.6)
+        }
+        .background { PictureSky() }
+        .accessibilityElement()
+        .accessibilityLabel("One star: finish the level. Two: collect half the rings. Three: 60 to 75 percent, with no resume.")
+    }
+}
+
+/// A try takes a heart, and the clock brings it back.
+private struct HeartsPicture: View {
+    var body: some View {
+        Looping(seconds: 5, still: 0.3) { time in
+            let isLost = time > 0.12 && time < 0.8
+            let refill = ease(time, 0.25, 0.8)
+            HStack(spacing: 12) {
+                ForEach(0..<Hearts.max, id: \.self) { place in
+                    let isLast = place == Hearts.max - 1
+                    let pop = isLast && time >= 0.8 ? popped(time, at: 0.8) : 1
+                    ZStack {
+                        Image(systemName: "heart.fill").foregroundStyle(Color(hex: 0xF6C9CE))
+                        if !isLast || !isLost {
+                            Image(systemName: "heart.fill").foregroundStyle(Color(hex: 0xF0384A)).scaleEffect(max(0.01, pop))
+                        }
+                        Image(systemName: "heart").fontWeight(.bold).foregroundStyle(MenuInk.line)
+                    }
+                    .font(.system(size: 31))
+                    .overlay(alignment: .bottom) {
+                        if isLast, isLost {
+                            Text("\(max(1, Int((20 * (1 - refill)).rounded(.up)))) min")
+                                .font(.gameLabel(11))
+                                .monospacedDigit()
+                                .foregroundStyle(MenuInk.text)
+                                .fixedSize()
+                                .offset(y: 17)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 96)
+        }
+        .background { PictureSky() }
+    }
+}
+
+/// Rings go into the fire and gems come out.
+private struct ForgePicture: View {
+    var isSmall = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = isSmall ? 0.62 : 1
+            let middle = CGPoint(x: geo.size.width / 2, y: geo.size.height * 0.56)
+            Looping(seconds: 3.2, still: 0.75) { time in
+                ZStack {
+                    PictureSky()
+                    MenuIcon("flame", size: 74 * scale)
+                        .scaleEffect(x: 1 + 0.05 * sin(time * 8 * .pi), y: 1 + 0.09 * sin(time * 6 * .pi) + 0.2 * max(0, 1 - abs(time - 0.56) * 14), anchor: .bottom)
+                        .position(middle)
+                    ForEach(0..<5, id: \.self) { i in
+                        let share = ease(time, 0.04 + 0.07 * Double(i), 0.28 + 0.07 * Double(i))
+                        MenuIcon("home-ring", size: 26 * scale)
+                            .scaleEffect(1 - 0.5 * share)
+                            .position(
+                                x: 26 * scale + (middle.x - 26 * scale) * share,
+                                y: middle.y - 14 * scale - sin(share * .pi) * 34 * scale
+                            )
+                            .opacity(share > 0 && share < 1 ? 1 : 0)
+                    }
+                    let out = ease(time, 0.56, 0.74)
+                    MenuIcon("home-gem", size: 36 * scale)
+                        .scaleEffect(0.4 + 0.6 * out)
+                        .position(
+                            x: middle.x + (geo.size.width - 40 * scale - middle.x) * out,
+                            y: middle.y - 10 * scale - sin(out * .pi) * 30 * scale
+                        )
+                        .opacity(out > 0 ? 1 - ease(time, 0.94, 1) : 0)
+                }
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The bars
+
+private struct BarsPage: View {
+    @Environment(\.appTheme) private var theme
+    @ObservedObject private var map = MapProgressStore.shared
+    let onBack: () -> Void
+
+    @State private var chosen = HowToBar.all[0]
+
+    private func isFound(_ bar: HowToBar) -> Bool { bar.isFound(atLevel: map.progress.currentLevel) }
+
+    var body: some View {
+        let found = HowToBar.all.filter(isFound).count
+        VStack(spacing: 0) {
+            PageHeader(title: "Bars", tint: .sky, onBack: onBack) {
+                CountPill(text: "\(found) of \(HowToBar.all.count)", label: "\(found) of \(HowToBar.all.count) bars found")
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                        ForEach(HowToBar.all) { bar in cell(bar) }
+                    }
+                    PictureCard {
+                        LessonClipView(.bar(chosen.hurdle)).id(chosen.id)
+                    } words: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(chosen.title).font(.gameDisplay(18)).foregroundStyle(theme.game.text)
+                            Text(chosen.text).font(.system(size: 15, weight: .medium)).foregroundStyle(theme.game.softText)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .padding(.bottom, 16)
+            }
+        }
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
+        .onAppear {
+            // The newest one first.
+            chosen = HowToBar.all.last(where: isFound) ?? chosen
+        }
+    }
+
+    @ViewBuilder
+    private func cell(_ bar: HowToBar) -> some View {
+        if isFound(bar) {
+            let isChosen = bar == chosen
+            Button {
+                Haptics.ui()
+                withAnimation(.easeOut(duration: 0.15)) { chosen = bar }
+            } label: {
+                VStack(spacing: 2) {
+                    LessonClipView(.smallBar(bar.hurdle))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    Text(bar.name).font(.gameDisplay(13)).foregroundStyle(theme.game.text)
+                    Text("Zone \(bar.zone)").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.game.softText)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(7)
+                .frame(maxWidth: .infinity)
+                .background { GameCard(radius: 16, outline: isChosen ? Color(hex: 0xF7B500) : .clear) }
+                .padding(.bottom, 5)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(bar.title), Zone \(bar.zone)")
+            .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+        } else {
+            VStack(spacing: 2) {
+                ZStack {
+                    LessonClipView(.smallBar(nil), isPaused: true).hidden()
+                    Capsule().fill(Color(hex: 0xA9B4CC))
+                        .overlay { Capsule().strokeBorder(MenuInk.line, lineWidth: 2.2) }
+                        .frame(width: 58, height: 14)
+                }
+                Text("???").font(.gameDisplay(13)).foregroundStyle(theme.game.softText)
+                HStack(spacing: 4) {
+                    MenuIcon("lock", size: 12)
+                    Text("Zone \(bar.zone)").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.game.softText)
+                }
+            }
+            .padding(7)
+            .frame(maxWidth: .infinity)
+            .background { MenuBox(fill: theme.game.keyOff, edge: theme.game.keyEdge, radius: 18, depth: 5, shine: 0).padding(.bottom, -5) }
+            .padding(.bottom, 5)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Not found yet. Zone \(bar.zone)")
+        }
     }
 }
 
 #Preview {
-    TutorialView(onSkip: {}, onBegin: {})
-        .environment(\.appTheme, .dark)
+    TutorialView(page: .constant(.chapters), onLearn: { _ in }, onOpen: { _ in }, onClose: {})
+        .environment(\.appTheme, .menuDay)
 }

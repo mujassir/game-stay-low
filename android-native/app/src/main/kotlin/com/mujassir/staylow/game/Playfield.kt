@@ -50,6 +50,16 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
             brush.draw(canvas, Sprites.playerBall(ghost.colorIndex), engine.ghostX(ghost).toFloat(), engine.ghostY(ghost, part).toFloat(), Tuning.BALL_RADIUS.toFloat() * 2)
         }
 
+        engine.lessonGuide?.let { guide ->
+            // Reduced motion: only where the ball should end up.
+            val still = effects.reduceMotion
+            val seconds = engine.animTime - guide.since
+            brush.draw(
+                canvas, Sprites.ball, (if (still) guide.endX else guide.x(seconds)).toFloat(), (if (still) guide.endY else guide.y(seconds)).toFloat(),
+                Tuning.BALL_RADIUS.toFloat() * 2, alpha = if (still) 0.45f else guide.alpha(seconds).toFloat(),
+            )
+        }
+
         val x = mix(engine.prevBallX, engine.ballX, part)
         val y = mix(engine.prevBallY, engine.ballY, part)
         val ball = if (engine.magnetRemaining > 0) Sprites.magnetBall else Sprites.ball
@@ -79,6 +89,9 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         paint.alpha = (paint.alpha * alpha).roundToInt()
     }
 
+    /** A lesson's new bars fade in. */
+    private fun shown(bar: Bar) = bar.appearsAt?.let { ((engine.animTime - it) / 0.25).coerceIn(0.0, 1.0).toFloat() } ?: 1f
+
     private fun drawBar(canvas: Canvas, bar: Bar, part: Double) {
         val hurdle = bar.hurdle
         val colors = if (bar.isFinish) finishColors else if (hurdle != null) hurdleColors.getValue(hurdle) else plain
@@ -87,9 +100,10 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         val y = mix(bar.prevY, bar.y, part)
         val right = x + bar.w.toFloat()
         // Blinking bars fade to a ghost, and show at half strength just before they come back.
-        val alpha = if (bar.solid) 1f else if (bar.returning) 0.45f else 0.18f
+        val shown = shown(bar)
+        val alpha = shown * if (bar.solid) 1f else if (bar.returning) 0.45f else 0.18f
         if (bar.solid) {
-            fill(colors.shadow, 1f)
+            fill(colors.shadow, shown)
             canvas.drawRoundRect(x, y + 2.5f, right, y + height + 2.5f, height / 2, height / 2, paint)
         }
         val jitter = if (bar.crumbleLeft != null && !effects.reduceMotion) random.nextFloat() * 3 - 1.5f else 0f
@@ -178,7 +192,7 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         val row = y - Tuning.RING_HOVER.toFloat()
         for (i in bar.rings.indices) {
             val ring = bar.rings[i]
-            brush.draw(canvas, Sprites.ring, x + ring.localX.toFloat(), row - bob(4.2, ring.slot * 0.7, 3.0), Tuning.RING_SIZE.toFloat())
+            brush.draw(canvas, Sprites.ring, x + ring.localX.toFloat(), row - bob(4.2, ring.slot * 0.7, 3.0), Tuning.RING_SIZE.toFloat(), alpha = shown(bar))
         }
         if (bar.hasMagnet) {
             brush.draw(canvas, Sprites.magnet, x + bar.magnetLocalX.toFloat(), row - bob(3.6, 1.3, 2.5), Tuning.MAGNET_SIZE.toFloat())

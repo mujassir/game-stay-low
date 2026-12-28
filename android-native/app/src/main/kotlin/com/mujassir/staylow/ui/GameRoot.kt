@@ -36,11 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.BuildConfig
 import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.Screen
+import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.MatchPhase
@@ -135,7 +137,9 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         }
         val hudSafe = SafeArea(safe.top / size.hudScale, safe.bottom / size.hudScale)
         if (game.hud.hasThumbStrip) ThumbStrip(size, Modifier.align(Alignment.BottomCenter))
-        if (state == RunState.PLAY) TouchPad(game, Modifier.fillMaxSize())
+        val lessonOver = game.hud.lesson?.phase == LessonPhase.FINISHED
+        if (lessonOver && state == RunState.PLAY) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).blockTaps())
+        if (state == RunState.PLAY && !lessonOver) TouchPad(game, Modifier.fillMaxSize())
         Scaled(size.hudScale) {
             // The HUD keeps its size whatever the phone's text size is, so nothing in it moves in a run.
             val density = LocalDensity.current
@@ -173,10 +177,8 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
             val shown = remember { release }
             if (shown != null) WhatsNewPanel(shown, game::closeWhatsNew)
         }
-        AnimatedVisibility(game.tutorial != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-            val first = remember { game.tutorial == true }
-            Tutorial(menuSafe, first, game::closeTutorial)
-        }
+        // Away while a lesson from it is played.
+        AnimatedVisibility(game.tutorial != null && !inRun, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { HowToPlay(menuSafe) }
         PlayerAsks(game, menuSafe)
         Sheets(game.together, menuSafe)
         AskAndroidForNotifications(game.together.notifications)
@@ -203,7 +205,7 @@ private fun BackActions(game: GameModel) {
             Screen.ARCADE -> ({ game.together.keepingTeam { game.open(Screen.HOME) } })
             else -> ({ game.open(Screen.HOME) })
         }
-        RunState.PLAY, RunState.COUNTDOWN -> game::pause
+        RunState.PLAY, RunState.COUNTDOWN -> if (game.hud.lesson?.phase == LessonPhase.FINISHED) ({ game.leaveLesson(done = true) }) else game::pause
         RunState.PAUSED -> game::unpause
         // The panels answer once their buttons are unlocked.
         RunState.DEAD, RunState.CLEARED -> ({})
@@ -222,7 +224,10 @@ private fun BackActions(game: GameModel) {
 }
 
 @Composable
-private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(Modifier.fillMaxSize()) {
+private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(
+    // Screen readers stay in How to Play while it is open.
+    Modifier.fillMaxSize().then(if (game.tutorial != null) Modifier.clearAndSetSemantics {} else Modifier),
+) {
     val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     when (game.screen) {
         Screen.HOME -> Home(safe, isCovered = !quiet)
@@ -272,7 +277,8 @@ private fun RunPanels(game: GameModel, safe: SafeArea) = CompositionLocalProvide
                 else -> GameOver(game, width)
             }
             RunState.CLEARED -> LevelComplete(game, width)
-            RunState.PLAY, RunState.TITLE -> Unit
+            RunState.PLAY -> game.hud.lesson?.let { if (it.phase == LessonPhase.FINISHED) LessonEnd(game, it, width) }
+            RunState.TITLE -> Unit
         }
     }
 }
