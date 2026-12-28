@@ -230,7 +230,7 @@ private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(
 ) {
     val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     when (game.screen) {
-        Screen.HOME -> Home(safe, isCovered = !quiet)
+        Screen.HOME -> Home(safe, isCovered = !quiet || game.together.sheet != null)
         // Keeps the game's own look.
         Screen.MAP -> Box(Modifier.fillMaxSize().backdrop()) { MapScreen(safe) }
         else -> CompositionLocalProvider(LocalInk provides colors) {

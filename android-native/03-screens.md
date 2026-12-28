@@ -343,7 +343,7 @@ Drawn in code on iOS, to redraw as vectors: ring, gem, magnet, slowdown tortoise
 `HomeView`, `UI/HomeView.swift`; sizes and places in `Game/HomeLayout.swift`. Design, colors and icons: [`Docs/home-redesign.md`](../Docs/home-redesign.md).
 
 1. **Background**, the whole screen: sky, hills, saw strip, and a game that plays itself between the side keys (`Game/HomeGame.swift`). A picture only: no touches, sound or score. One still frame with Reduce Motion; it rests while something covers Home.
-2. **Bank pills**, top left: white capsules, 36 high. Read as "Rings {n}", "Gems {n}".
+2. **Bank pills**, top left: rings over gems, white capsules, 30 high. Read as "Rings {n}", "Gems {n}". **The player**, top center: their avatar as a gold-framed ball on a blue bar with a gold shield and their name. Opens Edit Player, read as "Your profile, {name}". With no profile: a +, on a yellow "Add your name" bar, read as "Make a profile", which it opens.
 3. **Title**: a picture, `home-title`. Read as "Stay Low".
 4. Only if the best score is above 0: crown and "BEST {score}", 14.
 5. **Play** key: 178 × 86, narrower on narrow phones. "Play" 30 UPPERCASE. Subtitle 13 UPPERCASE: "Map · Level {n}", "Map · Boss {n}" or "Arcade". Accessibility: "Play, {subtitle}".

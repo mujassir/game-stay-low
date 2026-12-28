@@ -102,6 +102,25 @@ class InputTest {
         assertTrue(game.tutorial != null)
     }
 
+    /** The player's bar makes a profile, and once there is one, edits it. */
+    @Test
+    fun nameOnHomeOpensTheProfile() {
+        val game = testGame()
+        show(game)
+        rule.onNodeWithContentDescription("Make a profile").assertIsDisplayed().performClick()
+        pass(300)
+        assertTrue(game.together.sheet is Sheet.MakeProfile)
+    }
+
+    @Test
+    fun nameOnHomeEditsTheProfile() {
+        val game = testGame { madeProfile("SkyJumper", "cat") }
+        show(game)
+        rule.onNodeWithContentDescription("Your profile, SkyJumper").assertIsDisplayed().performClick()
+        pass(300)
+        assertEquals(Sheet.EditPlayer, game.together.sheet)
+    }
+
     /** Arcade starts the endless game at once: friends have their own key. */
     @Test
     fun arcadeOnHomeStartsARun() {

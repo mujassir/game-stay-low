@@ -92,6 +92,12 @@ abstract class Shots {
         shot(name)
     }
 
+    protected fun homeOf(name: String, avatar: String?, picture: String) {
+        val game = testGame { experienced(); madeProfile(name, avatar) }
+        show(game, 3_000)
+        shot(picture)
+    }
+
     /** Play with Friends, once its question for a profile is put off. */
     protected fun friendsPage(name: String) {
         val game = testGame { experienced() }
@@ -210,6 +216,13 @@ abstract class Shots {
 
 class MenuShots : Shots() {
     @Test fun home() = screen(Screen.HOME)
+    @Test fun homePlayer() = homeOf("SkyJumper", "cat", "home-player")
+    @Test fun homeLongName() = homeOf("Captain Bounce The Third", "toyastronaut", "home-player-long")
+    @Test fun homeLetter() = homeOf("Ana", null, "home-player-letter")
+    @Test @Config(qualifiers = "+night") fun homeNight() = homeOf("SkyJumper", "toyking", "home-player-night")
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun homeShort() = homeOf("SkyJumper", "cat", "home-player-short")
+    @Test @Config(qualifiers = "w320dp-h533dp-xhdpi") fun homeSmall() = homeOf("SkyJumper", "cat", "home-player-small")
+    @Test @Config(qualifiers = "w800dp-h1280dp-xhdpi") fun homeTablet() = homeOf("SkyJumper", "cat", "home-player-tablet")
     @Test fun arcade() = friendsPage("arcade")
     @Test fun nearby() = screen(Screen.MULTIPLAYER, "nearby")
     @Test fun whatsNew() = whatsNew("whats-new")

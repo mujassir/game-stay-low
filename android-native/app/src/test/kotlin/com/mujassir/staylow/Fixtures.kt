@@ -65,6 +65,11 @@ fun Profile.experienced() {
     buyDoubleSpeed()
 }
 
+/** Has a player profile, as the server last answered. */
+fun Profile.madeProfile(name: String, avatar: String?) = changeTogether {
+    copy(name = name, profile = """{"id":"7KQ4M2XP","name":"$name","findable":true${if (avatar == null) "" else ",\"avatar\":\"$avatar\""}}""")
+}
+
 /** Plays with the bot until [until] or for [seconds]. */
 fun GameModel.autoplay(seconds: Double, until: GameModel.() -> Boolean = { false }) {
     val bot = Bot(engine)

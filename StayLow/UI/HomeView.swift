@@ -135,6 +135,12 @@ struct HomeColors {
     )
 }
 
+/// Whose ball stands on the bar at the top.
+struct HomePlayer: Equatable {
+    let name: String
+    let avatar: String?
+}
+
 struct HomeView: View {
     let time: HomeTime
     let rings: Int
@@ -143,6 +149,8 @@ struct HomeView: View {
     /// What Play starts, such as "Map · Level 34".
     let playSubtitle: String
     let missionsToClaim: Int
+    /// Nil with no profile yet.
+    let player: HomePlayer?
     /// Players in the online team, or 0 with nobody else in it.
     let teamSize: Int
     let friendsOnline: Int
@@ -153,6 +161,8 @@ struct HomeView: View {
     let menuScale: CGFloat
     let onPlay: () -> Void
     let onOpen: (HomeKey) -> Void
+    /// Edits the profile, or makes one.
+    let onPlayer: () -> Void
 
     var body: some View {
         home(time == .day ? .day : .night)
@@ -192,12 +202,16 @@ struct HomeView: View {
                     .offset(y: layout.bestTop)
             }
 
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 HomePill(icon: "home-ring", name: "Rings", count: rings, colors: colors)
                 HomePill(icon: "home-gem", name: "Gems", count: gems, colors: colors)
             }
-            .frame(maxWidth: right - left - HomeLayout.settingsKey - 12, alignment: .leading)
-            .offset(x: left, y: layout.barTop + 4)
+            .frame(width: HomeLayout.pillWidth, alignment: .leading)
+            .offset(x: left, y: layout.barTop - 1)
+
+            HomePlayerKey(player: player, layout: layout, isCovered: isCovered, action: onPlayer)
+                .frame(width: layout.width)
+                .offset(y: layout.playerTop)
 
             key(.settings, colors, side: HomeLayout.settingsKey, showsName: false)
                 .offset(x: right - HomeLayout.settingsKey, y: layout.barTop)
@@ -389,20 +403,170 @@ private struct HomePill: View {
                 .resizable()
                 .frame(width: 22, height: 22)
             Text(count.formatted())
-                .font(.gameLabel(16))
+                .font(.gameLabel(15))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(colors.pillText)
                 .contentTransition(.numericText(value: Double(count)))
                 .animation(.snappy(duration: 0.25), value: count)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 13)
-        .frame(height: 36)
+        .padding(.leading, 7)
+        .padding(.trailing, 11)
+        .frame(height: HomeLayout.pillHeight)
         .background { Capsule().fill(colors.pill) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(count)")
+    }
+}
+
+/// The player's ball, which drops onto a bar with their name when Home opens. Design: Docs/home-redesign.md.
+private struct HomePlayerKey: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let player: HomePlayer?
+    let layout: HomeLayout
+    let isCovered: Bool
+    let action: () -> Void
+
+    @State private var drops = 0
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if player != nil { HomeRankShield() }
+                Text(player?.name ?? "Add your name")
+                    .font(.gameLabel(14.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(player == nil ? HomeColors.ink : .white)
+            }
+        }
+        .buttonStyle(HomePlayerStyle(player: player, layout: layout, drops: drops))
+        // Once each time Home opens, when nothing covers it.
+        .onChange(of: isCovered, initial: true) { _, isCovered in
+            if !isCovered, !reduceMotion, drops == 0 { drops = 1 }
+        }
+        .accessibilityLabel(player.map { "Your profile, \($0.name)" } ?? "Make a profile")
+    }
+}
+
+/// The same gold shield for everyone until there are ranks (#15).
+private struct HomeRankShield: View {
+    var body: some View {
+        let shield = Path { path in
+            path.move(to: CGPoint(x: 8, y: 1.5))
+            path.addLine(to: CGPoint(x: 14, y: 3.5))
+            path.addLine(to: CGPoint(x: 14, y: 8.5))
+            path.addQuadCurve(to: CGPoint(x: 8, y: 16.5), control: CGPoint(x: 14, y: 13.5))
+            path.addQuadCurve(to: CGPoint(x: 2, y: 8.5), control: CGPoint(x: 2, y: 13.5))
+            path.addLine(to: CGPoint(x: 2, y: 3.5))
+            path.closeSubpath()
+        }
+        ZStack {
+            shield.fill(Color(hex: 0xFFD21F))
+            shield.stroke(HomeColors.ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        }
+        .frame(width: 16, height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct HomePlayerStyle: ButtonStyle {
+    let player: HomePlayer?
+    let layout: HomeLayout
+    let drops: Int
+
+    private struct Pose {
+        var y: CGFloat = 0
+        var squash: CGFloat = 0
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        // The bar's top edge covers the foot of the ball.
+        VStack(spacing: -2) {
+            HomeBall(player: player, size: layout.ballSize)
+                .keyframeAnimator(initialValue: Pose(), trigger: drops) { ball, pose in
+                    ball
+                        .scaleEffect(x: 1 + pose.squash * 0.12, y: 1 - pose.squash * 0.14, anchor: .bottom)
+                        .offset(y: pose.y)
+                } keyframes: { _ in
+                    KeyframeTrack(\.y) {
+                        // From above the screen.
+                        MoveKeyframe(-(layout.playerTop + layout.ballSize + 10))
+                        LinearKeyframe(-(layout.playerTop + layout.ballSize + 10), duration: 0.25)
+                        CubicKeyframe(0, duration: 0.32, startVelocity: 0, endVelocity: 600)
+                        CubicKeyframe(-14, duration: 0.17, startVelocity: -170, endVelocity: 0)
+                        CubicKeyframe(0, duration: 0.17, startVelocity: 0, endVelocity: 170)
+                    }
+                    KeyframeTrack(\.squash) {
+                        MoveKeyframe(0)
+                        LinearKeyframe(0, duration: 0.55)
+                        CubicKeyframe(1, duration: 0.05)
+                        CubicKeyframe(0, duration: 0.12)
+                        LinearKeyframe(0, duration: 0.17)
+                        CubicKeyframe(0.4, duration: 0.05)
+                        CubicKeyframe(0, duration: 0.14)
+                    }
+                }
+                .offset(y: configuration.isPressed ? HomeLayout.nameLip - 1 : 0)
+            configuration.label
+                .padding(.horizontal, 12)
+                .frame(minWidth: min(138, layout.nameWidth), minHeight: HomeLayout.nameBar, maxHeight: HomeLayout.nameBar)
+                .modifier(HomeKeyFace(
+                    radius: HomeLayout.nameBar / 2, depth: HomeLayout.nameLip, line: 2.5,
+                    fill: Color(hex: player == nil ? 0xFFD21F : 0x1466D8), edge: Color(hex: player == nil ? 0xB87700 : 0x0A3A86),
+                    shine: 0.35, isPressed: configuration.isPressed
+                ))
+        }
+        .frame(maxWidth: layout.nameWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// The player's avatar in a gold frame, or a + with no profile yet.
+private struct HomeBall: View {
+    let player: HomePlayer?
+    let size: CGFloat
+
+    private var isEmpty: Bool { player == nil }
+
+    var body: some View {
+        let face = size - 13
+        ZStack {
+            Circle().fill(HomeColors.ink)
+            // The shine is what shows of a light circle above a lower one.
+            Circle().fill(isEmpty ? .white : Color(hex: 0xFFE68F)).padding(2.5)
+            Circle().fill(isEmpty ? .white : Color(hex: 0xFFC71F)).padding(2.5).offset(y: 2.5)
+                .mask { Circle().padding(2.5) }
+            Circle().fill(HomeColors.ink).frame(width: face, height: face)
+            picture(face - 5)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func picture(_ side: CGFloat) -> some View {
+        if let player, PlayerAvatar.known(player.avatar) != nil {
+            // Some pictures have clear corners.
+            AvatarView(avatar: player.avatar, name: player.name, size: side)
+                .background { Circle().fill(Color(hex: 0xD9F6FF)) }
+        } else {
+            // The first letter, on the color of the player's own ball.
+            Circle().fill(player == nil ? .white : Color(hex: 0xFF8C1F))
+                .frame(width: side, height: side)
+                .overlay {
+                    if let player {
+                        Text(player.name.prefix(1).uppercased()).font(.gameLabel(side * 0.55))
+                    } else {
+                        Image(systemName: "plus").font(.system(size: side * 0.5, weight: .heavy))
+                    }
+                }
+                .foregroundStyle(HomeColors.ink)
+        }
     }
 }
 
@@ -420,33 +584,13 @@ private struct HomeKeyStyle: ButtonStyle {
     var nameColor: Color = .primary
 
     func makeBody(configuration: Configuration) -> some View {
-        let outer = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let inner = RoundedRectangle(cornerRadius: radius - line, style: .continuous)
         VStack(spacing: 0) {
             configuration.label
                 .frame(width: size.width, height: size.height)
-                .background {
-                    ZStack {
-                        outer.fill(HomeColors.ink)
-                        // The shine is what shows of a light face above a lower one.
-                        inner.fill(fill)
-                            .overlay { inner.fill(.white.opacity(shine)) }
-                            .overlay { inner.fill(fill).offset(y: line + 1) }
-                            .clipShape(inner)
-                            .padding(line)
-                    }
-                }
-                .offset(y: configuration.isPressed ? depth - 1 : 0)
-                .background {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: radius + line, style: .continuous)
-                            .fill(HomeColors.ink)
-                            .padding(-line)
-                        outer.fill(edge)
-                    }
-                    .offset(y: depth)
-                }
-                .padding(.bottom, depth)
+                .modifier(HomeKeyFace(
+                    radius: radius, depth: depth, line: line, fill: fill, edge: edge, shine: shine,
+                    isPressed: configuration.isPressed
+                ))
             if let name {
                 Text(name)
                     .font(.gameLabel(12))
@@ -459,6 +603,45 @@ private struct HomeKeyStyle: ButtonStyle {
         }
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// The outline, shine and lip of a key, around whatever it shows.
+private struct HomeKeyFace: ViewModifier {
+    let radius: CGFloat
+    let depth: CGFloat
+    let line: CGFloat
+    let fill: Color
+    let edge: Color
+    let shine: Double
+    let isPressed: Bool
+
+    func body(content: Content) -> some View {
+        let outer = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let inner = RoundedRectangle(cornerRadius: radius - line, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    outer.fill(HomeColors.ink)
+                    // The shine is what shows of a light face above a lower one.
+                    inner.fill(fill)
+                        .overlay { inner.fill(.white.opacity(shine)) }
+                        .overlay { inner.fill(fill).offset(y: line + 1) }
+                        .clipShape(inner)
+                        .padding(line)
+                }
+            }
+            .offset(y: isPressed ? depth - 1 : 0)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: radius + line, style: .continuous)
+                        .fill(HomeColors.ink)
+                        .padding(-line)
+                    outer.fill(edge)
+                }
+                .offset(y: depth)
+            }
+            .padding(.bottom, depth)
     }
 }
 

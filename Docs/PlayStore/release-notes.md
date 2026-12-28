@@ -11,6 +11,10 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Arcade** on Home now starts the endless game for one player at once.
   - **Day and night:** Home and the menus follow the phone's own light or dark look. Settings > **Theme** has System, Light and Dark. The map and the runs stay light.
   - **Clearer icons** and a new shiny title, and the game behind the menu is paler, so the keys stand out.
+- **You're on the home screen.** Your avatar is a ball that drops onto a bar with your name, at the top center.
+  - **Tap it** to change your name or avatar. With no profile yet it says **Add your name** and makes one.
+  - **Rank shield:** every player with a profile has the same gold shield for now. Ranks come later.
+  - **Moved:** gems are now under rings on the left, and the title is a little smaller.
 - **Every menu in the new Home look.** Blue sky by day and stars by night, outlined cards, raised keys and big shiny titles. The level map, the run screen and its controls keep their look.
   - **Missions** is a notepad. The **Overall** tab is now called **Global**; the missions and rewards in it are the same.
   - **Shop** is a market stall. Tap an item to see its prices in a sheet at the bottom.

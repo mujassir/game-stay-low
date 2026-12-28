@@ -1,9 +1,12 @@
 package com.mujassir.staylow.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +48,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -57,9 +67,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mujassir.staylow.R
 import com.mujassir.staylow.Screen
+import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.progression.PlayMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.min
 
 // Home: the game plays itself behind the menu, with the buttons along the edges.
 // Design: Docs/home-redesign.md. Sizes and places: HomeLayout. The game: HomeGame, drawn by HomeScene.
@@ -120,6 +133,7 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
         HomeScene(layout, colors, moves = !isCovered && !game.reduceMotion)
         Title(layout, best)
         Pills(layout)
+        PlayerKey(layout, isCovered)
         HomeKey(
             null, R.drawable.ic_home_settings, Color(0xFFD8323C), Color(0xFF841019), { game.open(Screen.SETTINGS) },
             Modifier.offset((layout.right - HomeLayout.SETTINGS_KEY).dp, layout.barTop.dp), side = HomeLayout.SETTINGS_KEY, label = "Settings",
@@ -172,9 +186,9 @@ private fun Title(layout: HomeLayout, best: Int) {
 }
 
 @Composable
-private fun Pills(layout: HomeLayout) = Row(
-    Modifier.offset(layout.left.dp, (layout.barTop + 4).dp).width((layout.right - layout.left - HomeLayout.SETTINGS_KEY - 12).dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun Pills(layout: HomeLayout) = Column(
+    Modifier.offset(layout.left.dp, (layout.barTop - 1).dp).width(HomeLayout.PILL_WIDTH.dp),
+    verticalArrangement = Arrangement.spacedBy(5.dp),
 ) {
     val progress = LocalGame.current.progress
     Pill(R.drawable.ic_home_ring, "Rings", progress.rings)
@@ -184,14 +198,134 @@ private fun Pills(layout: HomeLayout) = Row(
 @Composable
 private fun Pill(@DrawableRes icon: Int, name: String, amount: Int) = Row(
     Modifier
-        .height(36.dp)
+        .height(HomeLayout.PILL_HEIGHT.dp)
         .background(LocalHomeColors.current.pill, CircleShape)
-        .padding(start = 8.dp, end = 13.dp)
+        .padding(start = 7.dp, end = 11.dp)
         .clearAndSetSemantics { contentDescription = "$name ${number(amount)}" },
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Image(painterResource(icon), null, Modifier.size(22.dp))
-    Label(number(amount), Type.label(16), color = LocalHomeColors.current.pillText, lines = 1)
+    Label(number(amount), Type.label(15), color = LocalHomeColors.current.pillText, shrinkTo = 0.6f)
+}
+
+/** The player's ball, which drops onto a bar with their name when Home opens. Edits the profile, or makes one. */
+@Composable
+private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
+    val game = LocalGame.current
+    val player = game.together.player
+    val hasProfile = !player.needsProfile
+    val name = if (hasProfile) player.me?.name ?: "Player" else "Add your name"
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val sunk by animateFloatAsState(if (pressed) HomeLayout.NAME_LIP - 1 else 0f, tween(80, easing = EaseOut), label = "name")
+
+    // Once each time Home opens, when nothing covers it.
+    val drop = remember { Animatable(1f) }
+    val squash = remember { Animatable(0f) }
+    var dropped by remember { mutableStateOf(game.reduceMotion) }
+    LaunchedEffect(isCovered) {
+        if (isCovered || dropped) return@LaunchedEffect
+        dropped = true
+        drop.snapTo(0f)
+        delay(250)
+        drop.animateTo(1f, tween(320, easing = Falling))
+        launch {
+            squash.animateTo(1f, tween(50))
+            squash.animateTo(0f, tween(120))
+        }
+        // A small bounce: up 14 dp and down again.
+        val up = 1 - 14 / (layout.playerTop + layout.ballSize + 10)
+        drop.animateTo(up, tween(170, easing = Rising))
+        drop.animateTo(1f, tween(170, easing = Falling))
+        squash.animateTo(0.4f, tween(50))
+        squash.animateTo(0f, tween(140))
+    }
+
+    Box(Modifier.offset(y = layout.playerTop.dp).width(layout.width.dp), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = layout.nameWidth.dp).press(source) {
+                game.together.sheet = if (hasProfile) Sheet.EditPlayer else Sheet.MakeProfile()
+            }.semantics { contentDescription = if (hasProfile) "Your profile, $name" else "Make a profile" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            // The bar's top edge covers the foot of the ball.
+            verticalArrangement = Arrangement.spacedBy((-2).dp),
+        ) {
+            Box(
+                Modifier.graphicsLayer {
+                    // From above the screen.
+                    translationY = ((drop.value - 1) * (layout.playerTop + layout.ballSize + 10) + sunk).dp.toPx()
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    scaleX = 1 + squash.value * 0.12f
+                    scaleY = 1 - squash.value * 0.14f
+                },
+            ) { PlayerFace(if (hasProfile) name else null, player.me?.avatar, layout.ballSize) }
+            Row(
+                Modifier
+                    .widthIn(min = min(138f, layout.nameWidth).dp)
+                    .height((HomeLayout.NAME_BAR + HomeLayout.NAME_LIP).dp)
+                    .drawBehind {
+                        val blue = hasProfile
+                        drawKey(
+                            size.width / 1.dp.toPx(), HomeLayout.NAME_BAR, sunk, Color(if (blue) 0xFF1466D8 else 0xFFFFD21F),
+                            Color(if (blue) 0xFF0A3A86 else 0xFFB87700), HomeLayout.NAME_BAR / 2, HomeLayout.NAME_LIP, 2.5f, 0.35f,
+                        )
+                    }
+                    .padding(start = 12.dp, end = 12.dp, bottom = HomeLayout.NAME_LIP.dp)
+                    .graphicsLayer { translationY = sunk.dp.toPx() }
+                    .clearAndSetSemantics {},
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasProfile) RankShield()
+                Label(name, Type.label(14), color = if (hasProfile) Color.White else HomeInk, lines = 1)
+            }
+        }
+    }
+}
+
+private val Falling = Easing { it * it }
+private val Rising = Easing { 1 - (1 - it) * (1 - it) }
+
+/** The same gold shield for everyone until there are ranks (#15). */
+@Composable
+private fun RankShield() = Canvas(Modifier.size(16.dp, 18.dp)) {
+    val px = 1.dp.toPx()
+    val shield = Path().apply {
+        moveTo(8 * px, 1.5f * px)
+        lineTo(14 * px, 3.5f * px)
+        lineTo(14 * px, 8.5f * px)
+        quadraticTo(14 * px, 13.5f * px, 8 * px, 16.5f * px)
+        quadraticTo(2 * px, 13.5f * px, 2 * px, 8.5f * px)
+        lineTo(2 * px, 3.5f * px)
+        close()
+    }
+    drawPath(shield, Color(0xFFFFD21F))
+    drawPath(shield, HomeInk, style = Stroke(2 * px, join = StrokeJoin.Round))
+}
+
+/** The player's avatar in a gold frame, or a + with no profile yet, when [name] is null. */
+@Composable
+private fun PlayerFace(name: String?, avatar: String?, size: Float) = Box(
+    Modifier.size(size.dp).drawBehind {
+        val px = 1.dp.toPx()
+        val radius = this.size.width / 2
+        val frame = Path().apply { addOval(Rect(center, radius - 2.5f * px)) }
+        drawCircle(HomeInk)
+        // The shine is what shows of a light circle above a lower one.
+        drawPath(frame, if (name == null) Color.White else Color(0xFFFFE68F))
+        clipPath(frame) { drawCircle(if (name == null) Color.White else Color(0xFFFFC71F), radius - 2.5f * px, center.copy(y = center.y + 2.5f * px)) }
+        drawCircle(HomeInk, radius - 6.5f * px)
+        // Under the picture: some have clear corners.
+        drawCircle(if (name == null) Color.White else if (Avatar.known(avatar) == null) Color(0xFFFF8C1F) else Color(0xFFD9F6FF), radius - 9 * px)
+    },
+    contentAlignment = Alignment.Center,
+) {
+    val side = size - 18
+    when {
+        name == null -> Glyph(R.drawable.ic_add, (side * 0.75f).toInt(), HomeInk)
+        // The first letter, on the colour of the player's own ball.
+        Avatar.known(avatar) == null -> Label(name.trim().let { it.substring(0, it.offsetByCodePoints(0, if (it.isEmpty()) 0 else 1)) }, Type.label((side * 0.55f).toInt()), color = HomeInk, caps = true)
+        else -> AvatarView(avatar, name, side.toInt())
+    }
 }
 
 @Composable
@@ -308,6 +442,25 @@ private fun HotMark() = Box(Modifier.size(22.dp).background(Ink.flame, CircleSha
     Glyph(R.drawable.ic_local_fire_department, 16, Color.White)
 }
 
+/** The outline, shine and lip of a key, in dp. */
+private fun DrawScope.drawKey(
+    width: Float, height: Float, sunk: Float, fill: Color, edge: Color, radius: Float, depth: Float, line: Float, shine: Float,
+) {
+    val px = 1.dp.toPx()
+    fun box(inset: Float, down: Float, corner: Float) = RoundRect(
+        Rect(Offset(inset * px, (inset + down) * px), Size((width - 2 * inset) * px, (height - 2 * inset) * px)), CornerRadius(corner * px),
+    )
+    fun put(box: RoundRect, color: Color) = drawRoundRect(color, Offset(box.left, box.top), Size(box.width, box.height), box.topLeftCornerRadius)
+    put(box(-line, depth, radius + line), HomeInk)
+    put(box(0f, depth, radius), edge)
+    put(box(0f, sunk, radius), HomeInk)
+    val face = box(line, sunk, radius - line)
+    put(face, fill)
+    put(face, Color.White.copy(alpha = shine))
+    // The shine is what shows of a light face above a lower one.
+    clipPath(Path().apply { addRoundRect(face) }) { put(box(line, sunk + line + 1, radius - line), fill) }
+}
+
 /** An outlined arcade key with a shine along its top. The face sinks into its lip while pressed. */
 @Composable
 private fun OutlinedKey(
@@ -322,21 +475,7 @@ private fun OutlinedKey(
         Box(
             Modifier
                 .size(width.dp, (height + depth).dp)
-                .drawBehind {
-                    val px = 1.dp.toPx()
-                    fun box(inset: Float, down: Float, corner: Float) = RoundRect(
-                        Rect(Offset(inset * px, (inset + down) * px), Size((width - 2 * inset) * px, (height - 2 * inset) * px)), CornerRadius(corner * px),
-                    )
-                    fun put(box: RoundRect, color: Color) = drawRoundRect(color, Offset(box.left, box.top), Size(box.width, box.height), box.topLeftCornerRadius)
-                    put(box(-line, depth, radius + line), HomeInk)
-                    put(box(0f, depth, radius), edge)
-                    put(box(0f, sunk, radius), HomeInk)
-                    val face = box(line, sunk, radius - line)
-                    put(face, fill)
-                    put(face, Color.White.copy(alpha = shine))
-                    // The shine is what shows of a light face above a lower one.
-                    clipPath(Path().apply { addRoundRect(face) }) { put(box(line, sunk + line + 1, radius - line), fill) }
-                }
+                .drawBehind { drawKey(width, height, sunk, fill, edge, radius, depth, line, shine) }
                 .padding(bottom = depth.dp)
                 .graphicsLayer { translationY = sunk.dp.toPx() }
                 .clearAndSetSemantics {},

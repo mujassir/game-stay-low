@@ -61,6 +61,9 @@ struct GameOverlayView: View {
     /// Matches: the winner's celebration, shown before the results panel.
     @State private var celebratingWin = false
     @State private var menuScreen: MenuScreen = .root
+    /// The player's own bar on Home: makes a profile, or edits it.
+    @State private var makingProfile = false
+    @State private var editingPlayer = false
     /// A game invite or friend request that came in a run, shown for a moment at the top.
     @State private var runAlert: RunAlert.Ask?
     @State private var notedAsks: Set<String> = []
@@ -1329,18 +1332,29 @@ struct GameOverlayView: View {
             bestScore: leaderboard.bestScore,
             playSubtitle: playLastSubtitle,
             missionsToClaim: challenges.claimableCount,
+            player: profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar),
             teamSize: nearby.teamSize,
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
-            isCovered: !homeIsQuiet || askPrompt != nil,
+            isCovered: !homeIsQuiet || askPrompt != nil || makingProfile || editingPlayer,
             menuScale: session.menuScale,
             onPlay: {
                 // Plays the mode played last: the next map level, or an Arcade run.
                 Haptics.ui()
                 playLast()
             },
-            onOpen: openFromHome
+            onOpen: openFromHome,
+            onPlayer: {
+                Haptics.ui()
+                if profile.needsProfile { makingProfile = true } else { editingPlayer = true }
+            }
         )
+        .sheet(isPresented: $makingProfile) {
+            MakeProfileView().environment(\.appTheme, theme)
+        }
+        .sheet(isPresented: $editingPlayer) {
+            EditPlayerView().environment(\.appTheme, theme)
+        }
         // How many friends are online. Off while something covers Home.
         .task(id: homeIsQuiet && profile.me != nil) {
             guard homeIsQuiet else { return }

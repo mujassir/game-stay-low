@@ -27,6 +27,10 @@ class HomeTest {
         for ((name, make) in screens) for (best in listOf(false, true)) {
             val layout = make(best)
             assertTrue(name, layout.titleTop >= layout.barTop + HomeLayout.SETTINGS_KEY + 7)
+            assertTrue(name, layout.titleTop >= layout.playerTop + layout.ballSize - 2 + HomeLayout.NAME_BAR + HomeLayout.NAME_LIP + 6 - 0.01f)
+            // The name's widest bar keeps clear of the gems; Settings is narrower than they are.
+            assertTrue(name, (layout.width - layout.nameWidth) / 2 >= layout.left + HomeLayout.PILL_WIDTH + 6 - 0.01f)
+            assertTrue(name, layout.nameWidth >= 120)
             assertTrue(name, layout.sideTop >= layout.headerBottom)
             assertTrue(name, layout.sideTop + 3 * HomeLayout.SIDE_HEIGHT + 2 * layout.sideGap + 4 <= layout.friendsTop)
             assertTrue(name, layout.bottomTop - layout.friendsTop >= HomeLayout.FRIENDS_HEIGHT + 20)
@@ -42,15 +46,18 @@ class HomeTest {
         val layout = screens.getValue("the drawing")(false)
         assertEquals(1f, layout.scale, 0f)
         assertEquals(50f, layout.barTop, 0f)
-        assertEquals(118f, layout.titleTop, 0.01f)
-        assertEquals(1f, layout.titleScale, 0f)
+        assertEquals(47f, layout.playerTop, 0f)
+        assertEquals(56f, layout.ballSize, 0f)
+        assertEquals(158f, layout.nameWidth, 0f)
+        assertEquals(146f, layout.titleTop, 0.01f)
+        assertEquals(0.86f, layout.titleScale, 0.001f)
         assertEquals(292f, layout.sideTop, 6f)
         assertEquals(10f, layout.sideGap, 4f)
         assertEquals(594f, layout.friendsTop, 0f)
         assertEquals(178f, layout.playWidth, 0f)
         assertEquals(678f, layout.bottomTop, 0f)
         assertEquals(84f..306f, layout.lane)
-        assertEquals(286f, layout.gameTop, 0.01f)
+        assertEquals(292.72f, layout.gameTop, 0.01f)
         assertEquals(580f, layout.gameBottom, 0f)
     }
 
