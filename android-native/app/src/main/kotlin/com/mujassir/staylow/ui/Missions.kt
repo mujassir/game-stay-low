@@ -124,7 +124,7 @@ class RewardFlights {
 }
 
 @Composable
-private fun Flights(flights: RewardFlights) = Box(Modifier.fillMaxSize().onGloballyPositioned { flights.origin = it.positionInRoot() }) {
+internal fun Flights(flights: RewardFlights) = Box(Modifier.fillMaxSize().onGloballyPositioned { flights.origin = it.positionInRoot() }) {
     for (piece in flights.pieces) key(piece) {
         val pop = remember { Animatable(0f) }
         val way = remember { Animatable(0f) }

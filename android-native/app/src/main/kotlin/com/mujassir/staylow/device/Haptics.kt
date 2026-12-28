@@ -58,6 +58,10 @@ class Haptics(context: Context) {
             HapticCue.DEATH ->
                 listOf(Tap(Composition.PRIMITIVE_THUD, 1f), Tap(Composition.PRIMITIVE_CLICK, 0.8f, 60), Tap(Composition.PRIMITIVE_CLICK, 0.8f, 80))
             HapticCue.CELEBRATE -> listOf(Tap(Composition.PRIMITIVE_CLICK, 0.8f), Tap(Composition.PRIMITIVE_CLICK, 0.8f, 180))
+            // A passed level's stars: each lands harder.
+            HapticCue.STAR_1 -> listOf(Tap(Composition.PRIMITIVE_TICK, 0.8f))
+            HapticCue.STAR_2 -> listOf(Tap(Composition.PRIMITIVE_CLICK, 0.8f))
+            HapticCue.STAR_3 -> listOf(Tap(Composition.PRIMITIVE_THUD, 1f))
         }
         if (!vibrator.areAllPrimitivesSupported(*taps.map { it.primitive }.toIntArray())) return null
         val effect = VibrationEffect.startComposition()
@@ -78,6 +82,9 @@ class Haptics(context: Context) {
             HapticCue.BURST -> pattern(0, 40, 50, 20)
             HapticCue.DEATH -> pattern(0, 45, 60, 25, 60, 25)
             HapticCue.CELEBRATE -> pattern(0, 25, 155, 25)
+            HapticCue.STAR_1 -> once(12, 130)
+            HapticCue.STAR_2 -> once(18, 180)
+            HapticCue.STAR_3 -> once(35, 255)
         }
     }
 }

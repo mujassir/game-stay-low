@@ -29,6 +29,9 @@ final class SoundManager {
     private var burstPlayer: AVAudioPlayer?
     /// Taken in turn so quick pickups overlap instead of cutting each other off.
     private var pickupPlayers: [AVAudioPlayer] = []
+    /// A passed level's first, second and third star, each higher.
+    private var starPlayers: [AVAudioPlayer] = []
+    private var winPlayer: AVAudioPlayer?
     private var nextPickupPlayer = 0
     private var lastPickupTime: TimeInterval = 0
     private let effectsQueue = DispatchQueue(label: "staylow.effects", qos: .userInteractive)
@@ -119,6 +122,25 @@ final class SoundManager {
         restart(player, volume: volume)
     }
 
+    /// The `number`th star of a passed level lands, 1 to 3.
+    func playStar(_ number: Int) {
+        playReward { starPlayers.indices.contains(number - 1) ? starPlayers[number - 1] : nil }
+    }
+
+    /// All three stars, a boss beaten or a new zone.
+    func playWin() {
+        playReward { winPlayer }
+    }
+
+    /// Follows the pickups' volume in Settings.
+    private func playReward(_ player: () -> AVAudioPlayer?) {
+        guard AppSettings.shared.musicEnabled else { return }
+        prepare()
+        let volume = Float(AppSettings.shared.pickupVolume)
+        guard volume > 0, let player = player() else { return }
+        restart(player, volume: volume)
+    }
+
     /// Starting a player can block for tens of milliseconds, so it happens off the main thread
     /// to keep the ball moving.
     private func restart(_ player: AVAudioPlayer, volume: Float = 1) {
@@ -144,7 +166,7 @@ final class SoundManager {
             deathTask?.cancel()
             topDeathPlayer?.stop()
             bottomDeathPlayer?.stop()
-            let effects = pickupPlayers + [burstPlayer].compactMap { $0 }
+            let effects = pickupPlayers + starPlayers + [burstPlayer, winPlayer].compactMap { $0 }
             wantsMusic = false
             let musicPlayer = musicPlayer
             effectsQueue.async {
@@ -235,6 +257,8 @@ final class SoundManager {
         topDeathPlayer = player("sfx_death")
         bottomDeathPlayer = player("sfx_death_bottom")
         burstPlayer = player("sfx_burst")
+        starPlayers = (1...3).compactMap { player("sfx_star\($0)") }
+        winPlayer = player("sfx_win")
         pickupPlayers = (0..<4).compactMap { _ in player("sfx_pickup") }
     }
 

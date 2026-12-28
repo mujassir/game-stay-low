@@ -1,6 +1,7 @@
 package com.mujassir.staylow.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -45,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -89,7 +91,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where everything on the map is, in dp from its top. */
 object MapLayout {
@@ -191,16 +195,6 @@ fun MapScreen(safe: SafeArea) {
                 item(key = "finale") { Finale(map, Modifier.fillMaxWidth().height(MapLayout.FINALE.dp)) }
             }
 
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) {
-                androidx.compose.animation.AnimatedVisibility(
-                    show.openedZone != null,
-                    enter = slideInVertically(swing(0.4f, 0.75f)) { -it * 2 } + fadeIn(),
-                    exit = slideOutVertically(tween(300)) { -it * 2 } + fadeOut(tween(300)),
-                ) {
-                    val zone = remember { show.openedZone }
-                    if (zone != null) ZoneOpened(zone)
-                }
-            }
             IconKey(
                 R.drawable.ic_my_location, "Go to current level",
                 { scope.launch { scroll(MapLayout.point(current, width).y, 400) } },
@@ -211,6 +205,10 @@ fun MapScreen(safe: SafeArea) {
         }
     }
 
+    AnimatedVisibility(show.openedZone != null, enter = fadeIn(tween(100)), exit = fadeOut(tween(300))) {
+        val zone = remember { show.openedZone }
+        if (zone != null) ZoneUnlockMoment(zone) { show.openedZone = null }
+    }
     AnimatedVisibility(card != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         val shown = remember { card } ?: return@AnimatedVisibility
         BackHandler { card = null }
@@ -221,7 +219,7 @@ fun MapScreen(safe: SafeArea) {
                     .animateEnterExit(slideInVertically(swing(0.3f, 0.85f)) { it }, slideOutVertically(tween(200)) { it })
                     .padding(start = 14.dp, end = 14.dp, top = (safe.top + 12).dp, bottom = (12 + safe.bottom).dp),
             ) {
-                LevelCard(LevelMap.level(shown), map, onStart = { card = null; game.startLevel(shown) }, onClose = { card = null })
+                RoomForText { LevelCard(LevelMap.level(shown), map, onStart = { card = null; game.startLevel(shown) }, onClose = { card = null }) }
             }
         }
     }
@@ -282,8 +280,8 @@ private suspend fun playPass(
     }
     result.unlockedZone?.let {
         show.openedZone = LevelMap.zone(it)
-        haptic(HapticCue.CELEBRATE)
-        delay(1_400)
+        // Two seconds, or until a tap.
+        withTimeoutOrNull(2_000) { snapshotFlow { show.openedZone }.first { zone -> zone == null } }
         show.openedZone = null
     }
     if (pass.title != null) {
@@ -300,33 +298,24 @@ private suspend fun playPass(
 @Composable
 private fun TopBar(map: MapProgress) {
     val game = LocalGame.current
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        IconKey(R.drawable.ic_chevron_left, "Back", { game.open(Screen.HOME) }, Modifier.align(Alignment.CenterStart))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        IconKey(R.drawable.ic_chevron_left, "Back", { game.open(Screen.HOME) })
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Label("Map", Type.display(20), Modifier.semantics { heading() }, caps = true)
-            Label("${map.levelsPassed} / ${LevelMap.LEVEL_COUNT} passed", Type.label(12), color = Ink.softText)
+            Label("${map.levelsPassed} / ${LevelMap.LEVEL_COUNT} passed", Type.label(15), color = Ink.softText, shrinkTo = 0.75f)
         }
         Row(
             Modifier
-                .align(Alignment.CenterEnd)
                 .background(Ink.key, CircleShape)
                 .heightIn(min = 36.dp)
                 .padding(horizontal = 10.dp)
                 .clearAndSetSemantics { contentDescription = "${map.totalStars} of ${LevelMap.MAX_STARS} stars" },
             horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(R.drawable.ic_star, 18, Ink.gold)
-            Label("${map.totalStars} / ${LevelMap.MAX_STARS}", Type.label(14), color = Ink.gold)
+            MenuIcon(R.drawable.ic_menu_star, 21)
+            Label("${map.totalStars} / ${LevelMap.MAX_STARS}", Type.label(16), color = Ink.gold, lines = 1)
         }
     }
-}
-
-@Composable
-private fun ZoneOpened(zone: MapZone) = Column(
-    Modifier.background(Ink.accent, CircleShape).padding(horizontal = 26.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    Label("Zone ${zone.number} unlocked!", Type.display(18), color = Ink.onAccent, caps = true)
-    Label(zone.name, Type.label(14), color = Ink.onAccent.copy(alpha = 0.8f))
 }
 
 // MARK: - A zone
@@ -463,30 +452,36 @@ private fun Banner(zone: MapZone, map: MapProgress, open: Boolean, modifier: Mod
         Modifier.offset(y = (-4).dp).widthIn(max = 280.dp).background(Ink.key, RoundedCornerShape(14.dp)).padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        StarText(zoneNote(zone, map, open), Type.label(12), Ink.text)
-        Row(
-            Modifier.clearAndSetSemantics { contentDescription = "${map.zoneStars(zone)} of ${zone.maxStars} stars" },
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Glyph(R.drawable.ic_star, 16, Ink.gold)
-            Label("${map.zoneStars(zone)} / ${zone.maxStars}", Type.label(13), color = Ink.gold)
+        Label(zoneNote(zone, open), Type.label(15), shrinkTo = 0.75f)
+        if (open) ZoneCount(R.drawable.ic_menu_star, "Stars", map.zoneStars(zone), zone.maxStars, ticks = false) else {
+            val before = LevelMap.zone(zone.number - 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ZoneCount(R.drawable.ic_menu_ball, "Levels", before.levels.count(map::passed), before.levels.count())
+                ZoneCount(R.drawable.ic_menu_star, "Stars", map.zoneStars(before), zone.starsToEnter)
+            }
         }
     }
 }
 
-internal fun zoneNote(zone: MapZone, map: MapProgress, open: Boolean): String {
-    if (!open) {
-        val before = LevelMap.zone(zone.number - 1)
-        val have = map.zoneStars(before)
-        val need = zone.starsToEnter
-        return if (map.zonePassed(before)) "Needs ★ $need from Zone ${before.number}: ${max(0, need - have)} more to go"
-        else "Pass every level of Zone ${before.number}, and earn ★ $need there ($have so far)"
+/** A count toward opening the zone; a tick takes its picture's place once it is enough. */
+@Composable
+private fun ZoneCount(@DrawableRes icon: Int, name: String, have: Int, need: Int, ticks: Boolean = true) {
+    val done = ticks && have >= need
+    Row(
+        Modifier.clearAndSetSemantics { contentDescription = "$name $have of $need" }, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MenuIcon(if (done) R.drawable.ic_menu_check else icon, 20)
+        Label("$have / $need", Type.label(16), color = if (done) Ink.accentInk else Ink.text, lines = 1)
     }
+}
+
+internal fun zoneNote(zone: MapZone, open: Boolean): String {
+    if (!open) return "To open: Zone ${zone.number - 1}"
     val hurdle = zone.hurdle
     return when {
         hurdle != null -> "New at level ${zone.levels.first + 4}: ${hurdle.title}"
-        zone.number == 10 -> "Every boss again: faster, with more bars"
-        else -> "Learn the ropes. No bosses here."
+        zone.number == 10 -> "Every boss again, faster"
+        else -> "Learn the ropes"
     }
 }
 

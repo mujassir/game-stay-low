@@ -2,18 +2,16 @@ package com.mujassir.staylow.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,14 +21,17 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -44,7 +45,6 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.engine.Hurdle
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.MapLevel
-import com.mujassir.staylow.engine.StarRating
 import com.mujassir.staylow.progression.Hearts
 import com.mujassir.staylow.progression.MapProgress
 import kotlin.math.roundToInt
@@ -89,52 +89,46 @@ fun CloseButton(onClose: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** A level's goal and stars, with Start or what opens it. */
+/** What a level's stars ask for, what it brings, and Start. In the menus' look, by day like the map. */
 @Composable
-fun LevelCard(level: MapLevel, map: MapProgress, onStart: () -> Unit, onClose: () -> Unit) {
+fun LevelCard(level: MapLevel, map: MapProgress, onStart: () -> Unit, onClose: () -> Unit) = CompositionLocalProvider(LocalInk provides MenuDay) {
     val n = level.number
     val stars = map.stars(n)
-    Panel(
-        Modifier.widthIn(max = 420.dp), stroke = if (level.isBoss) Ink.flame.copy(alpha = 0.7f) else Ink.keyEdge, padding = PaddingValues(18.dp), spacing = 14,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label(
-                    if (level.isBoss) "Boss · Level $n" else "Level $n", Type.display(22), Modifier.semantics { heading() },
-                    if (level.isBoss) Ink.flame else Ink.text, TextAlign.Start, shrinkTo = 0.6f, caps = true,
-                )
-                Label("Zone ${level.zone} · ${LevelMap.zone(level.zone).name}", Type.label(13), color = Ink.softText)
+    val costsHeart = Hearts.costs(n, map)
+    var explained by remember { mutableStateOf<LevelGoal?>(null) }
+    Panel(Modifier.widthIn(max = 420.dp), padding = PaddingValues(18.dp), spacing = 13) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                GameTitle(if (level.isBoss) "Boss $n" else "Level $n", size = 27, tint = if (level.isBoss) TitleTint.RED else TitleTint.BLUE)
+            }
+            Row(
+                Modifier.background(ink.well, CircleShape).clearAndSetSemantics { contentDescription = "${level.goalBars} bars" }.padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuIcon(R.drawable.ic_menu_ball, 21)
+                // The smallest phones keep the room for the title.
+                Label(if (LocalConfiguration.current.screenWidthDp < 350) "${level.goalBars}" else "${level.goalBars} bars", Type.label(16), lines = 1)
             }
             CloseButton(onClose)
         }
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
+            NewHere(level)
+            GoalTiles(LevelGoal.stars(level, stars), explained, { explained = it })
+            level.starGoal?.let { ExtraGoalRow(it, stars == 3) }
+            if (level.isBoss) GoalTiles(LevelGoal.boss(level, map), explained, { explained = it }, boss = true)
+        }
+        val line = explained?.meaning ?: if (costsHeart && map.isUnlocked(n)) "Pass and your heart comes back" else null
+        if (line != null) Label(line, Type.text(15, FontWeight.SemiBold), color = ink.softText, shrinkTo = if (explained == null) 0.8f else 1f)
+        if (map.isUnlocked(n)) PlayButton(if (map.passed(n)) "Play Again" else "Start", costsHeart, onStart) else {
             Row(
-                Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$stars of 3 stars, ${level.goalBars} bars" },
+                Modifier.fillMaxWidth().heightIn(min = 50.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Stars(stars, 30, Modifier.weight(1f))
-                Glyph(R.drawable.ic_sports_score, 20, Ink.text)
-                Label("${level.goalBars} bars", Type.label(15), Modifier.padding(start = 4.dp))
-            }
-            NewHere(level)
-            Rules(level, map)
-        }
-        if (map.isUnlocked(n)) {
-            MenuButton(if (map.passed(n)) "Play Again" else "Start", onStart, primary = true)
-            if (Hearts.costs(n, map)) {
-                Row(
-                    Modifier.clearAndSetSemantics { contentDescription = "Costs 1 heart, given back when you pass" },
-                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Glyph(R.drawable.ic_favorite, 15, HeartRed)
-                    Label("Costs 1 heart · back when you pass", Type.label(12), color = Ink.softText)
-                }
-            }
-        } else {
-            Box(Modifier.fillMaxWidth().heightIn(min = 50.dp), contentAlignment = Alignment.Center) {
-                StarText(lockedReason(level, map), Type.label(14), Ink.softText)
+                MenuIcon(R.drawable.ic_menu_lock, 28)
+                StarText(lockedReason(level, map), Type.label(16), ink.text, Modifier.weight(1f, fill = false))
             }
         }
     }
@@ -147,26 +141,33 @@ internal fun lockedReason(level: MapLevel, map: MapProgress): String {
     }
     val before = LevelMap.zone(zone.number - 1)
     // The zone before can hold enough stars and still be shut itself.
-    if (!map.zonePassed(before)) return "Pass every level of Zone ${before.number} to open this zone"
-    return "Earn ${zone.starsToEnter - map.zoneStars(before)} more ★ in Zone ${before.number} to open this zone"
+    if (!map.zonePassed(before)) return "Finish Zone ${before.number} first"
+    return "${zone.starsToEnter - map.zoneStars(before)} more ★ from Zone ${before.number}"
 }
 
+/** What's new here: a kind of bar, or a boss that comes back. */
 @Composable
 private fun NewHere(level: MapLevel) {
     val original = level.rematchOf
     val new = level.newHurdle
+    val hurdles = LevelMap.hurdleOrder.filter { it in level.hurdles }
     if (original != null) {
         fun percent(share: Double) = (share * 100).roundToInt()
         Notice(
-            R.drawable.ic_replay, Ink.flame, "Boss $original again",
+            R.drawable.ic_replay, Color(0xFFEE4B52), "Boss $original again",
             "+${percent(level.extraSpeed)}% speed, +${percent(level.extraBars)}% bars",
         )
     } else if (new != null) {
-        Notice(new.icon, Ink.gold, "New: ${new.title}", new.hint)
-    } else if (level.hurdles.isNotEmpty()) {
+        Notice(new.icon, InfoBlue, "New: ${new.title}", new.hint)
+    } else if (hurdles.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Bars", Type.label(12), color = Ink.softText, caps = true)
-            for (hurdle in LevelMap.hurdleOrder) if (hurdle in level.hurdles) Glyph(hurdle.icon, 20, Ink.sky, label = hurdle.title)
+            for (hurdle in hurdles) Row(
+                Modifier.clearAndSetSemantics { contentDescription = hurdle.title }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(32.dp).background(InfoBlue, CircleShape), contentAlignment = Alignment.Center) { Glyph(hurdle.icon, 20, Color.White) }
+                // Names while there is room for them.
+                if (hurdles.size <= 2) Label(hurdle.title, Type.label(15), lines = 1)
+            }
         }
     }
 }
@@ -175,29 +176,9 @@ private fun NewHere(level: MapLevel) {
 private fun Notice(@DrawableRes icon: Int, color: Color, title: String, text: String) = Row(
     Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(Modifier.size(46.dp).background(color, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Glyph(icon, 28, Color.White) }
+    Box(Modifier.size(50.dp).background(color, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Glyph(icon, 30, Color.White) }
     Column(Modifier.weight(1f)) {
-        Label(title, Type.label(15), align = TextAlign.Start)
-        Label(text, Type.text(13), color = Ink.softText, align = TextAlign.Start)
+        Label(title, Type.label(17), align = TextAlign.Start)
+        Label(text, Type.text(15, FontWeight.SemiBold), color = ink.softText, align = TextAlign.Start)
     }
-}
-
-@Composable
-private fun Rules(level: MapLevel, map: MapProgress) = GameCard(radius = 14, padding = PaddingValues(12.dp), spacing = 6) {
-    Rule("★", "Pass the level")
-    Rule("★★", "Collect 50% of the rings")
-    Rule("★★★", "${StarRating.threeStarPercent(level.number)}% of the rings, no resume" + (level.starGoal?.let { ", ${it.text}" } ?: ""))
-    val boss = level.boss ?: return@GameCard
-    Spacer(Modifier.padding(vertical = 2.dp).fillMaxWidth().height(1.dp).background(Ink.divider))
-    Rule("Boss", "★★ or more doubles the rings and gems you collect")
-    if (!map.passed(level.number) && level.number !in map.bonusPaid) Rule("Bonus", "★★★ first try: +${LevelMap.bonusGems(boss)} gems")
-    Rule("Saw", "The saw rises in waves")
-}
-
-@Composable
-private fun Rule(head: String, text: String) = Row(
-    Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    StarText(head, Type.label(13), Ink.gold, Modifier.width(48.dp), TextAlign.Start)
-    StarText(text, Type.text(13, FontWeight.SemiBold), Ink.text, Modifier.weight(1f), TextAlign.Start)
 }

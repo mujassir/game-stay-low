@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Minutes and seconds until `date`, as "m:ss".
-private func countdown(to date: Date, now: Date) -> String {
+func countdown(to date: Date, now: Date) -> String {
     let seconds = max(0, Int(date.timeIntervalSince(now).rounded(.up)))
     return String(format: "%d:%02d", seconds / 60, seconds % 60)
 }
@@ -16,21 +16,19 @@ struct HeartsBadge: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let hearts = store.hearts.settled(now: context.date)
             HStack(spacing: 5) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(game.flame)
+                MenuIcon(hearts.count > 0 ? "heart" : "heart-off", size: 22)
                 Text("\(hearts.count)")
-                    .font(.gameLabel(15))
+                    .gameWords(17)
                     .monospacedDigit()
                     .foregroundStyle(game.text)
                 if let next = hearts.nextHeart(now: context.date) {
                     Text(countdown(to: next, now: context.date))
-                        .font(.gameLabel(13))
+                        .gameWords()
                         .monospacedDigit()
                         .foregroundStyle(game.softText)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 13)
             .frame(minHeight: 44)
             .background { Capsule().fill(game.key) }
             .accessibilityElement(children: .ignore)
@@ -44,40 +42,6 @@ struct HeartsBadge: View {
             text += ", next in \(countdown(to: next, now: now))"
         }
         return text
-    }
-}
-
-/// One line for the level fail screen: hearts left for a retry, and when the next comes back.
-struct HeartsLeftLine: View {
-    @ObservedObject private var store = HeartsStore.shared
-    @Environment(\.appTheme) private var theme
-
-    var body: some View {
-        let game = theme.game
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let hearts = store.hearts.settled(now: context.date)
-            let next = hearts.nextHeart(now: context.date)
-            HStack(spacing: 5) {
-                Image(systemName: hearts.count > 0 ? "heart.fill" : "heart.slash.fill")
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(game.flame)
-                Text(hearts.count == 1 ? "1 heart left" : hearts.count == 0 ? "No hearts left" : "\(hearts.count) hearts left")
-                    .font(.gameLabel(14))
-                    .foregroundStyle(game.text)
-                if let next {
-                    Text("· next in \(countdown(to: next, now: context.date))")
-                        .font(.gameLabel(13))
-                        .monospacedDigit()
-                        .foregroundStyle(game.softText)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background { Capsule().fill(game.key) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(next.map { "\(hearts.count) of \(Hearts.max) hearts left, next in \(countdown(to: $0, now: context.date))" }
-                                ?? "\(hearts.count) of \(Hearts.max) hearts left")
-        }
     }
 }
 

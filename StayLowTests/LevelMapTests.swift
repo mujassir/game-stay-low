@@ -380,4 +380,25 @@ final class LevelMapTests: XCTestCase {
         XCTAssertNil(LevelMapView.titleEarned(by: result(stars: 3, previous: 3, firstPass: false), now: .legend))
         XCTAssertNil(LevelMapView.titleEarned(by: result(stars: 3, previous: 0, firstPass: true), now: nil))
     }
+
+    func testMissingStarSaysWhatToTry() {
+        func missing(_ share: Double, resume: Bool = false, burst: Bool = false, goal: StarGoal? = nil) -> StarRating.Missing? {
+            StarRating.missing(level: 30, ringShare: share, usedResume: resume, usedBurst: burst, goal: goal)
+        }
+        XCTAssertNil(missing(0.8))
+        XCTAssertEqual(missing(0.4), .rings(50))
+        XCTAssertEqual(missing(0.6, resume: true), .rings(75))
+        XCTAssertEqual(missing(0.8, resume: true, burst: true), .noResume)
+        XCTAssertEqual(missing(0.8, burst: true), .noBurst)
+        XCTAssertEqual(missing(0.8, goal: .combos([3, 5]))?.text, "5x + 3x combos")
+        XCTAssertEqual(StarRating.Missing.rings(75).text, "75% of the rings")
+    }
+
+    func testBossCardOffersTheBonusOnce() {
+        let boss = LevelMap.level(25)
+        XCTAssertEqual(LevelGoal.boss(boss, progress: MapProgress()).map(\.id), ["loot", "bonus", "saw"])
+        XCTAssertEqual(LevelGoal.boss(boss, progress: MapProgress(bonusPaid: [25])).map(\.id), ["loot", "saw"])
+        XCTAssertTrue(LevelGoal.boss(LevelMap.level(24), progress: MapProgress()).isEmpty)
+        XCTAssertEqual(LevelGoal.stars(boss, earned: 2).map(\.done), [true, true, false])
+    }
 }

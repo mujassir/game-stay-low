@@ -74,13 +74,6 @@ struct LevelMapView: View {
                     await centre(proxy, on: celebration?.level ?? progress.currentLevel)
                     await playPassAnimation(proxy)
                 }
-                .overlay(alignment: .top) {
-                    if let zone = zoneBanner {
-                        zoneUnlockedBanner(zone)
-                            .padding(.top, 16)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                }
                 .overlay(alignment: .bottomTrailing) {
                     Button {
                         Haptics.ui()
@@ -124,6 +117,14 @@ struct LevelMapView: View {
             }
         }
         .overlay {
+            if let zone = zoneBanner {
+                ZoneUnlockMoment(zone: zone) {
+                    withAnimation(.easeOut(duration: 0.2)) { zoneBanner = nil }
+                }
+                .transition(.opacity)
+            }
+        }
+        .overlay {
             if let title = earnedTitle {
                 ZStack {
                     Color.black.opacity(0.55).ignoresSafeArea()
@@ -161,19 +162,22 @@ struct LevelMapView: View {
                     .textCase(.uppercase)
                     .foregroundStyle(game.text)
                 Text("\(progress.levelsPassed) / \(LevelMap.levelCount) passed")
-                    .font(.gameLabel(12))
+                    .gameWords()
                     .monospacedDigit()
                     .foregroundStyle(game.softText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Spacer(minLength: 0)
 
             HStack(spacing: 4) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 14, weight: .heavy))
+                MenuIcon("star", size: 21)
                 Text("\(progress.totalStars) / \(LevelMap.maxStars)")
-                    .font(.gameLabel(14))
+                    .gameWords(16)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .foregroundStyle(game.gold)
             .padding(.horizontal, 10)
@@ -182,22 +186,6 @@ struct LevelMapView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(progress.totalStars) of \(LevelMap.maxStars) stars")
         }
-    }
-
-    private func zoneUnlockedBanner(_ zone: MapZone) -> some View {
-        VStack(spacing: 4) {
-            Text("Zone \(zone.number) unlocked!")
-                .font(.gameDisplay(18))
-                .textCase(.uppercase)
-                .foregroundStyle(game.onAccent)
-            Text(zone.name)
-                .font(.gameLabel(14))
-                .foregroundStyle(game.onAccent.opacity(0.8))
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 12)
-        .background { Capsule().fill(game.accent) }
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 
     /// The tick and stars land on the passed level, the ball hops to the next one, and a
@@ -263,9 +251,11 @@ struct LevelMapView: View {
             }
         }
         if let zone = result.unlockedZone {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { zoneBanner = LevelMap.zone(zone) }
-            Haptics.celebrate()
-            try? await Task.sleep(for: .milliseconds(1400))
+            zoneBanner = LevelMap.zone(zone)
+            // Two seconds, or until a tap.
+            for _ in 0..<20 where zoneBanner != nil {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             withAnimation(.easeOut(duration: 0.3)) { zoneBanner = nil }
         }
         if let newTitle {
@@ -1003,17 +993,20 @@ private struct ZoneBand: View {
 
             VStack(spacing: 4) {
                 Text(subtitle(open: open))
-                    .font(.gameLabel(12))
+                    .gameWords()
                     .foregroundStyle(theme.game.text)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 4) {
-                    Image(systemName: "star.fill")
-                    Text("\(progress.zoneStars(zone)) / \(zone.maxStars)")
-                        .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if open || zone.number == 1 {
+                    count("star", "\(progress.zoneStars(zone)) / \(zone.maxStars)")
+                } else {
+                    let previous = LevelMap.zone(zone.number - 1)
+                    let passed = previous.levels.filter(progress.passed).count
+                    HStack(spacing: 16) {
+                        count("ball", "\(passed) / \(previous.levels.count)", done: passed == previous.levels.count)
+                        count("star", "\(progress.zoneStars(previous)) / \(zone.starsToEnter)", done: progress.zoneStars(previous) >= zone.starsToEnter)
+                    }
                 }
-                .font(.gameLabel(13))
-                .foregroundStyle(theme.game.gold)
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
@@ -1025,22 +1018,30 @@ private struct ZoneBand: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// A count toward opening the zone; a tick takes its picture's place once it is enough.
+    private func count(_ icon: String, _ text: String, done: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            MenuIcon(done ? "check" : icon, size: 20)
+            Text(text)
+                .gameWords(16)
+                .monospacedDigit()
+                .foregroundStyle(done ? theme.game.accentInk : theme.game.text)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((icon == "ball" ? "Levels " : "Stars ") + text.replacingOccurrences(of: "/", with: "of"))
+    }
+
     private func subtitle(open: Bool) -> String {
         if !open, zone.number > 1 {
-            let previous = LevelMap.zone(zone.number - 1)
-            let have = progress.zoneStars(previous)
-            if !progress.zoneFullyPassed(previous) {
-                return "Pass every level of Zone \(previous.number), and earn ★ \(zone.starsToEnter) there (\(have) so far)"
-            }
-            return "Needs ★ \(zone.starsToEnter) from Zone \(previous.number): \(max(0, zone.starsToEnter - have)) more to go"
+            return "To open: Zone \(zone.number - 1)"
         }
         if let hurdle = zone.hurdle {
             return "New at level \(zone.levels.lowerBound + 4): \(hurdle.title)"
         }
         if zone.number == 10 {
-            return "Every boss again: faster, with more bars"
+            return "Every boss again, faster"
         }
-        return "Learn the ropes. No bosses here."
+        return "Learn the ropes"
     }
 }
 
@@ -1330,8 +1331,21 @@ private struct Shake: GeometryEffect {
 
 // MARK: - Level card
 
-/// A level's goal, stars and what it brings, with Start.
+/// What a level's stars ask for, what it brings, and Start.
 struct LevelCard: View {
+    let level: MapLevel
+    let progress: MapProgress
+    let onStart: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        // The menus' look over the map, which is always by day.
+        LevelCardContent(level: level, progress: progress, onStart: onStart, onClose: onClose)
+            .environment(\.appTheme, .menuDay)
+    }
+}
+
+private struct LevelCardContent: View {
     @Environment(\.appTheme) private var theme
 
     let level: MapLevel
@@ -1339,111 +1353,108 @@ struct LevelCard: View {
     let onStart: () -> Void
     let onClose: () -> Void
 
+    @State private var explained: LevelGoal?
+
     private var game: GamePalette { theme.game }
 
     var body: some View {
         let stars = progress.stars(level.number)
-        let unlocked = progress.isUnlocked(level.number)
-        VStack(spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(level.isBoss ? "Boss · Level \(level.number)" : "Level \(level.number)")
-                        .font(.gameDisplay(22))
-                        .textCase(.uppercase)
-                        .foregroundStyle(level.isBoss ? game.flame : game.text)
-                    Text("Zone \(level.zone) · \(LevelMap.zone(level.zone).name)")
-                        .font(.gameLabel(13))
-                        .foregroundStyle(game.softText)
+        let costsHeart = Hearts.costs(level: level.number, progress: progress)
+        VStack(spacing: 13) {
+            HStack(spacing: 10) {
+                GameTitle(text: level.isBoss ? "Boss \(level.number)" : "Level \(level.number)", size: 27, tint: level.isBoss ? .red : .blue)
+                Spacer(minLength: 4)
+                HStack(spacing: 7) {
+                    MenuIcon("ball", size: 21)
+                    Text("\(level.goalBars) bars")
+                        .gameWords(16)
+                        .foregroundStyle(game.text)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                Spacer(minLength: 8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background { Capsule().fill(theme.secondaryStrongFill) }
+                .fixedSize()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .heavy))
+                        .font(.system(size: 15, weight: .heavy))
                         .foregroundStyle(game.softText)
                         .frame(width: 36, height: 36)
-                        .background { Circle().fill(game.key) }
+                        .background { Circle().fill(theme.secondaryStrongFill) }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
             }
 
-            HStack(spacing: 6) {
-                ForEach(0..<3, id: \.self) { i in
-                    Image(systemName: i < stars ? "star.fill" : "star")
-                        .font(.system(size: 24, weight: .heavy))
-                        .foregroundStyle(i < stars ? game.gold : game.softText.opacity(0.4))
-                }
-                Spacer()
-                Label("\(level.goalBars) bars", systemImage: "flag.checkered")
-                    .font(.gameLabel(15))
-                    .foregroundStyle(game.text)
-            }
-            .accessibilityElement(children: .combine)
-
             if let original = level.rematchOf {
-                rematchBox(original)
+                news(
+                    "arrow.triangle.2.circlepath", Color(hex: 0xEE4B52), "Boss \(original) again",
+                    "+\(Int((level.extraSpeed * 100).rounded()))% speed, +\(Int((level.extraBars * 100).rounded()))% bars"
+                )
             } else if let hurdle = level.newHurdle {
-                hurdleBox(hurdle, isNew: true)
+                news(hurdle.symbol, Color(hex: 0x2E8FD0), "New: \(hurdle.title)", hurdle.hint)
             } else if !level.hurdles.isEmpty {
+                let hurdles = LevelMap.hurdleOrder.filter { level.hurdles[$0] != nil }
                 HStack(spacing: 8) {
-                    Text("Bars")
-                        .font(.gameLabel(12))
-                        .textCase(.uppercase)
-                        .foregroundStyle(game.softText)
-                    ForEach(LevelMap.hurdleOrder.filter { level.hurdles[$0] != nil }) { hurdle in
-                        Image(systemName: hurdle.symbol)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(game.sky)
-                            .accessibilityLabel(hurdle.title)
+                    ForEach(hurdles) { hurdle in
+                        HStack(spacing: 7) {
+                            Image(systemName: hurdle.symbol)
+                                .font(.system(size: 15, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background { Circle().fill(Color(hex: 0x2E8FD0)) }
+                            // Names while there is room for them.
+                            if hurdles.count <= 2 {
+                                Text(hurdle.title)
+                                    .gameWords()
+                                    .foregroundStyle(game.text)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(hurdle.title)
                     }
-                    Spacer()
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                ruleRow("★", "Pass the level")
-                ruleRow("★★", "Collect 50% of the rings")
-                ruleRow("★★★", level.starGoal.map {
-                    "\(StarRating.threeStarPercent(level: level.number))% of the rings, no resume, \($0.text)"
-                } ?? "\(StarRating.threeStarPercent(level: level.number))% of the rings, no resume")
-                if let boss = level.boss {
-                    Divider().padding(.vertical, 2)
-                    ruleRow("Boss", "★★ or more doubles the rings and gems you collect")
-                    if !progress.passed(level.number), !progress.bonusPaid.contains(level.number) {
-                        ruleRow("Bonus", "★★★ first try: +\(LevelMap.bonusGems(boss: boss)) gems")
-                    }
-                    ruleRow("Saw", "The saw rises in waves")
-                }
+            GoalTiles(goals: LevelGoal.stars(level, earned: stars), explained: $explained)
+            if let goal = level.starGoal {
+                ExtraGoalRow(goal: goal, done: stars == 3)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background { GameCard(radius: 14) }
+            if level.isBoss {
+                GoalTiles(goals: LevelGoal.boss(level, progress: progress), isBoss: true, explained: $explained)
+            }
 
-            if unlocked {
-                MenuButton(title: progress.passed(level.number) ? "Play Again" : "Start", style: .primary, action: onStart)
-                if Hearts.costs(level: level.number, progress: progress) {
-                    Label("Costs 1 heart · back when you pass", systemImage: "heart.fill")
-                        .font(.gameLabel(12))
-                        .foregroundStyle(game.softText)
-                        .accessibilityLabel("Costs 1 heart, given back when you pass")
-                }
-            } else {
-                Text(lockedReason)
-                    .font(.gameLabel(14))
+            if let line = explained?.meaning ?? (costsHeart && progress.isUnlocked(level.number) ? "Pass and your heart comes back" : nil) {
+                Text(line)
+                    .gameWords(15, .semibold)
                     .foregroundStyle(game.softText)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if progress.isUnlocked(level.number) {
+                MenuButton(title: progress.passed(level.number) ? "Play Again" : "Start", style: .primary, size: 20, costsHeart: costsHeart, action: onStart)
+            } else {
+                HStack(spacing: 8) {
+                    MenuIcon("lock", size: 28)
+                    Text(lockedReason)
+                        .gameWords(16)
+                        .foregroundStyle(game.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
             }
         }
         .padding(18)
+        .padding(.bottom, 4)
         .frame(maxWidth: 420)
         .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(theme.panelFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(level.isBoss ? game.flame.opacity(0.7) : theme.panelStroke, lineWidth: 2)
-                }
+            GameCard(radius: 24)
                 .shadow(color: theme.panelShadow, radius: 20, y: 8)
         }
     }
@@ -1453,10 +1464,10 @@ struct LevelCard: View {
         if level.number == zone.levels.lowerBound, level.zone > 1 {
             let previous = LevelMap.zone(level.zone - 1)
             if !progress.zoneFullyPassed(previous) {
-                return "Pass every level of Zone \(previous.number) to open this zone"
+                return "Finish Zone \(previous.number) first"
             }
             let missing = zone.starsToEnter - progress.zoneStars(previous)
-            return "Earn \(missing) more ★ in Zone \(previous.number) to open this zone"
+            return "\(missing) more ★ from Zone \(previous.number)"
         }
         if level.number > zone.levels.lowerBound, !progress.isZoneOpen(level.zone) {
             return "Open Zone \(level.zone) first"
@@ -1464,58 +1475,24 @@ struct LevelCard: View {
         return "Pass level \(level.number - 1) first"
     }
 
-    /// Boss Rush: which boss comes back, and how much harder.
-    private func rematchBox(_ original: Int) -> some View {
+    /// What's new here: a kind of bar, or a boss that comes back.
+    private func news(_ symbol: String, _ color: Color, _ title: String, _ hint: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(game.onAccent)
-                .frame(width: 46, height: 46)
-                .background { RoundedRectangle(cornerRadius: 12).fill(game.flame) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Boss \(original) again")
-                    .font(.gameLabel(15))
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .heavy))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 50)
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(color) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .gameWords(17)
                     .foregroundStyle(game.text)
-                Text("+\(Int((level.extraSpeed * 100).rounded()))% speed, +\(Int((level.extraBars * 100).rounded()))% bars")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(game.softText)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func hurdleBox(_ hurdle: Hurdle, isNew: Bool) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: hurdle.symbol)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(game.onAccent)
-                .frame(width: 46, height: 46)
-                .background { RoundedRectangle(cornerRadius: 12).fill(game.gold) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(isNew ? "New: \(hurdle.title)" : hurdle.title)
-                    .font(.gameLabel(15))
-                    .foregroundStyle(game.text)
-                Text(hurdle.hint)
-                    .font(.system(size: 13, weight: .medium))
+                Text(hint)
+                    .gameWords(15, .semibold)
                     .foregroundStyle(game.softText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func ruleRow(_ head: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(head)
-                .font(.gameLabel(13))
-                .foregroundStyle(game.gold)
-                .frame(width: 44, alignment: .leading)
-            Text(text)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(game.text)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

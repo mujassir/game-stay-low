@@ -6,6 +6,7 @@
 It writes Docs/*/icons/*.svg, the iPhone's image sets and Android's vector drawables. Change an icon
 here, never in what it writes.
 """
+import json
 import math
 import pathlib
 import re
@@ -77,10 +78,21 @@ I['magnet'] = E('M7 7h11v18a6 6 0 0 0 12 0V7h11v18a17 17 0 0 1-34 0z', 'red') + 
 I['slow'] = K('M19 3h10', 'silver', 5, 1) + E(ci(24, 25, 18), 'blue') + f'<path d="{ci(24, 25, 12.5)}" fill="#F6F9FF"/>' + K('M24 17v8l6 4', 'red', 3.6, 1)
 I['pencil'] = E('M8 40l3-12L31 8l9 9-20 20z', 'gold') + E('M31 8l3-3a4 4 0 0 1 6 0l3 3a4 4 0 0 1 0 6l-3 3z', 'pink', 1.5) + E('M8 40l3-12 9 9z', 'white', 0) + '<path d="M8 40l1.300-5 3.700 3.700z" fill="#1B1440"/>'
 
+HEART = 'M24 42C9 31 4 24.5 4 16 4 9.500 9 5.500 14.500 5.500c4 0 7.500 2 9.500 6 2-4 5.500-6 9.500-6C39 5.500 44 9.500 44 16 44 24.500 39 31 24 42z'
+CHEVRON = 'M12 {0}l12 11 12-11'
+I['combo'] = ''.join(f'<path d="{CHEVRON.format(y)}" stroke="{c}" stroke-width="{w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+                     for y in (6, 17.5, 29) for c, w in (('#C24A10', 9), ('#FF9433', 5.500)))
+I['heart'] = E(HEART, 'red') + H('M10.500 15a5.500 5.500 0 0 1 4-4', 3)
+I['heartoff'] = f'<path d="{HEART}" fill="#1B1440" opacity=".2"/>'
+I['replay'] = '<path d="M35.500 30a13 13 0 1 1 0-12" stroke="#1B1440" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M41 7v15H26z" fill="#1B1440"/>'
+I['noresume'] = (f'<path d="{ci(24, 24, 20)}" fill="#FFFFFF"/>' + '<path d="M31.500 28.500a9 9 0 1 1 0-9" stroke="#1B1440" stroke-width="4.400" fill="none" stroke-linecap="round"/><path d="M36 12v11H25z" fill="#1B1440"/>'
+                 + f'<path d="{ci(24, 24, 20)}M10 10l28 28" stroke="#E8343B" stroke-width="5" fill="none" stroke-linecap="round"/>')
+I['starlost'] = I['staroff'] + '<path d="M9 40L39 8" stroke="#E8343B" stroke-width="5.500" fill="none" stroke-linecap="round"/>'
+
 HOME = 'missions inventory ranks practice help map arcade friends settings shop gem ring'.split()
 MENU = dict(ball='ball', bars='bars', burst='burst', check='checkg', crown='crown', effects='effects', flame='flame', gift='gift',
             head='flag', landing='landing', lock='lock', magnet='magnet', pencil='pencil', slow='slow', speed='speed', star='star')
-MENU['star-off'] = 'staroff'
+MENU.update({'star-off': 'staroff', 'star-lost': 'starlost', 'heart': 'heart', 'combo': 'combo', 'heart-off': 'heartoff', 'replay': 'replay', 'no-resume': 'noresume'})
 
 
 def points(d):
@@ -259,6 +271,12 @@ class Icon:
 
 
 def write(name, key, docs, images):
+    folder = ROOT / f'StayLow/Resources/Assets.xcassets/{images}/{name}.imageset'
+    if not folder.exists():
+        folder.mkdir()
+        (folder / 'Contents.json').write_text(json.dumps({
+            'images': [{'filename': f'{name}.svg', 'idiom': 'universal'}], 'info': {'author': 'xcode', 'version': 1},
+            'properties': {'preserves-vector-representation': True}}, indent=2) + '\n')
     # The ball fills its picture, as bars and switches place it by its edge.
     icon = Icon(I[key], (3, 3, 42) if key == 'ball' else (-3, -3, 54))
     (ROOT / docs / f'{name.split("-", 1)[1]}.svg').write_text(icon.as_svg())

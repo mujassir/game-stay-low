@@ -196,12 +196,14 @@ struct GameOverlayView: View {
                 if session.state != .title {
                     HStack(alignment: .top) {
                         // Reserve space for pause + rings on the left during play.
-                        Color.clear.frame(width: session.state == .play ? 110 : 44, height: 44)
-                        Spacer(minLength: 0)
+                        // On a map level the bar takes everything beside the pause key.
+                        let isLevel = session.mapLevel != nil && session.isInRun
+                        Color.clear.frame(width: isLevel ? 42 : session.state == .play ? 110 : 44, height: 44)
+                        if !isLevel { Spacer(minLength: 0) }
                         levelHeader
-                        Spacer(minLength: 0)
+                        if !isLevel { Spacer(minLength: 0) }
                         // A lesson shows its own.
-                        if session.lesson == nil {
+                        if session.lesson == nil, !isLevel {
                             scoreHeader
                                 // Long scores keep their width; the level shrinks first.
                                 .layoutPriority(1)
@@ -228,7 +230,7 @@ struct GameOverlayView: View {
                     }
                 }
                 .modifier(HUDScale(scale: session.hudScale))
-            } else if session.isInRun {
+            } else if session.isInRun, session.mapLevel == nil {
                 // Keep ring count visible while paused / countdown.
                 bankHeader
                     .padding(.top, 18)
@@ -888,7 +890,8 @@ struct GameOverlayView: View {
                             OthersBallsButton(match: nearby)
                         }
 
-                        bankHeader
+                        // Map levels: on the pause and result panels instead.
+                        if session.mapLevel == nil { bankHeader }
                     }
 
                     // The players' names and numbers are here (MatchHUD).
@@ -1831,14 +1834,19 @@ struct GameOverlayView: View {
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
-            GameTitle(text: "Paused", size: 36, tint: .blue)
+            GameTitle(
+                text: session.mapLevel.map { LevelMap.isBoss($0) ? "Boss \($0)" : "Level \($0)" } ?? "Paused",
+                size: 36, tint: session.mapLevel.map(LevelMap.isBoss) == true ? .red : .blue
+            )
 
             HStack(spacing: 8) {
-                statTile("Level", session.mapLevel ?? session.level, game.sky)
-                statTile("Rings", session.rings, game.gold)
                 if session.mapLevel != nil {
-                    statTile("Bars", session.levelBarsPassed, game.text)
-                } else if session.isPlayground {
+                    statTile("Bars", session.levelBarsPassed, game.sky)
+                } else {
+                    statTile("Level", session.level, game.sky)
+                }
+                statTile("Rings", session.rings, game.gold)
+                if session.isPlayground {
                     timeTile
                 } else {
                     statTile("Score", session.score, game.text)
@@ -1889,7 +1897,9 @@ struct GameOverlayView: View {
         let seconds = Int(session.elapsed)
         return VStack(spacing: 4) {
             Text("Time")
-                .font(.gameLabel(12))
+                .font(.gameLabel(15))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.mutedText)
             Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
@@ -1930,7 +1940,9 @@ struct GameOverlayView: View {
     private func statTile(_ name: String, _ value: Int, _ color: Color) -> some View {
         VStack(spacing: 4) {
             Text(name)
-                .font(.gameLabel(12))
+                .font(.gameLabel(15))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.mutedText)
             Text(value.formatted())
@@ -2199,7 +2211,7 @@ struct GameOverlayView: View {
 
             VStack(spacing: 0) {
                 Text("Score")
-                    .font(.gameLabel(13))
+                    .font(.gameLabel(15))
                     .textCase(.uppercase)
                     .foregroundStyle(theme.mutedText)
                 CountingNumber(value: gameOverShows(.results) ? Double(session.finalScore) : 0)
@@ -2210,7 +2222,7 @@ struct GameOverlayView: View {
                     .lineLimit(1)
                 if let chase = chaseText {
                     Text(chase)
-                        .font(.gameLabel(14))
+                        .font(.gameLabel(16))
                         .monospacedDigit()
                         .foregroundStyle(game.gold)
                         .lineLimit(1)
@@ -2305,50 +2317,35 @@ struct GameOverlayView: View {
 
     // MARK: - Map level
 
-    /// Death in a map level: how far the player got, Retry, the map, and a resume that costs the third star.
+    /// Death in a map level: how far the ball got, the hearts left, Retry, the map, and a resume that costs the third star.
     private var levelDeathPanel: some View {
         let level = session.mapLevel ?? 1
-        let best = MapProgressStore.shared.progress.stars(level)
+        let name = LevelMap.isBoss(level) ? "Boss \(level)" : "Level \(level)"
+        let goal = max(1, session.levelGoal)
+        let share = CGFloat(session.levelBarsPassed) / CGFloat(goal)
+        let left = max(1, goal - session.levelBarsPassed)
+        let close = share >= 0.8
+        let costsHeart = HeartsStore.shared.costs(level)
         return VStack(spacing: 16) {
-            GameTitle(
-                text: LevelMap.isBoss(level) ? "Boss · Level \(level)" : "Level \(level)",
-                size: 32,
-                tint: .red
-            )
+            GameTitle(text: close ? "So close!" : name, size: 34, tint: close ? .orange : .red)
             VStack(spacing: 8) {
-                Text("\(session.levelBarsPassed) / \(session.levelGoal) bars")
-                    .font(.gameDisplay(26))
+                Text(close ? (left == 1 ? "Just 1 bar to go" : "Just \(left) bars to go") : "\(session.levelBarsPassed) / \(goal) bars")
+                    .font(.gameDisplay(close ? 20 : 26))
                     .monospacedDigit()
                     .foregroundStyle(game.text)
-                GameProgressBar(
-                    fraction: session.levelGoal > 0 ? CGFloat(session.levelBarsPassed) / CGFloat(session.levelGoal) : 0,
-                    color: game.accent
-                )
-                .frame(maxWidth: 220)
-                // A retry costs a heart here: show how many are left.
-                if HeartsStore.shared.costs(level) {
-                    HeartsLeftLine()
-                        .padding(.top, 2)
-                }
-                if best > 0 {
-                    HStack(spacing: 4) {
-                        Text("Best")
-                            .font(.gameLabel(12))
-                            .textCase(.uppercase)
-                            .foregroundStyle(game.softText)
-                        ForEach(0..<3, id: \.self) { i in
-                            Image(systemName: i < best ? "star.fill" : "star")
-                                .font(.system(size: 13, weight: .heavy))
-                                .foregroundStyle(i < best ? game.gold : game.softText.opacity(0.4))
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Best \(best) of 3 stars")
-                }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                // The ball rolls as far as it got.
+                BallTrack(fraction: gameOverShows(.results) ? share : 0, ball: 30, height: 16)
+                    .frame(maxWidth: 270)
+                    .accessibilityHidden(true)
+            }
+            if costsHeart {
+                HeartsRow(losing: true)
             }
 
             VStack(spacing: 12) {
-                MenuButton(title: "Retry", style: .primary) {
+                MenuButton(title: "Retry", style: .primary, size: 20, costsHeart: costsHeart) {
                     Haptics.ui()
                     startLevel(level)
                 }
@@ -2365,15 +2362,13 @@ struct GameOverlayView: View {
                     ResumeButton(
                         price: session.resumePrice,
                         balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
-                        isEnabled: session.canContinueFromDeath
+                        isEnabled: session.canContinueFromDeath,
+                        losesStar: true
                     ) {
                         Haptics.ui()
                         session.requestContinueFromDeath()
                     }
                 }
-                Text("Resuming rules out ★★★")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(game.softText)
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
@@ -2667,6 +2662,8 @@ private struct ResumeButton: View {
     let price: RingEconomy.ResumePrice
     let balance: Int
     var isEnabled: Bool = true
+    /// On a map level: no third star after a resume.
+    var losesStar = false
     let action: () -> Void
 
     /// Pale tint of the currency, bordered in its full colour; both greyer when out of reach.
@@ -2715,12 +2712,17 @@ private struct ResumeButton: View {
 
                     Text(price.cost.formatted())
                         .monospacedDigit()
+
+                    if losesStar {
+                        MenuIcon("star-lost", size: 26)
+                            .padding(.leading, 6)
+                    }
                 }
                 .font(.gameDisplay(16))
 
                 if !isEnabled {
                     Text(shortfall)
-                        .font(.gameLabel(12))
+                        .font(.gameLabel(15))
                         .monospacedDigit()
                 }
             }
@@ -2729,7 +2731,7 @@ private struct ResumeButton: View {
         }
         .buttonStyle(GameKeyStyle(fill: fill, edge: edge))
         .disabled(!isEnabled)
-        .accessibilityLabel("Resume for \(amount(price.cost))" + (isEnabled ? "" : ". \(shortfall)"))
+        .accessibilityLabel("Resume for \(amount(price.cost))" + (losesStar ? ", rules out 3 stars" : "") + (isEnabled ? "" : ". \(shortfall)"))
     }
 }
 
@@ -2743,15 +2745,24 @@ struct MenuButton: View {
     var greysOut = false
     /// Bigger words make a taller key.
     var size: CGFloat = 16
+    /// A heart goes with the tap: shown beside the word.
+    var costsHeart = false
     let action: () -> Void
 
     private var isGrey: Bool { greysOut && !isEnabled }
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 7) {
+                Text(title)
+                    .textCase(.uppercase)
+                    .padding(.trailing, costsHeart ? 5 : 0)
+                if costsHeart {
+                    MenuIcon("heart", size: size + 8)
+                    Text("1")
+                }
+            }
                 .font(.gameDisplay(size))
-                .textCase(.uppercase)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(isGrey && theme.isOutlined ? Color(hex: 0x4F566B) : isGrey ? theme.mutedText : style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
@@ -2765,6 +2776,7 @@ struct MenuButton: View {
         ))
         .opacity(isEnabled || greysOut ? 1 : 0.38)
         .disabled(!isEnabled)
+        .accessibilityLabel(costsHeart ? "\(title), costs 1 heart, given back when you pass" : title)
     }
 }
 

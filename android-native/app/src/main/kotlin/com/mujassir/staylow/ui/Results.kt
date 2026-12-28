@@ -1,23 +1,30 @@
 package com.mujassir.staylow.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,9 +44,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,7 +61,7 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.Screen
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.LevelMap
-import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.SoundCue
 import com.mujassir.staylow.engine.StarRating
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.progression.SlideArea
@@ -63,6 +72,7 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** From dying to the panel: the player sees the ball fall first. */
 private const val FALL_MS = 700L
@@ -94,18 +104,22 @@ private fun Tiles(vararg tiles: Pair<String, String>) = Row(Modifier.fillMaxWidt
     for ((title, value) in tiles) StatTile(title, value, Modifier.weight(1f))
 }
 
+private fun levelName(number: Int) = if (LevelMap.isBoss(number)) "Boss $number" else "Level $number"
+
 @Composable
 fun PausePanel(game: GameModel, modifier: Modifier) {
     val hud = game.hud
     Scrim()
     Panel(modifier) {
-        GameTitle("Paused", size = 34)
+        val number = hud.mapLevel
+        if (number == null) GameTitle("Paused", size = 34)
+        else GameTitle(levelName(number), size = 34, tint = if (LevelMap.isBoss(number)) TitleTint.RED else TitleTint.BLUE)
         val third = when {
             hud.isPractice -> "Time" to clock(hud.seconds.toLong())
-            hud.mapLevel != null -> "Bars" to "${hud.barsPassed}/${LevelMap.level(hud.mapLevel!!).goalBars}"
             else -> "Score" to number(hud.score)
         }
-        Tiles("Level" to "${hud.mapLevel ?: hud.level}", "Rings" to number(hud.rings), third)
+        if (number != null) Tiles("Bars" to "${hud.barsPassed}/${LevelMap.level(number).goalBars}", "Rings" to number(hud.rings))
+        else Tiles("Level" to "${hud.level}", "Rings" to number(hud.rings), third)
         MenuButton("Resume", game::unpause, primary = true)
         when {
             hud.lesson != null -> MenuButton("Skip Lesson", { game.leaveLesson(done = false) })
@@ -139,7 +153,7 @@ fun SlidingPanel(game: GameModel, modifier: Modifier) {
 
 /** Continues the run, for rings or gems. */
 @Composable
-fun ResumeButton(game: GameModel, modifier: Modifier = Modifier) {
+fun ResumeButton(game: GameModel, modifier: Modifier = Modifier, losesStar: Boolean = false) {
     val price = game.session.resumePrice
     val bank = if (price.usesRings) game.progress.rings else game.progress.gems
     val short = max(0, price.cost - bank)
@@ -161,23 +175,24 @@ fun ResumeButton(game: GameModel, modifier: Modifier = Modifier) {
     val color = if (can) ink else ink.copy(alpha = 0.6f)
     RaisedKey(
         game::resumeAfterDeath, modifier.fillMaxWidth().heightIn(min = 59.dp), fill, edge, enabled = can, dimmed = 1f, outline = edge,
-        label = "Resume for ${count(price.cost, unit)}" + if (can) "" else ". $missing",
+        label = "Resume for ${count(price.cost, unit)}" + (if (losesStar) ", rules out 3 stars" else "") + if (can) "" else ". $missing",
     ) {
-        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("Resume", Type.display(16), color = color, caps = true)
+                Label("Resume", Type.display(16), Modifier.weight(1f, fill = false), color, shrinkTo = 0.6f, caps = true)
                 Picture(if (price.usesRings) Token.RING else Token.GEM, if (can) 24 else 20)
                 Label(number(price.cost), Type.display(18), color = color)
+                if (losesStar) MenuIcon(R.drawable.ic_menu_star_lost, 26, Modifier.padding(start = 2.dp))
             }
-            if (!can) Label(missing, Type.label(12), color = ink.copy(alpha = 0.8f))
+            if (!can) Label(missing, Type.label(15), color = ink.copy(alpha = 0.8f))
         }
     }
 }
 
 /** A free resume after quick deaths in a row, else the paid one. */
 @Composable
-private fun ResumeOrFree(game: GameModel) =
-    if (game.session.freeResume) MenuButton("Resume · Free", game::resumeAfterDeath, primary = true) else ResumeButton(game)
+private fun ResumeOrFree(game: GameModel, losesStar: Boolean = false) =
+    if (game.session.freeResume) MenuButton("Resume · Free", game::resumeAfterDeath, primary = !losesStar) else ResumeButton(game, losesStar = losesStar)
 
 @Composable
 fun GameOver(game: GameModel, modifier: Modifier) {
@@ -219,13 +234,13 @@ fun GameOver(game: GameModel, modifier: Modifier) {
         ) {
             NewBestTitle(newBest, still)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Label("Score", Type.label(13), color = ink.mutedText, caps = true)
+                Label("Score", Type.label(15), color = ink.mutedText, caps = true)
                 val size = if (score >= 100_000_000) 34 else if (score >= 10_000_000) 38 else if (score >= 1_000_000) 44 else 54
                 Label(
                     number((score * shown.value.toDouble()).toInt()), Type.display(size),
                     Modifier.clearAndSetSemantics { contentDescription = "Score ${number(score)}" }, shrinkTo = 0.5f,
                 )
-                toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(14), color = ink.gold) }
+                toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(16), color = ink.gold) }
             }
             PopIn(stage >= 2, 0) { Tiles("Level" to "${game.hud.level}", "Rings" to number(game.hud.rings)) }
             PopIn(stage >= 2, 1) { BankPills() }
@@ -296,133 +311,213 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
     Scrim(visible)
     if (!visible) return
     Panel(modifier.entering(entry.value, game.reduceMotion, rise = 80, from = 1f), stroke = ink.gameOverStroke, spacing = 14) {
-        GameTitle(if (level.isBoss) "Boss · Level $number" else "Level $number", tint = TitleTint.RED)
-        Label("${game.hud.barsPassed} / ${level.goalBars} bars", Type.display(26), shrinkTo = 0.6f)
-        GameProgressBar(game.hud.barsPassed / level.goalBars.toFloat(), ink.flame, Modifier.widthIn(max = 220.dp).fillMaxWidth())
-        if (game.profile.costsHeart(number)) HeartsLine()
-        val best = game.progress.map.stars(number)
-        if (best > 0) {
-            Row(
-                Modifier.clearAndSetSemantics { contentDescription = "Best $best of 3 stars" },
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Label("Best", Type.label(13), color = ink.mutedText, caps = true)
-                Stars(best, 18, spacing = 1)
-            }
-        }
+        val passed = game.hud.barsPassed
+        val left = max(1, level.goalBars - passed)
+        val share = passed / level.goalBars.toFloat()
+        val close = share >= 0.8f
+        GameTitle(if (close) "So close!" else levelName(number), size = 34, tint = if (close) TitleTint.ORANGE else TitleTint.RED)
+        Label(
+            if (close) "Just ${count(left, "bar")} to go" else "$passed / ${level.goalBars} bars", Type.display(if (close) 20 else 26), shrinkTo = 0.6f,
+        )
+        // The ball rolls as far as it got.
+        val rolled = remember { Animatable(if (game.reduceMotion) share else 0f) }
+        LaunchedEffect(Unit) { rolled.animateTo(share, tween(700, 250, EaseOut)) }
+        BallTrack(rolled.value, Modifier.widthIn(max = 270.dp).fillMaxWidth(), ball = 30, height = 16)
+        val costsHeart = game.profile.costsHeart(number)
+        if (costsHeart) HeartsRow()
         TouchGuard(onUnlock = { unlocked = true }) {
-            MenuButton("Retry", { game.startLevel(number) }, primary = true)
+            PlayButton("Retry", costsHeart) { game.startLevel(number) }
             MenuButton("Map", { game.leaveRun(Screen.MAP) })
-            ResumeOrFree(game)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StarText("Resuming rules out ★★★", Type.text(12, FontWeight.SemiBold), ink.mutedText)
-            }
+            ResumeOrFree(game, losesStar = true)
         }
     }
 }
 
+/** The main button of a level, with the heart it costs. */
+@Composable
+internal fun PlayButton(text: String, costsHeart: Boolean, onClick: () -> Unit) = MenuButton(
+    text, onClick, primary = true, label = if (costsHeart) "$text, costs 1 heart, given back when you pass" else null,
+    trailing = if (!costsHeart) null else ({
+        Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            MenuIcon(R.drawable.ic_menu_heart, 28)
+            Label("1", Type.display(20), color = ink.onAccent)
+        }
+    }),
+)
+
+/** The stars land one by one, each harder, then what the pass paid flies to the bank. A tap shows the end at once. */
 @Composable
 fun LevelComplete(game: GameModel, modifier: Modifier) {
     val result = game.session.levelResult ?: return
     val level = LevelMap.level(result.level)
     val still = game.reduceMotion
+    val rings = result.reward.extraRings + result.reward.newStarRings
+    val gems = result.reward.extraGems + result.reward.bonusGems
+    val great = result.stars == 3 || level.isBoss
     val entry = remember { Animatable(0f) }
     val stars = remember { List(3) { Animatable(0f) } }
+    val meter = remember { Animatable(0f) }
+    val shake = remember { Animatable(0f) }
+    val crown = remember { Animatable(0f) }
     val rewards = remember { Animatable(0f) }
-    val buttons = remember { Animatable(0f) }
+    val flights = remember { RewardFlights() }
+    var landed by remember { mutableIntStateOf(0) }
+    var bossDown by remember { mutableStateOf(false) }
+    var celebrates by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
+    var skipped by remember { mutableStateOf(still) }
+    /** Paid already, but not yet on its way to the pills. */
+    var waiting by remember { mutableStateOf(!still) }
+    var from by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(Unit) { entry.animateTo(1f, if (still) tween(250) else swing(0.4f, 0.75f)) }
-    LaunchedEffect(Unit) {
-        if (still) {
+    LaunchedEffect(skipped) {
+        if (skipped) {
+            celebrates = false
+            flights.pieces.clear()
             stars.take(result.stars).forEach { it.snapTo(1f) }
+            meter.snapTo(1f)
+            crown.snapTo(1f)
             rewards.snapTo(1f)
-            buttons.snapTo(1f)
+            bossDown = true
+            waiting = false
             ready = true
             return@LaunchedEffect
         }
-        delay(450)
-        for (i in 0 until result.stars) {
-            game.haptics.play(HapticCue.RING)
-            stars[i].animateTo(1f, swing(0.3f, 0.5f))
-        }
-        if (result.stars == 3 || result.reward.bonusGems > 0) game.haptics.play(HapticCue.CELEBRATE)
-        rewards.animateTo(1f, tween(350))
-        delay(50)
+        delay(400)
+        // Never waits for the stars; only for the thumb to leave the playfield.
         ready = true
-        buttons.animateTo(1f, swing(0.4f, 0.75f))
+        if (level.isBoss) {
+            game.haptics.play(HapticCue.LAND)
+            shake.animateTo(1f, tween(400, easing = LinearEasing))
+            bossDown = true
+            game.haptics.play(HapticCue.BURST)
+            launch { crown.animateTo(1f, swing(0.4f, 0.55f)) }
+            delay(300)
+        }
+        launch { meter.animateTo(1f, tween(200 + 300 * result.stars, easing = EaseOut)) }
+        for (i in 0 until result.stars) {
+            landed = i + 1
+            game.haptics.play(listOf(HapticCue.STAR_1, HapticCue.STAR_2, HapticCue.STAR_3)[i])
+            game.sounds?.play(listOf(SoundCue.STAR_1, SoundCue.STAR_2, SoundCue.STAR_3)[i])
+            launch { stars[i].animateTo(1f, swing(0.28f, 0.5f)) }
+            delay(300)
+        }
+        if (great) {
+            celebrates = true
+            game.haptics.play(HapticCue.CELEBRATE)
+            game.sounds?.play(SoundCue.WIN)
+        }
+        launch { rewards.animateTo(1f, swing(0.35f, 0.6f)) }
+        delay(350)
+        flights.launch(Token.RING, rings, from)
+        flights.launch(Token.GEM, gems, from)
+        waiting = false
     }
     BackHandler { if (ready) game.showPassOnMap(opensNext = false) }
     Scrim()
     Panel(
-        modifier.entering(entry.value, still, rise = 0, from = 0.85f).verticalScroll(rememberScrollState()),
-        padding = PaddingValues(horizontal = 22.dp, vertical = 26.dp), spacing = 14,
+        modifier.pointerInput(Unit) { detectTapGestures { skipped = true } }.entering(entry.value, still, rise = 0, from = 0.85f).verticalScroll(rememberScrollState()),
+        padding = PaddingValues(horizontal = 20.dp, vertical = 24.dp), spacing = 14,
     ) {
+        if (level.isBoss) BossMark(result.level, bossDown, shake::value, crown::value, sparks = !skipped)
         GameTitle(
-            if (level.isBoss) "Boss beaten!" else "Level ${result.level} passed", size = 26, tint = if (level.isBoss) TitleTint.FIRE else TitleTint.GREEN,
+            if (level.isBoss) "Boss beaten!" else "Level ${result.level} passed", size = 27, tint = if (level.isBoss) TitleTint.FIRE else TitleTint.GREEN,
+        )
+        BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${result.stars} of 3 stars" }, contentAlignment = Alignment.Center) {
+            val fit = (maxWidth.value / 264).coerceAtMost(1f)
+            if (celebrates) LightRays(Color(0xFFFFC930), 340)
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+                for (i in 0..2) {
+                    val size = ((if (i == 1) 98 else 80) * fit).toInt()
+                    Box(Modifier.padding(bottom = if (i == 1) 10.dp else 0.dp), contentAlignment = Alignment.Center) {
+                        MenuIcon(R.drawable.ic_menu_star_off, size)
+                        if (i < landed && !skipped) SparkBurst(10 + 7 * i, 74 + 26 * i)
+                        MenuIcon(
+                            R.drawable.ic_menu_star, size,
+                            Modifier.graphicsLayer {
+                                val p = stars[i].value
+                                alpha = p.coerceIn(0f, 1f)
+                                scaleX = 2.1f - 1.1f * p
+                                scaleY = scaleX
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        RingMeter(result.level, result.ringShare, filled = meter::value)
+        val appears = Modifier.graphicsLayer {
+            alpha = rewards.value.coerceIn(0f, 1f)
+            scaleX = 0.6f + 0.4f * rewards.value
+            scaleY = scaleX
+        }
+        StarRating.missing(result.level, result.ringShare, result.usedResume, result.starGoal, result.feats)?.let { missing ->
+            val spoken = StarRating.missedReason(result.level, result.ringShare, result.usedResume, result.starGoal, result.feats)
+                .orEmpty().replace("★★★", "3 stars").replace("★★", "2 stars")
+            Row(
+                appears.background(ink.well, RoundedCornerShape(24.dp)).clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 15.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuIcon(missing.icon, 26)
+                Label("Next time: ${missing.text}", Type.label(16), Modifier.weight(1f, fill = false))
+            }
+        }
+        if (rings > 0 || gems > 0) Gains(rings, gems, result.reward.doubled, appears.onGloballyPositioned { from = it.boundsInRoot().center })
+        fun target(token: Token) = Modifier.onGloballyPositioned { flights.targets[token] = it.boundsInRoot().center }
+        BankPills(
+            rings = game.progress.rings - flights.inAir(Token.RING) - if (waiting) rings else 0,
+            gems = game.progress.gems - flights.inAir(Token.GEM) - if (waiting) gems else 0,
+            ringsBump = flights.ringsBump, gemsBump = flights.gemsBump, ringsModifier = target(Token.RING), gemsModifier = target(Token.GEM),
         )
         Row(
-            Modifier.clearAndSetSemantics { contentDescription = "${result.stars} of 3 stars" }, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.graphicsLayer { alpha = if (ready) 1f else 0.35f }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (i in 0..2) Box(Modifier.offset(y = if (i == 1) (-8).dp else 0.dp)) {
-                StarMark(false, 52)
-                StarMark(
-                    true, 52,
-                    Modifier.graphicsLayer {
-                        val p = stars[i].value
-                        alpha = p.coerceIn(0f, 1f)
-                        scaleX = 0.3f + 0.7f * p
-                        scaleY = scaleX
-                    },
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picture(Token.RING, 18)
-            Label("Rings ${(result.ringShare * 100).toInt()}%", Type.label(16), color = ink.gold, caps = true)
-        }
-        StarRating.missedReason(result.level, result.ringShare, result.usedResume, result.starGoal, result.feats)?.let {
-            StarText(it, Type.text(13, FontWeight.SemiBold), ink.softText)
-        }
-        Column(
-            Modifier.graphicsLayer { alpha = rewards.value },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Rewards(result, level.isBoss)
-            BankPills()
-        }
-        Column(
-            Modifier.graphicsLayer { alpha = buttons.value.coerceIn(0f, 1f); translationY = 16.dp.toPx() * (1 - buttons.value) },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            MenuButton("Next", { game.showPassOnMap(opensNext = true) }, primary = true, enabled = ready)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MenuButton("Replay", { game.startLevel(result.level) }, Modifier.weight(1f), enabled = ready)
-                MenuButton("Map", { game.showPassOnMap(opensNext = false) }, Modifier.weight(1f), enabled = ready)
-            }
+            PictureKey(R.drawable.ic_menu_replay, "Replay") { if (ready) game.startLevel(result.level) }
+            MenuButton("Next", { if (ready) game.showPassOnMap(opensNext = true) }, Modifier.weight(1f), primary = true)
+            PictureKey(R.drawable.ic_home_map, "Map") { if (ready) game.showPassOnMap(opensNext = false) }
         }
     }
+    Flights(flights)
+    if (celebrates) Confetti()
 }
 
 @Composable
-private fun Rewards(result: LevelResult, boss: Boolean) {
-    val reward = result.reward
-    val rows = buildList {
-        if (boss && result.stars >= 2) {
-            val parts = listOfNotNull(
-                reward.extraRings.takeIf { it > 0 }?.let { "+${count(it, "ring")}" },
-                reward.extraGems.takeIf { it > 0 }?.let { "+${count(it, "gem")}" },
-            )
-            add("Boss ×2" to parts.joinToString(", ").ifEmpty { "nothing collected" })
+private fun PictureKey(@DrawableRes icon: Int, label: String, onClick: () -> Unit) =
+    RaisedKey(onClick, Modifier.size(62.dp, 62.dp), radius = 22, label = label) { MenuIcon(icon, 34) }
+
+/** The boss's badge breaks, and a crown drops in its place. */
+@Composable
+private fun BossMark(level: Int, down: Boolean, shake: () -> Float, crown: () -> Float, sparks: Boolean) = Box(
+    Modifier.height(78.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
+) {
+    if (!down) {
+        Box(Modifier.rattle(shake).size(84.dp, 72.dp).menuBox(Color(0xFFEE4B52), Color(0xFFB3262F), 26, 6).padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
+            Label("$level", Type.display(26), color = Color.White)
         }
-        if (reward.bonusGems > 0) add("Bonus" to "+${count(reward.bonusGems, "gem")}")
-        if (reward.newStarRings > 0) add("New stars" to "+${count(reward.newStarRings, "ring")}")
+        return@Box
     }
-    if (rows.isEmpty()) return
-    Column(Modifier.fillMaxWidth().background(ink.well, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((name, value) in rows) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label(name, Type.label(14), color = ink.softText)
-            Label(value, Type.label(14), color = if ("gem" in value && "ring" !in value) ink.gem else ink.gold)
+    if (sparks) SparkBurst(22, 130, colors = listOf(Color(0xFFEE4B52), Color(0xFFFF9C96), Color(0xFFFFD21F)))
+    MenuIcon(R.drawable.ic_menu_crown, 78, Modifier.graphicsLayer { alpha = (crown() * 2).coerceIn(0f, 1f); translationY = -160.dp.toPx() * (1 - crown()) })
+}
+
+@Composable
+private fun Gains(rings: Int, gems: Int, doubled: Boolean, modifier: Modifier) {
+    val spoken = "You earned " + listOfNotNull(
+        rings.takeIf { it > 0 }?.let { count(it, "ring") }, gems.takeIf { it > 0 }?.let { count(it, "gem") },
+    ).joinToString(" and ") + if (doubled) ", doubled for the boss" else ""
+    val both = rings > 0 && gems > 0
+    // Wraps when long numbers meet a small phone.
+    FlowRow(
+        modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((icon, amount, color) in listOf(Triple(R.drawable.ic_home_ring, rings, ink.gold), Triple(R.drawable.ic_home_gem, gems, ink.gem))) {
+            if (amount > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MenuIcon(icon, if (both) 28 else 32)
+                Label("+${number(amount)}", Type.display(if (both) 22 else 26), color = color, lines = 1)
+            }
         }
+        if (doubled) Label("×2", Type.display(18), Modifier.background(Color(0xFFD93A42), RoundedCornerShape(16.dp)).padding(horizontal = 10.dp, vertical = 4.dp), Color.White)
     }
 }
 

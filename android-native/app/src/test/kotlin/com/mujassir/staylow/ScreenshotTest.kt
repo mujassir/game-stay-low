@@ -5,7 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,16 +17,21 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonStep
+import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.LevelReward
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
@@ -35,9 +43,13 @@ import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.progression.ControlStyle
+import com.mujassir.staylow.progression.MapProgress
 import com.mujassir.staylow.ui.GameRoot
 import com.mujassir.staylow.ui.HowToChapter
 import com.mujassir.staylow.ui.HowToPage
+import com.mujassir.staylow.ui.LevelCard
+import com.mujassir.staylow.ui.LevelComplete
+import com.mujassir.staylow.ui.LevelDeath
 import com.mujassir.staylow.ui.LocalGame
 import com.mujassir.staylow.ui.LocalInk
 import com.mujassir.staylow.ui.MenuDay
@@ -520,5 +532,99 @@ class SmallShots : Shots() {
     fun gift() {
         show(testGame(giftReady = true) { experienced() })
         shot("small-gift")
+    }
+}
+
+/** The level journey: card, run, passed, failed and a new zone. */
+class LevelJourneyShots : JourneyShots("journey", 1f)
+
+/** The same on the smallest phone, with large text. */
+@Config(qualifiers = "w320dp-h533dp-xhdpi")
+class SmallLevelJourneyShots : JourneyShots("journey-small", 1.25f)
+
+abstract class JourneyShots(private val prefix: String, private val textScale: Float) : Shots() {
+    private fun large(game: GameModel, after: Long, content: @Composable () -> Unit) {
+        rule.setContent {
+            CompositionLocalProvider(LocalGame provides game, LocalInk provides MenuDay, LocalDensity provides Density(LocalDensity.current.density, textScale)) {
+                Box(Modifier.fillMaxSize().background(ComposeColor(0xFFBFE3F5)), contentAlignment = Alignment.Center) { content() }
+            }
+        }
+        pass(after)
+    }
+
+    private fun card(number: Int, map: MapProgress, name: String) {
+        large(testGame(), 600) { Box(Modifier.padding(16.dp)) { LevelCard(LevelMap.level(number), map, {}, {}) } }
+        shot("$prefix-card-$name")
+    }
+
+    private val upTo24 = (1..24).fold(MapProgress()) { map, n -> map.withPass(n, 3, 1.0, false) }
+
+    @Test fun cardFirst() = card(1, MapProgress(), "first")
+    @Test fun cardGoal() = card(24, upTo24, "goal")
+    @Test fun cardBoss() = card(25, upTo24, "boss")
+    @Test fun cardLocked() = card(41, upTo24, "locked")
+
+    private fun passed(result: LevelResult, name: String) {
+        val game = testGame { earn(rings = 12_480, gems = 1_140) }
+        game.session.javaClass.getDeclaredField("levelResult").apply { isAccessible = true }.set(game.session, result)
+        large(game, 1_100) { LevelComplete(game, Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp)) }
+        shot("$prefix-passed-$name-landing")
+        pass(4_000)
+        shot("$prefix-passed-$name")
+    }
+
+    @Test
+    fun passedTwoStars() = passed(LevelResult(18, 2, 0, true, 0.58, 40, 0, false, reward = LevelReward(newStarRings = 20)), "two")
+
+    @Test
+    fun passedBoss() = passed(
+        LevelResult(100, 3, 0, true, 0.86, 1_480, 126, false, reward = LevelReward(extraRings = 1_480, extraGems = 126, bonusGems = 50, newStarRings = 30)), "boss",
+    )
+
+    @Test
+    fun failed() {
+        val game = testGame { passLevels(22) }
+        game.startLevel(23)
+        repeat(60 * 60) { if (game.runState != RunState.DEAD) game.advance(1.0 / 60) }
+        large(game, 2_500) { LevelDeath(game, Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp)) }
+        shot("$prefix-failed")
+    }
+
+    @Test
+    fun newZone() {
+        val game = testGame { experienced(); passLevels(40) }
+        game.mapPass = MapPass(LevelResult(40, 3, 0, true, 1.0, 20, 0, false, unlockedZone = 3), null, opensNext = false)
+        game.screen = Screen.MAP
+        show(game, 300)
+        // The level's stamp, then the lock, then the new sky.
+        for (i in 1..60) {
+            pass(100)
+            if (i % 5 == 0) shot("$prefix-zone-${i / 5}")
+        }
+    }
+
+    @Test
+    fun bossRun() {
+        val game = testGame { passLevels(24) }
+        show(game, 100)
+        game.startLevel(25)
+        pass(700)
+        game.autoplay(6.0)
+        pass(500)
+        shot("$prefix-run-boss")
+    }
+
+    @Test
+    fun goalRun() {
+        val game = testGame { passLevels(23) }
+        show(game, 100)
+        game.startLevel(24)
+        pass(700)
+        game.autoplay(6.0)
+        pass(500)
+        shot("$prefix-run-goal")
+        game.pause()
+        pass(600)
+        shot("$prefix-pause")
     }
 }

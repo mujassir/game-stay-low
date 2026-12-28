@@ -28,7 +28,7 @@ val HeartRed = Color(.93f, .20f, .30f)
 
 /** Hearts now, and "m:ss" until the next. */
 @Composable
-private fun rememberHearts(): Pair<Int, String?> {
+internal fun rememberHearts(): Pair<Int, String?> {
     val now by rememberNow(1_000)
     val hearts = LocalGame.current.device.hearts
     return hearts.settled(now).count to hearts.untilNext(now)?.let { clock((it.coerceAtLeast(0) + 999) / 1_000) }
@@ -46,19 +46,9 @@ fun HeartsBadge(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(if (count > 0) R.drawable.ic_favorite else R.drawable.ic_heart_broken, 20, HeartRed)
-        Label("$count", Type.label(16))
-        if (next != null) Label(next, Type.label(12), color = Ink.softText)
-    }
-}
-
-@Composable
-fun HeartsLine() {
-    val (count, next) = rememberHearts()
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(if (count > 0) R.drawable.ic_favorite else R.drawable.ic_heart_broken, 18, HeartRed)
-        val left = if (count == 0) "No hearts left" else "${count(count, "heart")} left"
-        Label(left + (next?.let { " · next in $it" } ?: ""), Type.label(14), color = Ink.softText)
+        MenuIcon(if (count > 0) R.drawable.ic_menu_heart else R.drawable.ic_menu_heart_off, 22)
+        Label("$count", Type.label(17))
+        if (next != null) Label(next, Type.label(15), color = Ink.softText)
     }
 }
 

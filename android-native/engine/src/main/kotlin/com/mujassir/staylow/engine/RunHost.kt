@@ -15,9 +15,9 @@ enum class DoubleSpeedMode {
 /** What the player's thumb is asking the ball to do. */
 enum class MoveInput { NONE, LEFT, RIGHT, SLIDE }
 
-enum class HapticCue { UI, START, LAND, LEAVE_BAR, RING, BURST, DEATH, CELEBRATE }
+enum class HapticCue { UI, START, LAND, LEAVE_BAR, RING, BURST, DEATH, CELEBRATE, STAR_1, STAR_2, STAR_3 }
 
-enum class SoundCue { PICKUP, BURST, DEATH_TOP, DEATH_BOTTOM }
+enum class SoundCue { PICKUP, BURST, DEATH_TOP, DEATH_BOTTOM, STAR_1, STAR_2, STAR_3, WIN }
 
 enum class PickupKind { GEM, MAGNET, SLOWDOWN }
 
