@@ -60,6 +60,16 @@ enum Haptics {
         }
     }
 
+    /// The `number`th star of a passed level: each lands harder.
+    static func star(_ number: Int) {
+        guard enabled else { return }
+        switch number {
+        case 1: light.impactOccurred(intensity: 0.8)
+        case 2: medium.impactOccurred(intensity: 0.9)
+        default: heavy.impactOccurred()
+        }
+    }
+
     static func ui() {
         guard enabled else { return }
         light.impactOccurred(intensity: 0.45)

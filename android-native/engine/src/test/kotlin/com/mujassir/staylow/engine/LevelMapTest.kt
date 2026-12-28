@@ -133,6 +133,18 @@ class LevelMapTest {
         )
     }
 
+    @Test
+    fun missingStarSaysWhatToTry() {
+        fun missing(share: Double, resume: Boolean = false, goal: StarGoal? = null) = StarRating.missing(30, share, resume, goal)
+        assertNull(missing(0.8))
+        assertEquals(StarRating.Missing.Rings(50), missing(0.4))
+        assertEquals(StarRating.Missing.Rings(75), missing(0.6, resume = true))
+        assertEquals(StarRating.Missing.NoResume, missing(0.8, resume = true))
+        assertEquals("5x + 3x combos", missing(0.8, goal = StarGoal.Combos(listOf(3, 5)))?.text)
+        assertEquals("land on 5 icy bars", StarGoal.LandOn(Hurdle.ICY, 5).short)
+        assertEquals("75% of the rings", StarRating.Missing.Rings(75).text)
+    }
+
     // Goals
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -58,6 +59,7 @@ data class SafeArea(val top: Float, val bottom: Float)
 fun GameRoot(game: GameModel) = CompositionLocalProvider(LocalGame provides game) {
     val density = LocalDensity.current
     // The game draws its own sizes; menus follow the phone's text size up to a point.
+    val phoneText = density.fontScale
     val fixed = Density(density.density, density.fontScale.coerceIn(1f, 1.15f))
     val cutout = WindowInsets.displayCutout
     // The bar is hidden, but swipes up from it still belong to the phone.
@@ -65,7 +67,7 @@ fun GameRoot(game: GameModel) = CompositionLocalProvider(LocalGame provides game
     val safe = with(density) {
         SafeArea(cutout.getTop(this).toDp().value, maxOf(cutout.getBottom(this), bar.getBottom(this)).toDp().value.coerceAtMost(34f))
     }
-    CompositionLocalProvider(LocalDensity provides fixed) {
+    CompositionLocalProvider(LocalPhoneText provides phoneText, LocalDensity provides fixed) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Ink.field)) {
             val size = remember(maxWidth, maxHeight, safe) { ScreenSize(maxWidth.value, maxHeight.value, safe.bottom) }
             game.size = size
@@ -273,10 +275,10 @@ private fun RunPanels(game: GameModel, safe: SafeArea) = CompositionLocalProvide
             RunState.DEAD -> when {
                 game.hud.match != null -> MatchEnd(game, width)
                 game.hud.isPractice -> PracticeDeath(game, width)
-                game.hud.mapLevel != null -> LevelDeath(game, width)
+                game.hud.mapLevel != null -> RoomForText { LevelDeath(game, width) }
                 else -> GameOver(game, width)
             }
-            RunState.CLEARED -> LevelComplete(game, width)
+            RunState.CLEARED -> RoomForText { LevelComplete(game, width) }
             RunState.PLAY -> game.hud.lesson?.let { if (it.phase == LessonPhase.FINISHED) LessonEnd(game, it, width) }
             RunState.TITLE -> Unit
         }
@@ -290,3 +292,13 @@ fun Scrim(shown: Boolean = true) = AnimatedVisibility(shown, enter = fadeIn(twee
 }
 
 fun Offset.lerpTo(other: Offset, t: Float) = Offset(x + (other.x - x) * t, y + (other.y - y) * t)
+
+private val LocalPhoneText = staticCompositionLocalOf { 1f }
+
+/** Words here grow with the phone's text size up to a quarter: for screens laid out with room for it. */
+@Composable
+fun RoomForText(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val scale = maxOf(density.fontScale, LocalPhoneText.current.coerceIn(1f, 1.25f))
+    CompositionLocalProvider(LocalDensity provides Density(density.density, scale), content = content)
+}

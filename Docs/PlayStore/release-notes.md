@@ -16,6 +16,14 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **Improvements**
 
+- **Levels are easier to read.** Bigger words, fewer of them, and pictures for the rest.
+  - **Level card:** each star shows what it needs as a picture. Tap one for the full words. A boss card shows its loot, bonus gems and saw.
+  - **During a level:** one bar shows your progress with the count inside, and the third star is crossed out once it can't be earned.
+  - **Level passed:** the stars land one by one, with a sound and a buzz that grow. A meter shows the rings and where each star sits, and one line says what to try next time. Three stars bring light rays and confetti.
+  - **Boss beaten:** the boss's badge breaks and a crown drops in.
+  - **Level failed:** shows how far you got and how many hearts are left. Close to the end it says so.
+  - **New zone:** the lock breaks open and the zone's sky fills the screen. Tap to skip.
+  - Words on these screens grow up to 25% with the phone's text size. With animations turned off, the final picture shows at once.
 - **A new home screen.**
   - **Play with Friends** has its own wide orange key. It shows how many friends are online, or how many are in your team, and opens the page that was called Arcade.
   - **Arcade** on Home now starts the endless game for one player at once.

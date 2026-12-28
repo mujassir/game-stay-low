@@ -42,6 +42,10 @@ class Sounds(context: Context) {
         SoundCue.BURST to pool.load(app, R.raw.sfx_burst, 1),
         SoundCue.DEATH_TOP to pool.load(app, R.raw.sfx_death, 1),
         SoundCue.DEATH_BOTTOM to pool.load(app, R.raw.sfx_death_bottom, 1),
+        SoundCue.STAR_1 to pool.load(app, R.raw.sfx_star1, 1),
+        SoundCue.STAR_2 to pool.load(app, R.raw.sfx_star2, 1),
+        SoundCue.STAR_3 to pool.load(app, R.raw.sfx_star3, 1),
+        SoundCue.WIN to pool.load(app, R.raw.sfx_win, 1),
     )
     private var lastPickup = 0L
 
@@ -131,6 +135,7 @@ class Sounds(context: Context) {
                 start(cue, settings.pickupVolume)
             }
             SoundCue.BURST -> start(cue, 1f)
+            SoundCue.STAR_1, SoundCue.STAR_2, SoundCue.STAR_3, SoundCue.WIN -> start(cue, settings.pickupVolume)
             SoundCue.DEATH_TOP, SoundCue.DEATH_BOTTOM -> {
                 start(cue, settings.musicVolume)
                 held = true

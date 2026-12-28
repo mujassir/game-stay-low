@@ -374,7 +374,35 @@ enum StarRating {
         return min(1, (Double(collected) + Double(skipped) * skipCredit) / Double(appeared))
     }
 
-    /// Why a star was missed, for the result screen; nil when all three were earned.
+    /// The next star's first thing to do differently; nil when all three were earned.
+    enum Missing: Equatable {
+        /// This share of the rings, in percent.
+        case rings(Int)
+        case noResume
+        case noBurst
+        case goal(StarGoal)
+
+        /// After "Next time: ".
+        var text: String {
+            switch self {
+            case .rings(let percent): return "\(percent)% of the rings"
+            case .noResume: return "no resume"
+            case .noBurst: return "no Burst"
+            case .goal(let goal): return goal.short
+            }
+        }
+    }
+
+    static func missing(level: Int, ringShare: Double, usedResume: Bool, usedBurst: Bool, goal: StarGoal? = nil, feats: LevelFeats = LevelFeats()) -> Missing? {
+        if ringShare < twoStarShare { return .rings(Int((twoStarShare * 100).rounded())) }
+        if ringShare < threeStarShare(level: level) - 1e-9 { return .rings(threeStarPercent(level: level)) }
+        if usedResume { return .noResume }
+        if usedBurst { return .noBurst }
+        if let goal, !goal.isMet(feats) { return .goal(goal) }
+        return nil
+    }
+
+    /// Why a star was missed, read aloud on the result screen; nil when all three were earned.
     static func missedReason(level: Int, ringShare: Double, usedResume: Bool, usedBurst: Bool, goal: StarGoal? = nil, feats: LevelFeats = LevelFeats()) -> String? {
         let percent = Int((ringShare * 100).rounded(.down))
         if ringShare < twoStarShare {
@@ -519,6 +547,24 @@ enum StarGoal: Equatable {
             return "landing on \(count) \(hurdle.map { $0.title.lowercased() } ?? "special bars")"
         case .stayLow:
             return "staying out of the top quarter"
+        }
+    }
+
+    /// A few words, beside a picture: "5x + 3x combos", "land on 5 icy bars".
+    var short: String {
+        switch self {
+        case .combos(let goals):
+            return goals.sorted(by: >).map { "\($0)x" }.joined(separator: " + ") + (goals.count == 1 ? " combo" : " combos")
+        case .lowCombo(let size):
+            return "\(size)x combo from low down"
+        case .combosOf(let count, let size):
+            return "\(count) combos of \(size)x"
+        case .fullBars(let count):
+            return "all rings on \(count) bars"
+        case .landOn(let hurdle, let count):
+            return "land on \(count) \(hurdle.map { $0.title.lowercased() } ?? "special bars")"
+        case .stayLow:
+            return "keep out of the top"
         }
     }
 

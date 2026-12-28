@@ -1,7 +1,7 @@
 package com.mujassir.staylow.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -110,7 +112,7 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
     }
     Box(Modifier.fillMaxSize().padding(top = safe.top.dp)) {
         if (quiet) {
-            Counts(game, Modifier.padding(start = 16.dp, top = 18.dp))
+            if (game.hud.mapLevel == null) Counts(game, Modifier.padding(start = 16.dp, top = 18.dp))
             return@Box
         }
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -120,15 +122,15 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
                     MicKey(game.together)
                     if (!watching) OthersBallsKey(game)
                 } else PauseKey(game::pause)
-                Counts(game)
+                // Map levels: on the pause and result panels instead.
+                if (game.hud.mapLevel == null) Counts(game)
             }
             // The players' names and numbers are here (MatchHud).
             if (game.hud.match != null) Spacer(Modifier.height(44.dp))
             if (!watching) Timers(game)
         }
         if (game.hud.match != null) MatchHud(game, playing = !watching)
-        if (game.hud.mapLevel != null) LevelHud(game, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
-        Score(game, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp))
+        if (game.hud.mapLevel != null) LevelHud(game, Modifier.padding(start = 62.dp, top = 8.dp, end = 12.dp)) else Score(game, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp))
         if (game.hud.mapLevel == null && !watching) PowerButtons(game, safe, stripHeight)
     }
 }
@@ -153,10 +155,7 @@ private fun Counts(game: GameModel, modifier: Modifier = Modifier) {
         Count(Token.GEM, gems, Ink.gem, "Gems")
         Count(Token.RING, game.hud.rings, Ink.gold, "Rings")
     }
-    // On map levels the progress bar is right beside them, so they stack.
-    if (game.hud.mapLevel != null) Column(modifier) { both() } else {
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { both() }
-    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { both() }
 }
 
 @Composable
@@ -241,72 +240,69 @@ private fun DoublerBadges(game: GameModel) {
 
 // MARK: - Map levels
 
+/** One bar to the finish with the count inside, and the stars a pass would earn now. */
 @Composable
 private fun LevelHud(game: GameModel, modifier: Modifier) {
     val hud = game.hud
     val level = LevelMap.level(hud.mapLevel ?: return)
     val goal = level.starGoal
-    val stars = when {
-        hud.ringShare >= StarRating.threeStarShare(level.number) - 1e-9 -> 3
-        hud.ringShare >= StarRating.TWO_STAR_SHARE -> 2
-        else -> 1
-    }
     val goalMet = goal?.isMet(hud.feats) ?: true
     val goalLost = goal?.isLost(hud.feats) ?: false
+    val stars = StarRating.stars(level.number, hud.ringShare, hud.usedResume, goalMet)
+    val thirdLost = hud.usedResume || goalLost
+    // A star only flashes the first time, and not while the share still swings.
+    val best = remember { mutableIntStateOf(1) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(stars) {
+        if (stars <= best.intValue || hud.barsPassed < 5) return@LaunchedEffect
+        best.intValue = stars
+        if (game.reduceMotion) return@LaunchedEffect
+        flash.animateTo(1f, tween(120))
+        flash.animateTo(0f, swing(0.35f, 0.5f))
+    }
     val spoken = buildString {
-        append("Level ${level.number}, ${hud.barsPassed} of ${level.goalBars} bars, ${hud.ringPercent} percent of rings")
+        append("Level ${level.number}, ${hud.barsPassed} of ${level.goalBars} bars, ${hud.ringPercent} percent of rings, $stars of 3 stars")
         if (goal != null) append(if (goalLost) ", three star goal missed" else if (goalMet) ", three star goal done" else ", three stars need ${goal.text}")
         if (hud.usedResume) append(", three stars no longer possible")
     }
-    Column(
-        modifier.clearAndSetSemantics { contentDescription = spoken },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Label(
-            if (level.isBoss) "Boss · ${level.number}" else "Level ${level.number}", halo(Type.label(13)),
-            color = if (level.isBoss) Ink.flame else Ink.text, caps = true,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            GameProgressBar(hud.barsPassed / level.goalBars.toFloat(), if (level.isBoss) Ink.flame else Ink.controlTint, Modifier.width(80.dp), 8)
-            Label("${hud.barsPassed}/${level.goalBars}", halo(Type.label(11)))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            HudChip {
-                Picture(Token.RING, 12)
-                Label("${hud.ringPercent}%", Type.label(11), color = if (stars == 3) Ink.gold else if (stars == 2) Ink.sky else Ink.softText)
-                Stars(stars, 11, spacing = 0)
-            }
-            if (hud.usedResume) HudChip { CrossedOut(R.drawable.ic_replay) }
-            if (goal != null) HudChip {
-                val done = goalMet && !goalLost
-                if (done) Glyph(R.drawable.ic_check, 12, Ink.accentInk)
-                Label(
-                    goal.chip(hud.feats), Type.label(11).copy(textDecoration = if (goalLost) TextDecoration.LineThrough else null),
-                    color = if (goalLost) Ink.flame else if (done) Ink.accentInk else Ink.softText,
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.height(48.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            LevelBar(hud.barsPassed, level.goalBars, level.isBoss, Modifier.weight(1f))
+            Row {
+                for (i in 0..2) MenuIcon(
+                    if (i < stars) R.drawable.ic_menu_star else if (i == 2 && thirdLost) R.drawable.ic_menu_star_lost else R.drawable.ic_menu_star_off, 27,
+                    Modifier.graphicsLayer { if (i == stars - 1) { scaleX = 1 + 0.55f * flash.value; scaleY = scaleX } },
                 )
+            }
+        }
+        if (goal != null) {
+            val done = goalMet && !goalLost
+            Row(
+                Modifier.background(if (done) Color(0xFFDDF5D8) else Color.White.copy(alpha = 0.9f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuIcon(if (done) R.drawable.ic_menu_check else goal.icon, 18)
+                Label(goal.chip(hud.feats), Type.label(15).copy(textDecoration = if (goalLost) TextDecoration.LineThrough else null))
             }
         }
     }
 }
 
 @Composable
-private fun HudChip(content: @Composable () -> Unit) = Row(
-    Modifier.background(Ink.key.copy(alpha = 0.8f), CircleShape).heightIn(min = 20.dp).padding(horizontal = 7.dp),
-    horizontalArrangement = Arrangement.spacedBy(3.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) { content() }
-
-@Composable
-private fun CrossedOut(@DrawableRes icon: Int) = Box(contentAlignment = Alignment.Center) {
-    Glyph(icon, 13, Ink.flame)
-    Box(
-        Modifier.size(14.dp).drawBehind {
-            drawLine(Color.White, Offset(0f, size.height), Offset(size.width, 0f), 4.dp.toPx())
-            drawLine(Ink.flame, Offset(0f, size.height), Offset(size.width, 0f), 2.dp.toPx(), StrokeCap.Round)
-        },
-    )
-}
+private fun LevelBar(passed: Int, goal: Int, boss: Boolean, modifier: Modifier) = Box(
+    modifier.height(32.dp).drawBehind {
+        val round = CornerRadius(size.height)
+        drawRoundRect(Ink.text.copy(alpha = 0.16f), Offset(0f, 2.dp.toPx()), size, round)
+        drawRoundRect(Color.White, cornerRadius = round)
+        val share = (passed / goal.toFloat()).coerceIn(0f, 1f)
+        if (share <= 0) return@drawBehind
+        val rim = 3.dp.toPx()
+        val tall = size.height - 2 * rim
+        val colors = if (boss) listOf(Color(0xFFFF9C96), Color(0xFFF4656A)) else listOf(Color(0xFFFFE06A), Color(0xFFFFC51D))
+        drawRoundRect(Brush.verticalGradient(colors), Offset(rim, rim), Size(((size.width - 2 * rim) * share).coerceAtLeast(tall), tall), round)
+    },
+    contentAlignment = Alignment.Center,
+) { Label("$passed / $goal", Type.display(16), shrinkTo = 0.7f) }
 
 // MARK: - Burst and 2×
 

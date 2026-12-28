@@ -33,3 +33,9 @@ bgm_menu.m4a
 "Sketchbook 2024-09-18" by Abstraction (Tallbeard Studios), from the Music Loop Bundle.
 https://tallbeard.itch.io/music-loop-bundle
 CC0 1.0 (public domain); commercial use allowed, credit not required. Converted from OGG to AAC.
+
+sfx_star1.m4a, sfx_star2.m4a, sfx_star3.m4a, sfx_win.m4a
+--------------------------------------------------------
+Original bell sounds synthesized for Stay Low: the stars of a passed level, and a bigger win.
+Created for this project; released as CC0 1.0 (public domain).
+No third-party samples or copyrighted material.

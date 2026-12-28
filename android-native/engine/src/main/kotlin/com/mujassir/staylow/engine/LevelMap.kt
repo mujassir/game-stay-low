@@ -323,7 +323,31 @@ object StarRating {
     fun share(collected: Int, appeared: Int, skipped: Int = 0): Double =
         if (appeared <= 0) 1.0 else min(1.0, (collected + skipped * SKIP_CREDIT) / appeared)
 
-    /** Why a star was missed, for the result screen; null when all three were earned. */
+    /** The next star's first thing to do differently. [text] goes after "Next time: ". */
+    sealed interface Missing {
+        val text: String
+
+        data class Rings(val percent: Int) : Missing {
+            override val text get() = "$percent% of the rings"
+        }
+        data object NoResume : Missing {
+            override val text get() = "no resume"
+        }
+        data class Goal(val goal: StarGoal) : Missing {
+            override val text get() = goal.short
+        }
+    }
+
+    /** Null when all three stars were earned. */
+    fun missing(level: Int, ringShare: Double, usedResume: Boolean, goal: StarGoal? = null, feats: LevelFeats = LevelFeats()): Missing? = when {
+        ringShare < TWO_STAR_SHARE -> Missing.Rings(LevelMap.rounded(TWO_STAR_SHARE * 100))
+        ringShare < threeStarShare(level) - 1e-9 -> Missing.Rings(threeStarPercent(level))
+        usedResume -> Missing.NoResume
+        goal != null && !goal.isMet(feats) -> Missing.Goal(goal)
+        else -> null
+    }
+
+    /** Why a star was missed, read aloud on the result screen; null when all three were earned. */
     fun missedReason(
         level: Int,
         ringShare: Double,
@@ -417,6 +441,9 @@ sealed interface StarGoal {
     /** For the level card and the result: "a 3x combo", "landing on 5 icy bars". */
     val text: String
 
+    /** A few words, beside a picture: "5x + 3x combos", "land on 5 icy bars". */
+    val short: String
+
     /** The in-game chip: "4x", "Icy 3/5", "Full 2/4". */
     fun chip(feats: LevelFeats): String
 
@@ -435,6 +462,7 @@ sealed interface StarGoal {
             return combos.size >= biggestFirst.size && biggestFirst.zip(combos).all { (goal, got) -> got >= goal }
         }
 
+        override val short get() = biggestFirst.joinToString(" + ") { "${it}x" } + if (sizes.size == 1) " combo" else " combos"
         override val text get() = biggestFirst.joinToString(" and ") { "a ${it}x combo" }
         override fun chip(feats: LevelFeats) = biggestFirst.joinToString(" + ") { "${it}x" }
         override fun shortfall(feats: LevelFeats) = best(feats.combos)
@@ -443,6 +471,7 @@ sealed interface StarGoal {
     /** A combo this big from a drop that started in the lower half (the double-score one). */
     data class LowCombo(val size: Int) : StarGoal {
         override fun isMet(feats: LevelFeats) = (feats.lowCombos.maxOrNull() ?: 0) >= size
+        override val short get() = "${size}x combo from low down"
         override val text get() = "a ${size}x combo from the lower half"
         override fun chip(feats: LevelFeats) = "Low ${size}x"
         override fun shortfall(feats: LevelFeats) = best(feats.lowCombos)
@@ -452,6 +481,7 @@ sealed interface StarGoal {
     data class CombosOf(val count: Int, val size: Int) : StarGoal {
         private fun landed(feats: LevelFeats) = feats.combos.count { it >= size }
         override fun isMet(feats: LevelFeats) = landed(feats) >= count
+        override val short get() = "$count combos of ${size}x"
         override val text get() = "$count combos of ${size}x or more"
         override fun chip(feats: LevelFeats) = "${size}x+ ${min(count, landed(feats))}/$count"
         override fun shortfall(feats: LevelFeats) = "you landed ${landed(feats)}"
@@ -460,6 +490,7 @@ sealed interface StarGoal {
     /** Collect every ring on this many bars. */
     data class FullBars(val count: Int) : StarGoal {
         override fun isMet(feats: LevelFeats) = feats.fullBars >= count
+        override val short get() = "all rings on $count bars"
         override val text get() = "every ring on $count bars"
         override fun chip(feats: LevelFeats) = "Full ${min(count, feats.fullBars)}/$count"
         override fun shortfall(feats: LevelFeats) = "you cleared ${feats.fullBars}"
@@ -468,6 +499,7 @@ sealed interface StarGoal {
     /** Land on this many bars of one type; null means any special bar. */
     data class LandOn(val hurdle: Hurdle?, val count: Int) : StarGoal {
         override fun isMet(feats: LevelFeats) = feats.landedOn(hurdle) >= count
+        override val short get() = "land on $count ${hurdle?.title?.lowercase() ?: "special bars"}"
         override val text get() = "landing on $count ${hurdle?.title?.lowercase() ?: "special bars"}"
         override fun chip(feats: LevelFeats) =
             "${hurdle?.shortName ?: "Special"} ${min(count, feats.landedOn(hurdle))}/$count"
@@ -478,6 +510,7 @@ sealed interface StarGoal {
     data object StayLow : StarGoal {
         override fun isMet(feats: LevelFeats) = !feats.wentHigh
         override fun isLost(feats: LevelFeats) = feats.wentHigh
+        override val short get() = "keep out of the top"
         override val text get() = "staying out of the top quarter"
         override fun chip(feats: LevelFeats) = "Stay low"
         override fun shortfall(feats: LevelFeats) = "you went too high"

@@ -441,7 +441,7 @@ fun StatTile(title: String, value: String, modifier: Modifier = Modifier, color:
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
 ) {
-    Label(title, Type.label(12), color = ink.mutedText, shrinkTo = 0.7f, caps = true)
+    Label(title, Type.label(15), color = ink.mutedText, shrinkTo = 0.7f, caps = true)
     Label(value, Type.display(22), color = color, shrinkTo = 0.5f)
 }
 

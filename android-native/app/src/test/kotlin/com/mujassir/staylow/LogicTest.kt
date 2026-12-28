@@ -209,9 +209,9 @@ class LogicTest {
         val map = game.progress.map
         assertEquals("Pass level 5 first", lockedReason(LevelMap.level(6), map))
         assertEquals("Open Zone 2 first", lockedReason(LevelMap.level(22), map))
-        assertEquals("Pass every level of Zone 1 to open this zone", lockedReason(LevelMap.level(21), map))
-        assertEquals("Learn the ropes. No bosses here.", zoneNote(LevelMap.zone(1), map, open = true))
-        assertTrue(zoneNote(LevelMap.zone(2), map, open = false).startsWith("Pass every level of Zone 1"))
+        assertEquals("Finish Zone 1 first", lockedReason(LevelMap.level(21), map))
+        assertEquals("Learn the ropes", zoneNote(LevelMap.zone(1), open = true))
+        assertEquals("To open: Zone 1", zoneNote(LevelMap.zone(2), open = false))
     }
 
     @Test

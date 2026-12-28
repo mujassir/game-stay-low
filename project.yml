@@ -49,6 +49,18 @@ targets:
       - path: StayLow/Resources/Audio/sfx_pickup.m4a
         buildPhase: resources
         type: file
+      - path: StayLow/Resources/Audio/sfx_star1.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_star2.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_star3.m4a
+        buildPhase: resources
+        type: file
+      - path: StayLow/Resources/Audio/sfx_win.m4a
+        buildPhase: resources
+        type: file
       - path: StayLow/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
         type: file
