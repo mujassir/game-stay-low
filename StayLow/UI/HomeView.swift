@@ -46,7 +46,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
 
     var fill: Color {
         switch self {
-        case .map: Color(hex: 0x2FB84F)
+        case .map: Color(hex: 0x12A8A4)
         case .arcade: Color(hex: 0x7A3CF0)
         case .friends: Color(hex: 0xFF9433)
         case .missions: Color(hex: 0x1466D8)
@@ -61,7 +61,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
 
     var edge: Color {
         switch self {
-        case .map: Color(hex: 0x176B2B)
+        case .map: Color(hex: 0x0B7476)
         case .arcade: Color(hex: 0x45199C)
         case .friends: Color(hex: 0xA84E00)
         case .missions: Color(hex: 0x0A3A86)
@@ -370,7 +370,7 @@ struct HomeView: View {
     }
 }
 
-/// Shiny blue STAY over LOW, which steps down with the ball on its W. A picture, so it's the same
+/// Shiny blue STAY over a gold LOW that rests on a bar, with the ball for its O. A picture, so it's the same
 /// on every phone: made from Docs/home-redesign/title.html.
 private struct HomeTitle: View {
     let scale: CGFloat

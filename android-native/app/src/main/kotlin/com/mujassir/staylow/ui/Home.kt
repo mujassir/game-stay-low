@@ -400,7 +400,7 @@ private fun BottomKeys(layout: HomeLayout) {
     val game = LocalGame.current
     Row(Modifier.offset(layout.left.dp, layout.bottomTop.dp).width((layout.right - layout.left).dp), Arrangement.SpaceBetween) {
         HomeKey(
-            "Map", R.drawable.ic_home_map, Color(0xFF2FB84F), Color(0xFF176B2B), { game.open(Screen.MAP) }, side = HomeLayout.BOTTOM_KEY,
+            "Map", R.drawable.ic_home_map, Color(0xFF12A8A4), Color(0xFF0B7476), { game.open(Screen.MAP) }, side = HomeLayout.BOTTOM_KEY,
         )
         PlayKey(layout.playWidth)
         HomeKey(

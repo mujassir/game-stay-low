@@ -4,13 +4,24 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 ## 1.0.0 (4): not uploaded yet
 
+**For testers (Google Play text)**
+
+> A new look: Home and every menu are redrawn, with new icons. Pick day or night in Settings.
+>
+> A new How to Play: learn in the real game, one step at a time.
+>
+> Your avatar and name are now at the top of Home. Tap them to change either one.
+>
+> Play with Friends is easier to use, and friends who are online come first.
+
 **Improvements**
 
 - **A new home screen.**
   - **Play with Friends** has its own wide orange key. It shows how many friends are online, or how many are in your team, and opens the page that was called Arcade.
   - **Arcade** on Home now starts the endless game for one player at once.
   - **Day and night:** Home and the menus follow the phone's own light or dark look. Settings > **Theme** has System, Light and Dark. The map and the runs stay light.
-  - **Clearer icons** and a new shiny title.
+  - **Clearer icons** and a new shiny title: the O in LOW is the ball, resting on a bar.
+  - **Map** is teal, so it stands out from the green hills.
 - **You're on the home screen.** Your avatar is a ball that drops onto a bar with your name, at the top center.
   - **Tap it** to change your name or avatar. With no profile yet it says **Add your name** and makes one.
   - **Rank shield:** every player with a profile has the same gold shield for now. Ranks come later.
