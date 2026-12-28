@@ -138,7 +138,9 @@ class NamesAndCodesTest {
     fun ids() {
         assertEquals("7KQ4-M2XP", PlayerProfile.formatted("7KQ4M2XP"))
         assertEquals("7KQ4M2XP", PlayerProfile.cleanId(" 7kq4-m2xp "))
-        assertNull(PlayerProfile.cleanId("7KQ4M2X"))
+        assertEquals("7KQ-M2X", PlayerProfile.formatted("7KQM2X"))
+        assertEquals("7KQM2X", PlayerProfile.cleanId(" 7kq-m2x "))
+        for (none in listOf("7KQM2", "7KQM2O", "7KQ4M2X")) assertNull(none, PlayerProfile.cleanId(none))
         assertNull(PlayerProfile.cleanId("7KQ4M2XO"))
     }
 }

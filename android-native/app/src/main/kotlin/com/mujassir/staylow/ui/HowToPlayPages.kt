@@ -43,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -110,15 +109,15 @@ private val pageWidth = Modifier.widthIn(max = 460.dp).fillMaxWidth()
 internal fun SkipKey(onClick: () -> Unit) =
     RaisedKey(onClick, Modifier.heightIn(min = 48.dp), radius = 15, depth = 4) { Label("Skip", Type.label(15), Modifier.padding(horizontal = 18.dp), lines = 1) }
 
-/** An outlined card whose picture reaches its edges. */
+/** A card whose picture reaches its edges. */
 @Composable
 private fun Modifier.outlinedCard(radius: Int = 19) = this
-    .menuBox(ink.card, ink.cardEdge, radius + 2, shine = 0f)
-    .padding(start = 3.dp, top = 3.dp, end = 3.dp, bottom = 8.dp)
-    .clip(RoundedCornerShape((radius - 1).dp))
+    .menuBox(ink.card, ink.cardEdge, radius + 2, shine = 0f, rim = ink.rim)
+    .padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 7.dp)
+    .clip(RoundedCornerShape(radius.dp))
 
 @Composable
-private fun Line() = Spacer(Modifier.fillMaxWidth().height(3.dp).background(HomeInk))
+private fun Line() = Spacer(Modifier.fillMaxWidth().height(2.dp).background(ink.rim))
 
 /** A picture over its words. */
 @Composable
@@ -131,7 +130,7 @@ private fun PictureCard(modifier: Modifier = Modifier, padding: Int = 14, pictur
 
 @Composable
 private fun CountPill(text: String, spoken: String, showsRing: Boolean = false) = Row(
-    Modifier.background(ink.pill, CircleShape).heightIn(min = 36.dp).padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = spoken },
+    Modifier.menuPill(ink.pill, ink.rim).heightIn(min = 36.dp).padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = spoken },
     horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     if (showsRing) MenuIcon(R.drawable.ic_home_ring, 20)
@@ -141,7 +140,7 @@ private fun CountPill(text: String, spoken: String, showsRing: Boolean = false) 
 /** A ring once it's done. */
 @Composable
 private fun SeenDot(isOn: Boolean) =
-    Spacer(Modifier.size(13.dp).background(HomeInk, CircleShape).padding(2.2.dp).background(if (isOn) Color(0xFFFFC71F) else Color.White, CircleShape))
+    Spacer(Modifier.size(13.dp).background(if (isOn) Color(0xFFD9950F) else Color(0xFFA9B4CC), CircleShape).padding(2.dp).background(if (isOn) Color(0xFFFFC71F) else Color.White, CircleShape))
 
 // MARK: - First launch
 
@@ -272,7 +271,7 @@ private fun WideCard(title: String, text: String, clip: LessonClip, onClick: () 
         Row(Modifier.fillMaxWidth().outlinedCard().clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
             LessonClipView(clip, Modifier.width(140.dp))
             // As tall as the picture.
-            Spacer(Modifier.size(3.dp, (140 * clip.height / clip.width).dp).background(HomeInk))
+            Spacer(Modifier.size(2.dp, (140 * clip.height / clip.width).dp).background(ink.rim))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Label(title, Type.display(16), align = TextAlign.Start, shrinkTo = 0.7f)
                 Label(text, Type.text(13, FontWeight.SemiBold), color = ink.softText, align = TextAlign.Start, lines = 2)
@@ -439,7 +438,7 @@ private fun HiddenBar(bar: HowToBar, modifier: Modifier) = Column(
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
 ) {
     Box(Modifier.fillMaxWidth().aspectRatio(110f / 72f), Alignment.Center) {
-        Spacer(Modifier.size(58.dp, 14.dp).background(HomeInk, CircleShape).padding(2.2.dp).background(Color(0xFFA9B4CC), CircleShape))
+        Spacer(Modifier.size(58.dp, 14.dp).background(Color.White, CircleShape).padding(2.dp).background(Color(0xFFA9B4CC), CircleShape))
     }
     Label("???", Type.display(13), color = MenuDay.softText)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

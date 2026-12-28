@@ -61,14 +61,14 @@ struct LessonClipView: View {
     }
 }
 
-/// Draws a clip with the game's bars, ball, rings and saw, in the menus' ink outlines.
+/// Draws a clip with the game's bars, ball, rings and saw, with the menus' white rims.
 private struct LessonArtist {
     let run: LessonRun
     let size: CGSize
     let slides: Bool
 
     private var clip: LessonClip { run.clip }
-    private static let ink = MenuInk.line
+    private static let ink = MenuInk.text
     private static let green = Color(hex: 0x1F7A2E)
     private static let danger = Color(hex: 0xD92B3A)
     private static let gold = Color(hex: 0xA86A00)
@@ -163,21 +163,24 @@ private struct LessonArtist {
 
     private static func fill(_ bar: LessonRun.Bar) -> Color {
         if bar.isFinish { return Color(hex: 0xFFC71F) }
-        return bar.hurdle.map { Color(uiColor: $0.color) } ?? Color(hex: 0x8CC6E4)
+        return bar.hurdle.map { Color(uiColor: $0.color) } ?? Color(hex: 0x52BDF0)
     }
 
     private func box(_ rect: CGRect, fill: Color, _ context: GraphicsContext) {
         let line: CGFloat = 2.2
-        context.fill(Path(roundedRect: rect.insetBy(dx: -line, dy: -line), cornerRadius: rect.height / 2 + line), with: .color(Self.ink))
+        let side = Path(roundedRect: rect.insetBy(dx: -line, dy: -line).offsetBy(dx: 0, dy: 3.7), cornerRadius: rect.height / 2 + line)
+        context.fill(side, with: .color(fill))
+        context.fill(side, with: .color(Color(hex: 0x14103C).opacity(0.3)))
+        context.fill(Path(roundedRect: rect.insetBy(dx: -line, dy: -line), cornerRadius: rect.height / 2 + line), with: .color(MenuInk.rim))
         context.fill(Path(roundedRect: rect, cornerRadius: rect.height / 2), with: .color(fill))
-        let lip = CGRect(x: rect.minX + 5, y: rect.maxY - 4.5, width: max(0, rect.width - 10), height: 3)
-        context.fill(Path(roundedRect: lip, cornerRadius: 1.5), with: .color(.black.opacity(0.2)))
+        let shine = CGRect(x: rect.minX + 5, y: rect.minY + 2, width: max(0, rect.width - 10), height: 3)
+        context.fill(Path(roundedRect: shine, cornerRadius: 1.5), with: .color(.white.opacity(0.35)))
     }
 
     /// The flag at the end of a level. It waves more once the ball is there.
     private func finish(_ rect: CGRect, _ context: GraphicsContext) {
         let pole = CGPoint(x: rect.maxX - 34, y: rect.minY - 36)
-        context.fill(Path(CGRect(x: pole.x - 1.5, y: pole.y, width: 3, height: 36)), with: .color(Self.ink))
+        context.fill(Path(CGRect(x: pole.x - 1.5, y: pole.y, width: 3, height: 36)), with: .color(Color(hex: 0x7C89A8)))
         let swing = run.isFinished ? 3.2 : 1.2
         let cell: CGFloat = 6
         for column in 0..<5 {
@@ -195,7 +198,7 @@ private struct LessonArtist {
         let share = piece.age / LessonRun.Broken.life
         var layer = context
         layer.opacity = Double(1 - share)
-        let color = piece.hurdle.map { Color(uiColor: $0.color) } ?? Color(hex: 0x8CC6E4)
+        let color = piece.hurdle.map { Color(uiColor: $0.color) } ?? Color(hex: 0x52BDF0)
         let count = max(3, Int(piece.width / 24))
         let width = piece.width / CGFloat(count)
         for i in 0..<count {
@@ -238,7 +241,7 @@ private struct LessonArtist {
         let isMagnet = run.magnetLeft > 0 && ball.color == nil
         if let color = ball.color {
             layer.draw(Image(uiImage: BallStyle.image(BallStyle.playerColor(color))), in: rect)
-            layer.stroke(Path(ellipseIn: rect), with: .color(Self.ink), lineWidth: 2.2)
+            layer.stroke(Path(ellipseIn: rect), with: .color(MenuInk.rim), lineWidth: 2.2)
         } else {
             layer.draw(Image("menu-ball"), in: rect.insetBy(dx: -1, dy: -1))
         }
@@ -297,7 +300,7 @@ private struct LessonArtist {
         }
         var layer = context
         if !isDown { layer.opacity = 0.55 }
-        circle(place, radius, .color(Self.ink), layer)
+        circle(place, radius, .color(Color(hex: isDown ? 0xB87700 : 0x8FA3C0)), layer)
         circle(place, radius - 2.4, .color(isDown ? Color(hex: 0xFFD21F) : .white), layer)
         layer.draw(Text(Image(systemName: symbol)).font(.system(size: 13, weight: .black)).foregroundStyle(Self.ink), at: place)
     }
@@ -305,8 +308,9 @@ private struct LessonArtist {
     private func key(_ fill: Color, _ context: GraphicsContext) -> CGPoint {
         let isDown = run.tapAge < 0.18
         let place = CGPoint(x: 32, y: size.height - 34 + (isDown ? 4 : 0))
-        circle(CGPoint(x: place.x, y: size.height - 29), 23, .color(Self.ink), context)
-        circle(place, 23, .color(Self.ink), context)
+        circle(CGPoint(x: place.x, y: size.height - 29), 23, .color(fill), context)
+        circle(CGPoint(x: place.x, y: size.height - 29), 23, .color(Color(hex: 0x4A5A80).opacity(0.5)), context)
+        circle(place, 23, .color(MenuInk.rim), context)
         circle(place, 20.5, .color(fill), context)
         return place
     }

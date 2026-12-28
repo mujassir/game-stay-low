@@ -290,7 +290,7 @@ private fun Furnace(phase: ForgePhase, earned: Int, can: Boolean, hot: Boolean, 
 
 @Composable
 private fun HotNote(hot: Boolean, modifier: Modifier) = Row(
-    modifier.height(34.dp).menuBox(if (hot) MenuDay.accent else KeyColor.off.first, if (hot) MenuDay.accentEdge else MenuDay.keyEdge, 17, 3)
+    modifier.height(34.dp).menuBox(if (hot) MenuDay.accent else KeyColor.off.first, if (hot) MenuDay.accentEdge else MenuDay.keyEdge, 17, 3, isKey = true)
         .padding(start = 14.dp, end = 14.dp, bottom = 3.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -303,7 +303,7 @@ private fun HotNote(hot: Boolean, modifier: Modifier) = Row(
 private fun Oven(heat: Float, glow: Float, small: Float, big: Float, modifier: Modifier) = Box(
     modifier.fillMaxSize().drawBehind {
         val unit = 1.dp.toPx()
-        val line = 3.dp.toPx()
+        val line = 2.dp.toPx()
         fun box(width: Float, height: Float, y: Float) = Rect(Offset(center.x - width / 2 * unit, center.y + (y - height / 2) * unit), Size(width * unit, height * unit))
         if (glow > 0) {
             val fire = Color(1f, .45f, .08f)
@@ -311,26 +311,31 @@ private fun Oven(heat: Float, glow: Float, small: Float, big: Float, modifier: M
         }
         // Chimney and its rim.
         val chimney = box(78f, 44f, -66f)
-        drawRect(HomeInk, chimney.topLeft, chimney.size)
-        drawRect(Color(0xFF8D9CB5), chimney.topLeft + Offset(line, line), Size(chimney.width - 2 * line, chimney.height - 2 * line))
+        drawRect(
+            Brush.horizontalGradient(0f to Color(0xFFB3BFD6), 0.35f to Color(0xFFE9EEF9), 1f to Color(0xFF8D9ABA), startX = chimney.left, endX = chimney.right),
+            chimney.topLeft, chimney.size,
+        )
         val rim = box(100f, 20f, -90f)
-        menuBox(Color(0xFFCFD8E8), Color(0xFF8D9CB5), 8f, 3f, topLeft = rim.topLeft, size = rim.size)
+        menuBox(Color(0xFFCDD6E8), Color(0xFF7E8CAC), 9f, 4f, topLeft = rim.topLeft, size = rim.size)
         // The brick wall.
         val wall = box(232f, 142f, 22f)
         val round = CornerRadius(28 * unit)
         val foot = CornerRadius(6 * unit)
         val shape = Path().apply { addRoundRect(RoundRect(wall.deflate(line / 2), round, round, foot, foot)) }
-        drawPath(shape, Color(0xFF7A2B22))
+        drawPath(shape, Color(0xFFC9705E))
         clipPath(shape) {
             for (row in 0..6) for (column in -1..6) {
                 val x = column * 44f - if (row % 2 == 0) 0f else 22f
                 val light = (row * 3 + column * 5).mod(4) == 0
                 drawRoundRect(
-                    Color(if (light) 0xFFD9694A else 0xFFBC4A35), wall.topLeft + Offset(x * unit, row * 22 * unit), Size(41.5f * unit, 19.5f * unit), CornerRadius(4 * unit),
+                    Color(if (light) 0xFFF5AB97 else 0xFFEC8D77), wall.topLeft + Offset(x * unit, row * 22 * unit), Size(41.5f * unit, 19.5f * unit), CornerRadius(4 * unit),
+                )
+                drawRoundRect(
+                    Color.White.copy(alpha = 0.28f), wall.topLeft + Offset((x + 5) * unit, (row * 22 + 3) * unit), Size(20 * unit, 2.5f * unit), CornerRadius(1.25f * unit),
                 )
             }
         }
-        drawPath(shape, HomeInk, style = Stroke(line))
+        drawPath(shape, Color.White, style = Stroke(line))
     },
     contentAlignment = Alignment.Center,
 ) {
@@ -340,7 +345,7 @@ private fun Oven(heat: Float, glow: Float, small: Float, big: Float, modifier: M
             val foot = Offset(size.width / 2, size.height)
             val reach = (70 + 40 * glow).dp.toPx()
             drawCircle(Brush.radialGradient(listOf(Color(0xFFFF8A1F), Color(0x00FF5A1F)), foot, reach), reach, foot, alpha = heat)
-        }.border(8.dp, HomeInk, mouth).border(5.5.dp, Color(0xFFFFC71F), mouth).border(2.5.dp, HomeInk, mouth),
+        }.border(1.5.dp, Color.White, mouth).border(8.dp, Color(0xFFD5DDEC), mouth).border(9.5.dp, Color(0xFF9AA6C2), mouth),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Row(
@@ -351,5 +356,5 @@ private fun Oven(heat: Float, glow: Float, small: Float, big: Float, modifier: M
             MenuIcon(R.drawable.ic_menu_flame, small.toInt())
         }
     }
-    Spacer(Modifier.offset(y = 72.dp).size(154.dp, 18.dp).menuBox(Color(0xFF8D9CB5), Color(0xFF66758F), 7, 3))
+    Spacer(Modifier.offset(y = 72.dp).size(154.dp, 18.dp).menuBox(Color(0xFFD5DDEC), Color(0xFF7E8CAC), 7, 4))
 }

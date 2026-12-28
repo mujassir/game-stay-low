@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { roomCode } from "../src/matchmaker";
 import { cleanName, isOffensive } from "../src/names";
-import { cleanPlayerId, makePlayerId, MAX_FRIENDS, MAX_SENT } from "../src/profiles";
+import { cleanPlayerId, freePlayerId, makePlayerId, MAX_FRIENDS, MAX_SENT } from "../src/profiles";
 import { MAX_REPORTS_A_DAY } from "../src/safety";
 
 const worker = () => (exports as unknown as { default: Fetcher }).default;
@@ -53,6 +53,22 @@ let n = 0;
 const unique = (prefix: string) => `${prefix}${String.fromCharCode(97 + (n++ % 26))}${n}`;
 
 describe("profiles", () => {
+  it("gives new players 6 characters and still finds older players by their 8", async () => {
+    const p = await phone(unique("Short"));
+    expect(p.id).toHaveLength(6);
+    const name = unique("Older");
+    await relayEnv.DB.prepare("INSERT INTO profiles (id, name, name_key, findable, secret_hash, created) VALUES ('7KQ4M2XP', ?1, ?1, 0, ?1, 0)").bind(name).run();
+    expect((await p.search("7kq4-m2xp")).body.players[0]).toMatchObject({ id: "7KQ4M2XP", name });
+    expect((await p.save()).body.id).toBe(p.id);
+  });
+
+  it("never gives out an ID that's taken", async () => {
+    const taken = (await phone(unique("Taken"))).id;
+    const offers = [taken, taken, "7KQM2X"];
+    expect(await freePlayerId(relayEnv, () => offers.shift()!)).toBe("7KQM2X");
+    await expect(freePlayerId(relayEnv, () => taken)).rejects.toThrow();
+  });
+
   it("makes a profile once and keeps its ID through a rename", async () => {
     const p = new Phone(await devToken());
     const made = await p.save({ name: "  Swift   Otter " });

@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><polygon points="24.0,2.0 28.3,10.7 36.9,6.2 35.3,15.8 44.9,17.2 38.0,24.0 44.9,30.8 35.3,32.2 36.9,41.8 28.3,37.3 24.0,46.0 19.7,37.3 11.1,41.8 12.7,32.2 3.1,30.8 10.0,24.0 3.1,17.2 12.7,15.8 11.1,6.2 19.7,10.7" fill="#FF7A1F" stroke="#14102E" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><polygon points="24.0,12.0 26.2,17.3 31.1,14.3 29.7,19.9 35.4,20.3 31.0,24.0 35.4,27.7 29.7,28.1 31.1,33.7 26.2,30.7 24.0,36.0 21.8,30.7 16.9,33.7 18.3,28.1 12.6,27.7 17.0,24.0 12.6,20.3 18.3,19.9 16.9,14.3 21.8,17.3" fill="#FFD62E"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="-3 -3 54 54">
+<defs><linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="46"><stop offset="0" stop-color="#FFB15F"/><stop offset="0.62" stop-color="#FF9635"/></linearGradient><linearGradient id="p1" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="36"><stop offset="0" stop-color="#FFDD68"/><stop offset="0.62" stop-color="#FFC831"/></linearGradient></defs>
+<g transform="translate(0 1.8)">
+<path d="M24 2L28.3 10.7 36.9 6.2 35.3 15.8 44.9 17.2 38 24 44.9 30.8 35.3 32.2 36.9 41.8 28.3 37.3 24 46 19.7 37.3 11.1 41.8 12.7 32.2 3.1 30.8 10 24 3.1 17.2 12.7 15.8 11.1 6.2 19.7 10.7z" fill="#CC6309" stroke="#CC6309" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M24 2L28.3 10.7 36.9 6.2 35.3 15.8 44.9 17.2 38 24 44.9 30.8 35.3 32.2 36.9 41.8 28.3 37.3 24 46 19.7 37.3 11.1 41.8 12.7 32.2 3.1 30.8 10 24 3.1 17.2 12.7 15.8 11.1 6.2 19.7 10.7z" fill="url(#p0)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M24 12L26.200 17.300 31.100 14.300 29.700 19.900 35.400 20.300 31 24 35.400 27.700 29.700 28.100 31.100 33.700 26.200 30.700 24 36 21.800 30.700 16.900 33.700 18.300 28.100 12.600 27.700 17 24 12.600 20.300 18.300 19.900 16.900 14.300 21.800 17.300z" fill="url(#p1)"/>
+<path d="M17 20a4 2.5 0 1 1 8 0a4 2.5 0 1 1 -8 0z" fill="#FFFFFF" fill-opacity="0.8"/>
+</svg>

@@ -165,36 +165,38 @@ struct ShopView: View {
             shelf([.autoBurst, .headStart, .doubleSpeed])
             shelf([.rings, .gems])
             sectionTitle("Looks")
-            shelf([.burst, .landing, .bar])
+            shelf([.burst, .landing, .bar], isLast: true)
         }
-        .padding(.top, 36)
+        .padding(.top, 40)
         .padding(.horizontal, MenuInk.width)
-        .padding(.bottom, MenuInk.width)
+        .padding(.bottom, 8)
         .background {
-            let shape = UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
-            shape.fill(theme.isLight ? Color(hex: 0xFFF3DC) : theme.panelFill)
-                .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+            MenuBox(
+                fill: theme.isLight ? Color(hex: 0xFFF1D8) : theme.panelFill,
+                edge: theme.isLight ? Color(hex: 0x9C6532) : theme.game.cardEdge ?? theme.game.keyEdge,
+                radius: 18, depth: 5, shine: 0, rim: theme.cardRim
+            )
         }
         .padding(.horizontal, 8)
         .padding(.top, 20)
         .overlay(alignment: .top) { Awning().frame(height: 62) }
     }
 
-    private func shelf(_ items: [Item]) -> some View {
+    private func shelf(_ items: [Item], isLast: Bool = false) -> some View {
         VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(items) { ware($0) }
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            // The plank.
-            VStack(spacing: 0) {
-                Rectangle().fill(MenuInk.line).frame(height: 3)
-                Rectangle().fill(Color(hex: 0xB5753C)).frame(height: 7)
-                Rectangle().fill(Color(hex: 0x8A5426)).frame(height: 4)
-                Rectangle().fill(MenuInk.line).frame(height: 3)
+            // The plank, a little wider than the stall.
+            if !isLast {
+                MenuBox(fill: Color(hex: 0xC98A4E), edge: Color(hex: 0x7C4718), radius: 5, depth: 4, shine: 0.35, rim: Color(hex: 0xF3D3A8))
+                    .frame(height: 15)
+                    .padding(.horizontal, -8)
+                    .padding(.bottom, 1)
+                    .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
     }
 
@@ -214,7 +216,13 @@ struct ShopView: View {
                         Text("×2").font(.gameDisplay(19))
                     }
                 }
-                .frame(height: 46)
+                .padding(.bottom, 6)
+                .frame(height: 52)
+                .frame(minWidth: 76)
+                .background(alignment: .bottom) {
+                    MenuPlate(fill: Color(hex: theme.isLight ? 0xFFFAF0 : 0x3D4A9E), edge: Color(hex: theme.isLight ? 0xC9A06A : 0x141B52))
+                        .frame(height: 14)
+                }
                 Text(item.name)
                     .font(.gameLabel(14))
                     .lineLimit(1)
@@ -242,9 +250,9 @@ struct ShopView: View {
                 .padding(.bottom, 5)
                 .background {
                     if owned || locked {
-                        MenuBox(fill: Color(hex: 0xE3E9F2), edge: Color(hex: 0xC3CDDD), radius: 13)
+                        MenuBox(fill: Color(hex: 0xE3E9F2), edge: Color(hex: 0xA9B4C8), radius: 13, isKey: true)
                     } else {
-                        MenuBox(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 13)
+                        MenuBox(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 13, isKey: true)
                     }
                 }
             }
@@ -266,22 +274,29 @@ struct ShopView: View {
         }
     }
 
-    /// Pink and white stripes with round ends.
+    /// Pink and white stripes with round ends, hanging from a rail.
     private struct Awning: View {
         var body: some View {
             Canvas { context, size in
-                let line = MenuInk.width
                 let count = 9
-                let width = (size.width - line) / CGFloat(count)
+                let rail: CGFloat = 7, side: CGFloat = 5
+                let width = (size.width - 4) / CGFloat(count)
                 for i in 0..<count {
+                    let isPink = i.isMultiple(of: 2)
                     let stripe = Path(
-                        roundedRect: CGRect(x: line / 2 + CGFloat(i) * width, y: line / 2, width: width, height: size.height - line),
+                        roundedRect: CGRect(x: 2 + CGFloat(i) * width, y: rail, width: width, height: size.height - rail - side),
                         cornerRadii: RectangleCornerRadii(bottomLeading: width / 2, bottomTrailing: width / 2)
                     )
-                    context.fill(stripe, with: .color(i.isMultiple(of: 2) ? Color(hex: 0xE0389A) : .white))
-                    context.stroke(stripe, with: .color(MenuInk.line), lineWidth: line)
+                    context.fill(stripe.offsetBy(dx: 0, dy: side), with: .color(Color(hex: isPink ? 0xB5307C : 0xBFC8DD)))
+                    context.fill(stripe, with: .linearGradient(
+                        Gradient(colors: isPink ? [Color(hex: 0xF27BBB), Color(hex: 0xE64A9F)] : [Color(hex: 0xE9EDF7), .white]),
+                        startPoint: CGPoint(x: 0, y: rail), endPoint: CGPoint(x: 0, y: size.height * 0.6)
+                    ))
                 }
-                context.fill(Path(CGRect(x: line, y: line, width: size.width - 2 * line, height: 3)), with: .color(.white.opacity(0.45)))
+            }
+            .overlay(alignment: .top) {
+                MenuBox(fill: Color(hex: 0xEE62AE), edge: Color(hex: 0xA82A70), radius: 7, depth: 3, shine: 0.4, isKey: true)
+                    .frame(height: 16)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -618,7 +633,7 @@ extension LookStyle {
         case (.bar, "wood"): (0xB5753C, 0x8A5426)
         case (.bar, "ice"): (0xBFEFFF, 0x8FD0EA)
         case (.bar, "candy"): (0xFF8CC6, 0xD94F95)
-        default: (0x8CC6E4, 0x5E9FC4)
+        default: (0x40B6ED, 0x157FB6)
         }
     }
 }

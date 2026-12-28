@@ -1,43 +1,79 @@
 import CoreText
 import SwiftUI
 
-// The menus' look, after Home: ink outlines, raised letters, and the game's ball on every bar and
-// switch. Design: Docs/menu-redesign.md. GameStyle's parts use these where `AppTheme.isOutlined`.
+// The menus' look, after Home and the level map: white rims, a soft side below, a little shine, and
+// the game's ball on every bar and switch. Design: Docs/menu-redesign.md. GameStyle's parts use these
+// where `AppTheme.isOutlined`.
 
 enum MenuInk {
-    static let line = HomeColors.ink
+    /// Around boxes and letters.
+    static let rim = Color.white
+    static let width: CGFloat = 2
+    /// Thin lines and small shapes in drawings.
+    static let line = Color(hex: 0x3A3456)
     static let text = Color(hex: 0x1B1440)
-    static let width: CGFloat = 3
+    static let shadow = Color(hex: 0x14103C).opacity(0.14)
 }
 
-/// An outlined box with a lip along its bottom. The lip is inside its frame.
+/// A rounded box. Wide, low ones have round ends when `isKey`.
+struct MenuShape: Shape {
+    let radius: CGFloat
+    var isKey = false
+
+    func path(in rect: CGRect) -> Path {
+        let round = isKey && rect.height <= 76 && rect.width >= rect.height * 1.5
+        let most = min(rect.width, rect.height) / 2
+        let corner = max(0, round ? most : min(radius, most))
+        // Continuous corners this big would leave the ends a little square.
+        return Path(roundedRect: rect, cornerRadius: corner, style: corner > most - 3 ? .circular : .continuous)
+    }
+}
+
+/// A box with a white rim and a side along its bottom. The side is inside its frame.
 struct MenuBox: View {
     let fill: Color
     let edge: Color
     var radius: CGFloat = 18
     var depth: CGFloat = 5
+    /// 0 for a card, which is flat and plain.
     var shine = 0.42
     var isPressed = false
+    var isKey = false
+    var rim = MenuInk.rim
 
     var body: some View {
         let line = MenuInk.width
-        let inner = RoundedRectangle(cornerRadius: max(2, radius - line), style: .continuous)
+        let shape = MenuShape(radius: radius, isKey: isKey)
+        let inner = MenuShape(radius: max(2, radius - line), isKey: isKey)
         ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(MenuInk.line)
-            inner.fill(edge).padding(line)
-            // The shine is what shows of a light face above a lower one.
-            inner.fill(fill)
-                .overlay { inner.fill(.white.opacity(shine)) }
-                .overlay { inner.fill(fill).offset(y: shine > 0 ? line : 0) }
-                .clipShape(inner)
-                .padding(line)
-                .padding(.bottom, depth)
-                .offset(y: isPressed ? depth - 1 : 0)
+            // Its color runs into the side, so the side is never too dark.
+            shape.fill(edge)
+                .overlay { shape.fill(fill.opacity(0.3)) }
+                .padding(.top, depth)
+                .padding(.bottom, depth * 0.2)
+                .shadow(color: MenuInk.shadow, radius: 3, y: 2)
+            ZStack {
+                shape.fill(rim)
+                inner.fill(fill)
+                    .overlay {
+                        if shine > 0 {
+                            inner.fill(LinearGradient(
+                                stops: [.init(color: .white.opacity(shine * 0.7), location: 0), .init(color: .white.opacity(0), location: 0.6)],
+                                startPoint: .top, endPoint: .bottom
+                            ))
+                        }
+                    }
+                    .padding(line)
+            }
+            .padding(.bottom, depth)
+            .offset(y: isPressed ? depth - 1 : 0)
         }
     }
 }
 
 extension AppTheme {
+    /// Around cards: white, or a soft blue at night, where white would shout.
+    var cardRim: Color { isLight ? MenuInk.rim : Color(hex: 0x7483D6) }
     /// The box behind a team: the sky by day and by night, a step away from the page's own.
     var teamFill: Color { Color(hex: isLight ? 0x6CC3EE : 0x4354AE) }
     var teamEdge: Color { Color(hex: isLight ? 0x3587B5 : 0x25307A) }
@@ -80,18 +116,18 @@ struct TitleTint: Equatable {
         self.edge = Color(hex: edge)
     }
 
-    static let blue = TitleTint(0x8CC4FF, 0x1466D8, 0x0A3A86)
-    static let pink = TitleTint(0xFF9AD2, 0xE0389A, 0x8A1459)
-    static let brown = TitleTint(0xFFC58A, 0xE07B2A, 0x8A4312)
-    static let gold = TitleTint(0xFFE27A, 0xF7B500, 0xA86A00)
-    static let sky = TitleTint(0x9BE2FF, 0x17A2E6, 0x0A5F8F)
-    static let red = TitleTint(0xFF9A9F, 0xE23A45, 0x841019)
-    static let orange = TitleTint(0xFFC98F, 0xFF8A1F, 0xA84E00)
-    static let fire = TitleTint(0xFFD27A, 0xFF6A1F, 0x9A2B00)
-    static let green = TitleTint(0xA8F07E, 0x3CC24A, 0x176B2B)
+    static let blue = TitleTint(0x5F9FF8, 0x2F7BEC, 0x1F58B8)
+    static let pink = TitleTint(0xF77FC2, 0xE850A4, 0xB5307C)
+    static let brown = TitleTint(0xEDAE74, 0xD98540, 0x9C5520)
+    static let gold = TitleTint(0xFFDA6A, 0xFFC52E, 0xD9950F)
+    static let sky = TitleTint(0x7DD3F7, 0x3FB4EC, 0x1C81B5)
+    static let red = TitleTint(0xFA8285, 0xF04B50, 0xBC2C36)
+    static let orange = TitleTint(0xFFB061, 0xFF9433, 0xCC6410)
+    static let fire = TitleTint(0xFFB25C, 0xFF7F38, 0xC24A10)
+    static let green = TitleTint(0x7DDC6E, 0x48BD57, 0x23853A)
 }
 
-/// Raised letters with an ink outline, like Home's STAY LOW. Shrinks to the width it gets.
+/// Raised letters with a white rim, like Home's STAY LOW. Shrinks to the width it gets.
 struct RaisedTitle: View {
     let text: String
     let size: CGFloat
@@ -102,22 +138,21 @@ struct RaisedTitle: View {
         Canvas { context, canvas in
             context.scaleBy(x: canvas.width / letters.size.width, y: canvas.width / letters.size.width)
             context.translateBy(x: letters.margin - letters.box.minX, y: letters.margin - letters.box.minY)
-            func layer(_ y: CGFloat) -> Path { letters.path.offsetBy(dx: 0, dy: y) }
-            let ink = StrokeStyle(lineWidth: letters.outline, lineJoin: .round)
-            for y in stride(from: CGFloat(0), through: letters.depth, by: letters.depth / 3) {
-                context.stroke(layer(y), with: .color(MenuInk.line), style: ink)
-                context.fill(layer(y), with: .color(MenuInk.line))
-            }
+            let rim = StrokeStyle(lineWidth: letters.outline, lineJoin: .round)
             for y in stride(from: letters.depth, to: 0, by: -1) {
-                context.fill(layer(y), with: .color(tint.edge))
+                let side = letters.path.offsetBy(dx: 0, dy: y)
+                context.stroke(side, with: .color(tint.edge), style: rim)
+                context.fill(side, with: .color(tint.edge))
             }
+            context.stroke(letters.path, with: .color(MenuInk.rim), style: rim)
             context.fill(letters.path, with: .linearGradient(
-                Gradient(stops: [.init(color: tint.light, location: 0.1), .init(color: tint.main, location: 0.8)]),
+                Gradient(stops: [.init(color: tint.light, location: 0), .init(color: tint.main, location: 0.65)]),
                 startPoint: CGPoint(x: 0, y: letters.box.minY), endPoint: CGPoint(x: 0, y: letters.box.maxY)
             ))
         }
         .aspectRatio(letters.size, contentMode: .fit)
         .frame(maxWidth: letters.size.width, maxHeight: letters.size.height)
+        .shadow(color: MenuInk.shadow, radius: 2, y: 3)
         .accessibilityElement()
         .accessibilityLabel(text)
         .accessibilityAddTraits(.isHeader)
@@ -136,8 +171,8 @@ struct RaisedTitle: View {
         }
 
         init(_ text: String, size: CGFloat) {
-            outline = max(5, size * 0.25)
-            depth = max(3, (size * 0.16).rounded())
+            outline = max(3, size * 0.115)
+            depth = max(3, (size * 0.11).rounded())
             let line = CTLineCreateWithAttributedString(NSAttributedString(
                 string: text, attributes: [.font: UIFont.gameDisplay(size), .kern: size * 0.02]
             ))
@@ -177,10 +212,13 @@ struct BallTrack: View {
             let share = min(1, max(0, fraction))
             let x = share * geo.size.width
             ZStack(alignment: .bottomLeading) {
-                bar(track, trackEdge)
-                bar(Color(hex: 0xFFC71F), Color(hex: 0xE09A00))
-                    .frame(width: share > 0 ? max(height, x) : 0)
-                    .opacity(share > 0 ? 1 : 0)
+                road
+                if share > 0 {
+                    Capsule().fill(Color(hex: 0xE09A00))
+                        .overlay { Capsule().fill(Color(hex: 0xFFC930)).padding(.bottom, 1.5) }
+                        .frame(width: max(height, x) - 3, height: height - 3.5)
+                        .offset(x: 1.5, y: -1.5)
+                }
                 MenuIcon("ball", size: ball)
                     .offset(x: min(max(0, x - ball / 2), geo.size.width - ball), y: 1.5 - height)
             }
@@ -189,13 +227,38 @@ struct BallTrack: View {
         .frame(height: height + ball - 1)
     }
 
-    private var track: Color { theme.isLight ? Color(hex: 0xCFE3F1) : Color(hex: 0x4D5FB4) }
-    private var trackEdge: Color { theme.isLight ? Color(hex: 0xA9C9DD) : Color(hex: 0x3C4C9C) }
-
-    private func bar(_ fill: Color, _ edge: Color) -> some View {
-        Capsule().fill(edge)
-            .overlay { Capsule().fill(fill).padding(.bottom, 3.5) }
+    /// The empty part, like the level map's road with its dotted line.
+    private var road: some View {
+        let isDay = theme.isLight
+        return Capsule().fill(Color(hex: isDay ? 0xD9BE8E : 0x5E70C9))
+            .overlay {
+                Capsule().fill(Color(hex: isDay ? 0xFFF4DC : 0x3A489B))
+                    .padding(EdgeInsets(top: 1.5, leading: 1, bottom: 1, trailing: 1))
+            }
+            .overlay {
+                Path { path in
+                    path.move(to: CGPoint(x: 8, y: height / 2))
+                    path.addLine(to: CGPoint(x: 1000, y: height / 2))
+                }
+                .stroke(Color(hex: isDay ? 0xCDAE78 : 0x7382D6), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [0, 5]))
+                .padding(.trailing, 6)
+                .clipped()
+            }
             .frame(height: height)
+    }
+}
+
+/// Something round and low to stand on: an icon's plate or a player's place.
+struct MenuPlate: View {
+    let fill: Color
+    let edge: Color
+
+    var body: some View {
+        ZStack {
+            Ellipse().fill(edge).padding(.top, 3)
+            Ellipse().fill(fill).padding(.bottom, 3)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -237,8 +300,8 @@ struct BallSwitch: View {
 
     var body: some View {
         MenuBox(
-            fill: Color(hex: isOn ? 0x7FDB4B : 0xC6D0DE), edge: Color(hex: isOn ? 0x3E8F1C : 0x97A4B8),
-            radius: 17, depth: 4, shine: 0
+            fill: Color(hex: isOn ? 0x4FC45E : 0xC6D0DE), edge: Color(hex: isOn ? 0x1F7A34 : 0x97A4B8),
+            radius: 17, depth: 4, shine: 0, isKey: true
         )
         .overlay(alignment: isOn ? .trailing : .leading) {
             ZStack {
@@ -246,12 +309,12 @@ struct BallSwitch: View {
                     MenuIcon("ball", size: 26)
                 } else {
                     Circle().fill(.white)
-                        .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 2.5) }
+                        .shadow(color: MenuInk.shadow, radius: 1.5, y: 1.5)
                         .frame(width: 25, height: 25)
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 3)
+            .padding(.bottom, 4)
         }
         .frame(width: 62, height: 34)
         .animation(.spring(response: 0.25, dampingFraction: 0.75), value: isOn)

@@ -4,22 +4,33 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 ## 1.0.0 (4): not uploaded yet
 
+**For testers (Google Play text)**
+
+> A new look: Home and every menu are redrawn, with new icons. Pick day or night in Settings.
+>
+> A new How to Play: learn in the real game, one step at a time.
+>
+> Your avatar and name are now at the top of Home. Tap them to change either one.
+>
+> Play with Friends is easier to use, and friends who are online come first.
+
 **Improvements**
 
 - **A new home screen.**
   - **Play with Friends** has its own wide orange key. It shows how many friends are online, or how many are in your team, and opens the page that was called Arcade.
   - **Arcade** on Home now starts the endless game for one player at once.
   - **Day and night:** Home and the menus follow the phone's own light or dark look. Settings > **Theme** has System, Light and Dark. The map and the runs stay light.
-  - **Clearer icons** and a new shiny title, and the game behind the menu is paler, so the keys stand out.
+  - **Clearer icons** and a new shiny title: the O in LOW is the ball, resting on a bar.
+  - **Map** is teal, so it stands out from the green hills.
 - **You're on the home screen.** Your avatar is a ball that drops onto a bar with your name, at the top center.
   - **Tap it** to change your name or avatar. With no profile yet it says **Add your name** and makes one.
   - **Rank shield:** every player with a profile has the same gold shield for now. Ranks come later.
   - **Moved:** gems are now under rings on the left, and the title is a little smaller.
-- **Every menu in the new Home look.** Blue sky by day and stars by night, outlined cards, raised keys and big shiny titles. The level map, the run screen and its controls keep their look.
+- **Every menu in the new Home look.** Blue sky by day and stars by night, cards with soft white rims, rounded keys and big shiny titles. The level map, the run screen and its controls keep their look.
   - **Missions** is a notepad. The **Overall** tab is now called **Global**; the missions and rewards in it are the same.
   - **Shop** is a market stall. Tap an item to see its prices in a sheet at the bottom.
   - **Forge** is a brick oven with a Skip key. Choose how many times to forge with − and +, or Max, instead of ×1, ×5 and Max.
-  - **Daily gift** is a full page: seven steps, one for each day.
+  - **Daily gift** is a full page: a road with seven stops, one for each day, paved up to today.
   - **Leaderboard, Practice, Inventory, Settings, Play with Friends** and the panels over a run (Pause, Game Over, results) are redrawn to match.
 - **A new How to Play, where everything moves.** ([#123](https://github.com/mujassir/game-stay-low/issues/123))
   - **Learn by playing:** new players are taught on the real play screen, one step at a time: roll, drop, rings, combo, Burst, then rising bars. A miss just starts the step again. Skip is always there.
@@ -33,7 +44,7 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **During a match:** the question waits until their team is back on the team page.
   - **Needs:** the new server version, and both players on this version. Others keep the normal +.
 - **Play with Friends is easier to use.**
-  - **Your player ID** is at the top. A long press copies it.
+  - **Your player ID** is at the top. A long press copies it. New players get a shorter one, 6 characters like A3B-C9D; older 8-character IDs keep working. Needs the new server version.
   - **No profile yet?** The page offers to make one as soon as it opens. The name starts as Player and four digits until you type your own, and a tap anywhere around it starts typing.
   - **The team's card** is now blue, with an orange **Start Game** key and a proper **Leave Game** key. **Share Game Code** is smaller.
   - **Fixed:** Home no longer says "1 in team" after everyone else has left.

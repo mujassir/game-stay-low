@@ -35,9 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -69,22 +69,26 @@ private fun Notepad(title: String, content: @Composable ColumnScope.() -> Unit) 
     val colors = ink
     Column(
         Modifier.padding(top = 18.dp).fillMaxWidth().drawBehind {
-            menuBox(colors.card, colors.cardEdge, 20f, 5f, 0f)
-            val line = 3.dp.toPx()
-            val red = PAD_TOP.dp.toPx()
-            val round = CornerRadius(17.dp.toPx())
-            drawPath(Path().apply { addRoundRect(RoundRect(Rect(line, line, size.width - line, red), round, round)) }, Color(0xFFFF4D57))
-            drawRect(HomeInk, Offset(line, red), Size(size.width - 2 * line, line))
+            menuBox(colors.card, colors.cardEdge, 20f, 5f, 0f, rim = colors.rim)
+            val px = 1.dp.toPx()
+            val red = PAD_TOP * px
+            val round = CornerRadius(18 * px)
+            fun top(bottom: Float) = Path().apply { addRoundRect(RoundRect(Rect(2 * px, 2 * px, size.width - 2 * px, bottom), round, round)) }
+            drawPath(top(red + 3 * px), Color(0xFFA9252F))
+            drawPath(top(red), Brush.verticalGradient(listOf(Color(0xFFE5525B), Color(0xFFCF3540)), 0f, red))
             for (i in 0..6) {
-                val x = 34.dp.toPx() + i * (size.width - 68.dp.toPx()) / 6
-                drawLine(HomeInk, Offset(x, (-11).dp.toPx()), Offset(x, 9.dp.toPx()), 9.dp.toPx(), StrokeCap.Round)
-                drawLine(Color(0xFFE8EDF6), Offset(x, (-11).dp.toPx()), Offset(x, 9.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+                val x = 34 * px + i * (size.width - 68 * px) / 6
+                // The hole, and the ring through it.
+                drawCircle(Color(0xFF8E1B25), 4.5f * px, Offset(x, 11 * px))
+                val at = Offset(x - 4 * px, -12 * px)
+                val wire = Brush.horizontalGradient(listOf(Color(0xFFF6F8FF), Color(0xFFC3CCE2), Color(0xFF97A2C0)), at.x, at.x + 8 * px)
+                drawRoundRect(wire, at, Size(8 * px, 24 * px), CornerRadius(4 * px))
             }
         }.padding(bottom = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.height((PAD_TOP + 3).dp).padding(top = 14.dp), contentAlignment = Alignment.Center) {
-            Label(title, Type.label(14), Modifier.semantics { heading() }, MenuText, shrinkTo = 0.7f)
+            Label(title, Type.label(14), Modifier.semantics { heading() }, Color.White, shrinkTo = 0.7f)
         }
         content()
     }
@@ -273,8 +277,9 @@ private fun MissionRow(mission: Mission, missions: Missions, today: LocalDate, o
 
 @Composable
 private fun CheckBox(done: Boolean, spoken: String) = Box(Modifier.size(30.dp).clearAndSetSemantics { contentDescription = spoken }) {
-    Spacer(Modifier.fillMaxSize().menuBox(if (done) Color.White else ink.well, Color.White, 9, 0, 0f))
-    if (done) MenuIcon(R.drawable.ic_menu_check, 32, Modifier.offset(1.dp, (-3).dp))
+    val face = if (done) KeyColor.done else if (ink === MenuNight) ink.well to ink.cardEdge else Color(0xFFD5DDEC) to Color(0xFF97A4B8)
+    Spacer(Modifier.fillMaxSize().menuBox(face.first, face.second, 15, 3, 0.3f, rim = ink.rim))
+    if (done) Glyph(R.drawable.ic_check, 20, Color.White, Modifier.align(Alignment.Center).offset(y = (-1.5).dp))
 }
 
 @Composable

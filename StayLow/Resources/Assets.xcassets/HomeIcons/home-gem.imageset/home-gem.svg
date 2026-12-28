@@ -1,6 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
-<g transform="translate(2 2)">
-<path d="M13 7h22l10 12-21 23L3 19z" fill="#B44DFF" stroke="#14102E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M13 7l4 12h14l4-12zM17 19l7 23 7-23" fill="#DBA6FF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="-3 -3 54 54">
+<defs><linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="43"><stop offset="0" stop-color="#A57AFA"/><stop offset="0.62" stop-color="#8248F1"/></linearGradient></defs>
+<g transform="translate(0 1.8)">
+<path d="M13 6h22l11 13 -22 24L2 19z" fill="#5524B5" stroke="#5524B5" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
+<path d="M13 6h22l11 13 -22 24L2 19z" fill="url(#p0)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M13 6l4 13h14l4 -13z" fill="#FFFFFF" fill-opacity="0.5"/>
+<path d="M17 19l7 24 7 -24z" fill="#FFFFFF" fill-opacity="0.22"/>
+<path d="M8 17l5 -7" fill="#000000" fill-opacity="0.9" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="2.6" stroke-linecap="round"/>
 </svg>

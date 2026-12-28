@@ -40,9 +40,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -133,30 +137,36 @@ private const val STRIPES = 9
 
 @Composable
 private fun Stall(onOpen: (Ware) -> Unit) = Box(Modifier.fillMaxWidth()) {
-    val wall = if (ink === MenuNight) ink.card else Color(0xFFFFF3DC)
+    val wall = if (ink === MenuNight) ink.card else Color(0xFFFFF1D8)
+    val foot = if (ink === MenuNight) ink.cardEdge else Color(0xFF9C6532)
+    val rim = ink.rim
     Column(
-        Modifier.padding(start = 8.dp, end = 8.dp, top = 20.dp).fillMaxWidth().menuBox(wall, wall, 14, 0, 0f).padding(start = 3.dp, end = 3.dp, top = 36.dp, bottom = 3.dp),
+        Modifier.padding(start = 8.dp, end = 8.dp, top = 20.dp).fillMaxWidth().menuBox(wall, foot, 18, 5, 0f, rim = rim).padding(start = 3.dp, end = 3.dp, top = 40.dp, bottom = 8.dp),
     ) {
         ShelfTitle("Power")
         Shelf(Ware.AUTO_BURST, Ware.HEAD_START, Ware.DOUBLE_SPEED, onOpen = onOpen)
         Shelf(Ware.RINGS, Ware.GEMS, onOpen = onOpen)
         ShelfTitle("Looks")
-        Shelf(Ware.BURST, Ware.LANDING, Ware.BAR, onOpen = onOpen)
+        Shelf(Ware.BURST, Ware.LANDING, Ware.BAR, isLast = true, onOpen = onOpen)
     }
-    // Pink and white stripes with round ends.
+    // Pink and white stripes with round ends, hanging from a rail.
     Spacer(
         Modifier.fillMaxWidth().height(AWNING.dp).drawBehind {
-            val line = 3.dp.toPx()
-            val width = (size.width - line) / STRIPES
-            for (i in 0 until STRIPES) {
+            val px = 1.dp.toPx()
+            val side = 5 * px
+            val rail = 7 * px
+            val width = (size.width - 4 * px) / STRIPES
+            fun stripe(i: Int, y: Float) = Path().apply {
                 val round = CornerRadius(width / 2)
-                val stripe = Path().apply {
-                    addRoundRect(RoundRect(Rect(Offset(line / 2 + i * width, line / 2), Size(width, size.height - line)), bottomLeft = round, bottomRight = round))
-                }
-                drawPath(stripe, if (i % 2 == 0) Color(0xFFE0389A) else Color.White)
-                drawPath(stripe, HomeInk, style = Stroke(line))
+                addRoundRect(RoundRect(Rect(Offset(2 * px + i * width, rail + y), Size(width, size.height - rail - side)), bottomLeft = round, bottomRight = round))
             }
-            drawRect(Color.White.copy(alpha = 0.45f), Offset(line, line), Size(size.width - 2 * line, line))
+            for (i in 0 until STRIPES) {
+                val pink = i % 2 == 0
+                drawPath(stripe(i, side), Color(if (pink) 0xFFB5307C else 0xFFBFC8DD))
+                val face = if (pink) listOf(Color(0xFFF27BBB), Color(0xFFE64A9F)) else listOf(Color(0xFFE9EDF7), Color.White)
+                drawPath(stripe(i, 0f), Brush.verticalGradient(face, rail, size.height * 0.6f))
+            }
+            menuBox(Color(0xFFEE62AE), Color(0xFFA82A70), 7f, 3f, 0.4f, size = Size(size.width, 16 * px), isKey = true)
         },
     )
 }
@@ -167,16 +177,18 @@ private fun ShelfTitle(text: String) = Label(
 )
 
 @Composable
-private fun Shelf(vararg wares: Ware, onOpen: (Ware) -> Unit) = Column {
+private fun Shelf(vararg wares: Ware, isLast: Boolean = false, onOpen: (Ware) -> Unit) = Column {
     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (ware in wares) WareKey(ware, Modifier.weight(1f)) { onOpen(ware) }
     }
-    // The plank.
-    Spacer(
+    // The plank, a little wider than the stall.
+    if (!isLast) Spacer(
         Modifier.fillMaxWidth().height(17.dp).drawBehind {
-            drawRect(HomeInk)
-            drawRect(Color(0xFFB5753C), Offset(0f, 3.dp.toPx()), Size(size.width, 7.dp.toPx()))
-            drawRect(Color(0xFF8A5426), Offset(0f, 10.dp.toPx()), Size(size.width, 4.dp.toPx()))
+            val out = 9.dp.toPx()
+            menuBox(
+                Color(0xFFC98A4E), Color(0xFF7C4718), 5f, 4f, 0.35f,
+                topLeft = Offset(-out, 1.dp.toPx()), size = Size(size.width + 2 * out, 15.dp.toPx()), rim = Color(0xFFF3D3A8),
+            )
         },
     )
 }
@@ -198,14 +210,22 @@ private fun WareKey(ware: Ware, modifier: Modifier, onOpen: () -> Unit) {
         },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Row(Modifier.height(46.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        val isNight = ink === MenuNight
+        Row(
+            Modifier.widthIn(min = 76.dp).height(52.dp).drawBehind {
+                inset(0f, size.height - 14.dp.toPx(), 0f, 0f) {
+                    if (isNight) plate(Color(0xFF3D4A9E), Color(0xFF141B52)) else plate(Color(0xFFFFFAF0), Color(0xFFC9A06A))
+                }
+            }.padding(bottom = 6.dp),
+            Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+        ) {
             MenuIcon(ware.icon, 44)
             if (ware.doubler != null) Label("×2", Type.display(19))
         }
         Label(ware.title, Type.label(14), shrinkTo = 0.7f)
         val face = if (owned || locked) KeyColor.off else ink.accent to ink.accentEdge
         Row(
-            Modifier.fillMaxWidth().height(43.dp).menuBox(face.first, face.second, 13).padding(start = 6.dp, end = 6.dp, bottom = 5.dp),
+            Modifier.fillMaxWidth().height(43.dp).menuBox(face.first, face.second, 13, isKey = true).padding(start = 6.dp, end = 6.dp, bottom = 5.dp),
             Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
             MenuIcon(if (owned) R.drawable.ic_menu_check else if (locked) R.drawable.ic_menu_lock else R.drawable.ic_home_gem, 19)
@@ -363,7 +383,7 @@ private fun PriceKey(text: String?, gems: Int, blocked: String?, modifier: Modif
 private object MenuPaper : Palette(
     softText = Color(0xFF5A4330), mutedText = Color(0xFF5A4330), accent = MenuDay.accent, accentEdge = MenuDay.accentEdge, onAccent = MenuDay.onAccent,
     accentInk = MenuDay.accentInk, keyEdge = Color(0xFFD9C3AD), keyOff = MenuDay.keyOff, card = Color(0xFFFFF6EA), cardEdge = Color(0xFFFFF6EA),
-    gold = MenuDay.gold, divider = Color(0xFFEBD9C4), track = MenuDay.track, trackEdge = MenuDay.trackEdge, isOutlined = true,
+    gold = MenuDay.gold, divider = Color(0xFFEBD9C4), track = MenuDay.track, road = MenuDay.road, roadEdge = MenuDay.roadEdge, roadLine = MenuDay.roadLine, isOutlined = true,
 )
 
 @Composable
@@ -407,38 +427,39 @@ fun InventoryPage(safe: SafeArea) {
     }
 }
 
-private val leather = Color(0xFF8F5629)
+private val leather = listOf(Color(0xFFD09A68), Color(0xFFE3B485), Color(0xFFDDAB7A), Color(0xFFC68F5C))
 
 @Composable
 private fun Backpack(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.padding(top = 16.dp).fillMaxWidth().drawBehind {
-        val line = 3.dp.toPx()
+        val px = 1.dp.toPx()
         // The handle, behind the pack.
         val handle = Path().apply {
-            val round = CornerRadius(24.dp.toPx())
-            addRoundRect(RoundRect(Rect(center.x - 40.dp.toPx(), (-14).dp.toPx(), center.x + 40.dp.toPx(), 40.dp.toPx()), round, round))
+            val round = CornerRadius(22 * px)
+            addRoundRect(RoundRect(Rect(center.x - 42 * px, -12 * px, center.x + 42 * px, 40 * px), round, round))
         }
-        drawPath(handle, HomeInk, style = Stroke(16.dp.toPx()))
-        drawPath(handle, Color(0xFF7C4A25), style = Stroke(10.dp.toPx()))
-        fun pack(inset: Float, top: Float) = Path().apply {
-            val up = CornerRadius(42.dp.toPx() - inset)
-            val down = CornerRadius(26.dp.toPx() - inset)
-            addRoundRect(RoundRect(Rect(inset, inset + top, size.width - inset, size.height - inset), up, up, down, down))
+        translate(0f, 3 * px) { drawPath(handle, Color(0xFF6E4220), style = Stroke(13 * px)) }
+        drawPath(handle, Color(0xFFA9713F), style = Stroke(12 * px))
+        translate(0f, -3 * px) { drawPath(handle, Color.White.copy(alpha = 0.28f), style = Stroke(2 * px)) }
+        fun pack(inset: Float) = Path().apply {
+            val up = CornerRadius(42 * px - inset)
+            val down = CornerRadius(26 * px - inset)
+            addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), up, up, down, down))
         }
-        drawPath(pack(0f, 0f), HomeInk)
-        drawPath(pack(line, 0f), leather)
-        drawPath(pack(line, 0f), Color.White.copy(alpha = 0.22f))
-        drawPath(pack(line, 5.dp.toPx()), leather)
+        translate(0f, 5 * px) { drawPath(pack(0f), Color(0xFF9C6532)) }
+        drawPath(pack(0f), Color(0xFFFBE3C8))
+        drawPath(pack(2 * px), Brush.horizontalGradient(leather))
+        drawPath(pack(7 * px), Color.White.copy(alpha = 0.6f), style = Stroke(1.5f * px, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5 * px, 4 * px))))
     }.padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 26.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
 ) { CompositionLocalProvider(LocalInk provides MenuPaper) { content() } }
 
 @Composable
-private fun PackTitle(text: String) = Label(text, Type.display(16), Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics { heading() }, Color.White, TextAlign.Start)
+private fun PackTitle(text: String) = Label(text, Type.display(16), Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics { heading() }, MenuText, TextAlign.Start)
 
 @Composable
 private fun Paper(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().menuBox(ink.card, ink.card, 16, 0, 0f).padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+    Modifier.fillMaxWidth().menuBox(ink.card, Color(0xFFB98654), 18, 4, 0f).padding(start = 13.dp, top = 13.dp, end = 13.dp, bottom = 17.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
 )
 
 @Composable
@@ -503,7 +524,7 @@ private fun Wardrobe(kind: LookKind, now: Long) {
         repeat(3 - row.size) { Box(Modifier.weight(1f)) }
     }
     val note = if (picked != worn) "${picked.title} ran out, so Classic is back. Buy more time in the Shop." else if (owned.size == 1) "More in the Shop." else return
-    Label(note, Type.text(13, FontWeight.SemiBold), Modifier.fillMaxWidth().padding(horizontal = 4.dp), Color.White, TextAlign.Start)
+    Label(note, Type.text(13, FontWeight.SemiBold), Modifier.fillMaxWidth().padding(horizontal = 4.dp), MenuText, TextAlign.Start)
 }
 
 @Composable

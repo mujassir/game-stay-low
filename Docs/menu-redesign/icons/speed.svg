@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><path d="M4 10l18 14L4 38zM24 10l20 14-20 14z" fill="#7FDB4B" stroke="#14102E" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="-3 -3 54 54">
+<defs><linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="0" y1="9" x2="0" y2="39"><stop offset="0" stop-color="#74DB6A"/><stop offset="0.62" stop-color="#49C058"/></linearGradient><linearGradient id="p1" gradientUnits="userSpaceOnUse" x1="0" y1="9" x2="0" y2="39"><stop offset="0" stop-color="#74DB6A"/><stop offset="0.62" stop-color="#49C058"/></linearGradient></defs>
+<g transform="translate(0 1.8)">
+<path d="M4 9l18 15L4 39z" fill="#1E8632" stroke="#1E8632" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M4 9l18 15L4 39z" fill="url(#p0)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<g transform="translate(0 1.8)">
+<path d="M24 9l20 15 -20 15z" fill="#1E8632" stroke="#1E8632" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M24 9l20 15 -20 15z" fill="url(#p1)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M8 16l5 4M28 16l5 4" fill="none" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

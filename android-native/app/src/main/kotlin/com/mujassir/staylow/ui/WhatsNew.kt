@@ -32,9 +32,11 @@ object WhatsNew {
         Release(
             "1.0.0",
             listOf(
+                Item(R.drawable.ic_home, "A New Look", "Home and every menu are redrawn, with new icons. Pick day or night in Settings."),
+                Item(R.drawable.ic_star, "Learn by Playing", "A new How to Play where everything moves, with lessons in the real game."),
+                Item(R.drawable.ic_person, "You’re on Home", "Your avatar and name are at the top. Tap them to change either one."),
                 Item(R.drawable.ic_trophy, "Clearer Matches", "See everyone’s progress, and why the winner won."),
                 Item(R.drawable.ic_visibility, "Hide Other Balls", "A new button in matches shows or hides the other players’ balls."),
-                Item(R.drawable.ic_settings, "New Arcade Theme", "A new look for Arcade, and five rooms for matches."),
             ),
         ),
     )

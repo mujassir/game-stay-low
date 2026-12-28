@@ -243,6 +243,7 @@ struct SkipKey: View {
 
 /// A picture over its words, on one outlined card.
 private struct PictureCard<Picture: View, Words: View>: View {
+    @Environment(\.appTheme) private var theme
     var padding: CGFloat = 14
     @ViewBuilder let picture: () -> Picture
     @ViewBuilder let words: () -> Words
@@ -250,10 +251,10 @@ private struct PictureCard<Picture: View, Words: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             picture()
-            Rectangle().fill(MenuInk.line).frame(height: MenuInk.width)
+            Rectangle().fill(theme.cardRim).frame(height: MenuInk.width)
             words().padding(padding)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
         .padding(MenuInk.width)
         .background { GameCard(radius: 19) }
         .padding(.bottom, 5)
@@ -385,7 +386,7 @@ private struct SeenDot: View {
 
     var body: some View {
         Circle().fill(isOn ? Color(hex: 0xFFC71F) : .white)
-            .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: size * 0.17) }
+            .overlay { Circle().strokeBorder(Color(hex: isOn ? 0xD9950F : 0xA9B4CC), lineWidth: size * 0.16) }
             .frame(width: size, height: size)
     }
 }
@@ -404,7 +405,7 @@ private struct WideCard: View {
         } label: {
             HStack(spacing: 0) {
                 LessonClipView(clips).frame(width: 140)
-                Rectangle().fill(MenuInk.line).frame(width: MenuInk.width)
+                Rectangle().fill(theme.cardRim).frame(width: MenuInk.width)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.gameDisplay(16)).foregroundStyle(theme.game.text)
                     Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.game.softText)
@@ -419,7 +420,7 @@ private struct WideCard: View {
                     .padding(.trailing, 14)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
             .padding(MenuInk.width)
             .background { GameCard(radius: 19) }
             .padding(.bottom, 5)
@@ -669,10 +670,10 @@ private struct ModeIcon: View {
             case .sprint:
                 // The hand goes round.
                 ZStack {
-                    Circle().fill(.white).overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }.frame(width: 34, height: 34)
+                    Circle().fill(.white).overlay { Circle().strokeBorder(Color(hex: 0x1C5FC4), lineWidth: 3) }.frame(width: 34, height: 34)
                     Circle().trim(from: 0, to: time).stroke(Color(hex: 0x5AB8F5), lineWidth: 6).rotationEffect(.degrees(-90)).frame(width: 19, height: 19)
                     Capsule().fill(MenuInk.line).frame(width: 3, height: 13).offset(y: -5).rotationEffect(.degrees(time * 360))
-                    RoundedRectangle(cornerRadius: 1.5).fill(MenuInk.line).frame(width: 10, height: 4).offset(y: -20)
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: 0x1C5FC4)).frame(width: 10, height: 4).offset(y: -20)
                 }
             case .tagTeam:
                 // Fills with the partner's rings, then beats.
@@ -684,7 +685,7 @@ private struct ModeIcon: View {
                         Image(systemName: "heart.fill").font(.system(size: 30)).foregroundStyle(Color(hex: 0xF0384A))
                             .mask(alignment: .bottom) { Rectangle().frame(height: 34 * fill) }
                     }
-                    .overlay { Image(systemName: "heart").font(.system(size: 30, weight: .bold)).foregroundStyle(MenuInk.line) }
+                    .overlay { Image(systemName: "heart").font(.system(size: 30, weight: .semibold)).foregroundStyle(Color(hex: 0xB3202F)) }
                     .scaleEffect(1 + 0.18 * max(0, sin((time - 0.65) / 0.35 * 2 * .pi)) * (time > 0.65 ? 1 : 0))
             default:
                 MenuIcon("crown", size: 28)
@@ -767,7 +768,7 @@ private struct HeartsPicture: View {
                         if !isLast || !isLost {
                             Image(systemName: "heart.fill").foregroundStyle(Color(hex: 0xF0384A)).scaleEffect(max(0.01, pop))
                         }
-                        Image(systemName: "heart").fontWeight(.bold).foregroundStyle(MenuInk.line)
+                        Image(systemName: "heart").fontWeight(.semibold).foregroundStyle(Color(hex: 0xB3202F))
                     }
                     .font(.system(size: 31))
                     .overlay(alignment: .bottom) {
@@ -907,7 +908,7 @@ private struct BarsPage: View {
                 ZStack {
                     LessonClipView(.smallBar(nil), isPaused: true).hidden()
                     Capsule().fill(Color(hex: 0xA9B4CC))
-                        .overlay { Capsule().strokeBorder(MenuInk.line, lineWidth: 2.2) }
+                        .overlay { Capsule().strokeBorder(MenuInk.rim, lineWidth: 2) }
                         .frame(width: 58, height: 14)
                 }
                 Text("???").font(.gameDisplay(13)).foregroundStyle(theme.game.softText)

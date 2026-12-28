@@ -27,6 +27,21 @@ enum WhatsNew {
             headline: "New in Stay Low",
             items: [
                 Item(
+                    symbol: "paintbrush.fill",
+                    title: "A New Look",
+                    detail: "Home and every menu are redrawn, with new icons. Pick day or night in Settings."
+                ),
+                Item(
+                    symbol: "graduationcap.fill",
+                    title: "Learn by Playing",
+                    detail: "A new How to Play where everything moves, with lessons in the real game."
+                ),
+                Item(
+                    symbol: "person.crop.circle.fill",
+                    title: "New Avatars",
+                    detail: "Over 60 new characters. Yours now shows on Home, with your name."
+                ),
+                Item(
                     symbol: "person.3.fill",
                     title: "Teams Stay Together",
                     detail: "Your online team stays for the next match."
@@ -35,16 +50,6 @@ enum WhatsNew {
                     symbol: "trophy.fill",
                     title: "Clearer Matches",
                     detail: "See everyone's progress, and why the winner won."
-                ),
-                Item(
-                    symbol: "gearshape.2.fill",
-                    title: "New Arcade Theme",
-                    detail: "A new look for Arcade, and five rooms for matches."
-                ),
-                Item(
-                    symbol: "person.crop.circle.fill",
-                    title: "New Avatars",
-                    detail: "Over 60 new characters for your profile."
                 )
             ]
         ),

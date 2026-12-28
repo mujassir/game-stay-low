@@ -24,7 +24,7 @@ struct InventoryView: View {
 
             // The backpack stands on the ground; what's in it scrolls.
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                VStack(spacing: 13) {
                     sectionTitle("Items")
                     if ownsAnyItem {
                         if hasAutoBurst {
@@ -49,12 +49,17 @@ struct InventoryView: View {
             .environment(\.appTheme, pack)
             .clipShape(Self.packShape)
             .background {
-                Self.packShape.fill(Color(hex: 0x8F5629))
-                    .overlay { Self.packShape.fill(.white.opacity(0.22)) }
-                    .overlay { Self.packShape.fill(Color(hex: 0x8F5629)).offset(y: 5) }
-                    .clipShape(Self.packShape)
-                    .overlay { Self.packShape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
-                    .background(alignment: .top) { handle }
+                Self.packShape.fill(LinearGradient(
+                    colors: [Color(hex: 0xD09A68), Color(hex: 0xE3B485), Color(hex: 0xDDAB7A), Color(hex: 0xC68F5C)],
+                    startPoint: .leading, endPoint: .trailing
+                ))
+                .overlay { Self.packShape.strokeBorder(Color(hex: 0xFBE3C8), lineWidth: MenuInk.width) }
+                .overlay {
+                    Self.packShape.inset(by: 6)
+                        .strokeBorder(.white.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                }
+                .background { Self.packShape.fill(Color(hex: 0x9C6532)).offset(y: 5) }
+                .background(alignment: .top) { handle }
             }
             .padding(.top, 20)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -69,9 +74,10 @@ struct InventoryView: View {
 
     private var handle: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-        return shape.stroke(MenuInk.line, lineWidth: 16)
-            .overlay { shape.stroke(Color(hex: 0x7C4A25), lineWidth: 10) }
-            .frame(width: 80, height: 40)
+        return shape.stroke(Color(hex: 0xA9713F), lineWidth: 12)
+            .background { shape.stroke(Color(hex: 0x6E4220), lineWidth: 13).offset(y: 3) }
+            .overlay { shape.stroke(.white.opacity(0.28), lineWidth: 2).offset(y: -3) }
+            .frame(width: 84, height: 40)
             .offset(y: -18)
             .accessibilityHidden(true)
     }
@@ -117,7 +123,7 @@ struct InventoryView: View {
     }
 
     private static var paperCard: some View {
-        MenuBox(fill: paper, edge: paper, radius: 16, depth: 0, shine: 0)
+        MenuBox(fill: paper, edge: Color(hex: 0xB98654), radius: 18, depth: 4, shine: 0).padding(.bottom, -4)
     }
 
     // MARK: - Items
@@ -275,12 +281,12 @@ struct InventoryView: View {
                 if let ranOut {
                     Text("\(ranOut.title) ran out, so Classic is back. Buy more time in the Shop.")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MenuInk.text)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if bought.count == 1 {
                     Text("More in the Shop.")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MenuInk.text)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -324,7 +330,7 @@ struct InventoryView: View {
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.gameDisplay(16))
-            .foregroundStyle(.white)
+            .foregroundStyle(MenuInk.text)
             .accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)

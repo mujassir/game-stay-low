@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="46" viewBox="0 0 64 46"><rect x="4" y="3" width="56" height="10" rx="5" fill="#B5753C" stroke="#14102E" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><rect x="4" y="18" width="56" height="10" rx="5" fill="#BFEFFF" stroke="#14102E" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><rect x="4" y="33" width="56" height="10" rx="5" fill="#FF8CC6" stroke="#14102E" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="-3 -3 54 54">
+<defs><linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="0" y1="5" x2="0" y2="15"><stop offset="0" stop-color="#C48651"/><stop offset="0.62" stop-color="#A36A3F"/></linearGradient><linearGradient id="p1" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="30"><stop offset="0" stop-color="#82D7F9"/><stop offset="0.62" stop-color="#40B6ED"/></linearGradient><linearGradient id="p2" gradientUnits="userSpaceOnUse" x1="0" y1="35" x2="0" y2="44"><stop offset="0" stop-color="#F882C6"/><stop offset="0.62" stop-color="#E850A9"/></linearGradient></defs>
+<g transform="translate(0 1.8)">
+<path d="M9 5h30a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-30a5 5 0 0 1 -5 -5v-0a5 5 0 0 1 5 -5z" fill="#6D3C17" stroke="#6D3C17" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M9 5h30a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-30a5 5 0 0 1 -5 -5v-0a5 5 0 0 1 5 -5z" fill="url(#p0)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<g transform="translate(0 1.8)">
+<path d="M9 20h30a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-30a5 5 0 0 1 -5 -5v-0a5 5 0 0 1 5 -5z" fill="#1580B6" stroke="#1580B6" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M9 20h30a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-30a5 5 0 0 1 -5 -5v-0a5 5 0 0 1 5 -5z" fill="url(#p1)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<g transform="translate(0 1.8)">
+<path d="M8.5 35h31.0a4.5 4.5 0 0 1 4.5 4.5v0.0a4.5 4.5 0 0 1 -4.5 4.5h-31.0a4.5 4.5 0 0 1 -4.5 -4.5v-0.0a4.5 4.5 0 0 1 4.5 -4.5z" fill="#AE2373" stroke="#AE2373" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M8.5 35h31.0a4.5 4.5 0 0 1 4.5 4.5v0.0a4.5 4.5 0 0 1 -4.5 4.5h-31.0a4.5 4.5 0 0 1 -4.5 -4.5v-0.0a4.5 4.5 0 0 1 4.5 -4.5z" fill="url(#p2)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M10 8.500h18M10 23.500h18M10 38h18" fill="none" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

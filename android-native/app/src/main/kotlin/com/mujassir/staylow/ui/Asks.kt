@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -129,10 +128,9 @@ fun BoxScope.PlayerAsks(game: GameModel, safe: SafeArea) {
 
 @Composable
 private fun TopAlert(text: String) {
-    val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.widthIn(max = 340.dp).background(ink.card, shape).border(3.dp, HomeInk, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Modifier.widthIn(max = 340.dp).menuBox(ink.card, ink.cardEdge, 20, 4, 0f, rim = ink.rim)
+            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(R.drawable.ic_groups, 22, ink.sky)

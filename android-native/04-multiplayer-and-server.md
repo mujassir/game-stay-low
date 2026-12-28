@@ -520,7 +520,7 @@ Behaviour to rely on:
 
 Sources: `Server/relay/src/profiles.ts`, `safety.ts`, `names.ts`; `StayLow/Multiplayer/PlayerProfile.swift`, `PlayerName.swift`.
 
-A profile has a public **player ID**: 8 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, shown as `7KQ4-M2XP`. Accept input in any case, with dashes or spaces. Names can repeat; IDs can't.
+A profile has a public **player ID**: 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, shown as `7KQ-M2X`. Older players have 8, shown as `7KQ4-M2XP`; accept both. Accept input in any case, with dashes or spaces. Names can repeat; IDs can't.
 
 **The profile secret.** The app makes 32 random bytes as base64url without padding (43 characters) and saves it before the first call. The server stores only its SHA-256. The same secret brings the profile back after a reinstall or on a new phone. On iOS it lives in the Keychain and moves with a device transfer. Several devices may share one profile.
 

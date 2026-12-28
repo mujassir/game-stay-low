@@ -79,11 +79,11 @@ private fun wave(share: Float) = sin(share * 2 * PI).toFloat()
 
 private val heartRed = Color(0xFFF0384A)
 
-/** An outlined heart in the middle, [side] wide and red up to [fill]. */
+/** A rimmed heart in the middle, [side] wide and red up to [fill]. */
 private fun DrawScope.heart(painter: Painter, side: Float, fill: Float, empty: Color, grown: Float = 1f) {
     // Always drawn at one size and scaled: a painter keeps one picture, so a second size in the same frame spoils the first.
     fun part(width: Float, color: Color) = scale(width / side) { icon(painter, center.x, center.y, side, ColorFilter.tint(color)) }
-    part(side + 8.dp.toPx(), HomeInk)
+    part(side + 5.dp.toPx(), Color(0xFFB3202F))
     part(side, empty)
     if (fill > 0) clipRect(0f, center.y + side / 2 - side * fill, size.width, size.height) { part(side * grown, heartRed) }
 }
@@ -101,11 +101,11 @@ internal fun ModeIcon(mode: HowToLesson) {
         // The hand goes round.
         HowToLesson.SPRINT -> Modifier.drawBehind {
             val dp = 1.dp.toPx()
-            drawCircle(HomeInk, 17 * dp)
+            drawCircle(Color(0xFF1C5FC4), 17 * dp)
             drawCircle(Color.White, 14 * dp)
             drawArc(Color(0xFF5AB8F5), -90f, 360 * time, true, center - Offset(12 * dp, 12 * dp), Size(24 * dp, 24 * dp))
             rotate(360 * time) { drawRoundRect(HomeInk, center - Offset(1.5f * dp, 11.5f * dp), Size(3 * dp, 13 * dp), CornerRadius(1.5f * dp)) }
-            drawRoundRect(HomeInk, center - Offset(5 * dp, 22 * dp), Size(10 * dp, 4 * dp), CornerRadius(1.5f * dp))
+            drawRoundRect(Color(0xFF1C5FC4), center - Offset(5 * dp, 22 * dp), Size(10 * dp, 4 * dp), CornerRadius(1.5f * dp))
         }
         // Fills with the partner's rings, then beats.
         HowToLesson.TAG_TEAM -> Modifier.drawBehind {

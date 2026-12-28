@@ -302,7 +302,7 @@ struct ArcadeView: View {
         HStack(alignment: .bottom, spacing: 8) {
             benchPlace("You") {
                 AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: profile.me?.name ?? match.displayName, size: 54)
-                    .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+                    .overlay { Circle().strokeBorder(MenuInk.rim, lineWidth: 2.5) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("You")
@@ -316,9 +316,9 @@ struct ArcadeView: View {
                             .font(.system(size: 22, weight: .black))
                             .foregroundStyle(MenuInk.text)
                             .frame(width: 54, height: 54)
-                            .background { Circle().fill(.white.opacity(0.45)) }
+                            .background { Circle().fill(.white.opacity(0.3)) }
                             .overlay {
-                                Circle().strokeBorder(MenuInk.line, style: StrokeStyle(lineWidth: MenuInk.width, dash: [6, 5]))
+                                Circle().strokeBorder(MenuInk.rim, style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
                             }
                     }
                     .contentShape(Rectangle())
@@ -338,11 +338,11 @@ struct ArcadeView: View {
 
     private func benchPlace(_ name: String, @ViewBuilder _ player: () -> some View) -> some View {
         VStack(spacing: 5) {
-            VStack(spacing: -1) {
-                player()
-                MenuBox(fill: Color(hex: 0x8CC6E4), edge: Color(hex: 0x5E9FC4), radius: 7, depth: 3)
+            VStack(spacing: -7) {
+                player().zIndex(1)
+                MenuPlate(fill: Color(hex: 0xEAF6FF), edge: Color(hex: 0x6FA9CF))
                     .frame(maxWidth: 74)
-                    .frame(height: 15)
+                    .frame(height: 17)
             }
             Text(name).font(.gameLabel(14))
         }
@@ -530,7 +530,7 @@ struct ArcadeView: View {
                             .foregroundStyle(isFull ? .white : game.onAccent)
                             .frame(width: 18, height: 18)
                             .background(Circle().fill(isFull ? Color(hex: 0x4F566B) : game.accent))
-                            .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 1.5) }
+                            .overlay { Circle().strokeBorder(MenuInk.rim, lineWidth: 1.5) }
                             .offset(x: 4, y: -4)
                     }
                 }

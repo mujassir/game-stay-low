@@ -58,7 +58,7 @@ struct LessonOverlay: View {
                                 MenuIcon("home-ring", size: 22).transition(.scale)
                             } else {
                                 Circle().fill(.white)
-                                    .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 3) }
+                                    .overlay { Circle().strokeBorder(Color(hex: 0xA9B4CC), lineWidth: 2.5) }
                                     .frame(width: 14, height: 14)
                                     .frame(width: 22)
                             }
@@ -164,8 +164,8 @@ struct LessonOverlay: View {
                 GameTitle(text: "You’re ready!", size: 30, tint: .green)
                 LessonClipView(.combo)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(3)
-                    .background { RoundedRectangle(cornerRadius: 19, style: .continuous).fill(MenuInk.line) }
+                    .padding(2)
+                    .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.game.keyEdge) }
                 if let bonus {
                     WelcomeBonusBadge(rings: bonus, gems: LocalLeaderboard.welcomeBonusGems)
                 } else {
@@ -210,9 +210,8 @@ private struct LessonBubble: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 13)
             .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(isPraise ? Color(hex: 0xFFD21F) : .white)
-                    .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(MenuInk.line, lineWidth: 3) }
+                MenuBox(fill: isPraise ? Color(hex: 0xFFD21F) : .white, edge: Color(hex: isPraise ? 0xB87700 : 0xA3B2CE), radius: 20, depth: 5, shine: 0)
+                    .padding(.bottom, -5)
             }
             .frame(maxWidth: 310)
     }
@@ -233,13 +232,15 @@ private struct PulsingHand: View {
                     Circle().fill(Color(hex: 0xFFD21F).opacity(0.75 * (1 - pulse)))
                         .frame(width: 64 + 40 * pulse, height: 64 + 40 * pulse)
                 }
-                Circle().fill(isOn ? .white : .white.opacity(0.6))
-                    .overlay { Circle().strokeBorder(MenuInk.line.opacity(isOn ? 1 : 0.5), lineWidth: 3) }
+                Circle().fill(Color(hex: 0xEAF0FA))
+                    .overlay { Circle().strokeBorder(MenuInk.rim, lineWidth: 2.5) }
+                    .background { Circle().fill(Color(hex: 0x8FA3C0)).offset(y: 3) }
+                    .opacity(isOn ? 1 : 0.5)
                     .frame(width: 62, height: 62)
                     .scaleEffect(isOn ? 1 - 0.07 * sin(pulse * .pi) : 1)
                 Image(systemName: symbol)
                     .font(.system(size: 26, weight: .black))
-                    .foregroundStyle(MenuInk.line.opacity(isOn ? 1 : 0.5))
+                    .foregroundStyle(MenuInk.text.opacity(isOn ? 1 : 0.5))
             }
             .frame(width: 104, height: 104)
             .offset(x: sways ? 44 * sin(time * 2.4) : 0)
@@ -256,7 +257,7 @@ private struct BobbingArrow: View {
             let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             Image(systemName: "arrow.down")
                 .font(.system(size: 28, weight: .black))
-                .foregroundStyle(MenuInk.line)
+                .foregroundStyle(MenuInk.text)
                 .shadow(color: .white, radius: 0, x: 0, y: 0)
                 .offset(y: 5 * sin(time * 6))
         }

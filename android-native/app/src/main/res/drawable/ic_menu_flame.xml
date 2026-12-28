@@ -1,4 +1,10 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:pathData="M25 3c3 9 15 13 15 26a16 16 0 0 1-32 0c0-7 4-11 7-15 1 4 3 5 5 6 1-7 1-11 5-17z" android:fillColor="#FF7A1F" android:strokeColor="#14102E" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M24 24c2 5 8 6 8 12a8 8 0 0 1-16 0c0-5 5-7 8-12z" android:fillColor="#FFD62E" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="54dp" android:height="54dp" android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="3" android:translateY="3">
+        <group android:translateX="0" android:translateY="1.8">
+        <path android:pathData="M25 3c3 9 15 13 15 26a16 16 0 0 1 -32 0c0 -7 4 -11 7 -15 1 4 3 5 5 6 1 -7 1 -11 5 -17z" android:fillColor="#BB1E29" android:strokeColor="#BB1E29" android:strokeWidth="1.6" android:strokeLineJoin="round" />
+        </group>
+        <path android:pathData="M25 3c3 9 15 13 15 26a16 16 0 0 1 -32 0c0 -7 4 -11 7 -15 1 4 3 5 5 6 1 -7 1 -11 5 -17z" android:strokeColor="#FFFFFF" android:strokeAlpha="0.35" android:strokeWidth="1.2" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="3" android:endX="0" android:endY="45"><item android:offset="0" android:color="#FB7674" /><item android:offset="0.62" android:color="#F34F52" /></gradient></aapt:attr></path>
+        <path android:pathData="M24 24c2 5 8 6 8 12a8 8 0 0 1 -16 0c0 -5 5 -7 8 -12z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="24" android:endX="0" android:endY="44"><item android:offset="0" android:color="#FFDD68" /><item android:offset="0.62" android:color="#FFC831" /></gradient></aapt:attr></path>
+    </group>
 </vector>

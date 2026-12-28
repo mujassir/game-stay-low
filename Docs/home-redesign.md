@@ -17,7 +17,7 @@ Make the home screen feel like a game. The game plays itself behind the menu, th
 |---|---|
 | Layout | "Multiplayer 3": three buttons down each side, the game down the center, a wide "Play with Friends", then Map, Play and Arcade |
 | Background | "Sunny day" from 6 AM to 7 PM, and a starry night for the rest, by the phone's own clock |
-| Title | Shiny blue STAY (title 9) over LOW stepping down in green, gold and red, with the ball on the W (title 6) |
+| Title | Shiny blue STAY (title 9) over a gold LOW resting on a blue bar, with the ball for its O (changed 2026-12-28) |
 | Buttons | Raised arcade keys, a color for each, with the new icons; yellow Play |
 
 ## Layout
@@ -72,7 +72,7 @@ SVG files are in [`home-redesign/icons`](home-redesign/icons). Every key has a `
 | Key | Icon | Fill | Edge |
 |---|---|---|---|
 | Play with Friends | Two players | `#FF9433` | `#A84E00` |
-| Map | Folded map with a pin | `#2FB84F` | `#176B2B` |
+| Map | Folded map with a pin | `#12A8A4` | `#0B7476` |
 | Arcade | Arcade machine | `#7A3CF0` | `#45199C` |
 | Practice | Dumbbell | `#17A2E6` | `#0A5F8F` |
 | Missions | Notepad with checkmarks | `#1466D8` | `#0A3A86` |
