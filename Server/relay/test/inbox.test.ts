@@ -153,14 +153,39 @@ describe("the live line", () => {
     expect((await b.open()).status).toBe(404);
   });
 
-  it("an open line alone doesn't show the player online", async () => {
+  const showsOnline = async (to: Phone) => ((await (await to.call("GET", "/v1/friends")).json()) as any).friends[0].online as boolean;
+  /** The relay hears of a closed line a moment later. */
+  async function turns(to: Phone, online: boolean) {
+    for (let i = 0; i < 100 && (await showsOnline(to)) !== online; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(await showsOnline(to)).toBe(online);
+  }
+
+  it("shows the player online from opening the game to closing it", async () => {
     const [a, b] = await friends();
+    expect(await showsOnline(a)).toBe(false);
     await b.listen();
-    await a.call("POST", `/v1/invites/${b.id}`, { code: "ABC234" });
-    await b.next();
-    const online = async () => ((await (await a.call("GET", "/v1/friends")).json()) as any).friends[0].online;
-    expect(await online()).toBe(false);
+    await turns(a, true);
     await b.call("GET", "/v1/invites");
-    expect(await online()).toBe(true);
+    b.ws.close(1001);
+    await turns(a, false);
+    // Back again, also straight away.
+    await b.listen();
+    await turns(a, true);
+  });
+
+  it("stays online with the game open on another phone, or on a new line", async () => {
+    const a = await phone("Ann");
+    const one = await phone("Bob", "two-open".padEnd(43, "s"));
+    const two = await phone("Bob", "two-open".padEnd(43, "s"));
+    await a.call("POST", `/v1/friends/${one.id}`);
+    await one.call("POST", `/v1/friends/${a.id}`);
+    await one.listen();
+    await two.listen();
+    await two.listen();
+    one.ws.close(1001);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await showsOnline(a)).toBe(true);
+    two.ws.close(1001);
+    await turns(a, false);
   });
 });

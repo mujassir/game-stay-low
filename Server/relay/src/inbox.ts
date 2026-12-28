@@ -10,6 +10,7 @@ import { DurableObject, waitUntil } from "cloudflare:workers";
 import type { Env } from "./env";
 import { errorLog } from "./errorLog";
 import { waiting } from "./invites";
+import { saveOpen } from "./online";
 
 export const INBOX_CLOSE = { replaced: 4002 } as const;
 /** Phones on one profile at once. */
@@ -23,6 +24,8 @@ interface Line {
 export class Inbox extends DurableObject<Env> {
   /** Lists go out in the order things happened. */
   private last: Promise<void> = Promise.resolve();
+  /** So are opened and closed lines saved: a quick return never ends as offline. */
+  private saved: Promise<void> = Promise.resolve();
 
   async fetch(request: Request): Promise<Response> {
     const pid = request.headers.get("X-Relay-Player");
@@ -36,6 +39,7 @@ export class Inbox extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ pid, profile } satisfies Line);
+    this.ctx.waitUntil(this.savePresence(profile));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -62,6 +66,28 @@ export class Inbox extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     close(ws, 1000, "bye");
+    await this.gone(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.gone(ws);
+  }
+
+  private async gone(ws: WebSocket): Promise<void> {
+    const profile = (ws.deserializeAttachment() as Line | null)?.profile;
+    if (profile && !this.isOpen(ws)) await this.savePresence(profile, ws);
+  }
+
+  private isOpen(except?: WebSocket): boolean {
+    return this.ctx.getWebSockets().some((ws) => ws !== except && ws.readyState === WebSocket.OPEN);
+  }
+
+  /** Online while a line is open, as things stand when it's this one's turn. */
+  private savePresence(profile: string, closed?: WebSocket): Promise<void> {
+    this.saved = this.saved
+      .then(async () => void (await saveOpen(this.env, profile, this.isOpen(closed)).run()))
+      .catch((error: unknown) => errorLog.add(profile, "online not saved", error));
+    return this.saved;
   }
 }
 
