@@ -939,9 +939,10 @@ struct TopAlert: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(theme.panelFill))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(theme.game.sky.opacity(0.5), lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .background {
+            MenuBox(fill: theme.panelFill, edge: theme.game.cardEdge ?? theme.game.keyEdge, radius: 20, depth: 4, shine: 0, rim: theme.cardRim)
+                .padding(.bottom, -4)
+        }
         .frame(maxWidth: 340)
         .accessibilityElement(children: .combine)
     }

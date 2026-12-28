@@ -182,7 +182,7 @@ fun RaisedKey(
             .press(source, enabled, action = onClick)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .drawBehind {
-                if (outlined) return@drawBehind menuBox(fill, edge, radius.toFloat(), depth.toFloat(), sunk = sunk)
+                if (outlined) return@drawBehind menuBox(fill, edge, radius.toFloat(), depth.toFloat(), sunk = sunk, isKey = true)
                 val lip = depth.dp.toPx()
                 val face = Size(size.width, size.height - lip)
                 val corner = CornerRadius(radius.dp.toPx().coerceAtMost(face.minDimension / 2))
@@ -286,7 +286,7 @@ private fun BankPill(token: Token, icon: Int, amount: Int, tint: Color, name: St
     Row(
         modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .background(ink.pill, CircleShape)
+            .then(if (ink.isOutlined) Modifier.menuPill(ink.pill, ink.rim) else Modifier.background(ink.pill, CircleShape))
             .heightIn(min = 36.dp)
             .padding(horizontal = if (ink.isOutlined) 11.dp else 14.dp)
             .clearAndSetSemantics { contentDescription = "$name ${number(amount)}" },
@@ -364,7 +364,7 @@ fun GameChip(
                 if (label != null) contentDescription = label
             }
             .drawBehind {
-                if (colors.isOutlined) return@drawBehind menuBox(lerp(colors.key, picked ?: colors.accent, on), lerp(colors.keyEdge, pickedEdge ?: colors.accentEdge, on), 14f, 4f)
+                if (colors.isOutlined) return@drawBehind menuBox(lerp(colors.key, picked ?: colors.accent, on), lerp(colors.keyEdge, pickedEdge ?: colors.accentEdge, on), 14f, 4f, isKey = true)
                 val lip = 3.dp.toPx()
                 val face = Size(this.size.width, this.size.height - lip)
                 val corner = CornerRadius(12.dp.toPx())
@@ -417,7 +417,7 @@ fun GameCard(
     modifier
         .fillMaxWidth()
         .then(
-            if (ink.isOutlined) Modifier.menuBox(ink.card, ink.cardEdge, radius + 2, shine = 0f).padding(bottom = 5.dp)
+            if (ink.isOutlined) Modifier.menuBox(ink.card, ink.cardEdge, radius + 4, shine = 0f, rim = ink.rim).padding(bottom = 5.dp)
             else Modifier.background(ink.key, RoundedCornerShape(radius.dp)).border(2.dp, outline, RoundedCornerShape(radius.dp)),
         )
         .padding(padding),
@@ -583,7 +583,7 @@ fun Panel(
         .fillMaxWidth()
         .shadow(20.dp, RoundedCornerShape(24.dp), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
         .then(
-            if (ink.isOutlined) Modifier.menuBox(ink.card, if (stroke == ink.gameOverStroke) Color(0xFFD8323C) else ink.cardEdge, 26, 6, 0f).padding(bottom = 6.dp)
+            if (ink.isOutlined) Modifier.menuBox(ink.card, if (stroke == ink.gameOverStroke) Color(0xFFD8323C) else ink.cardEdge, 26, 6, 0f, rim = ink.rim).padding(bottom = 6.dp)
             else Modifier.background(ink.canvas, RoundedCornerShape(24.dp)).border(2.dp, stroke, RoundedCornerShape(24.dp)),
         )
         .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)

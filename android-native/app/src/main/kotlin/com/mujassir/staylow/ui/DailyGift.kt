@@ -3,11 +3,13 @@ package com.mujassir.staylow.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -69,7 +79,7 @@ fun DailyGiftPage(safe: SafeArea) {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             GameTitle("Welcome Back", size = 34)
-            Box(Modifier.weight(1f).heightIn(max = 480.dp).fillMaxWidth()) { Stairs(shown, claimed != null) }
+            Box(Modifier.weight(1f).heightIn(max = 480.dp).fillMaxWidth()) { Road(shown, claimed != null) }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Label("Day ${shown.day} of ${DailyStreak.LENGTH}", Type.display(18))
                 Label(giftMessage(offer, claimed), Type.text(15, FontWeight.SemiBold), color = ink.softText)
@@ -89,58 +99,72 @@ fun DailyGiftPage(safe: SafeArea) {
     }
 }
 
-private const val STEP = 80
+/** How far across the page each day is. */
+private val places = listOf(0.14f, 0.33f, 0.58f, 0.77f, 0.53f, 0.27f, 0.56f)
 
-/** One bar a day, stepping down to the present, with the ball on today's. */
+/** The week as a road like the level map's: paved up to today, where the ball is, and the gift at its end. */
 @Composable
-private fun Stairs(shown: DailyClaim, isClaimed: Boolean) = BoxWithConstraints(
+private fun Road(shown: DailyClaim, isClaimed: Boolean) = BoxWithConstraints(
     Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = count(shown.rings, "ring") },
 ) {
     val last = DailyStreak.LENGTH
-    val step = (maxHeight - 74.dp) / (last - 1)
-    fun x(day: Int) = (maxWidth - STEP.dp) * (day - 1) / (last - 1)
-    fun y(day: Int) = 44.dp + step * (day - 1)
+    val top = 48.dp
+    val step = (maxHeight - top - 34.dp) / (last - 1)
+    // Smaller where a short phone leaves little room.
+    val disc = (step * 0.95f).coerceIn(30.dp, 52.dp)
+    fun x(day: Int) = 24.dp + (maxWidth - 48.dp) * places[day - 1]
+    fun y(day: Int) = top + step * (day - 1)
+    val width = disc * 0.5f
+    Spacer(
+        Modifier.fillMaxSize().drawBehind {
+            fun way(from: Int, to: Int) = Path().apply { for (day in from..to) if (day == from) moveTo(x(day).toPx(), y(day).toPx()) else lineTo(x(day).toPx(), y(day).toPx()) }
+            fun road(path: Path, fill: Color, edge: Color, line: Color) {
+                translate(0f, 4.dp.toPx()) { drawPath(path, edge, style = Stroke(width.toPx(), join = StrokeJoin.Round)) }
+                drawPath(path, fill, style = Stroke(width.toPx(), join = StrokeJoin.Round))
+                drawPath(path, line, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 8.dp.toPx()))))
+            }
+            road(way(1, last), Color(0xFFFFF4DC), Color(0xFFD2B788), Color(0xFFD3B682))
+            if (shown.day > 1) road(way(1, shown.day), Color(0xFFFFC930), Color(0xFFD9950F), Color(0xFFFFEDB0))
+        },
+    )
     for (day in 1..last) {
         val isToday = day == shown.day
-        val face = when {
-            day < shown.day || isToday && isClaimed -> KeyColor.done
-            isToday -> MenuDay.accent to MenuDay.accentEdge
-            day == last -> Color(0xFFE7A6FF) to Color(0xFF9B4DCC)
-            else -> KeyColor.bar
+        val isDone = day < shown.day || isToday && isClaimed
+        val isGift = day == last && !isDone
+        val side = if (day == last) disc * 1.25f else disc
+        val face = if (isDone) KeyColor.done else if (isToday) MenuDay.accent to MenuDay.accentEdge else if (isGift) Color(0xFFE64A9F) to Color(0xFFA82A70) else KeyColor.bar
+        if (isToday) Spacer(Modifier.offset(x(day) - side / 2 - 6.dp, y(day) - side / 2 - 6.dp).size(side + 12.dp).background(Color.White.copy(alpha = 0.5f), CircleShape))
+        Box(
+            Modifier.offset(x(day) - side / 2, y(day) - side / 2).size(side, side + 4.dp).menuBox(face.first, face.second, 40, 4).padding(bottom = 4.dp), contentAlignment = Alignment.Center,
+        ) {
+            if (isDone) Glyph(R.drawable.ic_check, (side.value * 0.6f).toInt(), Color.White)
+            else if (isGift) MenuIcon(R.drawable.ic_menu_gift, (side.value * 0.72f).toInt())
+            else Label("$day", Type.display((side.value * 0.44f).toInt()), color = MenuText, lines = 1)
         }
+        // Beside its place, on the side with room. On a short phone the ball is where yesterday's would be.
+        if (day == shown.day - 1 && step < 58.dp) continue
+        val onRight = day <= 2 || day >= 6
+        val gap = side / 2 + 10.dp
         Box(
-            Modifier.offset(x(day), y(day)).size(STEP.dp, 28.dp).menuBox(face.first, face.second, 14, 3).padding(bottom = 3.dp), contentAlignment = Alignment.Center,
-        ) { Label("Day $day", Type.label(14), color = MenuText, lines = 1) }
-        // Beside its bar, on the side with room.
-        Box(
-            if (day <= 4) Modifier.offset(x(day) + (STEP + 10).dp, y(day) - 7.dp).height(42.dp)
-            else Modifier.width(x(day) - 10.dp).offset(y = y(day) - 7.dp).height(42.dp),
-            contentAlignment = if (day <= 4) Alignment.CenterStart else Alignment.CenterEnd,
+            if (onRight) Modifier.offset(x(day) + gap, y(day) - 21.dp).height(42.dp)
+            else Modifier.width(x(day) - gap).offset(y = y(day) - 21.dp).height(42.dp),
+            contentAlignment = if (onRight) Alignment.CenterStart else Alignment.CenterEnd,
         ) { DayReward(day, shown, isToday, isClaimed) }
-        if (day == last && !(isToday && isClaimed)) MenuIcon(R.drawable.ic_menu_gift, 50, Modifier.offset(x(day) + 15.dp, y(day) - 44.dp))
+        if (isToday && !isGift) MenuIcon(R.drawable.ic_menu_ball, 30, Modifier.offset(x(day) - 15.dp, y(day) - side / 2 - 25.dp))
     }
-    if (shown.day != last || isClaimed) MenuIcon(R.drawable.ic_menu_ball, 32, Modifier.offset(x(shown.day) + 24.dp, y(shown.day) - 30.dp))
 }
 
 @Composable
-private fun DayReward(day: Int, shown: DailyClaim, isToday: Boolean, isClaimed: Boolean) {
-    if (isToday) {
-        Box(contentAlignment = Alignment.Center) {
-            Row(
-                Modifier.height(42.dp).menuBox(Color.White, Color.White, 21, 0, 0f).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MenuIcon(R.drawable.ic_home_ring, 26)
-                Label("+${number(shown.rings)}", Type.display(20), color = MenuText, lines = 1)
-            }
-            if (isClaimed && shown.isFinalDay && !LocalGame.current.reduceMotion) RingBurst()
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            MenuIcon(if (day < shown.day) R.drawable.ic_menu_check else R.drawable.ic_home_ring, 20)
-            Label(number(DailyStreak.rings(day)), Type.label(15), lines = 1)
-        }
+private fun DayReward(day: Int, shown: DailyClaim, isToday: Boolean, isClaimed: Boolean) = Box(contentAlignment = Alignment.Center) {
+    Row(
+        Modifier.height(if (isToday) 40.dp else 32.dp).menuBox(Color.White, MenuDay.keyEdge, 20, 3, 0f).padding(start = 9.dp, end = 12.dp, bottom = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MenuIcon(R.drawable.ic_home_ring, if (isToday) 25 else 20)
+        if (isToday) Label("+${number(shown.rings)}", Type.display(18), color = MenuText, lines = 1)
+        else Label(number(DailyStreak.rings(day)), Type.label(15), color = MenuText, lines = 1)
     }
+    if (isToday && isClaimed && shown.isFinalDay && !LocalGame.current.reduceMotion) RingBurst()
 }
 
 @Composable

@@ -20,14 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -118,15 +115,15 @@ private fun Steps(lesson: LessonProgress) = Row(
 ) {
     for (i in lesson.steps.indices) Box(Modifier.size(22.dp), Alignment.Center) {
         if (i < lesson.done) MenuIcon(R.drawable.ic_home_ring, 22)
-        else Spacer(Modifier.size(14.dp).background(HomeInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
+        else Spacer(Modifier.size(14.dp).background(Color(0xFFA9B4CC), CircleShape).padding(2.5.dp).background(Color.White, CircleShape))
     }
 }
 
 @Composable
 private fun Bubble(text: String, isPraise: Boolean) = Label(
     text, Type.display(17),
-    Modifier.widthIn(max = 310.dp).background(HomeInk, RoundedCornerShape(18.dp)).padding(3.dp)
-        .background(if (isPraise) MenuDay.accent else Color.White, RoundedCornerShape(15.dp)).padding(horizontal = 15.dp, vertical = 10.dp)
+    Modifier.widthIn(max = 310.dp).menuBox(if (isPraise) MenuDay.accent else Color.White, if (isPraise) MenuDay.accentEdge else MenuDay.keyEdge, 20, 5, 0f)
+        .padding(start = 18.dp, top = 13.dp, end = 18.dp, bottom = 18.dp)
         .semantics { liveRegion = LiveRegionMode.Polite },
     MenuText,
 )
@@ -167,8 +164,9 @@ private fun Hand(@DrawableRes icon: Int, isOn: Boolean, sways: Boolean = false) 
             if (isOn) drawCircle(MenuDay.accent.copy(alpha = 0.75f * (1 - pulse)), (32 + 20 * pulse) * dp)
             val press = if (isOn) 1 - 0.07f * sin(pulse * PI).toFloat() else 1f
             val alpha = if (isOn) 1f else 0.5f
-            drawCircle(HomeInk.copy(alpha = alpha), 31 * dp * press)
-            drawCircle(Color.White.copy(alpha = if (isOn) 1f else 0.8f), 28 * dp * press)
+            drawCircle(Color(0xFF8FA3C0).copy(alpha = alpha), 31 * dp * press, center.copy(y = center.y + 3 * dp))
+            drawCircle(Color.White.copy(alpha = alpha), 31 * dp * press)
+            drawCircle(Color(0xFFEAF0FA).copy(alpha = alpha), 28.5f * dp * press)
             icon(painter, center.x, center.y, 34 * dp, ColorFilter.tint(HomeInk), alpha)
         },
     )
@@ -203,7 +201,7 @@ fun BoxScope.LessonEnd(game: GameModel, lesson: LessonProgress, modifier: Modifi
     if (!game.reduceMotion) Confetti()
     Panel(modifier.align(Alignment.Center), padding = PaddingValues(20.dp), scrolls = true) {
         GameTitle("You’re ready!", size = 30, tint = TitleTint.GREEN)
-        LessonClipView(LessonClips.combo, Modifier.background(HomeInk, RoundedCornerShape(19.dp)).padding(3.dp).clip(RoundedCornerShape(16.dp)))
+        LessonClipView(LessonClips.combo, Modifier.background(MenuDay.keyEdge, RoundedCornerShape(18.dp)).padding(2.dp).clip(RoundedCornerShape(16.dp)))
         if (first) WelcomeGift() else Label("Drop often, drop far, and land in the lower half.", Type.text(16), color = ink.softText)
         MenuButton(if (first) "Let’s Begin" else "Done", { game.leaveLesson(done = true) }, primary = true)
         if (!first) MenuButton("Play Again", { game.startLesson(lesson.steps) })

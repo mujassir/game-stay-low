@@ -707,11 +707,14 @@ class PlayerProfile(
         private const val NOT_ALLOWED = "That name isn’t allowed. Pick another."
         private const val ID_CHARACTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-        /** Shown and shared as 7KQ4-M2XP. */
-        fun formatted(id: String): String = if (id.length == 8) "${id.take(4)}-${id.drop(4)}" else id
+        /** Older players have 8 characters. */
+        private val ID_LENGTHS = setOf(6, 8)
+
+        /** Shown and shared as 7KQ-M2X, or 7KQ4-M2XP. */
+        fun formatted(id: String): String = if (id.length in ID_LENGTHS) "${id.take(id.length / 2)}-${id.drop(id.length / 2)}" else id
 
         /** As typed or pasted, dash and spaces dropped; null when it can't be an ID. */
         fun cleanId(text: String): String? =
-            text.uppercase(Locale.ROOT).filter { it != '-' && !it.isWhitespace() }.takeIf { id -> id.length == 8 && id.all { it in ID_CHARACTERS } }
+            text.uppercase(Locale.ROOT).filter { it != '-' && !it.isWhitespace() }.takeIf { id -> id.length in ID_LENGTHS && id.all { it in ID_CHARACTERS } }
     }
 }

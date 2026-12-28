@@ -72,7 +72,7 @@ struct GamePalette {
         text: Color(hex: 0x1B1440), softText: Color(hex: 0x3A3456),
         accent: Color(hex: 0xFFD21F), accentEdge: Color(hex: 0xB87700), onAccent: Color(hex: 0x1B1440),
         accentInk: Color(hex: 0x2C7A12),
-        key: .white, keyEdge: Color(hex: 0xB9CBDD), keyOff: Color(hex: 0xE3E9F2),
+        key: Color(hex: 0xF1F5FD), keyEdge: Color(hex: 0xA3B2CE), keyOff: Color(hex: 0xE3E9F2),
         gold: Color(hex: 0x8F5B00), gem: Color(hex: 0x8A1FD6), flame: Color(hex: 0xC24E00), sky: Color(hex: 0x0B6CA6),
         glow: .white,
         card: .white, cardEdge: Color(hex: 0xDCE6F2)
@@ -83,7 +83,7 @@ struct GamePalette {
         text: .white, softText: Color(hex: 0xE4E8FF),
         accent: Color(hex: 0xFFD21F), accentEdge: Color(hex: 0xB87700), onAccent: Color(hex: 0x1B1440),
         accentInk: Color(hex: 0x8CEB5C),
-        key: .white, keyEdge: Color(hex: 0xB9CBDD), keyOff: Color(hex: 0xC3CDDD),
+        key: Color(hex: 0xF1F5FD), keyEdge: Color(hex: 0xA3B2CE), keyOff: Color(hex: 0xC3CDDD),
         gold: Color(hex: 0xFFD62E), gem: Color(hex: 0xDDB0FF), flame: Color(hex: 0xFFA15C), sky: Color(hex: 0x7FD4FF),
         glow: Color(hex: 0x2C3F96),
         card: Color(hex: 0x26317D), cardEdge: Color(hex: 0x3D4A9E), keyText: Color(hex: 0x1B1440)
@@ -120,7 +120,7 @@ extension UIFont {
 }
 
 /// Raised arcade key: the face sinks into a solid lip when pressed.
-/// In the menus it has their ink outline.
+/// In the menus it has their white rim.
 struct GameKeyStyle: ButtonStyle {
     let fill: Color
     let edge: Color
@@ -145,7 +145,7 @@ struct GameKeyStyle: ButtonStyle {
                     .offset(y: configuration.isPressed ? depth - 1 : 0)
                     .padding(.bottom, depth)
                     .background {
-                        MenuBox(fill: fill, edge: edge, radius: radius, depth: depth, isPressed: configuration.isPressed)
+                        MenuBox(fill: fill, edge: edge, radius: radius, depth: depth, isPressed: configuration.isPressed, isKey: true)
                     }
                     .compositingGroup()
                     .contentShape(Rectangle())
@@ -261,7 +261,13 @@ struct BankPills: View {
         }
         .padding(.horizontal, theme.isOutlined ? 11 : 14)
         .frame(minHeight: theme.isOutlined ? 36 : 38)
-        .background { Capsule().fill(pillFill) }
+        .background {
+            if theme.isOutlined {
+                MenuBox(fill: pillFill, edge: theme.game.keyEdge, radius: 20, depth: 3, shine: 0, isKey: true, rim: theme.cardRim).padding(.bottom, -3)
+            } else {
+                Capsule().fill(pillFill)
+            }
+        }
         .keyframeAnimator(initialValue: CGFloat(1), trigger: bump) { view, scale in
             view.scaleEffect(scale)
         } keyframes: { _ in
@@ -288,7 +294,6 @@ struct GameBackdrop: View {
             Canvas { context, size in
                 let place = HomePlace(colors: theme.isLight ? .day : .night)
                 place.draw(context, size)
-                place.drawSaw(context, size, turn: 0)
             }
             .accessibilityHidden(true)
         } else {
@@ -420,7 +425,7 @@ struct GameChip: View {
                     MenuBox(
                         fill: selected ? picked?.fill ?? theme.game.accent : theme.game.key,
                         edge: selected ? picked?.edge ?? theme.game.accentEdge : theme.game.keyEdge,
-                        radius: 13, depth: 4
+                        radius: 13, depth: 4, isKey: true
                     )
                 }
                 .contentShape(Rectangle())
@@ -472,7 +477,7 @@ struct GameCard: View {
             MenuBox(
                 fill: theme.game.card ?? theme.game.key,
                 edge: outline == .clear ? theme.game.cardEdge ?? theme.game.keyEdge : outline,
-                radius: radius + 2, depth: 5, shine: 0
+                radius: radius + 4, depth: 5, shine: 0, rim: theme.cardRim
             )
             .padding(.bottom, -5)
         } else {

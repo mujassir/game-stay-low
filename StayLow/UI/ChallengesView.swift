@@ -282,13 +282,19 @@ private struct ChallengeRow: View {
     }
 
     private var checkBox: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        return shape.fill(canClaim || isClaimed ? .white : theme.secondaryStrongFill)
-            .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
-            .frame(width: 30, height: 30)
+        let isDone = canClaim || isClaimed
+        return MenuBox(
+            fill: isDone ? Color(hex: 0x4FC45E) : theme.isLight ? Color(hex: 0xD5DDEC) : theme.secondaryStrongFill,
+            edge: Color(hex: isDone ? 0x1F7A34 : theme.isLight ? 0x97A4B8 : 0x3D4A9E),
+            radius: 15, depth: 3, shine: 0.3, rim: theme.cardRim
+        )
+            .frame(width: 30, height: 32)
             .overlay {
-                if canClaim || isClaimed {
-                    MenuIcon("check", size: 34).offset(x: 2, y: -3)
+                if isDone {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(.white)
+                        .offset(y: -1.5)
                 }
             }
             .accessibilityElement()
@@ -348,7 +354,7 @@ private struct Notepad: ViewModifier {
         VStack(spacing: 0) {
             Text(title)
                 .font(.gameLabel(14))
-                .foregroundStyle(MenuInk.text)
+                .foregroundStyle(.white)
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity)
                 .frame(height: Self.red)
@@ -358,10 +364,11 @@ private struct Notepad: ViewModifier {
         .background {
             GameCard()
                 .overlay(alignment: .top) {
-                    let shape = UnevenRoundedRectangle(topLeadingRadius: 17, topTrailingRadius: 17, style: .continuous)
-                    shape.fill(Color(hex: 0xFF4D57))
-                        .frame(height: Self.red - 3)
-                        .overlay(alignment: .bottom) { Rectangle().fill(MenuInk.line).frame(height: 3).offset(y: 3) }
+                    let shape = UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                    shape.fill(LinearGradient(colors: [Color(hex: 0xE5525B), Color(hex: 0xCF3540)], startPoint: .top, endPoint: .bottom))
+                        .padding(.bottom, 3)
+                        .background { shape.fill(Color(hex: 0xA9252F)) }
+                        .frame(height: Self.red)
                         .padding(MenuInk.width)
                 }
         }
@@ -369,10 +376,10 @@ private struct Notepad: ViewModifier {
             HStack {
                 ForEach(0..<7, id: \.self) { index in
                     if index > 0 { Spacer(minLength: 0) }
-                    Capsule().fill(Color(hex: 0xE8EDF6))
-                        .frame(width: 4, height: 24)
-                        .padding(2.5)
-                        .background { Capsule().fill(MenuInk.line) }
+                    Capsule()
+                        .fill(LinearGradient(colors: [Color(hex: 0xF6F8FF), Color(hex: 0xC3CCE2), Color(hex: 0x97A2C0)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 8, height: 25)
+                        .background(alignment: .bottom) { Circle().fill(Color(hex: 0x8E1B25)).frame(width: 9, height: 9).offset(y: 3) }
                 }
             }
             .padding(.horizontal, 30)

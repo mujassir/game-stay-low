@@ -1432,16 +1432,16 @@ struct GameOverlayView: View {
         } else {
             VStack(spacing: -3) {
                 HStack(alignment: .bottom, spacing: 4) {
-                    podium(1, height: 112)
-                    podium(0, height: 146)
-                    podium(2, height: 92)
+                    podium(1, height: 132)
+                    podium(0, height: 164)
+                    podium(2, height: 114)
                 }
                 .padding(.horizontal, 12)
                 if entries.count > 3 {
                     leaderboardTable(Array(entries.dropFirst(3)))
                 } else {
                     // The ground under the podium.
-                    MenuBox(fill: theme.game.card ?? .white, edge: theme.game.cardEdge ?? .white, radius: 12, depth: 5, shine: 0)
+                    MenuBox(fill: theme.game.card ?? .white, edge: theme.game.cardEdge ?? .white, radius: 12, depth: 5, shine: 0, rim: theme.cardRim)
                         .frame(height: 26)
                 }
             }
@@ -1451,11 +1451,11 @@ struct GameOverlayView: View {
     /// One of the best three, with the ball on top. An empty place stays low.
     private func podium(_ index: Int, height: CGFloat) -> some View {
         let entry = leaderboard.entries.indices.contains(index) ? leaderboard.entries[index] : nil
-        let fill = [Color(hex: 0xFFD21F), Color(hex: 0xDCE5F2), Color(hex: 0xF0A35E)][index]
-        return VStack(spacing: -3) {
+        let tones = [[0xFFDE72, 0xFFC52E, 0xDF9C0E], [0xEDF1FB, 0xCBD4E8, 0xA3AECB], [0xF7BC8A, 0xE3934F, 0xBA6A2A]][index].map { Color(hex: $0) }
+        return VStack(spacing: -14) {
             if entry != nil {
-                if index == 0 { MenuIcon("crown", size: 34).zIndex(1) }
-                MenuIcon("ball", size: 40)
+                if index == 0 { MenuIcon("crown", size: 34).padding(.bottom, 11).zIndex(4) }
+                MenuIcon("ball", size: 40).zIndex(3)
             }
             VStack(spacing: 2) {
                 Text("\(index + 1)")
@@ -1468,7 +1468,7 @@ struct GameOverlayView: View {
                         .minimumScaleFactor(0.6)
                     Text("Level \(entry.level)")
                         .font(.system(size: 13, weight: .bold))
-                    if height > 105 {
+                    if height > 120 {
                         Text(Self.leaderboardDateString(entry.date).capitalized)
                             .font(.system(size: 12, weight: .semibold))
                             .opacity(0.8)
@@ -1477,14 +1477,11 @@ struct GameOverlayView: View {
             }
             .foregroundStyle(MenuInk.text)
             .padding(.horizontal, 8)
+            .padding(.top, 16)
             .frame(maxWidth: .infinity)
-            .frame(height: entry == nil ? 44 : height)
+            .frame(height: entry == nil ? 58 : height)
             .background {
-                let shape = UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16, style: .continuous)
-                shape.fill(fill)
-                    .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.4)).frame(height: 9) }
-                    .clipShape(shape)
-                    .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+                PodiumBlock(tones: tones, hasBall: entry != nil)
             }
             .zIndex(2)
         }
@@ -2801,6 +2798,34 @@ struct SettingsToggleRow: View {
     }
 }
 
+/// A round block to stand on: its side, then its top.
+private struct PodiumBlock: View {
+    /// Light, main and dark.
+    let tones: [Color]
+    let hasBall: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let tall: CGFloat = 24
+            let foot = CGRect(x: 0, y: size.height - tall, width: size.width, height: tall)
+            var side = Path(CGRect(x: 0, y: tall / 2, width: size.width, height: size.height - tall))
+            side.addEllipse(in: foot)
+            context.fill(side, with: .linearGradient(
+                Gradient(stops: [.init(color: tones[0], location: 0), .init(color: tones[1], location: 0.45), .init(color: tones[2], location: 1)]),
+                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)
+            ))
+            let top = CGRect(x: 0, y: 0, width: size.width, height: tall)
+            context.fill(Path(ellipseIn: top), with: .color(MenuInk.rim))
+            context.fill(Path(ellipseIn: top.insetBy(dx: 1.5, dy: 1.5)), with: .linearGradient(
+                Gradient(colors: [tones[1], tones[0]]), startPoint: .zero, endPoint: CGPoint(x: 0, y: tall)
+            ))
+            if hasBall {
+                context.fill(Path(ellipseIn: CGRect(x: size.width / 2 - 15, y: 9, width: 30, height: 8)), with: .color(Color(hex: 0x14103C).opacity(0.22)))
+            }
+        }
+    }
+}
+
 /// One of Practice's choices: tap anywhere on it.
 private struct PracticeTile: View {
     @Environment(\.appTheme) private var theme
@@ -2830,7 +2855,7 @@ private struct PracticeTile: View {
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background { Capsule().fill(.white) }
-                                    .overlay { Capsule().strokeBorder(MenuInk.line, lineWidth: 2) }
+                                    .overlay { Capsule().strokeBorder(theme.game.keyEdge, lineWidth: 1) }
                                     .offset(x: 22, y: 3)
                             }
                         }

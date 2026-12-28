@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,8 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.mujassir.staylow.Choice
 import com.mujassir.staylow.FriendsPart
 import com.mujassir.staylow.GameModel
@@ -154,7 +152,7 @@ private fun Bench(player: ProfileState, onAdd: () -> Unit) = Row(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     BenchPlace("You", Modifier.weight(1f).clearAndSetSemantics { contentDescription = "You" }) {
-        AvatarView(player.me?.avatar, player.me?.name ?: "You", 54, Modifier.border(3.dp, HomeInk, CircleShape))
+        AvatarView(player.me?.avatar, player.me?.name ?: "You", 54, Modifier.border(2.5.dp, Color.White, CircleShape))
     }
     repeat(3) { place ->
         val source = remember { MutableInteractionSource() }
@@ -166,10 +164,10 @@ private fun Bench(player: ProfileState, onAdd: () -> Unit) = Row(
         BenchPlace("Add", Modifier.weight(1f).press(source, action = onAdd).then(spoken)) {
             Box(
                 Modifier.size(54.dp).drawBehind {
-                    drawCircle(Color.White.copy(alpha = 0.45f))
+                    drawCircle(Color.White.copy(alpha = 0.3f))
                     drawCircle(
-                        HomeInk, size.width / 2 - 1.5.dp.toPx(),
-                        style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
+                        Color.White, size.width / 2 - 1.5.dp.toPx(),
+                        style = Stroke(2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
                     )
                 },
                 contentAlignment = Alignment.Center,
@@ -181,8 +179,8 @@ private fun Bench(player: ProfileState, onAdd: () -> Unit) = Row(
 @Composable
 private fun BenchPlace(name: String, modifier: Modifier, face: @Composable () -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     face()
-    Spacer(Modifier.offset(y = (-1).dp).widthIn(max = 74.dp).fillMaxWidth().height(15.dp).menuBox(KeyColor.bar.first, KeyColor.bar.second, 7, 3))
-    Label(name, Type.label(14), Modifier.padding(top = 4.dp), ink.text, lines = 1)
+    Spacer(Modifier.offset(y = (-7).dp).zIndex(-1f).widthIn(max = 74.dp).fillMaxWidth().height(17.dp).drawBehind { plate(Color(0xFFEAF6FF), Color(0xFF6FA9CF)) })
+    Label(name, Type.label(14), Modifier, ink.text, lines = 1)
 }
 
 @Composable
@@ -339,7 +337,7 @@ private fun JoinKey(together: Together, person: Person, team: TeamState) {
         val face = if (isFull) KeyColor.off else if (asking == null) KeyColor.missions else KeyColor.arcade
         FaceKey(face, if (asking == null) R.drawable.ic_groups else R.drawable.ic_hourglass_top, if (isFull) Color(0xFF4F566B) else Color.White)
         if (asking == null) {
-            Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(HomeInk, CircleShape).padding(2.dp).background(if (isFull) Color(0xFF4F566B) else ink.accent, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(Color.White, CircleShape).padding(1.5.dp).background(if (isFull) Color(0xFF4F566B) else ink.accent, CircleShape), contentAlignment = Alignment.Center) {
                 Glyph(if (isFull) R.drawable.ic_lock else R.drawable.ic_add, if (isFull) 11 else 14, if (isFull) Color.White else ink.onAccent)
             }
         }

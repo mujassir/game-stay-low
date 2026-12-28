@@ -87,20 +87,22 @@ extension Color {
 
 /// Home's colors: a sunny day, or the same place at night.
 struct HomeColors {
-    /// Outlines of keys.
-    static let ink = Color(hex: 0x14102E)
+    /// Dark words and signs on keys.
+    static let ink = Color(hex: 0x1B1440)
 
     let sky: Color
     let skyMiddle: Color
-    let hillBack: Color
-    let hillFront: Color
+    /// Each hill's top and bottom.
+    let hillBack: [Color]
+    let hillFront: [Color]
+    let crest: Color
+    let bush: [Color]
     let cloud: Double
     let hasStars: Bool
     /// Names, the best score and the popups.
     let text: Color
     let pill: Color
     let pillText: Color
-    // The game behind the menu is pale, without dark outlines, so the keys stand out.
     let topLine: Color
     let bar: Color
     let barEdge: Color
@@ -109,29 +111,27 @@ struct HomeColors {
     let ball: Color
     let ballEdge: Color
     let popup: Color
-    let saw: Color
-    let sawEdge: Color
 
     static let day = HomeColors(
-        sky: Color(hex: 0x8FE0FF), skyMiddle: Color(hex: 0xD9F6FF),
-        hillBack: Color(hex: 0x7FD66B), hillFront: Color(hex: 0x55B848),
+        sky: Color(hex: 0x86D6FF), skyMiddle: Color(hex: 0xDDF6FF),
+        hillBack: [Color(hex: 0xBDF0A0), Color(hex: 0x86D673)], hillFront: [Color(hex: 0x97DF7E), Color(hex: 0x5DBE5C)],
+        crest: Color(hex: 0xE2FFCB).opacity(0.8), bush: [Color(hex: 0xA5EE7E), Color(hex: 0x3FAE4C)],
         cloud: 0.95, hasStars: false,
         text: Color(hex: 0x1B1440), pill: .white, pillText: Color(hex: 0x1B1440),
-        topLine: Color(hex: 0xF3AEB8), bar: Color(hex: 0x8CC6E4), barEdge: Color(hex: 0x74B3D6),
-        ring: Color(hex: 0xFFEAA6), ringEdge: Color(hex: 0xE3C06A),
-        ball: Color(hex: 0xFFB08E), ballEdge: Color(hex: 0xE58F6B), popup: Color(hex: 0x5C93B5),
-        saw: Color(hex: 0x8FD58A), sawEdge: Color(hex: 0x74C46D)
+        topLine: Color(hex: 0xF3AEB8), bar: Color(hex: 0x40B6ED), barEdge: Color(hex: 0x157FB6),
+        ring: Color(hex: 0xFFC930), ringEdge: Color(hex: 0xD9950F),
+        ball: Color(hex: 0xFF6A22), ballEdge: Color(hex: 0xC43C08), popup: Color(hex: 0x3F7BA0)
     )
 
     static let night = HomeColors(
         sky: Color(hex: 0x121A52), skyMiddle: Color(hex: 0x2C3F96),
-        hillBack: Color(hex: 0x235A4B), hillFront: Color(hex: 0x173F38),
+        hillBack: [Color(hex: 0x2F7561), Color(hex: 0x235A4B)], hillFront: [Color(hex: 0x215347), Color(hex: 0x173F38)],
+        crest: .white.opacity(0.14), bush: [Color(hex: 0x3A8468), Color(hex: 0x1C4C40)],
         cloud: 0.12, hasStars: true,
         text: .white, pill: Color(hex: 0x1B1440), pillText: .white,
         topLine: Color(hex: 0x8A3F5C), bar: Color(hex: 0x4D5FB4), barEdge: Color(hex: 0x3C4C9C),
         ring: Color(hex: 0xE9D596), ringEdge: Color(hex: 0xA88C4C),
-        ball: Color(hex: 0xD9785A), ballEdge: Color(hex: 0xB85C42), popup: Color(hex: 0xA9B4EA),
-        saw: Color(hex: 0x2C5F52), sawEdge: Color(hex: 0x376F60)
+        ball: Color(hex: 0xD9785A), ballEdge: Color(hex: 0xB85C42), popup: Color(hex: 0xA9B4EA)
     )
 }
 
@@ -280,7 +280,7 @@ struct HomeView: View {
             .foregroundStyle(HomeColors.ink)
         }
         .buttonStyle(HomeKeyStyle(
-            size: CGSize(width: width, height: HomeLayout.friendsHeight), radius: 20, depth: 6,
+            size: CGSize(width: width, height: HomeLayout.friendsHeight), radius: HomeLayout.friendsHeight / 2, depth: 6,
             fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, shine: 0.4
         ))
         .accessibilityLabel(spokenName(.friends))
@@ -307,7 +307,7 @@ struct HomeView: View {
             .foregroundStyle(Color(hex: 0x1B1440))
         }
         .buttonStyle(HomeKeyStyle(
-            size: CGSize(width: width, height: HomeLayout.playHeight), radius: 24, depth: 8, line: 3,
+            size: CGSize(width: width, height: HomeLayout.playHeight), radius: HomeLayout.playHeight / 2, depth: 7,
             fill: Color(hex: 0xFFD21F), edge: Color(hex: 0xB87700), shine: 0.45
         ))
         .accessibilityLabel("Play, \(playSubtitle)")
@@ -329,7 +329,7 @@ struct HomeView: View {
                 .frame(width: side * 0.675, height: side * 0.675)
         }
         .buttonStyle(HomeKeyStyle(
-            size: CGSize(width: side, height: side), fill: key.fill, edge: key.edge,
+            size: CGSize(width: side, height: side), radius: side / 2, fill: key.fill, edge: key.edge,
             name: showsName ? key.shortName : nil, nameColor: colors.text
         ))
         .overlay(alignment: .topTrailing) {
@@ -414,7 +414,7 @@ private struct HomePill: View {
         .padding(.leading, 7)
         .padding(.trailing, 11)
         .frame(height: HomeLayout.pillHeight)
-        .background { Capsule().fill(colors.pill) }
+        .background { MenuBox(fill: colors.pill, edge: Color(hex: 0xA3B2CE), radius: 15, depth: 3, shine: 0, isKey: true, rim: colors.hasStars ? Color(hex: 0x7483D6) : .white).padding(.bottom, -3) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(count)")
     }
@@ -465,7 +465,7 @@ private struct HomeRankShield: View {
         }
         ZStack {
             shield.fill(Color(hex: 0xFFD21F))
-            shield.stroke(HomeColors.ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            shield.stroke(.white, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
         }
         .frame(width: 16, height: 18)
         .accessibilityHidden(true)
@@ -514,7 +514,7 @@ private struct HomePlayerStyle: ButtonStyle {
                 .padding(.horizontal, 12)
                 .frame(minWidth: min(138, layout.nameWidth), minHeight: HomeLayout.nameBar, maxHeight: HomeLayout.nameBar)
                 .modifier(HomeKeyFace(
-                    radius: HomeLayout.nameBar / 2, depth: HomeLayout.nameLip, line: 2.5,
+                    radius: HomeLayout.nameBar / 2, depth: HomeLayout.nameLip,
                     fill: Color(hex: player == nil ? 0xFFD21F : 0x1466D8), edge: Color(hex: player == nil ? 0xB87700 : 0x0A3A86),
                     shine: 0.35, isPressed: configuration.isPressed
                 ))
@@ -536,12 +536,14 @@ private struct HomeBall: View {
     var body: some View {
         let face = size - 13
         ZStack {
-            Circle().fill(HomeColors.ink)
-            // The shine is what shows of a light circle above a lower one.
-            Circle().fill(isEmpty ? .white : Color(hex: 0xFFE68F)).padding(2.5)
-            Circle().fill(isEmpty ? .white : Color(hex: 0xFFC71F)).padding(2.5).offset(y: 2.5)
-                .mask { Circle().padding(2.5) }
-            Circle().fill(HomeColors.ink).frame(width: face, height: face)
+            Circle().fill(Color(hex: isEmpty ? 0xA3B2CE : 0xD9950F))
+                .shadow(color: MenuInk.shadow, radius: 3, y: 2)
+            Circle().fill(LinearGradient(
+                colors: isEmpty ? [.white, .white] : [Color(hex: 0xFFE27A), Color(hex: 0xFFC930)], startPoint: .top, endPoint: .bottom
+            ))
+            .padding(.bottom, 2)
+            .padding(.horizontal, 1)
+            Circle().fill(.white).frame(width: face, height: face)
             picture(face - 5)
         }
         .frame(width: size, height: size)
@@ -570,13 +572,12 @@ private struct HomeBall: View {
     }
 }
 
-/// An outlined arcade key with a shine along its top. The face sinks into its lip when pressed.
+/// An arcade key with a white rim and a little shine. The face sinks into its lip when pressed.
 /// It reports the face's width; the lip and the name below add to its height.
 private struct HomeKeyStyle: ButtonStyle {
     let size: CGSize
     var radius: CGFloat = 17
     var depth: CGFloat = 5
-    var line: CGFloat = 2.5
     let fill: Color
     let edge: Color
     var shine = 0.35
@@ -588,7 +589,7 @@ private struct HomeKeyStyle: ButtonStyle {
             configuration.label
                 .frame(width: size.width, height: size.height)
                 .modifier(HomeKeyFace(
-                    radius: radius, depth: depth, line: line, fill: fill, edge: edge, shine: shine,
+                    radius: radius, depth: depth, fill: fill, edge: edge, shine: shine,
                     isPressed: configuration.isPressed
                 ))
             if let name {
@@ -606,42 +607,20 @@ private struct HomeKeyStyle: ButtonStyle {
     }
 }
 
-/// The outline, shine and lip of a key, around whatever it shows.
+/// The rim, shine and side of a key, around whatever it shows.
 private struct HomeKeyFace: ViewModifier {
     let radius: CGFloat
     let depth: CGFloat
-    let line: CGFloat
     let fill: Color
     let edge: Color
     let shine: Double
     let isPressed: Bool
 
     func body(content: Content) -> some View {
-        let outer = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let inner = RoundedRectangle(cornerRadius: radius - line, style: .continuous)
         content
-            .background {
-                ZStack {
-                    outer.fill(HomeColors.ink)
-                    // The shine is what shows of a light face above a lower one.
-                    inner.fill(fill)
-                        .overlay { inner.fill(.white.opacity(shine)) }
-                        .overlay { inner.fill(fill).offset(y: line + 1) }
-                        .clipShape(inner)
-                        .padding(line)
-                }
-            }
             .offset(y: isPressed ? depth - 1 : 0)
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius + line, style: .continuous)
-                        .fill(HomeColors.ink)
-                        .padding(-line)
-                    outer.fill(edge)
-                }
-                .offset(y: depth)
-            }
             .padding(.bottom, depth)
+            .background { MenuBox(fill: fill, edge: edge, radius: radius, depth: depth, shine: shine, isPressed: isPressed) }
     }
 }
 
@@ -693,7 +672,6 @@ private struct HomeScene: View {
     private func picture(of game: HomeGame) -> some View {
         Canvas { context, size in
             drawGame(game, context, size)
-            HomePlace(colors: colors).drawSaw(context, size, turn: Double(game.seconds) * 0.45)
         }
     }
 
@@ -709,8 +687,14 @@ private struct HomeScene: View {
             var layer = context
             layer.opacity = Double(shown)
             let rect = CGRect(x: bar.x - bar.width / 2, y: bar.y, width: bar.width, height: HomeGame.barHeight)
-            layer.fill(Path(roundedRect: rect.offsetBy(dx: 0, dy: 4), cornerRadius: 6), with: .color(colors.barEdge))
-            layer.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(colors.bar))
+            let round = rect.height / 2
+            layer.fill(Path(roundedRect: rect.offsetBy(dx: 0, dy: 3.5), cornerRadius: round), with: .color(colors.barEdge))
+            layer.fill(Path(roundedRect: rect, cornerRadius: round), with: .color(colors.bar))
+            layer.fill(
+                Path(roundedRect: CGRect(x: rect.minX + 6, y: rect.minY + 2, width: max(0, rect.width - 14), height: 2.5), cornerRadius: 1.25),
+                with: .color(.white.opacity(0.4))
+            )
+            layer.stroke(Path(roundedRect: rect, cornerRadius: round), with: .color(.white.opacity(0.75)), lineWidth: 1.3)
             for ring in bar.rings where !ring.isTaken {
                 let band = Path(ellipseIn: CGRect(x: ring.x - 6, y: bar.y - HomeGame.ringLift - 6, width: 12, height: 12))
                 layer.stroke(band, with: .color(colors.ringEdge), lineWidth: 7)
@@ -724,8 +708,10 @@ private struct HomeScene: View {
         ball.translateBy(x: game.ball.x, y: game.ball.y + radius)
         ball.scaleBy(x: 1 + game.squash * 0.22, y: 1 - game.squash * 0.25)
         let body = Path(ellipseIn: CGRect(x: -radius, y: -2 * radius, width: 2 * radius, height: 2 * radius))
-        ball.fill(body, with: .color(colors.ball))
-        ball.stroke(body, with: .color(colors.ballEdge), lineWidth: 2.4)
+        ball.fill(body, with: .radialGradient(
+            Gradient(colors: [Color(hex: 0xFFB37A), colors.ball, colors.ballEdge]),
+            center: CGPoint(x: -radius * 0.3, y: -radius * 1.45), startRadius: 0, endRadius: radius * 1.6
+        ))
         ball.fill(
             Path(ellipseIn: CGRect(x: -6.6, y: -radius - 7.2, width: 7.2, height: 4.4)),
             with: .color(.white.opacity(0.85))
@@ -742,7 +728,7 @@ private struct HomeScene: View {
     }
 }
 
-/// Home's sky, clouds, hills and saws. The menus stand in the same place.
+/// Home's sky, clouds, hills and bushes. The menus stand in the same place.
 struct HomePlace {
     let colors: HomeColors
 
@@ -770,8 +756,11 @@ struct HomePlace {
         cloud(context, x: size.width - 78, y: size.height * 0.275, scale: 1.25, opacity: colors.cloud)
         cloud(context, x: -22, y: size.height * 0.232, scale: 1.35, opacity: colors.cloud)
         cloud(context, x: size.width * 0.246, y: size.height * 0.616, scale: 0.95, opacity: colors.cloud * 0.8)
-        hill(context, size, middle: 768, swing: 45, start: 4.14, turns: 1.5, color: colors.hillBack)
-        hill(context, size, middle: 803.5, swing: 39, start: 5.24, turns: 1, color: colors.hillFront)
+        hill(context, size, middle: 768, swing: 45, start: 4.14, turns: 1.5, tones: colors.hillBack)
+        hill(context, size, middle: 803.5, swing: 39, start: 5.24, turns: 1, tones: colors.hillFront)
+        bush(context, x: 24, y: size.height - 24, scale: 0.95)
+        bush(context, x: size.width * 0.52, y: size.height - 8, scale: 0.8)
+        bush(context, x: size.width - 22, y: size.height - 30, scale: 1.05)
     }
 
     private func cloud(_ context: GraphicsContext, x: CGFloat, y: CGFloat, scale: CGFloat, opacity: Double) {
@@ -780,54 +769,45 @@ struct HomePlace {
         path.addEllipse(in: CGRect(x: 12, y: 0, width: 38, height: 38))
         path.addEllipse(in: CGRect(x: 43, y: 10, width: 30, height: 30))
         path.addRect(CGRect(x: 14, y: 24, width: 44, height: 16))
-        context.fill(
-            path.applying(CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale)),
-            with: .color(.white.opacity(opacity))
-        )
+        let place = CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale)
+        if !colors.hasStars {
+            context.fill(path.applying(place.translatedBy(x: 0, y: 3)), with: .color(Color(hex: 0xB4DFF5).opacity(opacity * 0.8)))
+        }
+        context.fill(path.applying(place), with: .color(.white.opacity(opacity)))
     }
 
     /// A wave across the bottom. `middle` and `swing` are the drawing's, on a screen 844 high.
     private func hill(
         _ context: GraphicsContext, _ size: CGSize, middle: CGFloat, swing: CGFloat,
-        start: Double, turns: Double, color: Color
+        start: Double, turns: Double, tones: [Color]
     ) {
         var path = Path()
+        var crest = Path()
         path.move(to: CGPoint(x: 0, y: size.height))
         for i in 0...60 {
             let share = Double(i) / 60
             let y = size.height - 844 + middle + swing * CGFloat(sin(start + share * turns * 2 * .pi))
-            path.addLine(to: CGPoint(x: size.width * CGFloat(share), y: y))
+            let point = CGPoint(x: size.width * CGFloat(share), y: y)
+            path.addLine(to: point)
+            if i == 0 { crest.move(to: point) } else { crest.addLine(to: point) }
         }
         path.addLine(to: CGPoint(x: size.width, y: size.height))
         path.closeSubpath()
-        context.fill(path, with: .color(color))
+        let top = size.height - 844 + middle - swing
+        context.fill(path, with: .linearGradient(
+            Gradient(colors: tones), startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: top + swing * 2 + 20)
+        ))
+        context.stroke(crest, with: .color(colors.crest), lineWidth: 2.5)
     }
 
-    private static let blade: Path = {
-        var path = Path()
-        for i in 0..<11 {
-            let angle = Double(i) / 11 * 2 * .pi
-            let tip = CGPoint(x: 28 * cos(angle), y: 28 * sin(angle))
-            if i == 0 { path.move(to: tip) } else { path.addLine(to: tip) }
-            path.addLine(to: CGPoint(x: 20.2 * cos(angle + 0.43), y: 20.2 * sin(angle + 0.43)))
-        }
-        path.closeSubpath()
-        return path
-    }()
-
-    /// Half sunk in the grass, in its colors.
-    func drawSaw(_ context: GraphicsContext, _ size: CGSize, turn: Double) {
-        for (i, x) in stride(from: CGFloat(0), to: size.width + 28, by: 48).enumerated() {
-            let center = CGPoint(x: x, y: size.height - 4)
-            let blade = Self.blade.applying(
-                CGAffineTransform(translationX: center.x, y: center.y).rotated(by: CGFloat(turn) + CGFloat(i))
-            )
-            context.fill(blade, with: .color(colors.saw))
-            context.stroke(blade, with: .color(colors.sawEdge), lineWidth: 1.5)
-            context.fill(
-                Path(ellipseIn: CGRect(x: center.x - 8.4, y: center.y - 8.4, width: 16.8, height: 16.8)),
-                with: .color(colors.hillFront)
-            )
+    private func bush(_ context: GraphicsContext, x: CGFloat, y: CGFloat, scale: CGFloat) {
+        let place = CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale)
+        for leaf in [CGRect(x: -28, y: -4, width: 22, height: 22), CGRect(x: 6, y: -4, width: 22, height: 22), CGRect(x: -17, y: -17, width: 34, height: 34)] {
+            let rect = leaf.applying(place)
+            context.fill(Path(ellipseIn: rect), with: .radialGradient(
+                Gradient(colors: colors.bush), center: CGPoint(x: rect.midX - rect.width * 0.12, y: rect.minY + rect.height * 0.25),
+                startRadius: 0, endRadius: rect.width * 0.8
+            ))
         }
     }
 }

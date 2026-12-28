@@ -40,11 +40,15 @@ final class PlayerProfileTests: XCTestCase {
         for typed in ["7KQ4M2XP", "7KQ4-M2XP", " 7kq4 m2xp\n"] {
             XCTAssertEqual(PlayerProfile.cleanID(typed), "7KQ4M2XP", typed)
         }
+        for typed in ["7KQM2X", "7KQ-M2X", " 7kq m2x\n"] {
+            XCTAssertEqual(PlayerProfile.cleanID(typed), "7KQM2X", typed)
+        }
+        XCTAssertEqual(PlayerProfile.formatted("7KQM2X"), "7KQ-M2X")
         XCTAssertEqual(PlayerProfile.formatted("7KQ4M2XP"), "7KQ4-M2XP")
     }
 
     func testOtherTextIsNotAPlayerID() {
-        for typed in ["", "7KQ4M2X", "7KQ4M2XPP", "7KQ4M2X0", "7KQ4M2XI", "Swift Otter"] {
+        for typed in ["", "7KQM2", "7KQM20", "7KQ4M2X", "7KQ4M2XPP", "7KQ4M2X0", "7KQ4M2XI", "Swift Otter"] {
             XCTAssertNil(PlayerProfile.cleanID(typed), typed)
         }
     }

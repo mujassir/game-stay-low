@@ -302,7 +302,7 @@ struct ForgeView: View {
         .background {
             MenuBox(
                 fill: Color(hex: leaderboard.isForgeHot ? 0xFFD21F : 0xE3E9F2),
-                edge: Color(hex: leaderboard.isForgeHot ? 0xB87700 : 0xB9CBDD), radius: 17, depth: 3
+                edge: Color(hex: leaderboard.isForgeHot ? 0xB87700 : 0xA3B2CE), radius: 17, depth: 3, isKey: true
             )
         }
     }
@@ -424,15 +424,17 @@ struct ForgeView: View {
         let lit = phase == .glowing || phase == .ejecting || phase == .popped
         let flaring = phase == .glowing || phase == .ejecting
         let heat: Double = flaring ? 1 : (leaderboard.isForgeHot || lit || isAnimating ? 0.75 : 0.35)
-        let line = MenuInk.width
 
         return ZStack {
             // Chimney and its rim.
-            Rectangle().fill(Color(hex: 0x8D9CB5))
-                .overlay { Rectangle().strokeBorder(MenuInk.line, lineWidth: line) }
+            Rectangle()
+                .fill(LinearGradient(
+                    stops: [.init(color: Color(hex: 0xB3BFD6), location: 0), .init(color: Color(hex: 0xE9EEF9), location: 0.35), .init(color: Color(hex: 0x8D9ABA), location: 1)],
+                    startPoint: .leading, endPoint: .trailing
+                ))
                 .frame(width: 78, height: 44)
                 .offset(y: -66)
-            MenuBox(fill: Color(hex: 0xCFD8E8), edge: Color(hex: 0x8D9CB5), radius: 8, depth: 3)
+            MenuBox(fill: Color(hex: 0xCDD6E8), edge: Color(hex: 0x7E8CAC), radius: 9, depth: 4)
                 .frame(width: 100, height: 20)
                 .offset(y: -90)
 
@@ -461,11 +463,12 @@ struct ForgeView: View {
                 .opacity(heat < 0.5 ? 0.75 : 1)
                 .background { mouth.fill(Color(hex: 0x3A0F12)) }
                 .clipShape(mouth)
-                .overlay { mouth.strokeBorder(MenuInk.line, lineWidth: 8) }
-                .overlay { mouth.strokeBorder(Color(hex: 0xFFC71F), lineWidth: 3).padding(2.5) }
+                .overlay { mouth.strokeBorder(Color(hex: 0x9AA6C2), lineWidth: 9.5) }
+                .overlay { mouth.strokeBorder(Color(hex: 0xD5DDEC), lineWidth: 8) }
+                .overlay { mouth.strokeBorder(.white, lineWidth: 1.5) }
                 .frame(width: 126, height: 88)
                 .offset(y: 24)
-            MenuBox(fill: Color(hex: 0x8D9CB5), edge: Color(hex: 0x66758F), radius: 7, depth: 3)
+            MenuBox(fill: Color(hex: 0xD5DDEC), edge: Color(hex: 0x7E8CAC), radius: 7, depth: 4)
                 .frame(width: 154, height: 18)
                 .offset(y: 72)
         }
@@ -486,7 +489,7 @@ private struct Bricks: View {
             let shape = UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 6, bottomTrailingRadius: 6, topTrailingRadius: 28)
             let line = MenuInk.width
             let wall = shape.path(in: CGRect(origin: .zero, size: size).insetBy(dx: line / 2, dy: line / 2))
-            context.fill(wall, with: .color(Color(hex: 0x7A2B22)))
+            context.fill(wall, with: .color(Color(hex: 0xC9705E)))
             var inside = context
             inside.clip(to: wall)
             let brick = CGSize(width: 44, height: 22)
@@ -495,10 +498,12 @@ private struct Bricks: View {
                     let x = CGFloat(column) * brick.width - (row.isMultiple(of: 2) ? 0 : brick.width / 2)
                     let rect = CGRect(x: x, y: CGFloat(row) * brick.height, width: brick.width - 2.5, height: brick.height - 2.5)
                     let isLight = (row * 3 + column * 5) % 4 == 0
-                    inside.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(Color(hex: isLight ? 0xD9694A : 0xBC4A35)))
+                    inside.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(Color(hex: isLight ? 0xF5AB97 : 0xEC8D77)))
+                    let shine = CGRect(x: rect.minX + 5, y: rect.minY + 3, width: 20, height: 2.5)
+                    inside.fill(Path(roundedRect: shine, cornerRadius: 1.25), with: .color(.white.opacity(0.28)))
                 }
             }
-            context.stroke(wall, with: .color(MenuInk.line), lineWidth: line)
+            context.stroke(wall, with: .color(MenuInk.rim), lineWidth: line)
         }
     }
 }

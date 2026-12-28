@@ -44,10 +44,15 @@ open class Palette(
     val controlTint: Color = Color(0xFF4FAE10),
     val gameOver: Color = Color(.78f, .18f, .18f),
     val track: Color = divider,
-    val trackEdge: Color = divider,
+    /** A bar's empty part, like the level map's road, with its dotted line. */
+    val road: Color = divider,
+    val roadEdge: Color = divider,
+    val roadLine: Color = Color.Transparent,
     val pill: Color = Color.White,
-    /** Ink outlines, raised titles and the game's ball on bars and switches: MenuLook. */
+    /** White rims, raised titles and the game's ball on bars and switches: MenuLook. */
     val isOutlined: Boolean = false,
+    /** Around cards in the menus. */
+    val rim: Color = Color.White,
     /** The box behind a team, a step away from the page's own sky, and its lip. What's written on it is [text]. */
     val team: Color = Color(0xFF6CC3EE),
     val teamEdge: Color = Color(0xFF3587B5),
@@ -69,19 +74,19 @@ object Ink : Palette()
 object MenuDay : Palette(
     canvas = Color(0xFF8FE0FF), softText = Color(0xFF3A3456), secondaryText = Color(0xFF3A3456), mutedText = Color(0xFF4F4A6B), dimText = Color(0xFF4F4A6B),
     accent = Color(0xFFFFD21F), accentEdge = Color(0xFFB87700), onAccent = Color(0xFF1B1440), accentInk = Color(0xFF2C7A12),
-    keyEdge = Color(0xFFB9CBDD), keyOff = Color(0xFFE3E9F2), cardEdge = Color(0xFFDCE6F2), well = Color(0xFFE6F1FA),
+    key = Color(0xFFF1F5FD), keyEdge = Color(0xFFA3B2CE), keyOff = Color(0xFFE3E9F2), cardEdge = Color(0xFFDCE6F2), well = Color(0xFFE6F1FA),
     gold = Color(0xFF8F5B00), flame = Color(0xFFC24E00), sky = Color(0xFF0B6CA6), divider = Color(0xFFDCE6F2), controlTint = Color(0xFF3E8F1C),
-    gameOver = Color(0xFFC21F2B), track = Color(0xFFCFE3F1), trackEdge = Color(0xFFA9C9DD), isOutlined = true,
+    gameOver = Color(0xFFC21F2B), track = Color(0xFFCFE3F1), road = Color(0xFFFFF4DC), roadEdge = Color(0xFFD9BE8E), roadLine = Color(0xFFCDAE78), isOutlined = true,
 )
 
 /** The menus at night. Their keys stay white: what's on a key has the colours of [MenuDay]. */
 object MenuNight : Palette(
     canvas = Color(0xFF121A52), text = Color.White, softText = Color(0xFFE4E8FF), secondaryText = Color(0xFFE4E8FF), mutedText = Color(0xFFC5CDF5),
     dimText = Color(0xFFC5CDF5), accent = Color(0xFFFFD21F), accentEdge = Color(0xFFB87700), onAccent = Color(0xFF1B1440), accentInk = Color(0xFF8CEB5C),
-    keyEdge = Color(0xFFB9CBDD), keyOff = Color(0xFFC3CDDD), card = Color(0xFF26317D), cardEdge = Color(0xFF3D4A9E), well = Color(0xFF1B2464),
+    key = Color(0xFFF1F5FD), keyEdge = Color(0xFFA3B2CE), keyOff = Color(0xFFC3CDDD), card = Color(0xFF26317D), cardEdge = Color(0xFF3D4A9E), well = Color(0xFF1B2464),
     gold = Color(0xFFFFD62E), gem = Color(0xFFDDB0FF), flame = Color(0xFFFFA15C), sky = Color(0xFF7FD4FF), divider = Color(0xFF3D4A9E),
-    controlTint = Color(0xFF8CEB5C), gameOver = Color(0xFFFF9A9F), track = Color(0xFF4D5FB4), trackEdge = Color(0xFF3C4C9C), pill = Color(0xFF1B1440),
-    isOutlined = true, team = Color(0xFF4354AE), teamEdge = Color(0xFF25307A), cursor = Color(0xFFFFD21F),
+    controlTint = Color(0xFF8CEB5C), gameOver = Color(0xFFFF9A9F), track = Color(0xFF4D5FB4), road = Color(0xFF3A489B), roadEdge = Color(0xFF5E70C9), roadLine = Color(0xFF7382D6), pill = Color(0xFF1B1440),
+    isOutlined = true, rim = Color(0xFF7483D6), team = Color(0xFF4354AE), teamEdge = Color(0xFF25307A), cursor = Color(0xFFFFD21F),
 )
 
 val LocalInk = staticCompositionLocalOf<Palette> { Ink }

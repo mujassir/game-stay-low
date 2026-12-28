@@ -42,9 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -52,7 +51,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -77,31 +75,36 @@ import kotlin.math.min
 // Home: the game plays itself behind the menu, with the buttons along the edges.
 // Design: Docs/home-redesign.md. Sizes and places: HomeLayout. The game: HomeGame, drawn by HomeScene.
 
-/** Outlines of keys. */
-internal val HomeInk = Color(0xFF14102E)
+/** Dark words and signs on keys. */
+internal val HomeInk = Color(0xFF1B1440)
 
-/** A sunny day, or the same place at night. The game behind the menu is pale, without dark outlines, so the keys stand out. */
+/** A sunny day, or the same place at night. */
 internal class HomeColors(
-    val sky: Color, val skyMiddle: Color, val hillBack: Color, val hillFront: Color, val cloud: Float, val hasStars: Boolean,
+    val sky: Color, val skyMiddle: Color, /** Each hill's top and bottom. */
+    val hillBack: List<Color>, val hillFront: List<Color>, val crest: Color, val bush: List<Color>, val cloud: Float, val hasStars: Boolean,
     /** Names and the best score. */
     val text: Color, val pill: Color, val pillText: Color,
     val topLine: Color, val bar: Color, val barEdge: Color, val ring: Color, val ringEdge: Color,
-    val ball: Color, val ballEdge: Color, val popup: Color, val saw: Color, val sawEdge: Color,
+    val ball: Color, val ballEdge: Color, val popup: Color,
 ) {
     companion object {
         fun at(time: HomeTime) = if (time == HomeTime.DAY) day else night
 
         val day = HomeColors(
-            sky = Color(0xFF8FE0FF), skyMiddle = Color(0xFFD9F6FF), hillBack = Color(0xFF7FD66B), hillFront = Color(0xFF55B848),
+            sky = Color(0xFF86D6FF), skyMiddle = Color(0xFFDDF6FF),
+            hillBack = listOf(Color(0xFFBDF0A0), Color(0xFF86D673)), hillFront = listOf(Color(0xFF97DF7E), Color(0xFF5DBE5C)),
+            crest = Color(0xCCE2FFCB), bush = listOf(Color(0xFFA5EE7E), Color(0xFF3FAE4C)),
             cloud = 0.95f, hasStars = false, text = Ink.text, pill = Color.White, pillText = Ink.text,
-            topLine = Color(0xFFF3AEB8), bar = Color(0xFF8CC6E4), barEdge = Color(0xFF74B3D6), ring = Color(0xFFFFEAA6), ringEdge = Color(0xFFE3C06A),
-            ball = Color(0xFFFFB08E), ballEdge = Color(0xFFE58F6B), popup = Color(0xFF5C93B5), saw = Color(0xFF8FD58A), sawEdge = Color(0xFF74C46D),
+            topLine = Color(0xFFF3AEB8), bar = Color(0xFF40B6ED), barEdge = Color(0xFF157FB6), ring = Color(0xFFFFC930), ringEdge = Color(0xFFD9950F),
+            ball = Color(0xFFFF6A22), ballEdge = Color(0xFFC43C08), popup = Color(0xFF3F7BA0),
         )
         val night = HomeColors(
-            sky = Color(0xFF121A52), skyMiddle = Color(0xFF2C3F96), hillBack = Color(0xFF235A4B), hillFront = Color(0xFF173F38),
+            sky = Color(0xFF121A52), skyMiddle = Color(0xFF2C3F96),
+            hillBack = listOf(Color(0xFF2F7561), Color(0xFF235A4B)), hillFront = listOf(Color(0xFF215347), Color(0xFF173F38)),
+            crest = Color(0x24FFFFFF), bush = listOf(Color(0xFF3A8468), Color(0xFF1C4C40)),
             cloud = 0.12f, hasStars = true, text = Color.White, pill = Ink.text, pillText = Color.White,
             topLine = Color(0xFF8A3F5C), bar = Color(0xFF4D5FB4), barEdge = Color(0xFF3C4C9C), ring = Color(0xFFE9D596), ringEdge = Color(0xFFA88C4C),
-            ball = Color(0xFFD9785A), ballEdge = Color(0xFFB85C42), popup = Color(0xFFA9B4EA), saw = Color(0xFF2C5F52), sawEdge = Color(0xFF376F60),
+            ball = Color(0xFFD9785A), ballEdge = Color(0xFFB85C42), popup = Color(0xFFA9B4EA),
         )
     }
 }
@@ -199,7 +202,7 @@ private fun Pills(layout: HomeLayout) = Column(
 private fun Pill(@DrawableRes icon: Int, name: String, amount: Int) = Row(
     Modifier
         .height(HomeLayout.PILL_HEIGHT.dp)
-        .background(LocalHomeColors.current.pill, CircleShape)
+        .menuPill(LocalHomeColors.current.pill, if (LocalHomeColors.current.hasStars) MenuNight.rim else Color.White)
         .padding(start = 7.dp, end = 11.dp)
         .clearAndSetSemantics { contentDescription = "$name ${number(amount)}" },
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +270,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
                         val blue = hasProfile
                         drawKey(
                             size.width / 1.dp.toPx(), HomeLayout.NAME_BAR, sunk, Color(if (blue) 0xFF1466D8 else 0xFFFFD21F),
-                            Color(if (blue) 0xFF0A3A86 else 0xFFB87700), HomeLayout.NAME_BAR / 2, HomeLayout.NAME_LIP, 2.5f, 0.35f,
+                            Color(if (blue) 0xFF0A3A86 else 0xFFB87700), HomeLayout.NAME_BAR / 2, HomeLayout.NAME_LIP, 0.35f,
                         )
                     }
                     .padding(start = 12.dp, end = 12.dp, bottom = HomeLayout.NAME_LIP.dp)
@@ -299,7 +302,7 @@ private fun RankShield() = Canvas(Modifier.size(16.dp, 18.dp)) {
         close()
     }
     drawPath(shield, Color(0xFFFFD21F))
-    drawPath(shield, HomeInk, style = Stroke(2 * px, join = StrokeJoin.Round))
+    drawPath(shield, Color.White, style = Stroke(1.4f * px, join = StrokeJoin.Round))
 }
 
 /** The player's avatar in a gold frame, or a + with no profile yet, when [name] is null. */
@@ -308,12 +311,13 @@ private fun PlayerFace(name: String?, avatar: String?, size: Float) = Box(
     Modifier.size(size.dp).drawBehind {
         val px = 1.dp.toPx()
         val radius = this.size.width / 2
-        val frame = Path().apply { addOval(Rect(center, radius - 2.5f * px)) }
-        drawCircle(HomeInk)
-        // The shine is what shows of a light circle above a lower one.
-        drawPath(frame, if (name == null) Color.White else Color(0xFFFFE68F))
-        clipPath(frame) { drawCircle(if (name == null) Color.White else Color(0xFFFFC71F), radius - 2.5f * px, center.copy(y = center.y + 2.5f * px)) }
-        drawCircle(HomeInk, radius - 6.5f * px)
+        drawCircle(MenuShadow.copy(alpha = 0.08f), radius + px, center.copy(y = center.y + 2 * px))
+        drawCircle(if (name == null) MenuDay.keyEdge else Color(0xFFD9950F))
+        drawCircle(
+            Brush.verticalGradient(if (name == null) listOf(Color.White, Color.White) else listOf(Color(0xFFFFE27A), Color(0xFFFFC930))),
+            radius - px, center.copy(y = center.y - px),
+        )
+        drawCircle(Color.White, radius - 6.5f * px)
         // Under the picture: some have clear corners.
         drawCircle(if (name == null) Color.White else if (Avatar.known(avatar) == null) Color(0xFFFF8C1F) else Color(0xFFD9F6FF), radius - 9 * px)
     },
@@ -378,7 +382,7 @@ private fun FriendsKey(layout: HomeLayout) {
     Box(Modifier.offset(layout.left.dp, layout.friendsTop.dp)) {
         OutlinedKey(
             { game.open(Screen.ARCADE) }, label, layout.right - layout.left, HomeLayout.FRIENDS_HEIGHT, Color(0xFFFF9433), Color(0xFFA84E00),
-            radius = 20f, depth = 6f, shine = 0.4f,
+            radius = HomeLayout.FRIENDS_HEIGHT / 2, depth = 6f, shine = 0.4f,
         ) {
             Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_home_friends), null, Modifier.size(42.dp))
@@ -416,7 +420,7 @@ private fun PlayKey(width: Float) {
     }
     OutlinedKey(
         game::play, "Play, $subtitle", width, HomeLayout.PLAY_HEIGHT, Color(0xFFFFD21F), Color(0xFFB87700),
-        radius = 24f, depth = 8f, line = 3f, shine = 0.45f,
+        radius = HomeLayout.PLAY_HEIGHT / 2, depth = 7f, shine = 0.45f,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Label("Play", Type.display(30), caps = true)
@@ -431,7 +435,7 @@ private fun HomeKey(
     name: String?, @DrawableRes icon: Int, fill: Color, edge: Color, onClick: () -> Unit, modifier: Modifier = Modifier,
     side: Float = HomeLayout.SIDE_KEY, label: String = name.orEmpty(), mark: (@Composable () -> Unit)? = null,
 ) = Box(modifier) {
-    OutlinedKey(onClick, label, side, side, fill, edge, name = name) { Image(painterResource(icon), null, Modifier.size((side * 0.675f).dp)) }
+    OutlinedKey(onClick, label, side, side, fill, edge, radius = side / 2, name = name) { Image(painterResource(icon), null, Modifier.size((side * 0.675f).dp)) }
     if (mark != null) Box(
         Modifier.align(Alignment.TopEnd).offset(7.dp, (-7).dp).background(Color.White, CircleShape).padding(2.dp).clearAndSetSemantics {},
     ) { mark() }
@@ -442,30 +446,15 @@ private fun HotMark() = Box(Modifier.size(22.dp).background(Ink.flame, CircleSha
     Glyph(R.drawable.ic_local_fire_department, 16, Color.White)
 }
 
-/** The outline, shine and lip of a key, in dp. */
-private fun DrawScope.drawKey(
-    width: Float, height: Float, sunk: Float, fill: Color, edge: Color, radius: Float, depth: Float, line: Float, shine: Float,
-) {
-    val px = 1.dp.toPx()
-    fun box(inset: Float, down: Float, corner: Float) = RoundRect(
-        Rect(Offset(inset * px, (inset + down) * px), Size((width - 2 * inset) * px, (height - 2 * inset) * px)), CornerRadius(corner * px),
-    )
-    fun put(box: RoundRect, color: Color) = drawRoundRect(color, Offset(box.left, box.top), Size(box.width, box.height), box.topLeftCornerRadius)
-    put(box(-line, depth, radius + line), HomeInk)
-    put(box(0f, depth, radius), edge)
-    put(box(0f, sunk, radius), HomeInk)
-    val face = box(line, sunk, radius - line)
-    put(face, fill)
-    put(face, Color.White.copy(alpha = shine))
-    // The shine is what shows of a light face above a lower one.
-    clipPath(Path().apply { addRoundRect(face) }) { put(box(line, sunk + line + 1, radius - line), fill) }
-}
+/** The rim, shine and side of a key, in dp. */
+private fun DrawScope.drawKey(width: Float, height: Float, sunk: Float, fill: Color, edge: Color, radius: Float, depth: Float, shine: Float) =
+    menuBox(fill, edge, radius, depth, shine, sunk / (depth - 1), size = Size(width.dp.toPx(), (height + depth).dp.toPx()))
 
-/** An outlined arcade key with a shine along its top. The face sinks into its lip while pressed. */
+/** An arcade key with a white rim and a little shine. The face sinks into its lip while pressed. */
 @Composable
 private fun OutlinedKey(
     onClick: () -> Unit, label: String, width: Float, height: Float, fill: Color, edge: Color,
-    radius: Float = 17f, depth: Float = 5f, line: Float = 2.5f, shine: Float = 0.35f, name: String? = null,
+    radius: Float = 17f, depth: Float = 5f, shine: Float = 0.35f, name: String? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -475,7 +464,7 @@ private fun OutlinedKey(
         Box(
             Modifier
                 .size(width.dp, (height + depth).dp)
-                .drawBehind { drawKey(width, height, sunk, fill, edge, radius, depth, line, shine) }
+                .drawBehind { drawKey(width, height, sunk, fill, edge, radius, depth, shine) }
                 .padding(bottom = depth.dp)
                 .graphicsLayer { translationY = sunk.dp.toPx() }
                 .clearAndSetSemantics {},

@@ -19,18 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,34 +42,69 @@ import com.mujassir.staylow.R
 import kotlin.math.max
 import kotlin.math.min
 
-// The menus' look, after Home: ink outlines, raised letters, and the game's ball on every bar and
-// switch. Design: Docs/menu-redesign.md. The shared parts use these where `Palette.isOutlined`.
+// The menus' look, after Home and the level map: white rims, a soft side below, a little shine, and
+// the game's ball on every bar and switch. Design: Docs/menu-redesign.md. The shared parts use these
+// where `Palette.isOutlined`.
 
 /** Dark words on anything light, day and night. */
 internal val MenuText = Color(0xFF1B1440)
 
-/** An outlined box with a lip along its bottom, all inside [size]. [sunk] goes from 0 to 1 while pressed. Lengths are in dp. */
-internal fun DrawScope.menuBox(
-    fill: Color, edge: Color, radius: Float = 18f, depth: Float = 5f, shine: Float = 0.42f, sunk: Float = 0f, line: Float = 3f,
-    topLeft: Offset = Offset.Zero, size: Size = this.size,
-) {
+/** Thin lines and small shapes in drawings. */
+internal val MenuLine = Color(0xFF3A3456)
+internal val MenuShadow = Color(0xFF14103C)
+
+/** Around boxes and letters, in dp. */
+internal const val RIM = 2f
+
+/** A shadow as soft as a few pale copies can make it: a real blur is slow in a list. */
+private fun DrawScope.softShadow(at: Offset, size: Size, corner: Float) {
     val px = 1.dp.toPx()
-    val inner = CornerRadius(max(2f, min(radius, min(size.width, size.height) / 2 / px) - line) * px)
-    drawRoundRect(HomeInk, topLeft, size, CornerRadius(min(radius * px, size.minDimension / 2)))
-    val at = topLeft + Offset(line * px, line * px)
-    val room = Size(size.width - 2 * line * px, size.height - 2 * line * px)
-    if (room.width <= 0 || room.height <= depth * px) return
-    drawRoundRect(edge, at, room, inner)
-    val face = Rect(at + Offset(0f, (depth - 1).coerceAtLeast(0f) * sunk * px), Size(room.width, room.height - depth * px))
-    drawRoundRect(fill, face.topLeft, face.size, inner)
-    if (shine <= 0) return
-    // The shine is what shows of a light face above a lower one.
-    drawRoundRect(Color.White.copy(alpha = shine), face.topLeft, face.size, inner)
-    clipPath(Path().apply { addRoundRect(RoundRect(face, inner)) }) { drawRoundRect(fill, face.topLeft + Offset(0f, line * px), face.size, inner) }
+    for (i in 3 downTo 0) {
+        val grow = i * 1.3f * px
+        drawRoundRect(
+            MenuShadow.copy(alpha = 0.03f), at + Offset(-grow, 2.5f * px - grow / 2), Size(size.width + 2 * grow, size.height + 1.5f * grow), CornerRadius(corner + grow),
+        )
+    }
 }
 
-internal fun Modifier.menuBox(fill: Color, edge: Color, radius: Int = 18, depth: Int = 5, shine: Float = 0.42f) =
-    drawBehind { menuBox(fill, edge, radius.toFloat(), depth.toFloat(), shine) }
+/**
+ * A box with a white [rim] and a side along its bottom, all inside [size] but for its shadow. [sunk]
+ * goes from 0 to 1 while pressed. Lengths are in dp. No [shine] for a card, which is flat and plain.
+ * Wide, low ones have round ends when [isKey].
+ */
+internal fun DrawScope.menuBox(
+    fill: Color, edge: Color, radius: Float = 18f, depth: Float = 5f, shine: Float = 0.42f, sunk: Float = 0f,
+    topLeft: Offset = Offset.Zero, size: Size = this.size, isKey: Boolean = false, rim: Color = Color.White,
+) {
+    val px = 1.dp.toPx()
+    val face = Size(size.width, size.height - depth * px)
+    if (face.width <= 2 * RIM * px || face.height <= 2 * RIM * px) return
+    val round = isKey && face.height <= 76 * px && face.width >= face.height * 1.5f
+    val corner = min(if (round) face.height / 2 else radius * px, face.minDimension / 2)
+    // Its colour runs into the side, so the side is never too dark.
+    val side = topLeft + Offset(0f, depth * 0.8f * px)
+    softShadow(side, face, corner)
+    drawRoundRect(lerp(edge, fill, 0.3f), side, face, CornerRadius(corner))
+    val at = topLeft + Offset(0f, (depth - 1).coerceAtLeast(0f) * sunk * px)
+    drawRoundRect(rim, at, face, CornerRadius(corner))
+    val inside = at + Offset(RIM * px, RIM * px)
+    val room = Size(face.width - 2 * RIM * px, face.height - 2 * RIM * px)
+    val inner = CornerRadius(max(2 * px, corner - RIM * px))
+    drawRoundRect(fill, inside, room, inner)
+    if (shine > 0) drawRoundRect(
+        Brush.verticalGradient(0f to Color.White.copy(alpha = shine * 0.7f), 0.6f to Color.White.copy(alpha = 0f), startY = inside.y, endY = inside.y + room.height),
+        inside, room, inner,
+    )
+}
+
+internal fun Modifier.menuBox(
+    fill: Color, edge: Color, radius: Int = 18, depth: Int = 5, shine: Float = 0.42f, isKey: Boolean = false, rim: Color = Color.White,
+) = drawBehind { menuBox(fill, edge, radius.toFloat(), depth.toFloat(), shine, isKey = isKey, rim = rim) }
+
+/** A bank's pill: its side hangs below. */
+internal fun Modifier.menuPill(fill: Color, rim: Color) = drawBehind {
+    menuBox(fill, MenuDay.keyEdge, 20f, 3f, 0f, size = size.copy(height = size.height + 3.dp.toPx()), isKey = true, rim = rim)
+}
 
 /** One of the menus' drawn icons: Docs/menu-redesign/icons, or Home's. */
 @Composable
@@ -82,16 +114,16 @@ fun MenuIcon(@DrawableRes icon: Int, size: Int, modifier: Modifier = Modifier) =
 
 /** A title's light top, main colour and side. */
 enum class TitleTint(light: Long, main: Long, edge: Long) {
-    BLUE(0xFF8CC4FF, 0xFF1466D8, 0xFF0A3A86), PINK(0xFFFF9AD2, 0xFFE0389A, 0xFF8A1459), BROWN(0xFFFFC58A, 0xFFE07B2A, 0xFF8A4312),
-    GOLD(0xFFFFE27A, 0xFFF7B500, 0xFFA86A00), SKY(0xFF9BE2FF, 0xFF17A2E6, 0xFF0A5F8F), RED(0xFFFF9A9F, 0xFFE23A45, 0xFF841019),
-    ORANGE(0xFFFFC98F, 0xFFFF8A1F, 0xFFA84E00), FIRE(0xFFFFD27A, 0xFFFF6A1F, 0xFF9A2B00), GREEN(0xFFA8F07E, 0xFF3CC24A, 0xFF176B2B);
+    BLUE(0xFF5F9FF8, 0xFF2F7BEC, 0xFF1F58B8), PINK(0xFFF77FC2, 0xFFE850A4, 0xFFB5307C), BROWN(0xFFEDAE74, 0xFFD98540, 0xFF9C5520),
+    GOLD(0xFFFFDA6A, 0xFFFFC52E, 0xFFD9950F), SKY(0xFF7DD3F7, 0xFF3FB4EC, 0xFF1C81B5), RED(0xFFFA8285, 0xFFF04B50, 0xFFBC2C36),
+    ORANGE(0xFFFFB061, 0xFFFF9433, 0xFFCC6410), FIRE(0xFFFFB25C, 0xFFFF7F38, 0xFFC24A10), GREEN(0xFF7DDC6E, 0xFF48BD57, 0xFF23853A);
 
     val light = Color(light)
     val main = Color(main)
     val edge = Color(edge)
 }
 
-/** Raised letters with an ink outline, like Home's STAY LOW. Shrinks to the width it gets. */
+/** Raised letters with a white rim, like Home's STAY LOW. Shrinks to the width it gets. */
 @Composable
 fun RaisedTitle(text: String, size: Int, tint: TitleTint, modifier: Modifier = Modifier) = BoxWithConstraints(
     modifier.clearAndSetSemantics { this.text = AnnotatedString(text); heading() }, contentAlignment = Alignment.Center,
@@ -102,8 +134,8 @@ fun RaisedTitle(text: String, size: Int, tint: TitleTint, modifier: Modifier = M
         measurer.measure(text.uppercase(), Type.display(size).copy(letterSpacing = 0.02.em), softWrap = false, maxLines = 1, density = density)
     }
     val unit = with(density) { size.dp.toPx() } * density.fontScale
-    val outline = unit * 0.25f
-    val depth = unit * 0.16f
+    val outline = unit * 0.115f
+    val depth = unit * 0.11f
     // Room for the outline, without the empty lines above and below capitals.
     val trim = unit * 0.1f
     val width = letters.size.width + outline
@@ -114,12 +146,13 @@ fun RaisedTitle(text: String, size: Int, tint: TitleTint, modifier: Modifier = M
             scale(fit, Offset.Zero) {
                 val at = Offset(outline / 2, outline / 2 - trim)
                 val stroke = Stroke(outline, join = StrokeJoin.Round)
-                for (i in 0..3) drawText(letters, HomeInk, at + Offset(0f, depth * i / 3), drawStyle = stroke)
                 var y = depth
                 while (y > 0) {
+                    drawText(letters, tint.edge, at + Offset(0f, y), drawStyle = stroke)
                     drawText(letters, tint.edge, at + Offset(0f, y), drawStyle = Fill)
                     y -= 1.dp.toPx()
                 }
+                drawText(letters, Color.White, at, drawStyle = stroke)
                 drawText(letters, Brush.verticalGradient(listOf(tint.light, tint.main), letters.size.height * 0.26f, letters.size.height * 0.74f), at, drawStyle = Fill)
             }
         },
@@ -133,14 +166,22 @@ private val barEdge = Color(0xFFE09A00)
 
 /** The game's bar filled up to [share], along the bottom of the box. */
 internal fun DrawScope.ballBar(share: Float, height: Float, colors: Palette) {
-    val tall = height.dp.toPx()
+    val px = 1.dp.toPx()
+    val tall = height * px
     val top = size.height - tall
-    fun bar(width: Float, fill: Color, edge: Color) {
-        drawRoundRect(edge, Offset(0f, top), Size(width, tall), CornerRadius(tall))
-        drawRoundRect(fill, Offset(0f, top), Size(width, tall - 3.5.dp.toPx()), CornerRadius(tall))
+    val round = CornerRadius(tall)
+    drawRoundRect(colors.roadEdge, Offset(0f, top), Size(size.width, tall), round)
+    drawRoundRect(colors.road, Offset(px, top + 1.5f * px), Size(size.width - 2 * px, tall - 2.5f * px), round)
+    var x = 8 * px
+    while (x < size.width - 6 * px) {
+        drawCircle(colors.roadLine, 0.8f * px, Offset(x, top + tall / 2 + 0.25f * px))
+        x += 5 * px
     }
-    bar(size.width, colors.track, colors.trackEdge)
-    if (share > 0) bar(max(tall, size.width * share), barFill, barEdge)
+    if (share <= 0) return
+    val paved = Size(max(tall, size.width * share) - 3 * px, tall - 3.5f * px)
+    val at = Offset(1.5f * px, top + 2 * px)
+    drawRoundRect(barEdge, at, paved, round)
+    drawRoundRect(barFill, at, paved.copy(height = paved.height - 1.5f * px), round)
 }
 
 /** The game's bar filled up to its ball. */
@@ -159,14 +200,14 @@ internal fun BallSwitch(on: Boolean, modifier: Modifier = Modifier) {
     val position by animateFloatAsState(if (on) 1f else 0f, spring(0.75f, 600f), label = "switch")
     Box(
         modifier.size(62.dp, 34.dp).drawBehind {
-            menuBox(Color(if (on) 0xFF7FDB4B else 0xFFC6D0DE), Color(if (on) 0xFF3E8F1C else 0xFF97A4B8), 17f, 4f, 0f)
+            menuBox(Color(if (on) 0xFF4FC45E else 0xFFC6D0DE), Color(if (on) 0xFF1F7A34 else 0xFF97A4B8), 17f, 4f, 0f, isKey = true)
             if (!on) {
-                val center = Offset((4 + 12.5f + 28 * position).dp.toPx(), 16.dp.toPx())
-                drawCircle(HomeInk, 12.5.dp.toPx(), center)
-                drawCircle(Color.White, 10.dp.toPx(), center)
+                val center = Offset((4 + 12.5f + 28 * position).dp.toPx(), 15.dp.toPx())
+                drawCircle(MenuShadow.copy(alpha = 0.14f), 12.5.dp.toPx(), center + Offset(0f, 1.5.dp.toPx()))
+                drawCircle(Color.White, 12.dp.toPx(), center)
             }
         },
-    ) { if (on) MenuIcon(R.drawable.ic_menu_ball, 26, Modifier.offset((4 + 28 * position).dp, 3.dp)) }
+    ) { if (on) MenuIcon(R.drawable.ic_menu_ball, 26, Modifier.offset((4 + 28 * position).dp, 2.dp)) }
 }
 
 /** What's on a white or yellow key reads the same at night. */
@@ -182,7 +223,15 @@ internal object KeyColor {
     val missions = Color(0xFF1466D8) to Color(0xFF0A3A86)
     val ranks = Color(0xFF3D4A86) to Color(0xFF1F2856)
     val arcade = Color(0xFF7A3CF0) to Color(0xFF45199C)
-    val done = Color(0xFF7FDB4B) to Color(0xFF3E8F1C)
-    val bar = Color(0xFF8CC6E4) to Color(0xFF5E9FC4)
+    val done = Color(0xFF4FC45E) to Color(0xFF1F7A34)
+    val bar = Color(0xFF40B6ED) to Color(0xFF157FB6)
     val off = Color(0xFFE3E9F2) to Color(0xFFA9B4C8)
+}
+
+/** Something round and low to stand on: an icon's plate or a player's place. Fills its size. */
+internal fun DrawScope.plate(fill: Color, edge: Color) {
+    val lip = 3.dp.toPx()
+    val face = Size(size.width, size.height - lip)
+    drawOval(edge, Offset(0f, lip), face)
+    drawOval(fill, size = face)
 }

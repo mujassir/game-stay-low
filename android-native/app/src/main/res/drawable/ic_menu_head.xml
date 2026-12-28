@@ -1,5 +1,14 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:pathData="M6 42V6" android:strokeColor="#14102E" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M8 7h32l-8 10 8 10H8z" android:fillColor="#FF4D57" android:strokeColor="#14102E" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M14 17h14" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="54dp" android:height="54dp" android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="3" android:translateY="3">
+        <group android:translateX="0" android:translateY="1.44">
+        <path android:pathData="M10 6v38" android:strokeColor="#98A2BF" android:strokeWidth="4.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        </group>
+        <path android:pathData="M10 6v38" android:strokeColor="#C9D1E5" android:strokeWidth="4.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <group android:translateX="0" android:translateY="1.8">
+        <path android:pathData="M12 6h29l-7 9.500 7 9.500H12z" android:fillColor="#BB1E29" android:strokeColor="#BB1E29" android:strokeWidth="1.6" android:strokeLineJoin="round" />
+        </group>
+        <path android:pathData="M12 6h29l-7 9.500 7 9.500H12z" android:strokeColor="#FFFFFF" android:strokeAlpha="0.35" android:strokeWidth="1.2" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="6" android:endX="0" android:endY="25"><item android:offset="0" android:color="#FB7674" /><item android:offset="0.62" android:color="#F34F52" /></gradient></aapt:attr></path>
+        <path android:pathData="M17 11h15" android:strokeColor="#FFFFFF" android:strokeAlpha="0.8" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>

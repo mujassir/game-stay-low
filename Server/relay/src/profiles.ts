@@ -14,10 +14,11 @@ import { isOnline } from "./online";
 import { deletePushes, forgetPush, push, savePush } from "./push";
 import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
 
-/** No look-alikes (I, L, O, 0, 1), like room codes. 31^8 is about 850 billion IDs. */
+/** No look-alikes (I, L, O, 0, 1), like room codes. 31^6 is about 890 million IDs. */
 const ID_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const ID_LENGTH = 8;
-const PLAYER_ID = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/;
+const ID_LENGTH = 6;
+/** Players from before 2027 keep their 8 characters. */
+const PLAYER_ID = /^(?:[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}|[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8})$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 
 export const MAX_FRIENDS = 200;
@@ -62,6 +63,15 @@ export function makePlayerId(): string {
 export function cleanPlayerId(text: string): string | null {
   const id = text.toUpperCase().replace(/[\s-]/g, "");
   return PLAYER_ID.test(id) ? id : null;
+}
+
+/** A new ID nobody has. Short IDs do clash now and then. */
+export async function freePlayerId(env: Env, make: () => string = makePlayerId): Promise<string> {
+  for (let tries = 0; tries < 5; tries++) {
+    const id = make();
+    if (!(await env.DB.prepare("SELECT 1 FROM profiles WHERE id = ?").bind(id).first())) return id;
+  }
+  throw new Error("no free player ID");
 }
 
 /** Neither player `a` nor `b` (SQL) has blocked the other. */
@@ -178,7 +188,7 @@ async function saveProfile(request: Request, env: Env, pid: string): Promise<Res
   let me = await profileOf(env, pid);
   if (!me) {
     const known = await env.DB.prepare("SELECT id FROM profiles WHERE secret_hash = ?").bind(hash).first<{ id: string }>();
-    const id = known?.id ?? makePlayerId();
+    const id = known?.id ?? (await freePlayerId(env));
     const link = env.DB.prepare("INSERT INTO devices (pid, profile) SELECT ?, id FROM profiles WHERE secret_hash = ? ON CONFLICT (pid) DO NOTHING").bind(pid, hash);
     if (known) {
       await link.run();

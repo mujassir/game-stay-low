@@ -1,4 +1,9 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:pathData="M9 25l10 10 20-22" android:strokeColor="#14102E" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M9 25l10 10 20-22" android:strokeColor="#7FDB4B" android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="54dp" android:height="54dp" android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="3" android:translateY="3">
+        <group android:translateX="0" android:translateY="1.8">
+        <path android:pathData="M9 25l10 11 20 -24" android:strokeColor="#1E8632" android:strokeWidth="8.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        </group>
+        <path android:pathData="M9 25l10 11 20 -24" android:strokeColor="#49C058" android:strokeWidth="8.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>

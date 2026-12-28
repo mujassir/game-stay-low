@@ -1,7 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
-<g transform="translate(2 2)">
-<path d="M13.500 17a10.500 10.500 0 1 1 15.500 9.300c-3.500 2-5 3.700-5 7.200" fill="none" stroke="#14102E" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M13.500 17a10.500 10.500 0 1 1 15.500 9.300c-3.500 2-5 3.700-5 7.200" fill="none" stroke="#FFFFFF" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M19.4 43a4.6 4.6 0 1 1 9.2 0a4.6 4.6 0 1 1 -9.2 0z" fill="#FFFFFF" stroke="#14102E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="-3 -3 54 54">
+<defs><linearGradient id="p0" gradientUnits="userSpaceOnUse" x1="0" y1="38.6" x2="0" y2="47.4"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.62" stop-color="#F6F9FF"/></linearGradient></defs>
+<g transform="translate(0 1.8)">
+<path d="M13.500 16a10.500 10.500 0 1 1 15.500 9.300c-3.500 2 -5 3.700 -5 7.200" fill="none" stroke="#BCC6DF" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
+<path d="M13.500 16a10.500 10.500 0 1 1 15.500 9.300c-3.500 2 -5 3.700 -5 7.200" fill="none" stroke="#F6F9FF" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(0 1.44)">
+<path d="M19.6 43a4.4 4.4 0 1 1 8.8 0a4.4 4.4 0 1 1 -8.8 0z" fill="#BCC6DF" stroke="#BCC6DF" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<path d="M19.6 43a4.4 4.4 0 1 1 8.8 0a4.4 4.4 0 1 1 -8.8 0z" fill="url(#p0)"/>
 </svg>

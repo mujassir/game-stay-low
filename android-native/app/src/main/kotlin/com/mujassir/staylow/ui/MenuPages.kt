@@ -33,13 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,8 +56,8 @@ import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.progression.Achievement
 import com.mujassir.staylow.progression.ControlStyle
-import com.mujassir.staylow.progression.Settings
 import com.mujassir.staylow.progression.MenuTheme
+import com.mujassir.staylow.progression.Settings
 import com.mujassir.staylow.progression.SlideArea
 import com.mujassir.staylow.progression.TopRun
 import java.time.Instant
@@ -97,14 +96,14 @@ private fun TileSwitch(tile: PracticeTile, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
     Column(
         modifier.press(source, role = Role.Switch) { tile.onChange(!tile.on) }.semantics { stateDescription = if (tile.on) "On" else "Off" }
-            .menuBox(ink.card, ink.cardEdge, 18, 5, 0f).padding(start = 13.dp, end = 13.dp, top = 11.dp, bottom = 15.dp),
+            .menuBox(ink.card, ink.cardEdge, 20, 5, 0f, rim = ink.rim).padding(start = 13.dp, end = 13.dp, top = 11.dp, bottom = 15.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Box {
                 MenuIcon(tile.icon, 36)
                 if (tile.tag != null) {
-                    Box(Modifier.align(Alignment.BottomEnd).offset(18.dp, 4.dp).menuBox(Color.White, Color.White, 8, 0, 0f).padding(horizontal = 6.dp, vertical = 3.dp)) {
+                    Box(Modifier.align(Alignment.BottomEnd).offset(18.dp, 4.dp).menuBox(Color.White, MenuDay.keyEdge, 8, 1, 0f).padding(horizontal = 6.dp, vertical = 3.dp)) {
                         Label(tile.tag, Type.label(9), color = MenuText, lines = 1)
                     }
                 }
@@ -148,9 +147,9 @@ fun LeaderboardPage(safe: SafeArea) {
         } else {
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(4.dp), Alignment.Bottom) {
-                    Podium(2, runs, 112, Color(0xFFDCE5F2))
-                    Podium(1, runs, 146, Color(0xFFFFD21F))
-                    Podium(3, runs, 92, Color(0xFFF0A35E))
+                    Podium(2, runs, 132, listOf(Color(0xFFEDF1FB), Color(0xFFCBD4E8), Color(0xFFA3AECB)))
+                    Podium(1, runs, 164, listOf(Color(0xFFFFDE72), Color(0xFFFFC52E), Color(0xFFDF9C0E)))
+                    Podium(3, runs, 114, listOf(Color(0xFFF7BC8A), Color(0xFFE3934F), Color(0xFFBA6A2A)))
                 }
                 if (runs.size > 3) {
                     GameCard(Modifier.offset(y = (-3).dp), spacing = 0) {
@@ -159,7 +158,7 @@ fun LeaderboardPage(safe: SafeArea) {
                     }
                 } else {
                     // The ground under the podium.
-                    Spacer(Modifier.offset(y = (-3).dp).fillMaxWidth().height(26.dp).menuBox(ink.card, ink.cardEdge, 12, 5, 0f))
+                    Spacer(Modifier.offset(y = (-3).dp).fillMaxWidth().height(26.dp).menuBox(ink.card, ink.cardEdge, 12, 5, 0f, rim = ink.rim))
                 }
             }
         }
@@ -170,34 +169,40 @@ private fun day(run: TopRun) = dayMonth.format(Instant.ofEpochMilli(run.date).at
 
 /** One of the best three, with the ball on top. An empty place stays low. */
 @Composable
-private fun RowScope.Podium(place: Int, runs: List<TopRun>, height: Int, fill: Color) {
+private fun RowScope.Podium(place: Int, runs: List<TopRun>, height: Int, tones: List<Color>) {
     val run = runs.getOrNull(place - 1)
     Column(
-        Modifier.weight(1f).clearAndSetSemantics { if (run != null) contentDescription = "Number $place, score ${number(run.score)}, ${day(run)}, level ${run.level}" },
+        Modifier.weight(1f).zIndex(1f).clearAndSetSemantics { if (run != null) contentDescription = "Number $place, score ${number(run.score)}, ${day(run)}, level ${run.level}" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (run != null) {
-            if (place == 1) MenuIcon(R.drawable.ic_menu_crown, 34, Modifier.offset(y = 6.dp).zIndex(1f))
-            MenuIcon(R.drawable.ic_menu_ball, 40, Modifier.offset(y = 3.dp))
+            if (place == 1) MenuIcon(R.drawable.ic_menu_crown, 34, Modifier.offset(y = 17.dp).zIndex(2f))
+            MenuIcon(R.drawable.ic_menu_ball, 40, Modifier.offset(y = 14.dp).zIndex(1f))
         }
         Column(
-            Modifier.fillMaxWidth().height((if (run == null) 44 else height).dp).drawBehind {
-                val line = 3.dp.toPx()
-                fun block(inset: Float) = Path().apply {
-                    val round = CornerRadius(16.dp.toPx() - inset)
-                    addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), round, round))
+            Modifier.fillMaxWidth().height((if (run == null) 58 else height).dp).drawBehind {
+                val px = 1.dp.toPx()
+                val tall = 24 * px
+                // A round block: its side, then its top.
+                val side = Path().apply {
+                    moveTo(0f, tall / 2)
+                    lineTo(0f, size.height - tall / 2)
+                    arcTo(Rect(0f, size.height - tall, size.width, size.height), 180f, -180f, false)
+                    lineTo(size.width, tall / 2)
+                    close()
                 }
-                drawPath(block(0f), HomeInk)
-                drawPath(block(line), fill)
-                clipPath(block(line)) { drawRect(Color.White.copy(alpha = 0.4f), size = Size(size.width, 9.dp.toPx())) }
-            }.padding(horizontal = 8.dp),
+                drawPath(side, Brush.horizontalGradient(0f to tones[0], 0.45f to tones[1], 1f to tones[2]))
+                drawOval(Color.White, size = Size(size.width, tall))
+                drawOval(Brush.verticalGradient(listOf(tones[1], tones[0]), 0f, tall), Offset(1.5f * px, 1.5f * px), Size(size.width - 3 * px, tall - 3 * px))
+                if (run != null) drawOval(MenuShadow.copy(alpha = 0.22f), Offset(center.x - 15 * px, 9 * px), Size(30 * px, 8 * px))
+            }.padding(start = 8.dp, top = 22.dp, end = 8.dp, bottom = 6.dp),
             Arrangement.spacedBy(1.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
         ) {
             Label("$place", Type.display(if (run == null) 20 else 30), color = MenuText, lines = 1)
             if (run != null) {
                 Label(number(run.score), Type.text(17, FontWeight.Black), color = MenuText, shrinkTo = 0.6f)
                 Label("Level ${run.level}", Type.text(13, FontWeight.Bold), color = MenuText, lines = 1)
-                if (height > 105) Label(day(run), Type.text(12, FontWeight.SemiBold), color = MenuText.copy(alpha = 0.85f), lines = 1)
+                if (height > 120) Label(day(run), Type.text(12, FontWeight.SemiBold), color = MenuText.copy(alpha = 0.85f), lines = 1)
             }
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -29,13 +30,12 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.mujassir.staylow.game.HomeGame
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Sky, clouds and hills, at Home and behind the other menus. */
+/** Sky, clouds, hills and bushes, at Home and behind the other menus. */
 @Composable
 internal fun HomePlace(colors: HomeColors) {
     val density = LocalDensity.current
@@ -62,24 +62,28 @@ internal fun HomePlace(colors: HomeColors) {
                         listOf(width - 78, height * 0.275f, 1.25f, 1f),
                         listOf(-22f, height * 0.232f, 1.35f, 1f),
                         listOf(width * 0.246f, height * 0.616f, 0.95f, 0.8f),
-                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) { drawPath(cloud, Color.White, alpha * colors.cloud) }
+                    )) withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) {
+                        if (!colors.hasStars) translate(0f, 3f) { drawPath(cloud, Color(0xFFB4DFF5), alpha * colors.cloud * 0.8f) }
+                        drawPath(cloud, Color.White, alpha * colors.cloud)
+                    }
                 }
-                drawPath(back, colors.hillBack)
-                drawPath(front, colors.hillFront)
+                hill(back, 768f, 45f, colors.hillBack, colors.crest)
+                hill(front, 803.5f, 39f, colors.hillFront, colors.crest)
+                scale(density.density, Offset.Zero) {
+                    bush(24f, height - 24, 0.95f, colors)
+                    bush(width * 0.52f, height - 8, 0.8f, colors)
+                    bush(width - 22, height - 30, 1.05f, colors)
+                }
             }
         },
     )
 }
 
-/** The other menus' background: Home's place, with its saw at rest. */
+/** The other menus' background: Home's place. */
 @Composable
-internal fun MenuPlace() {
-    val colors = if (ink === MenuNight) HomeColors.night else HomeColors.day
-    HomePlace(colors)
-    Canvas(Modifier.fillMaxSize()) { scale(density, Offset.Zero) { drawSaw(size.width / density, size.height / density, colors, 0f) } }
-}
+internal fun MenuPlace() = HomePlace(if (ink === MenuNight) HomeColors.night else HomeColors.day)
 
-/** Sky, hills, the self-playing game and the saw behind Home. Nothing here is touched, heard or saved. */
+/** Sky, hills and the self-playing game behind Home. Nothing here is touched, heard or saved. */
 @Composable
 internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
     val game = remember(layout) { HomeGame(layout.lane, layout.height, layout.gameTarget) }
@@ -101,7 +105,6 @@ internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
         frame
         scale(density.density, Offset.Zero) {
             drawGame(game, layout, colors)
-            drawSaw(layout.width, layout.height, colors, game.seconds * 0.45f)
         }
         for (popup in game.popups) drawPopup(words.getValue(popup.text), popup, colors.popup, density.density)
     }
@@ -134,8 +137,11 @@ private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout, colors: HomeC
         if (alpha <= 0) continue
         val at = Offset(bar.x - bar.width / 2, bar.y)
         val size = Size(bar.width, HomeGame.BAR_HEIGHT)
-        drawRoundRect(colors.barEdge, at + Offset(0f, 4f), size, CornerRadius(6f), alpha = alpha)
-        drawRoundRect(colors.bar, at, size, CornerRadius(6f), alpha = alpha)
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(colors.barEdge, at + Offset(0f, 3.5f), size, round, alpha = alpha)
+        drawRoundRect(colors.bar, at, size, round, alpha = alpha)
+        drawRoundRect(Color.White, at + Offset(6f, 2f), Size((size.width - 14).coerceAtLeast(0f), 2.5f), CornerRadius(1.25f), alpha = alpha * 0.4f)
+        drawRoundRect(Color.White, at, size, round, Stroke(1.3f), alpha * 0.75f)
         for (ring in bar.rings) if (!ring.isTaken) {
             val center = Offset(ring.x, bar.y - HomeGame.RING_LIFT)
             drawCircle(colors.ringEdge, 6f, center, alpha, Stroke(7f))
@@ -149,8 +155,8 @@ private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout, colors: HomeC
         translate(game.ballX, game.ballY + radius)
         scale(1 + game.squash * 0.22f, 1 - game.squash * 0.25f, Offset.Zero)
     }) {
-        drawCircle(colors.ball, radius, Offset(0f, -radius))
-        drawCircle(colors.ballEdge, radius, Offset(0f, -radius), style = Stroke(2.4f))
+        val shade = Brush.radialGradient(listOf(Color(0xFFFFB37A), colors.ball, colors.ballEdge), Offset(-radius * 0.3f, -radius * 1.45f), radius * 1.6f)
+        drawCircle(shade, radius, Offset(0f, -radius))
         drawOval(Color.White, Offset(-6.6f, -radius - 7.2f), Size(7.2f, 4.4f), 0.85f)
     }
 }
@@ -158,23 +164,17 @@ private fun DrawScope.drawGame(game: HomeGame, layout: HomeLayout, colors: HomeC
 private fun DrawScope.drawPopup(word: TextLayoutResult, popup: HomeGame.Popup, color: Color, dp: Float) =
     drawText(word, color, Offset(popup.x * dp - word.size.width / 2, (popup.y - 5) * dp - word.size.height / 2), popup.alpha.coerceAtLeast(0f))
 
-private val blade = Path().apply {
-    for (i in 0 until 11) {
-        val angle = i / 11f * 2 * PI.toFloat()
-        if (i == 0) moveTo(28f, 0f) else lineTo(28 * cos(angle), 28 * sin(angle))
-        lineTo(20.2f * cos(angle + 0.43f), 20.2f * sin(angle + 0.43f))
-    }
-    close()
+/** A hill in two tones with a light line along its crest. */
+private fun DrawScope.hill(path: Path, middle: Float, swing: Float, tones: List<Color>, crest: Color) {
+    val dp = density
+    val top = size.height + (middle - 844 - swing) * dp
+    drawPath(path, Brush.verticalGradient(tones, top, top + (swing * 2 + 20) * dp))
+    // Its other sides are off the screen's edge or under the bushes.
+    drawPath(path, crest, style = Stroke(2.5f * dp))
 }
 
-/** Half sunk in the grass, in its colors. */
-private fun DrawScope.drawSaw(width: Float, height: Float, colors: HomeColors, turn: Float) {
-    for (i in 0..(width / 48).toInt() + 1) withTransform({
-        translate(i * 48f, height - 4)
-        rotate((turn + i) * 180 / PI.toFloat(), Offset.Zero)
-    }) {
-        drawPath(blade, colors.saw)
-        drawPath(blade, colors.sawEdge, style = Stroke(1.5f))
-        drawCircle(colors.hillFront, 8.4f, Offset.Zero)
+private fun DrawScope.bush(x: Float, y: Float, scale: Float, colors: HomeColors) = withTransform({ translate(x, y); scale(scale, scale, Offset.Zero) }) {
+    for ((center, radius) in listOf(Offset(-17f, 7f) to 11f, Offset(17f, 7f) to 11f, Offset.Zero to 17f)) {
+        drawCircle(Brush.radialGradient(colors.bush, center - Offset(radius * 0.24f, radius * 0.5f), radius * 1.6f), radius, center)
     }
 }

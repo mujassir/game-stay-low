@@ -236,15 +236,18 @@ final class PlayerProfile: ObservableObject {
 
     private static let idCharacters = Set("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
 
-    /// Shown and shared as 7KQ4-M2XP.
+    /// Older players have 8 characters.
+    private static let idLengths = [6, 8]
+
+    /// Shown and shared as 7KQ-M2X, or 7KQ4-M2XP.
     static func formatted(_ id: String) -> String {
-        id.count == 8 ? "\(id.prefix(4))-\(id.suffix(4))" : id
+        idLengths.contains(id.count) ? "\(id.prefix(id.count / 2))-\(id.suffix(id.count / 2))" : id
     }
 
     /// As typed or pasted, dash and spaces dropped; nil when it can't be an ID.
     static func cleanID(_ text: String) -> String? {
         let id = text.uppercased().filter { $0 != "-" && !$0.isWhitespace }
-        return id.count == 8 && id.allSatisfy(idCharacters.contains) ? id : nil
+        return idLengths.contains(id.count) && id.allSatisfy(idCharacters.contains) ? id : nil
     }
 
     // MARK: - Profile

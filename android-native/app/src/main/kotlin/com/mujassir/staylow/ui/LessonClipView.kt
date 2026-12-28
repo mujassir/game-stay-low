@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
@@ -186,20 +187,21 @@ private class ClipArtist(
 
     private fun bob(speed: Double, offset: Double, size: Double) = (sin(run.seconds * speed + offset) * size).toFloat()
 
-    private fun fill(hurdle: Hurdle?) = if (hurdle == null) Color(0xFF8CC6E4) else Color(hurdleColors.getValue(hurdle).fill)
+    private fun fill(hurdle: Hurdle?) = if (hurdle == null) Color(0xFF52BDF0) else Color(hurdleColors.getValue(hurdle).fill)
 
     private fun box(x: Float, y: Float, width: Float, fill: Color, alpha: Float = 1f) = with(scope) {
         val height = LessonRun.BAR_HEIGHT
-        drawRoundRect(HomeInk.copy(alpha = alpha), Offset(x - LINE, y - LINE), Size(width + 2 * LINE, height + 2 * LINE), CornerRadius(height / 2 + LINE))
+        drawRoundRect(lerp(fill, MenuShadow, 0.3f).copy(alpha = alpha), Offset(x - LINE, y + 1.5f), Size(width + 2 * LINE, height + 2 * LINE), CornerRadius(height / 2 + LINE))
+        drawRoundRect(Color.White.copy(alpha = alpha), Offset(x - LINE, y - LINE), Size(width + 2 * LINE, height + 2 * LINE), CornerRadius(height / 2 + LINE))
         drawRoundRect(fill.copy(alpha = alpha), Offset(x, y), Size(width, height), CornerRadius(height / 2))
-        drawRoundRect(Color.Black.copy(alpha = 0.2f * alpha), Offset(x + 5, y + height - 4.5f), Size(max(0f, width - 10), 3f), CornerRadius(1.5f))
+        drawRoundRect(Color.White.copy(alpha = 0.35f * alpha), Offset(x + 5, y + 2), Size(max(0f, width - 10), 3f), CornerRadius(1.5f))
     }
 
     /** The flag at the end of a level. It waves more once the ball is there. */
     private fun finish(bar: LessonRun.Bar) {
         val x = bar.right - 34
         val y = bar.y - 36
-        scope.drawRect(HomeInk, Offset(x - 1.5f, y), Size(3f, 36f))
+        scope.drawRect(Color(0xFF7C89A8), Offset(x - 1.5f, y), Size(3f, 36f))
         val swing = if (run.isFinished) 3.2 else 1.2
         for (column in 0..4) for (row in 0..2) {
             val wave = (sin(run.seconds * 7 - column * 0.9) * swing * column / 4).toFloat()
@@ -245,7 +247,7 @@ private class ClipArtist(
         }) {
             if (ball.color != null) {
                 art.sprite(this, Sprites.playerBall(ball.color), 0f, -radius, 2 * radius, alpha = alpha)
-                drawCircle(HomeInk.copy(alpha = alpha), radius, center, style = Stroke(LINE))
+                drawCircle(Color.White.copy(alpha = alpha), radius, center, style = Stroke(LINE))
             } else {
                 picture(icons.ball, 0f, -radius, 2 * radius + 2, alpha)
             }
@@ -294,16 +296,16 @@ private class ClipArtist(
             scope.drawCircle(yellow.copy(alpha = 0.8f * (1 - pulse) + 0.2f), radius + 3 + 6 * pulse, at)
         }
         val alpha = if (isDown) 1f else 0.55f
-        scope.drawCircle(HomeInk.copy(alpha = alpha), radius, at)
+        scope.drawCircle(Color(if (isDown) 0xFFB87700 else 0xFF8FA3C0).copy(alpha = alpha), radius, at)
         scope.drawCircle((if (isDown) yellow else Color.White).copy(alpha = alpha), radius - 2.4f, at)
         art.glyph(scope, icon, x, y, 17f, HomeInk, alpha)
     }
 
-    /** A button's outlined face; its middle. */
+    /** A button's rimmed face; its middle. */
     private fun key(fill: Color): Offset {
         val at = Offset(32f, size.height - 34 + if (run.tapAge < 0.18f) 4 else 0)
-        scope.drawCircle(HomeInk, 23f, Offset(32f, size.height - 29))
-        scope.drawCircle(HomeInk, 23f, at)
+        scope.drawCircle(lerp(fill, Color(0xFF6B7A99), 0.55f), 23f, Offset(32f, size.height - 29))
+        scope.drawCircle(Color.White, 23f, at)
         scope.drawCircle(fill, 20.5f, at)
         return at
     }
