@@ -64,9 +64,16 @@ describe("profiles", () => {
 
   it("never gives out an ID that's taken", async () => {
     const taken = (await phone(unique("Taken"))).id;
-    const offers = [taken, taken, "7KQM2X"];
-    expect(await freePlayerId(relayEnv, () => offers.shift()!)).toBe("7KQM2X");
+    const offers = [taken, taken, "HAF648"];
+    expect(await freePlayerId(relayEnv, () => offers.shift()!)).toBe("HAF648");
     await expect(freePlayerId(relayEnv, () => taken)).rejects.toThrow();
+  });
+
+  it("never gives out a golden ID, and new players get 3 letters then 3 numbers", async () => {
+    const offers = ["7KQM2X", "AAA648", "HAF786", "648HAF", "KHE285"];
+    expect(await freePlayerId(relayEnv, () => offers.shift()!)).toBe("KHE285");
+    await expect(freePlayerId(relayEnv, () => "HAF777")).rejects.toThrow();
+    expect((await phone(unique("Plain"))).id).toMatch(/^[A-Z]{3}[2-9]{3}$/);
   });
 
   it("makes a profile once and keeps its ID through a rename", async () => {
