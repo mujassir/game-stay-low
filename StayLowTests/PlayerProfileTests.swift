@@ -81,6 +81,14 @@ final class PlayerProfileTests: XCTestCase {
         XCTAssertEqual(friends.map(\.state), [.friends, .received])
     }
 
+    func testANewProfilesNameIsPlayerAndFourDigits() {
+        for _ in 0..<200 {
+            let name = PlayerName.random()
+            XCTAssertNotNil(name.wholeMatch(of: /Player\d{4}/), name)
+        }
+        for number in 1000...9999 { XCTAssertFalse(PlayerName.isOffensive("Player\(number)"), "\(number)") }
+    }
+
     func testOffensiveNamesShowAsPlayer() {
         for name in ["fuck", "F.u.c.k", "f u c k", "Sh1t", "xXfuckerXx", "b!tch", "PUTA", "Fück", "fu\u{200B}ck", "", "  "] {
             XCTAssertEqual(PlayerName.shown(name), "Player", name)

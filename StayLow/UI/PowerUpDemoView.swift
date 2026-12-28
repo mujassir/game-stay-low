@@ -410,7 +410,7 @@ struct PowerUpDemoView: View {
                         .foregroundStyle(theme.game.softText)
                 }
                 .overlay {
-                    GameTitle(text: demo.title, size: 24)
+                    GameTitle(text: demo.title, size: 28, tint: .gold)
                         .padding(.horizontal, 56)
                 }
                 .padding(.horizontal, 20)
@@ -436,11 +436,7 @@ struct PowerUpDemoView: View {
                     .frame(maxWidth: .infinity, minHeight: 66)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background {
-                        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        shape.fill(theme.game.key)
-                            .background { shape.fill(theme.game.keyEdge).offset(y: 4) }
-                    }
+                    .background { GameCard() }
                     .id(caption)
                     .transition(.opacity)
                     .frame(maxWidth: 460)

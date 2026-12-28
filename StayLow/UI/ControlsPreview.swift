@@ -5,7 +5,8 @@ import UIKit
 /// Two thumbs: one thumb holds each half and the ball rolls that way.
 /// One thumb: a thumb slides (in the thumb strip, or over the whole field) and the ball follows.
 struct ControlsPreview: View {
-    @Environment(\.appTheme) private var theme
+    /// A picture of the playfield: always by day, like the ones in How to Play.
+    private let theme = AppTheme.menuDay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let style: ControlStyle

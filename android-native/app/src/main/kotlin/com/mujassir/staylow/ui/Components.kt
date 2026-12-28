@@ -108,7 +108,7 @@ fun Label(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,
-    color: Color = Ink.text,
+    color: Color = ink.text,
     align: TextAlign = TextAlign.Center,
     lines: Int = Int.MAX_VALUE,
     shrinkTo: Float? = null,
@@ -160,8 +160,8 @@ fun Modifier.press(source: MutableInteractionSource, enabled: Boolean = true, ro
 fun RaisedKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    fill: Color = Ink.key,
-    edge: Color = Ink.keyEdge,
+    fill: Color = ink.key,
+    edge: Color = ink.keyEdge,
     radius: Int = 18,
     depth: Int = 5,
     enabled: Boolean = true,
@@ -175,12 +175,14 @@ fun RaisedKey(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val sunk by animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(80, easing = EaseOut), label = "key")
+    val outlined = ink.isOutlined
     Box(
         modifier
             .graphicsLayer { alpha = if (enabled) 1f else dimmed }
             .press(source, enabled, action = onClick)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .drawBehind {
+                if (outlined) return@drawBehind menuBox(fill, edge, radius.toFloat(), depth.toFloat(), sunk = sunk)
                 val lip = depth.dp.toPx()
                 val face = Size(size.width, size.height - lip)
                 val corner = CornerRadius(radius.dp.toPx().coerceAtMost(face.minDimension / 2))
@@ -198,7 +200,7 @@ fun RaisedKey(
             .graphicsLayer { translationY = depth.dp.toPx() * sunk },
         contentAlignment = Alignment.Center,
     ) {
-        if (label != null) Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center, content = content) else content()
+        OnKey { if (label != null) Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center, content = content) else content() }
     }
 }
 
@@ -216,8 +218,8 @@ fun MenuButton(
 ) = RaisedKey(
     onClick,
     modifier.fillMaxWidth().heightIn(min = 59.dp),
-    fill = if (greysOut && !enabled) Ink.keyOff else if (primary) Ink.accent else Ink.key,
-    edge = if (primary && !(greysOut && !enabled)) Ink.accentEdge else Ink.keyEdge,
+    fill = if (greysOut && !enabled) ink.keyOff else if (primary) ink.accent else ink.key,
+    edge = if (primary && !(greysOut && !enabled)) ink.accentEdge else ink.keyEdge,
     enabled = enabled,
     dimmed = if (greysOut) 1f else 0.38f,
     label = label,
@@ -227,7 +229,7 @@ fun MenuButton(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(text, Type.display(16), Modifier.weight(1f, fill = false), if (greysOut && !enabled) Ink.mutedText else if (primary) Ink.onAccent else Ink.text, shrinkTo = 0.6f, caps = true)
+        Label(text, Type.display(if (ink.isOutlined && primary) 20 else 16), Modifier.weight(1f, fill = false), if (greysOut && !enabled) ink.mutedText else if (primary) ink.onAccent else ink.text, shrinkTo = 0.6f, caps = true)
         trailing?.invoke()
     }
 }
@@ -252,7 +254,7 @@ fun GameTile(
 fun Badge(count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
     Box(
-        modifier.widthIn(min = 22.dp).background(Ink.badge, CircleShape).padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics {},
+        modifier.then(if (ink.isOutlined) Modifier.background(Color.White, CircleShape).padding(2.dp) else Modifier).widthIn(min = 22.dp).background(ink.badge, CircleShape).padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) { Label(number(count), Type.label(12), color = Color.White) }
 }
@@ -268,8 +270,8 @@ fun BankPills(
     ringsModifier: Modifier = Modifier,
     gemsModifier: Modifier = Modifier,
 ) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    BankPill(Token.RING, 18, rings, Ink.gold, "Rings", ringsBump, ringsModifier)
-    BankPill(Token.GEM, 19, gems, Ink.gem, "Gems", gemsBump, gemsModifier)
+    BankPill(Token.RING, 18, rings, if (ink.isOutlined) ink.text else ink.gold, "Rings", ringsBump, ringsModifier)
+    BankPill(Token.GEM, 19, gems, if (ink.isOutlined) ink.text else ink.gem, "Gems", gemsBump, gemsModifier)
 }
 
 @Composable
@@ -284,9 +286,9 @@ private fun BankPill(token: Token, icon: Int, amount: Int, tint: Color, name: St
     Row(
         modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .background(Ink.key, CircleShape)
-            .heightIn(min = 38.dp)
-            .padding(horizontal = 14.dp)
+            .background(ink.pill, CircleShape)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = if (ink.isOutlined) 11.dp else 14.dp)
             .clearAndSetSemantics { contentDescription = "$name ${number(amount)}" },
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -296,7 +298,7 @@ private fun BankPill(token: Token, icon: Int, amount: Int, tint: Color, name: St
     }
 }
 
-/** The menus' background: a soft violet glow near the top. */
+/** The map's background: a soft violet glow near the top. */
 fun Modifier.backdrop(): Modifier = drawBehind {
     drawRect(Ink.canvas)
     drawRect(
@@ -308,20 +310,29 @@ fun Modifier.backdrop(): Modifier = drawBehind {
 }
 
 @Composable
-fun GameTitle(text: String, modifier: Modifier = Modifier, size: Int = 30, color: Color = Ink.text) =
-    Label(text, Type.display(size), modifier.semantics { heading() }, color, shrinkTo = 0.6f, caps = true)
+fun GameTitle(text: String, modifier: Modifier = Modifier, size: Int = 30, color: Color = ink.text, tint: TitleTint = TitleTint.BLUE) =
+    if (ink.isOutlined) RaisedTitle(text, size, tint, modifier) else Label(text, Type.display(size), modifier.semantics { heading() }, color, shrinkTo = 0.6f, caps = true)
 
 @Composable
 fun IconKey(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, width: Int = 48, height: Int = 48) =
-    RaisedKey(onClick, modifier.size(width.dp, height.dp), radius = 12, depth = 4, label = label) { Glyph(icon, 24, Ink.text) }
+    RaisedKey(onClick, modifier.size(width.dp, height.dp), radius = if (ink.isOutlined) 15 else 12, depth = 4, label = label) { Glyph(icon, 24, ink.text) }
 
+/** Back and [corner] at the top, with the title below. */
 @Composable
-fun PageHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, backLabel: String = "Back", corner: (@Composable () -> Unit)? = null) =
-    Box(modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-        GameTitle(title, Modifier.padding(horizontal = 56.dp))
-        IconKey(R.drawable.ic_chevron_left, backLabel, onBack, Modifier.align(Alignment.TopStart))
-        if (corner != null) Box(Modifier.align(Alignment.TopEnd)) { corner() }
+fun PageHeader(
+    title: String, onBack: () -> Unit, modifier: Modifier = Modifier, backLabel: String = "Back", tint: TitleTint = TitleTint.BLUE,
+    corner: (@Composable () -> Unit)? = null,
+    middle: (@Composable () -> Unit)? = null,
+) = Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            IconKey(R.drawable.ic_chevron_left, backLabel, onBack)
+            corner?.invoke()
+        }
+        if (middle != null) Box(Modifier.padding(horizontal = 58.dp)) { middle() }
     }
+    GameTitle(title, size = 34, tint = tint)
+}
 
 /** A tab or option. */
 @Composable
@@ -335,9 +346,14 @@ fun GameChip(
     enabled: Boolean = true,
     label: String? = null,
     note: String? = null,
+    /** Its face and lip while selected, when not yellow. */
+    picked: Color? = null,
+    pickedEdge: Color? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val on by animateFloatAsState(if (selected) 1f else 0f, tween(150, easing = EaseOut), label = "chip")
+    val colors = ink
+    val chosen = if (!selected) null else if (picked != null) Color.White else ink.onAccent
     Box(
         modifier
             .heightIn(min = height.dp)
@@ -348,14 +364,15 @@ fun GameChip(
                 if (label != null) contentDescription = label
             }
             .drawBehind {
+                if (colors.isOutlined) return@drawBehind menuBox(lerp(colors.key, picked ?: colors.accent, on), lerp(colors.keyEdge, pickedEdge ?: colors.accentEdge, on), 14f, 4f)
                 val lip = 3.dp.toPx()
                 val face = Size(this.size.width, this.size.height - lip)
                 val corner = CornerRadius(12.dp.toPx())
-                drawRoundRect(lerp(Ink.keyEdge, Ink.accentEdge, on), Offset(0f, lip), face, corner)
-                drawRoundRect(lerp(Ink.key, Ink.accent, on), Offset.Zero, face, corner)
+                drawRoundRect(lerp(colors.keyEdge, colors.accentEdge, on), Offset(0f, lip), face, corner)
+                drawRoundRect(lerp(colors.key, colors.accent, on), Offset.Zero, face, corner)
                 val line = 1.5.dp.toPx()
                 drawRoundRect(
-                    Ink.keyEdge.copy(alpha = 1 - on), Offset(line / 2, line / 2), Size(face.width - line, face.height - line), corner,
+                    colors.keyEdge.copy(alpha = 1 - on), Offset(line / 2, line / 2), Size(face.width - line, face.height - line), corner,
                     style = Stroke(line),
                 )
             }
@@ -364,8 +381,8 @@ fun GameChip(
         contentAlignment = Alignment.Center,
     ) {
         Column(if (label != null) Modifier.clearAndSetSemantics {} else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(text, Type.label(size), color = if (selected) Ink.onAccent else Ink.text, shrinkTo = 0.65f, caps = true)
-            if (note != null) Label(note, Type.text(12, FontWeight.SemiBold), color = if (selected) Ink.onAccent else Ink.softText, shrinkTo = 0.7f)
+            Label(text, Type.label(size), color = chosen ?: MenuText.takeIf { ink.isOutlined } ?: ink.text, shrinkTo = 0.65f, caps = !ink.isOutlined)
+            if (note != null) Label(note, Type.text(12, FontWeight.SemiBold), color = chosen ?: MenuDay.softText.takeIf { ink.isOutlined } ?: ink.softText, shrinkTo = 0.7f)
         }
     }
 }
@@ -399,8 +416,10 @@ fun GameCard(
 ) = Column(
     modifier
         .fillMaxWidth()
-        .background(Ink.key, RoundedCornerShape(radius.dp))
-        .border(2.dp, outline, RoundedCornerShape(radius.dp))
+        .then(
+            if (ink.isOutlined) Modifier.menuBox(ink.card, ink.cardEdge, radius + 2, shine = 0f).padding(bottom = 5.dp)
+            else Modifier.background(ink.key, RoundedCornerShape(radius.dp)).border(2.dp, outline, RoundedCornerShape(radius.dp)),
+        )
         .padding(padding),
     verticalArrangement = Arrangement.spacedBy(spacing.dp),
     horizontalAlignment = align,
@@ -408,26 +427,27 @@ fun GameCard(
 )
 
 @Composable
-fun GameProgressBar(share: Float, color: Color, modifier: Modifier = Modifier, height: Int = 10) = Box(
-    modifier.height(height.dp).clip(CircleShape).background(Ink.divider).clearAndSetSemantics {},
+fun GameProgressBar(share: Float, color: Color, modifier: Modifier = Modifier, height: Int = 10) = if (ink.isOutlined) BallTrack(share, modifier) else Box(
+    modifier.height(height.dp).clip(CircleShape).background(ink.divider).clearAndSetSemantics {},
 ) { Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f)).background(color, CircleShape)) }
 
 @Composable
-fun StatTile(title: String, value: String, modifier: Modifier = Modifier, color: Color = Ink.text) = Column(
+fun StatTile(title: String, value: String, modifier: Modifier = Modifier, color: Color = ink.text) = Column(
     modifier
         .heightIn(min = 68.dp)
-        .background(Ink.key, RoundedCornerShape(14.dp))
+        .background(ink.well, RoundedCornerShape(14.dp))
         .padding(horizontal = 6.dp, vertical = 10.dp)
         .clearAndSetSemantics { contentDescription = "$title $value" },
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
 ) {
-    Label(title, Type.label(12), color = Ink.mutedText, shrinkTo = 0.7f, caps = true)
+    Label(title, Type.label(12), color = ink.mutedText, shrinkTo = 0.7f, caps = true)
     Label(value, Type.display(22), color = color, shrinkTo = 0.5f)
 }
 
 @Composable
 fun Switch(on: Boolean, modifier: Modifier = Modifier) {
+    if (ink.isOutlined) return BallSwitch(on, modifier)
     val position by animateFloatAsState(if (on) 1f else 0f, tween(150), label = "switch")
     Box(
         modifier.size(51.dp, 31.dp).drawBehind {
@@ -453,7 +473,7 @@ fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit, modifier:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Label(title, Type.label(14), Modifier.weight(1f), align = TextAlign.Start, caps = true)
+        Label(title, Type.label(if (ink.isOutlined) 16 else 14), Modifier.weight(1f), align = TextAlign.Start, caps = !ink.isOutlined)
         Switch(on)
     }
 }
@@ -477,7 +497,7 @@ fun VolumeRow(title: String, value: Float, onChange: (Float) -> Unit, modifier: 
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label(title, Type.label(12), caps = true)
+            Label(title, Type.label(12), caps = !ink.isOutlined)
             Label("${(value * 100).roundToInt()}%", Type.label(12))
         }
         Box(
@@ -498,17 +518,9 @@ fun VolumeRow(title: String, value: Float, onChange: (Float) -> Unit, modifier: 
                         released()
                     }
                 }
-                .drawBehind {
-                    val knob = 14.dp.toPx()
-                    val line = 6.dp.toPx()
-                    val y = size.height / 2
-                    val x = knob + (size.width - 2 * knob) * (value / max).coerceIn(0f, 1f)
-                    drawRoundRect(Ink.divider, Offset(0f, y - line / 2), Size(size.width, line), CornerRadius(line))
-                    drawRoundRect(Ink.controlTint, Offset(0f, y - line / 2), Size(x, line), CornerRadius(line))
-                    drawCircle(Ink.keyEdge, knob, Offset(x, y + 1.dp.toPx()))
-                    drawCircle(Color.White, knob - 1.dp.toPx(), Offset(x, y))
-                },
-        )
+                .padding(bottom = 9.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) { BallTrack(value / max, Modifier.fillMaxWidth(), 25, 12) }
     }
 }
 
@@ -561,7 +573,7 @@ fun PopIn(shown: Boolean, order: Int = 0, modifier: Modifier = Modifier, content
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
-    stroke: Color = Ink.keyEdge,
+    stroke: Color = ink.keyEdge,
     padding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 28.dp),
     spacing: Int = 16,
     scrolls: Boolean = false,
@@ -570,8 +582,10 @@ fun Panel(
     modifier
         .fillMaxWidth()
         .shadow(20.dp, RoundedCornerShape(24.dp), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
-        .background(Ink.canvas, RoundedCornerShape(24.dp))
-        .border(2.dp, stroke, RoundedCornerShape(24.dp))
+        .then(
+            if (ink.isOutlined) Modifier.menuBox(ink.card, if (stroke == ink.gameOverStroke) Color(0xFFD8323C) else ink.cardEdge, 26, 6, 0f).padding(bottom = 6.dp)
+            else Modifier.background(ink.canvas, RoundedCornerShape(24.dp)).border(2.dp, stroke, RoundedCornerShape(24.dp)),
+        )
         .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         .padding(padding),
     verticalArrangement = Arrangement.spacedBy(spacing.dp),
@@ -595,15 +609,16 @@ fun Stars(earned: Int, size: Int, modifier: Modifier = Modifier, spacing: Int = 
     }
 
 @Composable
-fun StarMark(earned: Boolean, size: Int, modifier: Modifier = Modifier) = Glyph(
-    if (earned) R.drawable.ic_star else R.drawable.ic_star_outline, size, if (earned) StarGold else Ink.keyEdge, modifier,
+fun StarMark(earned: Boolean, size: Int, modifier: Modifier = Modifier) =
+    if (ink.isOutlined) MenuIcon(if (earned) R.drawable.ic_menu_star else R.drawable.ic_menu_star_off, size, modifier) else Glyph(
+    if (earned) R.drawable.ic_star else R.drawable.ic_star_outline, size, if (earned) StarGold else ink.keyEdge, modifier,
 )
 
 val StarGold = Color(1f, .74f, .05f)
 
 /** A small text button. */
 @Composable
-fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Ink.softText, @DrawableRes icon: Int? = null) {
+fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = ink.softText, @DrawableRes icon: Int? = null) {
     val source = remember { MutableInteractionSource() }
     Row(
         modifier.heightIn(min = 44.dp).press(source, action = onClick).padding(horizontal = 12.dp),
@@ -622,7 +637,7 @@ fun Question(title: String, text: String, confirm: String, onConfirm: () -> Unit
         Dim(0.5f, onCancel)
         Panel(Modifier.padding(horizontal = 28.dp).widthIn(max = 360.dp), padding = PaddingValues(22.dp), spacing = 14) {
             Label(title, Type.label(20), Modifier.semantics { heading() })
-            Label(text, Type.text(15), color = Ink.softText)
+            Label(text, Type.text(15), color = ink.softText)
             MenuButton(confirm, onConfirm, primary = true)
             MenuButton("Cancel", onCancel)
         }

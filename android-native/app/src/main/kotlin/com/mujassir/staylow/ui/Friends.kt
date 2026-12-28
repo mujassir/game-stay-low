@@ -81,7 +81,7 @@ fun FriendsPage(safe: SafeArea) {
     }
     BackHandler(onBack = ::back)
     Page(
-        part.title, safe, ::back, if (part == game.friendsPart) "Back" else "Back to Friends",
+        part.title, safe, ::back, if (part == game.friendsPart) "Back" else "Back to Friends", TitleTint.ORANGE,
         corner = if (part != FriendsPart.FRIENDS || player.needsProfile) null else ({ PartsMenu(together, player.received.size, { part = it }) { reload++ } }),
     ) {
         if (player.needsProfile) {
@@ -91,7 +91,7 @@ fun FriendsPage(safe: SafeArea) {
             FriendsPart.FRIENDS -> {
                 FriendsList(together) { part = FriendsPart.FIND }
                 val recent = player.recentStrangers
-                if (recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, Ink.gold, recent, { ago(it.played) }) {
+                if (recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, ink.gold, recent, { ago(it.played) }) {
                     RelationButton(together, it)
                     SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy)
                 }
@@ -130,8 +130,8 @@ private fun PartsMenu(together: Together, waiting: Int, open: (FriendsPart) -> U
 private fun FriendsList(together: Together, onFind: () -> Unit) {
     val player = together.player
     if (player.friends.isNotEmpty()) {
-        People("Your friends", R.drawable.ic_group, Ink.accentInk, player.friends, { friend -> friend.name.takeIf { friend.nickname != null } }) { friend ->
-            if (friend.pinned) Glyph(R.drawable.ic_keep, 18, Ink.mutedText, label = "Pinned")
+        People("Your friends", R.drawable.ic_group, ink.accentInk, player.friends, { friend -> friend.name.takeIf { friend.nickname != null } }) { friend ->
+            if (friend.pinned) Glyph(R.drawable.ic_keep, 18, ink.mutedText, label = "Pinned")
             SafetyMenu(
                 together, SafetyPerson(friend.id, friend.shownName), friend.id !in together.busy,
                 first = listOf(
@@ -156,10 +156,10 @@ private fun FriendsList(together: Together, onFind: () -> Unit) {
 private fun Requests(together: Together) {
     val player = together.player
     val none: (Friend) -> String? = { null }
-    if (player.received.isNotEmpty()) People("Friend requests", R.drawable.ic_mail, Ink.flame, player.received, none, below = { AnswerKeys(together, it) }) {
+    if (player.received.isNotEmpty()) People("Friend requests", R.drawable.ic_mail, ink.flame, player.received, none, below = { AnswerKeys(together, it) }) {
         SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy)
     }
-    if (player.sent.isNotEmpty()) People("Waiting for an answer", R.drawable.ic_hourglass_top, Ink.softText, player.sent, none) {
+    if (player.sent.isNotEmpty()) People("Waiting for an answer", R.drawable.ic_hourglass_top, ink.softText, player.sent, none) {
         Act(together, "Cancel", it.id, primary = false) { together.profile.remove(it.id) }
     }
     if (player.friendsLoaded && player.received.isEmpty() && player.sent.isEmpty()) Empty("No friend requests right now.")
@@ -198,14 +198,14 @@ private fun Search(together: Together) {
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    TintedCard(Ink.sky) {
+    TintedCard {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_search, 22, Ink.mutedText)
+            Glyph(R.drawable.ic_search, 22, ink.mutedText)
             GameField(
                 query, { query = it.take(40) }, "Name or player ID", Modifier.weight(1f).focusRequester(focus), "Name or player ID",
                 KeyboardCapitalization.None, ImeAction.Search,
             )
-            if (searching) Spinner() else if (query.isNotEmpty()) IconTap(R.drawable.ic_close, "Clear search", { query = "" }, tint = Ink.mutedText)
+            if (searching) Spinner() else if (query.isNotEmpty()) IconTap(R.drawable.ic_close, "Clear search", { query = "" }, tint = ink.mutedText)
         }
         problem?.let { CardText(it) }
         val shown = found?.filter { player -> together.player.blocked.none { it.id == player.id } } ?: return@TintedCard
@@ -236,7 +236,7 @@ private fun Act(together: Together, text: String, id: String, primary: Boolean =
 
 @Composable
 private fun <P : Person> People(title: String, icon: Int, color: Color, people: List<P>, detail: (P) -> String?, below: @Composable (P) -> Unit = {}, trailing: @Composable RowScope.(P) -> Unit) =
-    TintedCard(color) {
+    TintedCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, 20, color)
             Label(title, Type.label(14), Modifier.semantics { heading() }, color, caps = true)
@@ -251,14 +251,8 @@ private fun <P : Person> People(title: String, icon: Int, color: Color, people: 
     }
 
 @Composable
-private fun TintedCard(color: Color, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        Modifier.fillMaxWidth().background(color.copy(alpha = 0.06f).compositeOver(Color.White), shape).border(2.dp, color.copy(alpha = 0.55f), shape)
-            .padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
-}
+private fun TintedCard(content: @Composable () -> Unit) =
+    GameCard(padding = PaddingValues(start = 16.dp, top = 14.dp, end = 12.dp, bottom = 10.dp), spacing = 8) { content() }
 
 @Composable
 private fun PersonRow(person: Person, detail: String?, trailing: @Composable RowScope.() -> Unit) = Row(
@@ -268,25 +262,25 @@ private fun PersonRow(person: Person, detail: String?, trailing: @Composable Row
     AvatarView(person.avatar, person.shownName, 36, isOnline = isOnline)
     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}.online(isOnline)) {
         Label(person.shownName, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
-        Label(listOfNotNull(detail, PlayerProfile.formatted(person.id)).joinToString(" · "), Type.text(13), color = Ink.mutedText, align = TextAlign.Start, lines = 1)
+        Label(listOfNotNull(detail, PlayerProfile.formatted(person.id)).joinToString(" · "), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
     }
     trailing()
 }
 
 @Composable
-private fun Empty(text: String) = Label(text, Type.text(15), Modifier.padding(horizontal = 8.dp, vertical = 12.dp), Ink.softText)
+private fun Empty(text: String) = Label(text, Type.text(15), Modifier.padding(horizontal = 8.dp, vertical = 12.dp), ink.softText)
 
 @Composable
 private fun ProfileProblem(together: Together) {
     val problem = together.player.problem ?: return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Label(problem, Type.text(14), Modifier.weight(1f), Ink.mutedText, TextAlign.Start)
+        Label(problem, Type.text(14), Modifier.weight(1f), ink.mutedText, TextAlign.Start)
         TextLink("Try again", {
             together.scope.launch {
                 together.profile.load()
                 together.profile.loadAll()
             }
-        }, color = Ink.text)
+        }, color = ink.text)
     }
 }
 
@@ -348,15 +342,15 @@ private fun MyCard(together: Together, me: MyProfile) {
         Column(Modifier.weight(1f)) {
             Label(me.name, Type.text(19, FontWeight.Bold), align = TextAlign.Start, lines = 1)
             SelectionContainer {
-                Label(PlayerProfile.formatted(me.id), Type.text(15, FontWeight.SemiBold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, Ink.mutedText)
+                Label(PlayerProfile.formatted(me.id), Type.text(15, FontWeight.SemiBold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.mutedText)
             }
         }
         val source = remember { MutableInteractionSource() }
         Box(
             Modifier.size(48.dp).press(source) { together.sheet = Sheet.EditPlayer }.semantics { contentDescription = "Edit player" }.padding(2.dp)
-                .background(Ink.gem.copy(alpha = 0.12f), CircleShape),
+                .background(ink.gem.copy(alpha = 0.12f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Glyph(R.drawable.ic_edit, 22, Ink.gem) }
+        ) { Glyph(R.drawable.ic_edit, 22, ink.gem) }
     }
     if (me.nameRefused) CardText("That name isn’t allowed, so other players see “${me.name}”. Tap the pencil to pick another.")
 }

@@ -109,7 +109,9 @@ struct MakeProfileView: View {
     /// Runs before the page closes.
     var onMade: () -> Void = {}
 
-    @State private var name = NearbyMatch.shared.displayName
+    /// The name they typed themselves before, for games nearby, else a new one.
+    @State private var name = NearbyMatch.shared.typedName ?? PlayerName.random()
+    @FocusState private var isNaming: Bool
     @State private var findable = true
     @State private var saving = false
     @State private var problem: String?
@@ -118,7 +120,7 @@ struct MakeProfileView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Make a Profile")
+            GameTitle(text: "Make a Profile", tint: .orange)
                 .padding(.top, 24)
 
             ScrollView {
@@ -128,20 +130,28 @@ struct MakeProfileView: View {
                         .foregroundStyle(theme.controlLabel)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Name")
-                            .font(.gameLabel(13))
-                            .textCase(.uppercase)
-                            .foregroundStyle(theme.mutedText)
-                        TextField("", text: $name, prompt: Text("Your name").foregroundStyle(theme.mutedText))
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(theme.controlLabel)
-                            .textInputAutocapitalization(.words)
-                            .autocorrectionDisabled()
-                            .submitLabel(.done)
-                            .frame(minHeight: 36)
-                            .onChange(of: name) { _, new in
-                                if new.count > PlayerName.maxLength { name = String(new.prefix(PlayerName.maxLength)) }
-                            }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Name")
+                                .font(.gameLabel(13))
+                                .textCase(.uppercase)
+                                .foregroundStyle(theme.mutedText)
+                            TextField("", text: $name, prompt: Text("Your name").foregroundStyle(theme.mutedText))
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(theme.controlLabel)
+                                .tint(theme.cursor)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .submitLabel(.done)
+                                .focused($isNaming)
+                                .frame(minHeight: 36)
+                                .onChange(of: name) { _, new in
+                                    if new.count > PlayerName.maxLength { name = String(new.prefix(PlayerName.maxLength)) }
+                                }
+                        }
+                        // All of it opens the keyboard, not only the letters.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { isNaming = true }
                         FindMeByNameRow(isOn: $findable)
                     }
                     .padding(16)

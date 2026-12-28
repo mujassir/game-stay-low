@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,18 +63,17 @@ fun WhatsNewPanel(release: WhatsNew.Release, onClose: () -> Unit) = Box(Modifier
     Dim(0.55f, onTap = null)
     Panel(Modifier.padding(24.dp).widthIn(max = 380.dp)) {
         GameTitle("What's New")
-        Label("Version ${release.version}", Type.label(13), color = Ink.mutedText)
+        Label("Version ${release.version}", Type.label(13), color = ink.mutedText)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (item in release.items) {
-                GameCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).background(Ink.accent, CircleShape), contentAlignment = Alignment.Center) {
-                            Glyph(item.icon, 22, Ink.onAccent)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Label(item.title, Type.label(15), align = TextAlign.Start)
-                            Label(item.text, Type.text(14), color = Ink.softText, align = TextAlign.Start)
-                        }
+                Row(
+                    Modifier.fillMaxWidth().background(ink.well, RoundedCornerShape(16.dp)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FaceKey(ink.accent to ink.accentEdge, item.icon, MenuText)
+                    Column(Modifier.weight(1f)) {
+                        Label(item.title, Type.label(15), align = TextAlign.Start)
+                        Label(item.text, Type.text(14), color = ink.softText, align = TextAlign.Start)
                     }
                 }
             }

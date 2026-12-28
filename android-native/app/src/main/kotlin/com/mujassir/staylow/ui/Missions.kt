@@ -2,16 +2,20 @@ package com.mujassir.staylow.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -24,7 +28,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -32,6 +45,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +60,35 @@ import com.mujassir.staylow.progression.Period
 import java.time.LocalDate
 import kotlin.random.Random
 import kotlinx.coroutines.delay
+
+private const val PAD_TOP = 46
+
+/** A spiral notepad: a red top with the rings, and the list on its paper. */
+@Composable
+private fun Notepad(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = ink
+    Column(
+        Modifier.padding(top = 18.dp).fillMaxWidth().drawBehind {
+            menuBox(colors.card, colors.cardEdge, 20f, 5f, 0f)
+            val line = 3.dp.toPx()
+            val red = PAD_TOP.dp.toPx()
+            val round = CornerRadius(17.dp.toPx())
+            drawPath(Path().apply { addRoundRect(RoundRect(Rect(line, line, size.width - line, red), round, round)) }, Color(0xFFFF4D57))
+            drawRect(HomeInk, Offset(line, red), Size(size.width - 2 * line, line))
+            for (i in 0..6) {
+                val x = 34.dp.toPx() + i * (size.width - 68.dp.toPx()) / 6
+                drawLine(HomeInk, Offset(x, (-11).dp.toPx()), Offset(x, 9.dp.toPx()), 9.dp.toPx(), StrokeCap.Round)
+                drawLine(Color(0xFFE8EDF6), Offset(x, (-11).dp.toPx()), Offset(x, 9.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+            }
+        }.padding(bottom = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.height((PAD_TOP + 3).dp).padding(top = 14.dp), contentAlignment = Alignment.Center) {
+            Label(title, Type.label(14), Modifier.semantics { heading() }, MenuText, shrinkTo = 0.7f)
+        }
+        content()
+    }
+}
 
 /** Rings and gems flying from a Claim button to their pill, which fills as each one lands. */
 @Stable
@@ -114,15 +158,17 @@ fun MissionsPage(safe: SafeArea) {
     val missions = game.progress.missions
     val list = if (period == Period.OVERALL) Mission.list(group) else Mission.list(period)
     Page(
-        "Missions", safe,
-        pinned = {
+        "Missions", safe, tint = TitleTint.BLUE,
+        corner = {
             fun target(token: Token) = Modifier.onGloballyPositioned { flights.targets[token] = it.boundsInRoot().center }
             BankPills(
                 rings = game.progress.rings - flights.inAir(Token.RING), gems = game.progress.gems - flights.inAir(Token.GEM),
                 ringsBump = flights.ringsBump, gemsBump = flights.gemsBump, ringsModifier = target(Token.RING), gemsModifier = target(Token.GEM),
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (tab in Period.entries) Tab(tab.title, tab == period, profile.claimableMissions(Mission.list(tab)), 14, null, Modifier.weight(1f)) { period = tab }
+        },
+        pinned = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (tab in Period.entries) Tab(tab.title, tab == period, profile.claimableMissions(Mission.list(tab)), 15, null, Modifier.weight(1f)) { period = tab }
             }
             if (period == Period.OVERALL) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -131,22 +177,26 @@ fun MissionsPage(safe: SafeArea) {
                     }
                 }
             }
-            Note(
-                when (period) {
-                    Period.DAILY -> "New missions at midnight."
-                    Period.WEEKLY -> "New missions every Monday."
-                    Period.OVERALL -> "Claim each one once."
-                },
-            )
         },
     ) {
-        for (mission in list) key(mission.id) {
-            MissionRow(mission, missions, profile.today) { from ->
-                if (profile.claim(mission)) {
-                    game.haptics.play(HapticCue.BURST)
-                    if (!game.reduceMotion) {
-                        flights.launch(Token.RING, mission.rings, from)
-                        flights.launch(Token.GEM, mission.gems, from)
+        Notepad(
+            when (period) {
+                Period.DAILY -> "New missions at midnight"
+                Period.WEEKLY -> "New missions every Monday"
+                Period.OVERALL -> "Claim each one once"
+            },
+        ) {
+            list.forEachIndexed { i, mission ->
+                key(mission.id) {
+                    if (i > 0) Spacer(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(2.dp).background(ink.divider))
+                    MissionRow(mission, missions, profile.today) { from ->
+                        if (profile.claim(mission)) {
+                            game.haptics.play(HapticCue.BURST)
+                            if (!game.reduceMotion) {
+                                flights.launch(Token.RING, mission.rings, from)
+                                flights.launch(Token.GEM, mission.gems, from)
+                            }
+                        }
                     }
                 }
             }
@@ -158,7 +208,10 @@ fun MissionsPage(safe: SafeArea) {
 @Composable
 private fun Tab(title: String, selected: Boolean, count: Int, size: Int, spoken: String?, modifier: Modifier, onClick: () -> Unit) = Box(modifier) {
     val name = spoken ?: title
-    GameChip(title, selected, onClick, Modifier.fillMaxWidth(), size = size, label = if (count > 0) "$name, $count to claim" else name)
+    GameChip(
+        title, selected, onClick, Modifier.fillMaxWidth(), size = size, picked = KeyColor.missions.first, pickedEdge = KeyColor.missions.second,
+        label = if (count > 0) "$name, $count to claim" else name,
+    )
     Badge(count, Modifier.align(Alignment.TopEnd).offset(4.dp, (-6).dp))
 }
 
@@ -189,35 +242,49 @@ private fun MissionRow(mission: Mission, missions: Missions, today: LocalDate, o
     val share = missions.value(mission, today) / missions.target(mission).toFloat()
     val title = missionTitle(mission, missions)
     var button by remember { mutableStateOf(Offset.Zero) }
-    GameCard(radius = 16, outline = if (ready) Ink.controlTint else androidx.compose.ui.graphics.Color.Transparent, padding = PaddingValues(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Label(title, Type.label(15), align = TextAlign.Start)
-                GameProgressBar(share, if (share >= 1) Ink.controlTint else Ink.ringGold, Modifier.fillMaxWidth(), 8)
-                Label(missionProgress(mission, missions, today), Type.text(12, FontWeight.SemiBold), color = Ink.mutedText, align = TextAlign.Start)
+    val spokenReward = "Reward " + if (mission.rings > 0) count(mission.rings, "ring") else count(mission.gems, "gem")
+    Row(
+        Modifier.fillMaxWidth().alpha(if (claimed) 0.75f else 1f).padding(horizontal = 13.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CheckBox(ready || claimed, if (claimed) "Claimed" else if (ready) "Done" else "Not done yet")
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Label(title, Type.text(16, FontWeight.ExtraBold), align = TextAlign.Start)
+            BallTrack(share, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(
+                    missionProgress(mission, missions, today), Type.text(13, FontWeight.SemiBold), Modifier.weight(1f), ink.mutedText, TextAlign.Start, shrinkTo = 0.7f,
+                )
+                if (ready) Rewards(mission, 16, 14, Modifier.clearAndSetSemantics { contentDescription = spokenReward })
             }
-            Column(
-                Modifier.clearAndSetSemantics {
-                    contentDescription = "Reward " + if (mission.rings > 0) count(mission.rings, "ring") else count(mission.gems, "gem")
-                },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (mission.rings > 0) Reward(Token.RING, mission.rings)
-                if (mission.gems > 0) Reward(Token.GEM, mission.gems)
-            }
-            RaisedKey(
-                { onClaim(button) }, Modifier.size(70.dp, 48.dp).onGloballyPositioned { button = it.boundsInRoot().center },
-                fill = if (ready) Ink.accent else Ink.key, edge = if (ready) Ink.accentEdge else Ink.keyEdge, radius = 12, depth = 4,
-                enabled = ready, dimmed = if (claimed) 0.8f else 0.45f, label = if (claimed) "$title, claimed" else "Claim $title",
-            ) {
-                if (claimed) Glyph(R.drawable.ic_check, 22, Ink.accentInk) else Label("Claim", Type.label(13), color = if (ready) Ink.onAccent else Ink.text, caps = true)
+        }
+        Box(Modifier.width(78.dp), contentAlignment = Alignment.Center) {
+            if (ready) {
+                RaisedKey(
+                    { onClaim(button) }, Modifier.size(78.dp, 47.dp).onGloballyPositioned { button = it.boundsInRoot().center },
+                    ink.accent, ink.accentEdge, radius = 14, label = "Claim $title",
+                ) { Label("Claim", Type.label(15), color = ink.onAccent) }
+            } else {
+                Rewards(mission, 23, 17, Modifier.alpha(if (claimed) 0.6f else 1f).clearAndSetSemantics { contentDescription = spokenReward })
             }
         }
     }
 }
 
 @Composable
-private fun Reward(token: Token, amount: Int) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-    Picture(token, 18)
-    Label(number(amount), Type.label(14), color = if (token == Token.RING) Ink.gold else Ink.gem)
+private fun CheckBox(done: Boolean, spoken: String) = Box(Modifier.size(30.dp).clearAndSetSemantics { contentDescription = spoken }) {
+    Spacer(Modifier.fillMaxSize().menuBox(if (done) Color.White else ink.well, Color.White, 9, 0, 0f))
+    if (done) MenuIcon(R.drawable.ic_menu_check, 32, Modifier.offset(1.dp, (-3).dp))
+}
+
+@Composable
+private fun Rewards(mission: Mission, icon: Int, size: Int, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    if (mission.rings > 0) Reward(R.drawable.ic_home_ring, mission.rings, icon, size)
+    if (mission.gems > 0) Reward(R.drawable.ic_home_gem, mission.gems, icon, size)
+}
+
+@Composable
+private fun Reward(token: Int, amount: Int, icon: Int, size: Int) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    MenuIcon(token, icon)
+    Label(number(amount), Type.label(size), lines = 1)
 }

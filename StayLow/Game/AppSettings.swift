@@ -36,6 +36,32 @@ enum SlideArea: String, CaseIterable, Identifiable {
     }
 }
 
+/// Whether Home and the menus are by day or by night.
+enum MenuTheme: String, CaseIterable, Identifiable {
+    /// As the phone's own Light or Dark.
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    func time(systemIsDark: Bool) -> HomeTime {
+        switch self {
+        case .system: return systemIsDark ? .night : .day
+        case .light: return .day
+        case .dark: return .night
+        }
+    }
+}
+
 /// Settings kept in iCloud. The most recent change wins; tutorial seen stays seen.
 struct SettingsSnapshot: CloudMergeable {
     /// When the player last changed a setting (seconds since 1970); 0 if never.
@@ -48,7 +74,10 @@ struct SettingsSnapshot: CloudMergeable {
     /// nil from versions without voice volume.
     var voiceVolume: Double?
     var hapticsEnabled: Bool
+    /// Older versions' look; `menuTheme` is today's.
     var appearance: String
+    /// nil from versions without the choice.
+    var menuTheme: String?
     var controlStyle: String
     var slideArea: String
     var buttonsOnRight: Bool?
@@ -106,6 +135,13 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var menuTheme: MenuTheme {
+        didSet {
+            UserDefaults.standard.set(menuTheme.rawValue, forKey: Keys.menuTheme)
+            settingsChanged()
+        }
+    }
+
     @Published var controlStyle: ControlStyle {
         didSet {
             UserDefaults.standard.set(controlStyle.rawValue, forKey: Keys.controlStyle)
@@ -159,6 +195,7 @@ final class AppSettings: ObservableObject {
         static let pickupVolume = "settings.pickupVolume.v1"
         static let voiceVolume = "settings.voiceVolume.v1"
         static let haptics = "settings.hapticsEnabled"
+        static let menuTheme = "settings.menuTheme.v1"
         static let tutorialSeen = "onboarding.tutorialSeen.v1"
         static let controlStyle = "settings.controlStyle.v1"
         static let slideArea = "settings.slideArea.v1"
@@ -185,6 +222,7 @@ final class AppSettings: ObservableObject {
             hapticsEnabled = defaults.bool(forKey: Keys.haptics)
         }
         hasSeenTutorial = defaults.bool(forKey: Keys.tutorialSeen)
+        menuTheme = defaults.string(forKey: Keys.menuTheme).flatMap { MenuTheme(rawValue: $0) } ?? .system
         // Players updating from 1.1.0 stay on Tap sides.
         controlStyle = defaults.string(forKey: Keys.controlStyle).flatMap { ControlStyle(rawValue: $0) } ?? .tapSides
         slideArea = defaults.string(forKey: Keys.slideArea).flatMap { SlideArea(rawValue: $0) } ?? .thumbStrip
@@ -217,8 +255,9 @@ final class AppSettings: ObservableObject {
             pickupVolume: pickupVolume,
             voiceVolume: voiceVolume,
             hapticsEnabled: hapticsEnabled,
-            // The app is always light now; the field stays so older versions read synced settings.
+            // Always light; the field stays so older versions read synced settings.
             appearance: "light",
+            menuTheme: menuTheme.rawValue,
             controlStyle: controlStyle.rawValue,
             slideArea: slideArea.rawValue,
             buttonsOnRight: buttonsOnRightChoice,
@@ -239,11 +278,42 @@ final class AppSettings: ObservableObject {
         if pickupVolume != merged.pickupVolume { pickupVolume = merged.pickupVolume }
         if let volume = merged.voiceVolume, volume != voiceVolume { voiceVolume = volume }
         if hapticsEnabled != merged.hapticsEnabled { hapticsEnabled = merged.hapticsEnabled }
+        if let theme = merged.menuTheme.flatMap({ MenuTheme(rawValue: $0) }), theme != menuTheme { menuTheme = theme }
         if let style = ControlStyle(rawValue: merged.controlStyle), style != controlStyle { controlStyle = style }
         if let area = SlideArea(rawValue: merged.slideArea), area != slideArea { slideArea = area }
         if buttonsOnRightChoice != merged.buttonsOnRight { buttonsOnRightChoice = merged.buttonsOnRight }
         if merged.tutorialSeen && !hasSeenTutorial { hasSeenTutorial = true }
         UserDefaults.standard.set(merged.updatedAt, forKey: Keys.updatedAt)
         UserDefaults.standard.set(merged.writer, forKey: Keys.updatedBy)
+    }
+}
+
+/// The phone's own Light or Dark. StayLowApp keeps the app light (the playfield), for its views,
+/// windows and scene alike, so only the screen still tells.
+@MainActor
+final class SystemLook: ObservableObject {
+    static let shared = SystemLook()
+
+    @Published private(set) var isDark = SystemLook.screenIsDark
+    private var checks: Set<AnyCancellable> = []
+
+    private static var screenIsDark: Bool { UIScreen.main.traitCollection.userInterfaceStyle == .dark }
+
+    private init() {
+        // Back from Settings or Control Center.
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.check() }
+            .store(in: &checks)
+        // The screen doesn't say when it changes by itself, at sunset.
+        Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.check() }
+            .store(in: &checks)
+    }
+
+    private func check() {
+        // In the background, iOS tries both looks for its pictures of the app.
+        guard UIApplication.shared.applicationState == .active else { return }
+        let now = Self.screenIsDark
+        if now != isDark { isDark = now }
     }
 }

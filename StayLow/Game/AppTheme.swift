@@ -3,6 +3,8 @@ import SpriteKit
 
 struct AppTheme {
     let isLight: Bool
+    /// The menus' look: Home's place with ink outlines. The level map and the play screen don't have it.
+    var isOutlined = false
 
     var canvas: Color
     var primaryText: Color
@@ -81,6 +83,58 @@ struct AppTheme {
         materialScheme: .light,
         panelShadow: .black.opacity(0.18)
     )
+
+    static let menuDay: AppTheme = {
+        var theme = AppTheme.light
+        let ink = Color(hex: 0x1B1440), muted = Color(hex: 0x4F4A6B)
+        theme.isOutlined = true
+        theme.primaryText = ink
+        theme.secondaryText = Color(hex: 0x3A3456)
+        theme.mutedText = muted
+        theme.dimText = muted
+        theme.softText = Color(hex: 0x3A3456)
+        theme.panelFill = .white
+        theme.panelStroke = Color(hex: 0xB9CBDD)
+        theme.gameOverPanelFill = .white
+        theme.divider = Color(hex: 0xDCE6F2)
+        theme.primaryButtonFill = Color(hex: 0xFFD21F)
+        theme.primaryButtonText = ink
+        theme.secondaryButtonText = ink
+        theme.secondaryStrongFill = Color(hex: 0xE6F1FA)
+        theme.controlLabel = ink
+        theme.controlTint = Color(hex: 0x3E8F1C)
+        theme.appearanceSelectedFill = Color(hex: 0xFFD21F)
+        theme.appearanceSelectedText = ink
+        theme.appearanceIdleFill = Color(hex: 0xE6F1FA)
+        theme.appearanceIdleText = ink
+        return theme
+    }()
+
+    static let menuNight: AppTheme = {
+        var theme = AppTheme.dark
+        let ink = Color(hex: 0x1B1440), muted = Color(hex: 0xC9D0F5)
+        theme.isOutlined = true
+        theme.secondaryText = Color(hex: 0xE4E8FF)
+        theme.mutedText = muted
+        theme.dimText = muted
+        theme.softText = Color(hex: 0xE4E8FF)
+        theme.panelFill = Color(hex: 0x26317D)
+        theme.panelStroke = Color(hex: 0x3D4A9E)
+        theme.gameOverPanelFill = Color(hex: 0x26317D)
+        theme.divider = Color(hex: 0x3D4A9E)
+        theme.primaryButtonFill = Color(hex: 0xFFD21F)
+        theme.primaryButtonText = ink
+        theme.secondaryButtonText = ink
+        theme.secondaryStrongFill = Color(hex: 0x1B2464)
+        theme.controlTint = Color(hex: 0x7FDB4B)
+        theme.appearanceSelectedFill = Color(hex: 0xFFD21F)
+        theme.appearanceSelectedText = ink
+        theme.appearanceIdleFill = Color(hex: 0x1B2464)
+        theme.appearanceIdleText = .white
+        return theme
+    }()
+
+    static func menu(_ time: HomeTime) -> AppTheme { time == .day ? .menuDay : .menuNight }
 
     static func resolve(colorScheme: ColorScheme) -> AppTheme {
         colorScheme == .light ? .light : .dark

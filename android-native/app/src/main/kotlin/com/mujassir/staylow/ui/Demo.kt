@@ -104,7 +104,7 @@ fun PowerUpDemo(power: PowerUp, safe: SafeArea, onClose: () -> Unit) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
             GameTitle(power.title, Modifier.padding(horizontal = 60.dp), size = 24)
             IconKey(R.drawable.ic_chevron_left, "Close demo", onClose, Modifier.align(Alignment.CenterStart))
-            Label("Demo", Type.display(13), Modifier.align(Alignment.CenterEnd), Ink.softText, caps = true)
+            Label("Demo", Type.display(13), Modifier.align(Alignment.CenterEnd), ink.softText, caps = true)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             val scale = min(maxWidth.value / DemoWorld.WIDTH, (maxHeight.value - 6) / DemoWorld.HEIGHT)
@@ -117,7 +117,7 @@ fun PowerUpDemo(power: PowerUp, safe: SafeArea, onClose: () -> Unit) {
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .background(Ink.key, RoundedCornerShape(18.dp))
+                .background(ink.key, RoundedCornerShape(18.dp))
                 .heightIn(min = 84.dp)
                 .padding(horizontal = 18.dp, vertical = 10.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -136,8 +136,8 @@ private fun DemoField(world: DemoWorld, spot: Spot?, effects: Effects, seconds: 
     val still = game.reduceMotion
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.requiredSize(DemoWorld.WIDTH.dp, DemoWorld.HEIGHT.dp)) {
-        Box(Modifier.fillMaxSize().offset(y = 6.dp).background(Ink.keyEdge, shape))
-        Box(Modifier.fillMaxSize().clip(shape).background(Ink.field)) {
+        Box(Modifier.fillMaxSize().offset(y = 6.dp).background(ink.keyEdge, shape))
+        Box(Modifier.fillMaxSize().clip(shape).background(ink.field)) {
             Box(Modifier.fillMaxSize().drawBehind { game.artist.canvas(this, DemoWorld.WIDTH) { field(game.artist, world, effects, seconds(), still) } })
             if (world.slowLeft != null) {
                 Label(
@@ -149,7 +149,7 @@ private fun DemoField(world: DemoWorld, spot: Spot?, effects: Effects, seconds: 
                 Modifier.align(Alignment.TopEnd).padding(top = 17.dp, end = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (world.doubles) Label("×2", Type.label(13), Modifier.background(Ink.accent, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp), Ink.onAccent)
+                if (world.doubles) Label("×2", Type.label(13), Modifier.background(ink.accent, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp), ink.onAccent)
                 Label(number(world.score), Type.display(22))
             }
             // The game's own buttons.

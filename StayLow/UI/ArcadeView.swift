@@ -54,8 +54,9 @@ struct ArcadeView: View {
     var body: some View {
         VStack(spacing: 18) {
             // Leaving mid-match stays here, for another game.
-            PageHeader(title: "Play with Friends") { keepingTeam(match.inMatchLobby ? {} : onBack) }
+            PageHeader(title: "Play with Friends", tint: .orange) { keepingTeam(match.inMatchLobby ? {} : onBack) }
                 .overlay(alignment: .topTrailing) { if !match.inMatchLobby { menu } }
+                .overlay(alignment: .top) { playerID }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -63,8 +64,11 @@ struct ArcadeView: View {
                     if inTeam || match.phase == .playing {
                         TeamCard(match: match, adding: $adding, reporting: $reporting, blocking: $blocking, onLeave: { leavingFirst {} }) { pickingGame = true }
                             .transition(.scale(scale: 0.95).combined(with: .opacity))
-                    } else if let problem = match.problem, problem != .permissionDenied {
-                        problemCard(problem)
+                    } else {
+                        if let problem = match.problem, problem != .permissionDenied {
+                            problemCard(problem)
+                        }
+                        if !match.isInMatch { bench }
                     }
                     if !match.inMatchLobby { playersCard }
                     if offersCode { shareCodeButton }
@@ -83,6 +87,8 @@ struct ArcadeView: View {
         // Someone comes online and moves up.
         .animation(.easeInOut(duration: 0.25), value: profile.friends.map(\.id))
         .animation(.easeInOut(duration: 0.25), value: profile.recentStrangers.map(\.id))
+        // Nothing here works without a profile, but Not Now still leads to Play Offline.
+        .onAppear { if profile.needsProfile, !inTeam, !match.isInMatch { online {} } }
         .task(id: profile.me?.id) {
             if profile.me == nil { await profile.load() }
             await profile.loadAll()
@@ -130,6 +136,30 @@ struct ArcadeView: View {
         )
     }
 
+    /// Between Back and the menu, for a friend to type in Find Players. A long press copies it.
+    @ViewBuilder
+    private var playerID: some View {
+        if !profile.needsProfile, let id = profile.me?.id {
+            VStack(spacing: 1) {
+                Text("Player ID")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.mutedText)
+                    .accessibilityHidden(true)
+                Text(PlayerProfile.formatted(id))
+                    .font(.gameLabel(17))
+                    .monospacedDigit()
+                    .tracking(0.6)
+                    .foregroundStyle(theme.primaryText)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(height: 49)
+            .padding(.horizontal, 58)
+        }
+    }
+
     /// Other screens and a run alone leave the team together: it's here on coming back, and the
     /// game starts wherever everyone is.
     private func keepingTeam(_ action: @escaping () -> Void) {
@@ -174,14 +204,11 @@ struct ArcadeView: View {
             Button("Play Offline (Nearby)", systemImage: "wifi") { leavingFirst(onNearby) }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 44, height: 44)
-                .background {
-                    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    shape.fill(game.keyEdge).offset(y: 4)
-                    shape.fill(game.key)
-                }
+                .font(.system(size: 20, weight: .black))
+                .foregroundStyle(game.onKey)
+                .frame(width: 48, height: 44)
+                .padding(.bottom, 5)
+                .background { MenuBox(fill: game.key, edge: game.keyEdge, radius: 15) }
                 .overlay(alignment: .topTrailing) {
                     NotificationBadge(count: waiting)
                         .offset(x: 6, y: -6)
@@ -203,20 +230,20 @@ struct ArcadeView: View {
             Haptics.ui()
             shareCode()
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .accessibilityHidden(true)
                 Text("Share Game Code")
-                    .font(.gameDisplay(17))
+                    .font(.gameDisplay(14))
                     .textCase(.uppercase)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(game.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 58)
+            .frame(maxWidth: .infinity, minHeight: 42)
         }
-        .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 18, depth: 6))
+        .buttonStyle(GameKeyStyle(fill: game.accent, edge: game.accentEdge, radius: 15, depth: 5))
         .accessibilityHint("Makes an online game and shares its code")
     }
 
@@ -261,18 +288,66 @@ struct ArcadeView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(theme.controlLabel)
+            .foregroundStyle(game.onKey)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay {
-                // So it shows on a white card too.
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(game.keyEdge, lineWidth: 1.5)
-            }
         }
         .buttonStyle(GameKeyStyle(fill: game.key, edge: game.keyEdge, radius: 12, depth: 4))
     }
 
     // MARK: - Players
+
+    /// No team yet: you on your bar, and empty places. One of them makes a game and shares its code.
+    private var bench: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            benchPlace("You") {
+                AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: profile.me?.name ?? match.displayName, size: 54)
+                    .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("You")
+            ForEach(0..<3, id: \.self) { place in
+                Button {
+                    Haptics.ui()
+                    shareCode()
+                } label: {
+                    benchPlace("Add") {
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .black))
+                            .foregroundStyle(MenuInk.text)
+                            .frame(width: 54, height: 54)
+                            .background { Circle().fill(.white.opacity(0.45)) }
+                            .overlay {
+                                Circle().strokeBorder(MenuInk.line, style: StrokeStyle(lineWidth: MenuInk.width, dash: [6, 5]))
+                            }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a player")
+                .accessibilityHint("Makes an online game and shares its code")
+                .accessibilityHidden(place > 0)
+            }
+        }
+        .foregroundStyle(theme.onTeam)
+        .padding(.horizontal, 14)
+        .padding(.top, 13)
+        .padding(.bottom, 17)
+        .background { MenuBox(fill: theme.teamFill, edge: theme.teamEdge, radius: 22, depth: 7, shine: 0.25) }
+    }
+
+    private func benchPlace(_ name: String, @ViewBuilder _ player: () -> some View) -> some View {
+        VStack(spacing: 5) {
+            VStack(spacing: -1) {
+                player()
+                MenuBox(fill: Color(hex: 0x8CC6E4), edge: Color(hex: 0x5E9FC4), radius: 7, depth: 3)
+                    .frame(maxWidth: 74)
+                    .frame(height: 15)
+            }
+            Text(name).font(.gameLabel(14))
+        }
+        .frame(maxWidth: .infinity)
+    }
 
     private var playersCard: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -306,7 +381,7 @@ struct ArcadeView: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 8) {
             ForEach(Tab.allCases, id: \.self) { choice in
                 let isOpen = tab == choice
                 Button {
@@ -315,40 +390,28 @@ struct ArcadeView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Text(choice.rawValue)
-                            .font(.gameLabel(12))
-                            .textCase(.uppercase)
+                            .font(.gameLabel(14))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         if let count = count(choice) {
-                            Text(count)
-                                .font(.gameLabel(11))
+                            Text("· " + count)
+                                .font(.gameLabel(14))
                                 .monospacedDigit()
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(isOpen ? game.accent.opacity(0.25) : game.softText.opacity(0.16)))
                                 .fixedSize()
                         }
                     }
-                    .foregroundStyle(isOpen ? game.accentInk : theme.mutedText)
+                    .foregroundStyle(isOpen ? game.onAccent : game.onKey)
                     .padding(.horizontal, 8)
-                    // Recently Played is the longer one.
-                    .frame(maxWidth: choice == .friends ? nil : .infinity, minHeight: 44)
-                    .frame(minWidth: choice == .friends ? 118 : nil)
-                        .background {
-                            if isOpen {
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(.white)
-                                    .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
-                            }
-                        }
-                        .contentShape(Rectangle())
+                    // Recently Played is the longer one; an iPad has room for two halves.
+                    .frame(maxWidth: choice == .friends && UIDevice.current.userInterfaceIdiom != .pad ? nil : .infinity, minHeight: 41)
+                    .frame(minWidth: choice == .friends ? 124 : nil)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GameKeyStyle(
+                    fill: isOpen ? game.accent : game.key, edge: isOpen ? game.accentEdge : game.keyEdge, radius: 14
+                ))
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(theme.secondaryStrongFill))
     }
 
     /// How many are on a tab; never more than "10+".
@@ -451,16 +514,23 @@ struct ArcadeView: View {
         } label: {
             Image(systemName: asking == nil ? "person.3.fill" : "hourglass")
                 .font(.system(size: asking == nil ? 14 : 17, weight: .bold))
-                .foregroundStyle(isFull ? theme.mutedText : .white)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(isFull ? game.softText.opacity(0.16) : asking == nil ? game.sky : game.gem))
+                .foregroundStyle(isFull ? Color(hex: 0x4F566B) : .white)
+                .frame(width: 44, height: 38)
+                .padding(.bottom, 4)
+                .background {
+                    MenuBox(
+                        fill: Color(hex: isFull ? 0xE3E9F2 : asking == nil ? 0x1466D8 : 0x7A3CF0),
+                        edge: Color(hex: isFull ? 0xA9B4C8 : asking == nil ? 0x0A3A86 : 0x45199C), radius: 14, depth: 4
+                    )
+                }
                 .overlay(alignment: .topTrailing) {
                     if asking == nil {
                         Image(systemName: isFull ? "lock.fill" : "plus")
                             .font(.system(size: isFull ? 9 : 10, weight: .black))
                             .foregroundStyle(isFull ? .white : game.onAccent)
                             .frame(width: 18, height: 18)
-                            .background(Circle().fill(isFull ? game.softText : game.accent))
+                            .background(Circle().fill(isFull ? Color(hex: 0x4F566B) : game.accent))
+                            .overlay { Circle().strokeBorder(MenuInk.line, lineWidth: 1.5) }
                             .offset(x: 4, y: -4)
                     }
                 }
@@ -489,9 +559,15 @@ struct ArcadeView: View {
         } label: {
             Image(systemName: isIn ? "checkmark" : "plus")
                 .font(.system(size: 17, weight: .heavy))
-                .foregroundStyle(isIn ? .white : game.onAccent)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(isIn ? game.gem : game.accent))
+                .foregroundStyle(MenuInk.text)
+                .frame(width: 44, height: 38)
+                .padding(.bottom, 4)
+                .background {
+                    MenuBox(
+                        fill: isIn ? Color(hex: 0x7FDB4B) : game.accent, edge: isIn ? Color(hex: 0x3E8F1C) : game.accentEdge,
+                        radius: 14, depth: 4
+                    )
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

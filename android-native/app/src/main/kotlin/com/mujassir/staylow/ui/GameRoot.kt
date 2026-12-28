@@ -149,14 +149,25 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         val menuSafe = SafeArea(safe.top / size.menuScale, safe.bottom / size.menuScale)
         val lobbyOpen = game.matchPart { it.lobbyOpen }
         val isOnline = game.matchPart { it.isOnlineGame }
+        val time = homeTime()
+        // Over a run it's always day, as the playfield is light.
+        val colors = if (time == HomeTime.DAY || inRun && !lobbyOpen) MenuDay else MenuNight
         when {
-            !inRun -> Menu(game, menuSafe)
-            lobbyOpen -> Box(Modifier.fillMaxSize().backdrop().blockTaps()) { if (isOnline) ArcadePage(menuSafe) else MultiplayerPage(menuSafe) }
+            !inRun -> Menu(game, menuSafe, colors)
+            lobbyOpen -> CompositionLocalProvider(LocalInk provides colors) {
+                Box(Modifier.fillMaxSize().blockTaps()) {
+                    MenuPlace()
+                    if (isOnline) ArcadePage(menuSafe) else MultiplayerPage(menuSafe)
+                }
+            }
             else -> RunPanels(game, menuSafe)
         }
+        CompositionLocalProvider(LocalInk provides colors) {
 
         val release = game.whatsNew
-        AppearingPanel(game.showsGift && !inRun && game.tutorial == null && release == null) { DailyGiftPanel() }
+        AnimatedVisibility(
+            game.showsGift && !inRun && game.tutorial == null && release == null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200)),
+        ) { DailyGiftPage(menuSafe) }
         AppearingPanel(release != null && !inRun && game.tutorial == null) {
             // Kept while the panel fades out.
             val shown = remember { release }
@@ -169,6 +180,7 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         PlayerAsks(game, menuSafe)
         Sheets(game.together, menuSafe)
         AskAndroidForNotifications(game.together.notifications)
+        }
     }
 }
 
@@ -210,21 +222,28 @@ private fun BackActions(game: GameModel) {
 }
 
 @Composable
-private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().backdrop()) {
+private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(Modifier.fillMaxSize()) {
     val quiet = game.screen == Screen.HOME && game.tutorial == null && game.whatsNew == null && !game.showsGift
     when (game.screen) {
         Screen.HOME -> Home(safe, isCovered = !quiet)
-        Screen.MAP -> MapScreen(safe)
-        Screen.ARCADE -> ArcadePage(safe)
-        Screen.PRACTICE -> PracticePage(safe)
-        Screen.MISSIONS -> MissionsPage(safe)
-        Screen.INVENTORY -> InventoryPage(safe)
-        Screen.SHOP -> ShopPage(safe)
-        Screen.FORGE -> ForgePage(safe)
-        Screen.LEADERBOARD -> LeaderboardPage(safe)
-        Screen.SETTINGS -> SettingsPage(safe)
-        Screen.MULTIPLAYER -> MultiplayerPage(safe)
-        Screen.FRIENDS -> FriendsPage(safe)
+        // Keeps the game's own look.
+        Screen.MAP -> Box(Modifier.fillMaxSize().backdrop()) { MapScreen(safe) }
+        else -> CompositionLocalProvider(LocalInk provides colors) {
+            MenuPlace()
+            when (game.screen) {
+                Screen.ARCADE -> ArcadePage(safe)
+                Screen.PRACTICE -> PracticePage(safe)
+                Screen.MISSIONS -> MissionsPage(safe)
+                Screen.INVENTORY -> InventoryPage(safe)
+                Screen.SHOP -> ShopPage(safe)
+                Screen.FORGE -> ForgePage(safe)
+                Screen.LEADERBOARD -> LeaderboardPage(safe)
+                Screen.SETTINGS -> SettingsPage(safe)
+                Screen.MULTIPLAYER -> MultiplayerPage(safe)
+                Screen.FRIENDS -> FriendsPage(safe)
+                Screen.HOME, Screen.MAP -> Unit
+            }
+        }
     }
     val activity = LocalActivity.current
     LaunchedEffect(quiet) {
@@ -238,7 +257,9 @@ private fun Menu(game: GameModel, safe: SafeArea) = Box(Modifier.fillMaxSize().b
 }
 
 @Composable
-private fun RunPanels(game: GameModel, safe: SafeArea) {
+private fun RunPanels(game: GameModel, safe: SafeArea) = CompositionLocalProvider(
+    LocalInk provides if (game.runState == RunState.COUNTDOWN) Ink else MenuDay,
+) {
     Box(Modifier.fillMaxSize().padding(top = safe.top.dp, bottom = safe.bottom.dp), contentAlignment = Alignment.Center) {
         val width = Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp)
         when (game.runState) {
@@ -259,7 +280,7 @@ private fun RunPanels(game: GameModel, safe: SafeArea) {
 /** Behind a run's panels. */
 @Composable
 fun Scrim(shown: Boolean = true) = AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(120))) {
-    Box(Modifier.fillMaxSize().background(Ink.canvas.copy(alpha = 0.88f)))
+    Box(Modifier.fillMaxSize().background(ink.canvas.copy(alpha = 0.72f)))
 }
 
 fun Offset.lerpTo(other: Offset, t: Float) = Offset(x + (other.x - x) * t, y + (other.y - y) * t)

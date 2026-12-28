@@ -83,14 +83,14 @@ fun MultiplayerPage(safe: SafeArea) {
             inTeam -> if (match.isHost) "Your Team" else "${match.hostName}’s Team"
             else -> "Nearby"
         },
-        safe, ::back, if (inTeam && !showsPicker) "Leave team" else "Back",
+        safe, ::back, if (inTeam && !showsPicker) "Leave team" else "Back", TitleTint.ORANGE,
+        corner = { if (!showsPicker) Connection(match) },
         footer = if (!inTeam || showsPicker || match.phase == MatchPhase.JOINING) null else ({
             // What Start or Ready waits for, right above it.
-            Label(footerHint(match, lobby), Type.text(14), Modifier.padding(bottom = 10.dp), Ink.softText)
+            Label(footerHint(match, lobby), Type.text(14), Modifier.padding(bottom = 10.dp), ink.softText)
             TeamButton(together, match, lobby)
         }),
     ) {
-        if (!showsPicker) Connection(match)
         when {
             showsPicker -> ModePicker(match) { mode ->
                 center.setMode(mode)
@@ -99,7 +99,7 @@ fun MultiplayerPage(safe: SafeArea) {
             match.phase == MatchPhase.JOINING -> {
                 Spinner(Modifier.padding(top = 60.dp), 32)
                 val name = match.joiningName
-                Label(if (name.startsWith("game ")) "Joining $name…" else "Joining $name’s game…", Type.text(16, FontWeight.SemiBold), color = Ink.softText)
+                Label(if (name.startsWith("game ")) "Joining $name…" else "Joining $name’s game…", Type.text(16, FontWeight.SemiBold), color = ink.softText)
             }
             lobby -> {
                 TeamGameRow(match) { picking = true }
@@ -124,18 +124,33 @@ fun MultiplayerPage(safe: SafeArea) {
     }
 }
 
+/** Start Game for the captain, Ready for the others. [orange] on Play with Friends, like Home's key. */
 @Composable
-fun TeamButton(together: Together, match: MatchState, lobby: Boolean) {
+fun TeamButton(together: Together, match: MatchState, lobby: Boolean, orange: Boolean = false) {
     val center = together.center
+    val key = @Composable { text: String, action: () -> Unit, primary: Boolean, enabled: Boolean, greysOut: Boolean ->
+        if (orange && primary) OrangeKey(text, action, enabled) else MenuButton(text, action, primary = primary, enabled = enabled, greysOut = greysOut)
+    }
     when {
-        lobby && match.isHost ->
-            MenuButton("Start Game", center::requestRematch, primary = true, enabled = match.canStartAgain, greysOut = true)
-        lobby -> MenuButton(
-            if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, primary = !match.meWantsRematch,
-            enabled = match.canRematch && !match.meWantsRematch, greysOut = !match.meWantsRematch,
+        lobby && match.isHost -> key("Start Game", center::requestRematch, true, match.canStartAgain, true)
+        lobby -> key(
+            if (match.meWantsRematch) "Ready ✓" else "Ready", center::requestRematch, !match.meWantsRematch,
+            match.canRematch && !match.meWantsRematch, !match.meWantsRematch,
         )
-        match.isHost -> MenuButton("Start Game", center::startGame, primary = true, enabled = match.canStart, greysOut = true)
-        else -> MenuButton(if (match.isReady) "Ready ✓" else "Ready", center::toggleReady, primary = !match.isReady)
+        match.isHost -> key("Start Game", center::startGame, true, match.canStart, true)
+        else -> key(if (match.isReady) "Ready ✓" else "Ready", center::toggleReady, !match.isReady, true, false)
+    }
+}
+
+/** The team's big key: pale until it can be tapped. */
+@Composable
+private fun OrangeKey(text: String, onClick: () -> Unit, enabled: Boolean) {
+    val (fill, edge) = if (enabled) KeyColor.friends else KeyColor.friendsOff
+    RaisedKey(onClick, Modifier.fillMaxWidth().heightIn(min = 59.dp), fill, edge, enabled = enabled, dimmed = 1f) {
+        Label(
+            text, Type.display(20), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MenuText.copy(alpha = if (enabled) 1f else 0.65f),
+            shrinkTo = 0.6f, caps = true,
+        )
     }
 }
 
@@ -149,15 +164,15 @@ private fun Connection(match: MatchState) {
         match.isLooking && match.phase == MatchPhase.DISCOVERING -> "Looking…"
         else -> return
     }
-    val color = if (isOnline) Ink.gem else Ink.sky
-    Label(text, Type.text(14, FontWeight.Bold), Modifier.background(color.copy(alpha = 0.12f), CircleShape).padding(horizontal = 13.dp, vertical = 5.dp), color)
+    val color = if (isOnline) ink.gem else ink.sky
+    Label(text, Type.text(14, FontWeight.Bold), Modifier.background(ink.pill, CircleShape).padding(horizontal = 13.dp, vertical = 7.dp), color, lines = 1)
 }
 
 @Composable
-private fun Hint(text: String) = Label(text, Type.text(14), color = Ink.softText)
+private fun Hint(text: String) = Label(text, Type.text(14), color = ink.softText)
 
 @Composable
-private fun Reconnecting() = Label("Reconnecting…", Type.label(13), color = Ink.flame, caps = true)
+private fun Reconnecting() = Label("Reconnecting…", Type.label(13), color = ink.flame, caps = true)
 
 /** Not at the game's size yet. */
 private val MatchState.hasRoom: Boolean get() = members.size < (mode.requiredPlayers ?: MatchRules.MAX_PLAYERS)
@@ -177,10 +192,10 @@ private fun Looking(game: GameModel, together: Together, match: MatchState) {
 }
 
 @Composable
-fun LinkCard(together: Together, invite: LinkInvite) = GameCard(outline = Ink.accentEdge, padding = PaddingValues(20.dp), spacing = 12, align = Alignment.CenterHorizontally) {
-    Glyph(R.drawable.ic_drafts, 34, Ink.accentInk)
+fun LinkCard(together: Together, invite: LinkInvite) = GameCard(outline = ink.accentEdge, padding = PaddingValues(20.dp), spacing = 12, align = Alignment.CenterHorizontally) {
+    Glyph(R.drawable.ic_drafts, 34, ink.accentInk)
     Label(invite.from?.let { "$it invited you to race" } ?: "You’re invited to race", Type.text(20, FontWeight.Bold))
-    Label("Game ${InviteCode.formatted(invite.code)} · over the internet", Type.text(14), color = Ink.mutedText)
+    Label("Game ${InviteCode.formatted(invite.code)} · over the internet", Type.text(14), color = ink.mutedText)
     SmallKey("Join", together::joinLinkedGame, Modifier.fillMaxWidth(), R.drawable.ic_group, primary = true)
     TextLink("Not now", together.center::dismissLinkInvite)
 }
@@ -194,12 +209,12 @@ val MatchProblem.text: String
     }
 
 @Composable
-fun ProblemCard(problem: MatchProblem, onClose: () -> Unit) = GameCard(outline = Ink.flame, padding = PaddingValues(start = 16.dp, top = 6.dp, end = 4.dp, bottom = 6.dp)) {
+fun ProblemCard(problem: MatchProblem, onClose: () -> Unit) = GameCard(outline = ink.flame, padding = PaddingValues(start = 16.dp, top = 6.dp, end = 4.dp, bottom = 6.dp)) {
     Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(
             problem.text, Type.text(15, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start,
         )
-        IconTap(R.drawable.ic_close, "Close", onClose, tint = Ink.mutedText)
+        IconTap(R.drawable.ic_close, "Close", onClose, tint = ink.mutedText)
     }
 }
 
@@ -225,11 +240,11 @@ private fun PlayersCard(together: Together, match: MatchState, title: String, pl
             Box(Modifier.weight(1f))
             if (match.isLooking) Spinner(size = 18)
         }
-        if (players.isEmpty()) Label(empty, Type.text(15), Modifier.padding(vertical = 12.dp), Ink.mutedText, TextAlign.Start)
+        if (players.isEmpty()) Label(empty, Type.text(15), Modifier.padding(vertical = 12.dp), ink.mutedText, TextAlign.Start)
         players.forEachIndexed { i, player ->
             if (i > 0) Rule()
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_mobile_sound, 24, Ink.sky)
+                Glyph(R.drawable.ic_mobile_sound, 24, ink.sky)
                 Label(player.name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start, lines = 1)
                 PlayerAction(together, match, player)
             }
@@ -251,7 +266,7 @@ private fun PlayerAction(together: Together, match: MatchState, player: NearbyPl
             Modifier.size(48.dp).press(source, match.members.size < MatchRules.MAX_PLAYERS) { together.center.add(player) }
                 .semantics { contentDescription = "Add ${player.name}" },
             contentAlignment = Alignment.Center,
-        ) { Box(Modifier.size(40.dp).background(Ink.accent, CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_add, 26, Ink.onAccent) } }
+        ) { FaceKey(ink.accent to ink.accentEdge, R.drawable.ic_add, MenuText) }
     } else if (team != null && !team.isFull && match.phase == MatchPhase.DISCOVERING) {
         Tag("Captain · ${team.mode.option}")
         Pill("Join", { together.center.join(team) }, label = "Join ${player.name}’s team")
@@ -299,13 +314,13 @@ fun VoiceKey(together: Together, member: String, isMe: Boolean) {
         IconTap(
             if (off) R.drawable.ic_mic_off else R.drawable.ic_mic, if (talk.micDenied) "Turn on microphone" else micLabel(talk),
             { if (talk.micDenied) together.turnOnMic() else together.voice.setMuted(!talk.isMuted) },
-            tint = if (off) Ink.mutedText else Ink.accentInk,
+            tint = if (off) ink.mutedText else ink.accentInk,
         )
     } else {
         val off = member in talk.silenced
         IconTap(
             if (off) R.drawable.ic_volume_off else R.drawable.ic_volume_up, if (off) "Hear this player" else "Stop hearing this player",
-            { together.voice.setSilenced(member, !off) }, tint = if (off) Ink.mutedText else Ink.accentInk,
+            { together.voice.setSilenced(member, !off) }, tint = if (off) ink.mutedText else ink.accentInk,
         )
     }
 }
@@ -343,7 +358,7 @@ fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true
 private fun ModePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
     for (group in ModeGroup.entries) {
         val active = match.mode.group == group
-        GameCard(outline = if (active) Ink.accentEdge else Color.Transparent, padding = PaddingValues(16.dp)) {
+        GameCard(outline = if (active) ink.accentEdge else Color.Transparent, padding = PaddingValues(16.dp)) {
             Tag(group.title)
             // Survive's names are long.
             val row = if (group == ModeGroup.SURVIVE) 2 else 3
@@ -353,7 +368,7 @@ private fun ModePicker(match: MatchState, onPick: (MatchMode) -> Unit) {
                     repeat(row - modes.size) { Box(Modifier.weight(1f)) }
                 }
             }
-            Label(if (active) match.mode.summary else group.summary, Type.text(14), color = Ink.mutedText, align = TextAlign.Start)
+            Label(if (active) match.mode.summary else group.summary, Type.text(14), color = ink.mutedText, align = TextAlign.Start)
         }
     }
 }

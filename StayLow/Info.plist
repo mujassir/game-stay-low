@@ -20,8 +20,9 @@
 	     Connect requires this text (ITMS-90683). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Stay Low doesn't use the camera. Voice chat uses only the microphone.</string>
+	<!-- So Theme in Settings can follow the phone's look; StayLowApp keeps the app itself light. -->
 	<key>UIUserInterfaceStyle</key>
-	<string>Light</string>
+	<string>Automatic</string>
 	<key>StayLowRelayURL</key>
 	<string>$(RELAY_URL)</string>
 	<key>NSAppTransportSecurity</key>

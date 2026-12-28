@@ -384,12 +384,7 @@ struct MatchPanel: View {
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(theme.panelFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(theme.panelStroke, lineWidth: 2)
-                }
+            GameCard(radius: 24)
                 .shadow(color: theme.panelShadow, radius: 24, y: 10)
         }
         // Who's a friend already, for the "…" menus.
@@ -431,7 +426,7 @@ struct MatchPanel: View {
 
     private var waitingForOthers: some View {
         VStack(spacing: 16) {
-            GameTitle(text: waitingTitle, size: 30)
+            GameTitle(text: waitingTitle, size: 30, tint: .orange)
             Text(waitingText)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.softText)
@@ -523,7 +518,7 @@ struct MatchPanel: View {
                     PlaceTrophy(place: place, size: 56)
                         .padding(.bottom, 2)
                 }
-                GameTitle(text: headline(outcome, verdict), size: 34, color: outcome == .win ? game.accentInk : nil)
+                GameTitle(text: headline(outcome, verdict), size: 34, color: outcome == .win ? game.accentInk : nil, tint: outcome == .win ? .gold : .orange)
                 Text(mode.title)
                     .font(.gameLabel(12))
                     .tracking(0.3)
@@ -601,7 +596,7 @@ struct MatchPanel: View {
 
     private var cancelledCard: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Match Ended", size: 30)
+            GameTitle(text: "Match Ended", size: 30, tint: .orange)
             Text("The host left, so this match doesn't count.")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.softText)
@@ -882,7 +877,7 @@ struct AskPrompt: View {
                 .font(.gameLabel(choice.isMain ? 17 : 14))
                 .tracking(0.3)
                 .textCase(.uppercase)
-                .foregroundStyle(choice.isMain ? game.onAccent : theme.controlLabel)
+                .foregroundStyle(choice.isMain ? game.onAccent : theme.game.onKey)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: choice.isMain ? 52 : 44)

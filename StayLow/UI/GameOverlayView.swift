@@ -43,7 +43,11 @@ struct GameOverlayView: View {
     @ObservedObject private var notifications = GameNotifications.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
     @StateObject private var updateChecker = UpdateChecker()
-    @Environment(\.appTheme) private var theme
+    /// The play screen's and the level map's look.
+    @Environment(\.appTheme) private var playTheme
+    @ObservedObject private var systemLook = SystemLook.shared
+    /// Home and the menus are by day or by night: the player's Theme, in Settings.
+    private var menuTime: HomeTime { settings.menuTheme.time(systemIsDark: systemLook.isDark) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
     @Environment(\.openURL) private var openURL
@@ -258,6 +262,7 @@ struct GameOverlayView: View {
 
             if showsMenuChrome {
                 menuScrim
+                    .environment(\.appTheme, theme)
                     .opacity(session.state == .dead && (!gameOverShows(.panel) || watchingMatch) ? 0 : 1)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -272,7 +277,7 @@ struct GameOverlayView: View {
                     case .title:
                         // iPad: every menu page, buttons included, drawn larger.
                         Deferred { mainMenu }
-                            .padding(.horizontal, menuScreen == .map ? 0 : 28)
+                            .padding(.horizontal, menuScreen == .map ? 0 : 16)
                             .modifier(MenuScale(scale: session.menuScale))
                     case .paused:
                         Group {
@@ -383,6 +388,7 @@ struct GameOverlayView: View {
 
                 .padding(.horizontal, session.state == .title ? 0 : 24)
                 .contentShape(Rectangle())
+                .environment(\.appTheme, theme)
                 // Empty on Home, which is underneath.
                 .allowsHitTesting(!isHome)
             }
@@ -397,18 +403,21 @@ struct GameOverlayView: View {
             if celebratingWin {
                 let mode = session.matchMode ?? .survive
                 WinCelebration(reason: MatchVerdict(mode: mode, players: nearby.runs(mode: mode)).title)
+                    .environment(\.appTheme, theme)
                     .transition(.opacity)
                     .zIndex(30)
             }
 
             if let welcomeBackOffer {
                 Deferred { welcomeBackOverlay(offer: welcomeBackOffer) }
+                    .environment(\.appTheme, theme)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(40)
             }
 
             if let whatsNewRelease {
                 Deferred { whatsNewOverlay(release: whatsNewRelease) }
+                    .environment(\.appTheme, theme)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(45)
             }
@@ -420,6 +429,7 @@ struct GameOverlayView: View {
                     onSkip: { finishTutorial(startGame: tutorialStartsGame) },
                     onBegin: { finishTutorial(startGame: tutorialStartsGame) }
                 )
+                    .environment(\.appTheme, theme)
                     .modifier(MenuScale(scale: session.menuScale))
                     .transition(.opacity)
                     .zIndex(50)
@@ -434,6 +444,7 @@ struct GameOverlayView: View {
                     .accessibilityHidden(true)
                     .zIndex(59)
                 prompt
+                    .environment(\.appTheme, theme)
                     .frame(maxWidth: 360)
                     .padding(.horizontal, 28)
                     .modifier(MenuScale(scale: session.menuScale))
@@ -451,6 +462,7 @@ struct GameOverlayView: View {
             if let text = profile.askNote {
                 // Touches go through it.
                 TopAlert(text: text)
+                    .environment(\.appTheme, showsMenuChrome ? theme : playTheme)
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -719,9 +731,8 @@ struct GameOverlayView: View {
 
     private func welcomeBackOverlay(offer: DailyStreak.Claim) -> some View {
         ZStack {
-            Color.black.opacity(0.55)
+            GameBackdrop()
                 .ignoresSafeArea()
-                .allowsHitTesting(true)
 
             DailyGiftView(
                 offer: offer,
@@ -751,12 +762,10 @@ struct GameOverlayView: View {
                     }
                 }
             )
-            .padding(.horizontal, 28)
-            .padding(.vertical, 30)
-            .frame(maxWidth: 340)
-            .background { pausePanelBackground }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 420)
             .modifier(MenuScale(scale: session.menuScale))
-            .padding(.horizontal, 28)
         }
     }
 
@@ -774,6 +783,14 @@ struct GameOverlayView: View {
     }
 
     private var game: GamePalette { theme.game }
+
+    /// The menus' look. The level map keeps its own; over a run it's always day, like the run.
+    private var theme: AppTheme {
+        if session.state == .title {
+            return menuScreen == .map ? playTheme : .menu(menuTime)
+        }
+        return showsTeamOverMatch ? .menu(menuTime) : .menuDay
+    }
 
     /// Out of a match, watching the others with the panel tucked away.
     private var watchingMatch: Bool {
@@ -862,10 +879,10 @@ struct GameOverlayView: View {
                         Text("2× \(doubler == .rings ? "rings" : "gems") · \(TimePass.remainingText(left))")
                             .font(.system(size: 11, weight: .heavy, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(game.onAccent)
+                            .foregroundStyle(playTheme.game.onAccent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(doubler == .rings ? game.gold : game.gem))
+                            .background(Capsule().fill(doubler == .rings ? playTheme.game.gold : playTheme.game.gem))
                             .accessibilityLabel("\(doubler.title), \(TimePass.remainingText(left)) left")
                     }
                 }
@@ -915,9 +932,9 @@ struct GameOverlayView: View {
             Spacer(minLength: 0)
             ZStack(alignment: .top) {
                 Rectangle()
-                    .fill(game.canvas)
+                    .fill(playTheme.game.canvas)
                 Rectangle()
-                    .fill(theme.divider)
+                    .fill(playTheme.divider)
                     .frame(height: 2)
                 HStack(spacing: 18) {
                     Image(systemName: "chevron.left")
@@ -925,7 +942,7 @@ struct GameOverlayView: View {
                     Image(systemName: "chevron.right")
                 }
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(game.softText.opacity(0.35))
+                .foregroundStyle(playTheme.game.softText.opacity(0.35))
                 .scaleEffect(session.hudScale)
                 .frame(height: session.thumbStripHeightOnScreen)
             }
@@ -950,10 +967,10 @@ struct GameOverlayView: View {
                 if session.practiceAutoBurst {
                     Text("∞")
                         .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .foregroundStyle(game.onAccent)
+                        .foregroundStyle(playTheme.game.onAccent)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Capsule().fill(game.gold))
+                        .background(Capsule().fill(playTheme.game.gold))
                         .offset(x: 8, y: -4)
                         .allowsHitTesting(false)
                         .accessibilityLabel("Auto Burst on")
@@ -963,10 +980,10 @@ struct GameOverlayView: View {
                 Text(shop.autoBurstBadge)
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(game.onAccent)
+                    .foregroundStyle(playTheme.game.onAccent)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(game.gold))
+                    .background(Capsule().fill(playTheme.game.gold))
                     .offset(x: 8, y: -4)
                     .allowsHitTesting(false)
                     .accessibilityLabel(shop.autoBurstBadge == "∞" ? "Auto Burst, unlimited" : "Auto Burst, \(shop.autoBurstBadge.dropFirst()) saves")
@@ -1052,7 +1069,7 @@ struct GameOverlayView: View {
             Text("\(session.rings)")
                 .font(.gameLabel(15))
                 .monospacedDigit()
-                .foregroundStyle(game.gold)
+                .foregroundStyle(playTheme.game.gold)
         }
         .frame(minHeight: 44, alignment: .center)
         .accessibilityLabel("Rings \(session.rings)")
@@ -1066,7 +1083,7 @@ struct GameOverlayView: View {
             Text("\(gems)")
                 .font(.gameLabel(15))
                 .monospacedDigit()
-                .foregroundStyle(game.gem)
+                .foregroundStyle(playTheme.game.gem)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Gems \(gems)")
@@ -1086,7 +1103,7 @@ struct GameOverlayView: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .foregroundStyle(game.text)
+            .foregroundStyle(playTheme.game.text)
             .padding(.top, 14)
             .padding(.trailing, 4)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -1097,15 +1114,15 @@ struct GameOverlayView: View {
     private var countdownOverlay: some View {
         let secondsLeft = max(1, Int(ceil(session.countdownRemaining)))
         return ZStack {
-            theme.canvas.opacity(theme.isLight ? 0.55 : 0.58)
+            playTheme.canvas.opacity(playTheme.isLight ? 0.55 : 0.58)
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 Text("\(secondsLeft)")
                     .font(.gameDisplay(140))
                     .monospacedDigit()
-                    .foregroundStyle(game.accent)
-                    .shadow(color: game.accentEdge, radius: 0, y: 8)
+                    .foregroundStyle(playTheme.game.accent)
+                    .shadow(color: playTheme.game.accentEdge, radius: 0, y: 8)
                     .scaleEffect(1.0)
                     .id(secondsLeft)
                     .transition(.asymmetric(
@@ -1115,7 +1132,7 @@ struct GameOverlayView: View {
 
                 Text("GET READY")
                     .font(.gameDisplay(18))
-                    .foregroundStyle(game.text)
+                    .foregroundStyle(playTheme.game.text)
             }
             .scaleEffect(session.hudScale)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: secondsLeft)
@@ -1254,12 +1271,13 @@ struct GameOverlayView: View {
 
     private var home: some View {
         HomeView(
+            time: menuTime,
             rings: leaderboard.totalRings,
             gems: leaderboard.totalGems,
             bestScore: leaderboard.bestScore,
             playSubtitle: playLastSubtitle,
             missionsToClaim: challenges.claimableCount,
-            teamSize: nearby.isInOnlineTeam ? nearby.members.count : 0,
+            teamSize: nearby.teamSize,
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
             isCovered: !homeIsQuiet || askPrompt != nil,
@@ -1296,86 +1314,163 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Title and bank at the top, the board scrolls.
+    /// Title and bank at the top, the podium and the board scroll.
     private var leaderboardMenu: some View {
-        VStack(spacing: 18) {
-            PageHeader(title: "Leaderboard") { menuScreen = .root }
-
-            BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+        VStack(spacing: 14) {
+            PageHeader(title: "Leaderboard", tint: .gold) { menuScreen = .root } trailing: {
+                BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+            }
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
                     leaderboardList
-                    MenuButton(title: "Game Center Boards") {
+                    Button {
                         Haptics.ui()
                         session.openGameCenterLeaderboards()
+                    } label: {
+                        HStack(spacing: 10) {
+                            MenuIcon("home-ranks", size: 34)
+                            Text("Game Center Boards")
+                                .font(.gameDisplay(16))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 56)
                     }
+                    .buttonStyle(GameKeyStyle(fill: HomeKey.leaderboard.fill, edge: HomeKey.leaderboard.edge, depth: 7))
                 }
                 .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder
     private var leaderboardList: some View {
-            if leaderboard.entries.isEmpty {
+        let entries = Array(leaderboard.entries.enumerated())
+        if entries.isEmpty {
+            VStack(spacing: 12) {
+                MenuIcon("home-ranks", size: 64)
                 Text("No scores yet.\nPlay a run to set a record.")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(theme.mutedText)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
-            } else {
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Text("#")
-                            .frame(width: 28, alignment: .leading)
-                        Text("SCORE")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("DATE")
-                            .frame(width: 72, alignment: .trailing)
-                        Text("LV")
-                            .frame(width: 32, alignment: .trailing)
-                    }
-                    .font(.gameLabel(11))
-                    .tracking(0.3)
-                    .foregroundStyle(theme.dimText)
-                    .padding(.bottom, 10)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .background { GameCard() }
+        } else {
+            VStack(spacing: -3) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    podium(1, height: 112)
+                    podium(0, height: 146)
+                    podium(2, height: 92)
+                }
+                .padding(.horizontal, 12)
+                if entries.count > 3 {
+                    leaderboardTable(Array(entries.dropFirst(3)))
+                } else {
+                    // The ground under the podium.
+                    MenuBox(fill: theme.game.card ?? .white, edge: theme.game.cardEdge ?? .white, radius: 12, depth: 5, shine: 0)
+                        .frame(height: 26)
+                }
+            }
+        }
+    }
 
-                    ForEach(Array(leaderboard.entries.enumerated()), id: \.element.id) { index, entry in
-                        HStack(spacing: 8) {
-                            Text("\(index + 1)")
-                                .frame(width: 28, alignment: .leading)
-                                .foregroundStyle(index == 0 ? theme.leaderboardTop : theme.mutedText)
-                            Text(entry.score.formatted())
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .foregroundStyle(index == 0 ? theme.leaderboardTop : theme.secondaryText)
-                            Text(Self.leaderboardDateString(entry.date))
-                                .frame(width: 72, alignment: .trailing)
-                                .foregroundStyle(theme.mutedText)
-                            Text("\(entry.level)")
-                                .frame(width: 32, alignment: .trailing)
-                                .foregroundStyle(theme.softText)
-                        }
-                        .font(.system(size: 15, weight: index == 0 ? .black : .semibold))
+    /// One of the best three, with the ball on top. An empty place stays low.
+    private func podium(_ index: Int, height: CGFloat) -> some View {
+        let entry = leaderboard.entries.indices.contains(index) ? leaderboard.entries[index] : nil
+        let fill = [Color(hex: 0xFFD21F), Color(hex: 0xDCE5F2), Color(hex: 0xF0A35E)][index]
+        return VStack(spacing: -3) {
+            if entry != nil {
+                if index == 0 { MenuIcon("crown", size: 34).zIndex(1) }
+                MenuIcon("ball", size: 40)
+            }
+            VStack(spacing: 2) {
+                Text("\(index + 1)")
+                    .font(.gameDisplay(entry == nil ? 20 : 32))
+                if let entry {
+                    Text(entry.score.formatted())
+                        .font(.system(size: 17, weight: .black))
                         .monospacedDigit()
-                        .padding(.vertical, 8)
-
-                        if index < leaderboard.entries.count - 1 {
-                            Rectangle()
-                                .fill(theme.divider)
-                                .frame(height: 1)
-                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text("Level \(entry.level)")
+                        .font(.system(size: 13, weight: .bold))
+                    if height > 105 {
+                        Text(Self.leaderboardDateString(entry.date).capitalized)
+                            .font(.system(size: 12, weight: .semibold))
+                            .opacity(0.8)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background { GameCard() }
             }
+            .foregroundStyle(MenuInk.text)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: entry == nil ? 44 : height)
+            .background {
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                shape.fill(fill)
+                    .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.4)).frame(height: 9) }
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(MenuInk.line, lineWidth: MenuInk.width) }
+            }
+            .zIndex(2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.map { "Number \(index + 1), \($0.score) points, level \($0.level), \(Self.leaderboardDateString($0.date))" } ?? "")
+        .accessibilityHidden(entry == nil)
+    }
+
+    private func leaderboardTable(_ rows: [(offset: Int, element: LeaderboardEntry)]) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("#")
+                    .frame(width: 30, alignment: .leading)
+                Text("Score")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Date")
+                    .frame(width: 72, alignment: .trailing)
+                Text("Level")
+                    .frame(width: 46, alignment: .trailing)
+            }
+            .font(.gameLabel(13))
+            .foregroundStyle(theme.mutedText)
+            .padding(.bottom, 8)
+
+            ForEach(rows, id: \.element.id) { index, entry in
+                Rectangle()
+                    .fill(theme.divider)
+                    .frame(height: 2)
+                HStack(spacing: 8) {
+                    Text("\(index + 1)")
+                        .font(.gameDisplay(15))
+                        .frame(width: 30, alignment: .leading)
+                    Text(entry.score.formatted())
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(Self.leaderboardDateString(entry.date).capitalized)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.mutedText)
+                        .frame(width: 72, alignment: .trailing)
+                    Text("\(entry.level)")
+                        .frame(width: 46, alignment: .trailing)
+                }
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(theme.primaryText)
+                .monospacedDigit()
+                .frame(minHeight: 42)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .background { GameCard() }
     }
 
     /// Title at the top, the settings scroll, Back stays at the bottom like the other pages.
@@ -1383,7 +1478,7 @@ struct GameOverlayView: View {
     /// don't make the page jump.
     private var settingsMenu: some View {
         VStack(spacing: 18) {
-            PageHeader(title: "Settings") { menuScreen = .root }
+            PageHeader(title: "Settings", tint: .red) { menuScreen = .root }
 
             ScrollView {
                 settingsMenuContent
@@ -1397,7 +1492,7 @@ struct GameOverlayView: View {
     }
 
     private var settingsMenuContent: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 16) {
             PlayerProfileCard {
                 friendsReturn = .settings
                 friendsPage = .friends
@@ -1424,6 +1519,11 @@ struct GameOverlayView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background { GameCard() }
+
+            SettingsChoiceRow(title: "Theme", choices: MenuTheme.allCases, label: \.title, selection: $settings.menuTheme)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background { GameCard() }
 
             VStack(spacing: 6) {
                 controlsRows(chipHeight: 44, slideAreaNote: nil)
@@ -1464,12 +1564,11 @@ struct GameOverlayView: View {
     private var notificationsCard: some View {
         VStack(spacing: 6) {
             Text("Notifications")
-                .font(.gameLabel(12))
-                .tracking(0.3)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.mutedText)
+                .font(.gameDisplay(16))
+                .foregroundStyle(theme.controlLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
+                .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
             // Only players with a profile can be invited.
             ForEach(GameNotifications.Kind.allCases.filter { $0 == .hearts || !profile.needsProfile }, id: \.self) { kind in
@@ -1497,9 +1596,7 @@ struct GameOverlayView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Version")
-                    .font(.gameLabel(14))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
+                    .font(.gameLabel(16))
                     .foregroundStyle(theme.controlLabel)
                 Spacer()
                 Text(WhatsNew.appVersion)
@@ -1611,9 +1708,7 @@ struct GameOverlayView: View {
         } label: {
             HStack {
                 Text(title)
-                    .font(.gameLabel(14))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
+                    .font(.gameLabel(16))
                     .foregroundStyle(theme.controlLabel)
                 Spacer()
                 Image(systemName: icon)
@@ -1641,7 +1736,7 @@ struct GameOverlayView: View {
     /// Shown in place of Pause when the player dragged on Two thumbs.
     private var controlsSuggestion: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Sliding?", size: 30)
+            GameTitle(text: "Sliding?", size: 30, tint: .sky)
             Text("Two thumbs steers by holding a side. To steer by sliding, pick One thumb.")
                 .font(.system(size: 15, weight: .semibold))
                 .multilineTextAlignment(.center)
@@ -1673,7 +1768,7 @@ struct GameOverlayView: View {
 
     private var pauseMenu: some View {
         VStack(spacing: 20) {
-            GameTitle(text: "Paused", size: 34)
+            GameTitle(text: "Paused", size: 36, tint: .blue)
 
             HStack(spacing: 8) {
                 statTile("Level", session.mapLevel ?? session.level, game.sky)
@@ -1738,7 +1833,7 @@ struct GameOverlayView: View {
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, minHeight: 68)
-        .background { GameCard(radius: 14) }
+        .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.secondaryStrongFill) }
         .accessibilityElement(children: .combine)
     }
 
@@ -1779,7 +1874,7 @@ struct GameOverlayView: View {
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, minHeight: 68)
-        .background { GameCard(radius: 14) }
+        .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.secondaryStrongFill) }
         .accessibilityElement(children: .combine)
     }
 
@@ -2027,12 +2122,8 @@ struct GameOverlayView: View {
         VStack(spacing: 16) {
             GameTitle(
                 text: isNewBest && gameOverShows(.results) ? "New Best!" : "Game Over",
-                size: 32,
-                color: isNewBest && gameOverShows(.results)
-                    ? game.gold
-                    : theme.isLight
-                        ? Color(red: 0.78, green: 0.18, blue: 0.18)
-                        : Color(red: 1.0, green: 0.30, blue: 0.34)
+                size: 36,
+                tint: isNewBest && gameOverShows(.results) ? .gold : .red
             )
             .contentTransition(.opacity)
             .scaleEffect(gameOverShows(.panel) ? 1 : 1.6)
@@ -2153,8 +2244,8 @@ struct GameOverlayView: View {
         return VStack(spacing: 16) {
             GameTitle(
                 text: LevelMap.isBoss(level) ? "Boss · Level \(level)" : "Level \(level)",
-                size: 30,
-                color: theme.isLight ? Color(red: 0.78, green: 0.18, blue: 0.18) : Color(red: 1.0, green: 0.30, blue: 0.34)
+                size: 32,
+                tint: .red
             )
             VStack(spacing: 8) {
                 Text("\(session.levelBarsPassed) / \(session.levelGoal) bars")
@@ -2225,7 +2316,7 @@ struct GameOverlayView: View {
     /// Death in Playground: no Game Over, just a free Continue or End Practice.
     private var playgroundDeathPanel: some View {
         VStack(spacing: 20) {
-            GameTitle(text: "Practice", size: 32)
+            GameTitle(text: "Practice", size: 34, tint: .sky)
 
             HStack(spacing: 8) {
                 timeTile
@@ -2262,7 +2353,9 @@ struct GameOverlayView: View {
     /// Setup: pick what shows up more often, then play. Nothing counts or banks.
     private var playgroundMenu: some View {
         VStack(spacing: 18) {
-            PageHeader(title: "Practice") { menuScreen = .root }
+            PageHeader(title: "Practice", tint: .sky) { menuScreen = .root } trailing: {
+                BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
+            }
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -2272,32 +2365,34 @@ struct GameOverlayView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    VStack(spacing: 6) {
-                        SettingsChoiceRow(
-                            title: "Speed",
-                            choices: PlaygroundOptions.startLevels,
-                            label: { "\($0)" },
-                            selection: $playgroundOptions.startLevel,
-                            chipHeight: 40
-                        )
-                        SettingsToggleRow(title: "Many rings", isOn: $playgroundOptions.manyRings)
-                        SettingsToggleRow(title: "Gems often", isOn: $playgroundOptions.gemsOften)
-                        SettingsToggleRow(title: "Magnet often", isOn: $playgroundOptions.magnetOften)
-                        SettingsToggleRow(title: "Slowdown often", isOn: $playgroundOptions.slowdownOften)
-                        SettingsToggleRow(title: "Burst always full", isOn: $playgroundOptions.burstAlwaysFull)
-                        SettingsToggleRow(title: "Auto Burst", isOn: $playgroundOptions.autoBurst)
-                    }
-                    .padding(.horizontal, 12)
+                    SettingsChoiceRow(
+                        title: "Speed",
+                        choices: PlaygroundOptions.startLevels,
+                        label: { "\($0)" },
+                        selection: $playgroundOptions.startLevel,
+                        chipHeight: 44
+                    )
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background { GameCard() }
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 12) {
+                        PracticeTile(title: "Many rings", icon: "home-ring", isOn: $playgroundOptions.manyRings)
+                        PracticeTile(title: "Gems often", icon: "home-gem", isOn: $playgroundOptions.gemsOften)
+                        PracticeTile(title: "Magnet often", icon: "magnet", isOn: $playgroundOptions.magnetOften)
+                        PracticeTile(title: "Slowdown often", icon: "slow", isOn: $playgroundOptions.slowdownOften)
+                        PracticeTile(title: "Burst always full", icon: "burst", isOn: $playgroundOptions.burstAlwaysFull)
+                        PracticeTile(title: "Auto Burst", icon: "burst", badge: "Auto", isOn: $playgroundOptions.autoBurst)
+                    }
                 }
-                .padding(.vertical, 2)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
 
-            MenuButton(title: "Start", style: .primary) {
+            MenuButton(title: "Start", style: .primary, size: 26) {
                 Haptics.ui()
                 session.requestPlayground(playgroundOptions)
             }
@@ -2319,7 +2414,7 @@ struct GameOverlayView: View {
             } else if session.state == .title {
                 GameBackdrop()
             } else {
-                game.canvas.opacity(0.82)
+                Color(hex: 0x8FE0FF).opacity(0.72)
             }
             if session.state == .paused || session.state == .cleared || (session.state == .dead && !showsTeamOverMatch) {
                 Rectangle()
@@ -2331,22 +2426,12 @@ struct GameOverlayView: View {
     }
 
     private var pausePanelBackground: some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(theme.panelFill)
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(theme.panelStroke, lineWidth: 2)
-            }
+        GameCard(radius: 26)
             .shadow(color: theme.panelShadow, radius: 24, y: 10)
     }
 
     private var gameOverPanelBackground: some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(theme.gameOverPanelFill)
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color(red: 0.75, green: 0.22, blue: 0.22).opacity(0.85), lineWidth: 2)
-            }
+        GameCard(radius: 26, outline: Color(hex: 0xE23A45))
             .shadow(color: theme.panelShadow, radius: 28, y: 12)
     }
 
@@ -2573,10 +2658,6 @@ private struct ResumeButton: View {
             }
             .foregroundStyle(ink.opacity(isEnabled ? 1 : 0.8))
             .frame(maxWidth: .infinity, minHeight: 54)
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(edge, lineWidth: 3)
-            }
         }
         .buttonStyle(GameKeyStyle(fill: fill, edge: edge))
         .disabled(!isEnabled)
@@ -2592,6 +2673,8 @@ struct MenuButton: View {
     var isEnabled: Bool = true
     /// Plain grey while disabled, instead of faded.
     var greysOut = false
+    /// Bigger words make a taller key.
+    var size: CGFloat = 16
     let action: () -> Void
 
     private var isGrey: Bool { greysOut && !isEnabled }
@@ -2599,17 +2682,18 @@ struct MenuButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.gameDisplay(16))
+                .font(.gameDisplay(size))
                 .textCase(.uppercase)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(isGrey ? theme.mutedText : style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
+                .foregroundStyle(isGrey && theme.isOutlined ? Color(hex: 0x4F566B) : isGrey ? theme.mutedText : style == .primary ? theme.primaryButtonText : theme.secondaryButtonText)
                 .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 54)
+                .frame(maxWidth: .infinity, minHeight: size > 20 ? 64 : 54)
         }
         .buttonStyle(GameKeyStyle(
             fill: isGrey ? theme.game.keyOff : style == .primary ? theme.game.accent : theme.game.key,
-            edge: isGrey ? theme.game.keyEdge : style == .primary ? theme.game.accentEdge : theme.game.keyEdge
+            edge: isGrey ? theme.game.keyEdge : style == .primary ? theme.game.accentEdge : theme.game.keyEdge,
+            depth: theme.isOutlined ? (size > 20 ? 8 : 6) : 5
         ))
         .opacity(isEnabled || greysOut ? 1 : 0.38)
         .disabled(!isEnabled)
@@ -2629,21 +2713,78 @@ struct SettingsToggleRow: View {
         } label: {
             HStack {
                 Text(title)
-                    .font(.gameLabel(14))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
+                    .font(.gameLabel(16))
                     .foregroundStyle(theme.controlLabel)
                 Spacer()
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .tint(theme.controlTint)
-                    .allowsHitTesting(false)
+                BallSwitch(isOn: isOn)
             }
             .padding(.horizontal, 4)
-            .padding(.vertical, 12)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits([.isButton, .isToggle])
+    }
+}
+
+/// One of Practice's choices: tap anywhere on it.
+private struct PracticeTile: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    let icon: String
+    var badge: String?
+    @Binding var isOn: Bool
+
+    private var isNight: Bool { !theme.isLight }
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+            Haptics.ui()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    MenuIcon(icon, size: 38)
+                        .overlay(alignment: .bottomTrailing) {
+                            if let badge {
+                                Text(badge)
+                                    .font(.system(size: 11, weight: .black))
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(MenuInk.text)
+                                    .fixedSize()
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background { Capsule().fill(.white) }
+                                    .overlay { Capsule().strokeBorder(MenuInk.line, lineWidth: 2) }
+                                    .offset(x: 22, y: 3)
+                            }
+                        }
+                    Spacer(minLength: 0)
+                    BallSwitch(isOn: isOn)
+                }
+                Text(title)
+                    .font(.gameLabel(15))
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .padding(.vertical, 11)
+        }
+        .buttonStyle(GameKeyStyle(
+            fill: isOn ? Color(hex: isNight ? 0x2F5FA8 : 0xD9F3FF) : theme.game.card ?? theme.game.key,
+            edge: isOn ? Color(hex: isNight ? 0x4F8AD8 : 0x86CDEE) : theme.game.cardEdge ?? theme.game.keyEdge,
+            depth: 6
+        ))
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits([.isButton, .isToggle])
     }
 }
 
@@ -2663,21 +2804,18 @@ private struct SettingsVolumeRow: View {
         VStack(spacing: 4) {
             HStack {
                 Text(title)
-                    .font(.gameLabel(12))
-                    .tracking(0.3)
-                    .textCase(.uppercase)
+                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Text("\(percent)%")
-                    .font(.gameLabel(12))
+                    .font(.gameLabel(14))
                     .monospacedDigit()
             }
             .foregroundStyle(theme.controlLabel)
             .accessibilityHidden(true)
 
-            Slider(value: $volume, in: range, step: 0.05) { editing in
+            BallSlider(value: $volume, range: range, step: 0.05) { editing in
                 if !editing { onRelease() }
             }
-            .tint(theme.controlTint)
             .accessibilityLabel(title)
             .accessibilityValue("\(percent)%")
         }
@@ -2701,9 +2839,7 @@ private struct SettingsChoiceRow<Choice: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.gameLabel(14))
-                .tracking(0.3)
-                .textCase(.uppercase)
+                .font(.gameDisplay(16))
                 .foregroundStyle(theme.controlLabel)
 
             HStack(spacing: 6) {

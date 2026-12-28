@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     var body: some View {
         VStack(spacing: 18) {
             VStack(spacing: 6) {
-                GameTitle(text: "What's New", size: 30)
+                GameTitle(text: "What's New", size: 32, tint: .blue)
                 Text("Version \(release.version)")
                     .font(.gameLabel(12))
                     .tracking(0.3)
@@ -55,8 +55,7 @@ struct WhatsNewView: View {
                 .foregroundStyle(theme.game.onAccent)
                 .frame(width: 40, height: 40)
                 .background {
-                    Circle().fill(theme.game.accent)
-                        .background { Circle().fill(theme.game.accentEdge).offset(y: 3) }
+                    MenuBox(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 13, depth: 3)
                 }
                 .accessibilityHidden(true)
 
@@ -72,7 +71,7 @@ struct WhatsNewView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background { GameCard() }
+        .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(theme.secondaryStrongFill) }
         .accessibilityElement(children: .combine)
     }
 }

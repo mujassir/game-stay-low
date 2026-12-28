@@ -75,7 +75,7 @@ enum HomeKey: String, CaseIterable, Identifiable {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: UInt32) {
         self.init(
             red: Double((hex >> 16) & 0xFF) / 255,
@@ -86,7 +86,7 @@ private extension Color {
 }
 
 /// Home's colors: a sunny day, or the same place at night.
-private struct HomeColors {
+struct HomeColors {
     /// Outlines of keys.
     static let ink = Color(hex: 0x14102E)
 
@@ -136,15 +136,14 @@ private struct HomeColors {
 }
 
 struct HomeView: View {
-    @Environment(\.scenePhase) private var scenePhase
-
+    let time: HomeTime
     let rings: Int
     let gems: Int
     let bestScore: Int
     /// What Play starts, such as "Map · Level 34".
     let playSubtitle: String
     let missionsToClaim: Int
-    /// Players in the online team, or 0.
+    /// Players in the online team, or 0 with nobody else in it.
     let teamSize: Int
     let friendsOnline: Int
     /// Today's hot forge is still unused.
@@ -156,12 +155,7 @@ struct HomeView: View {
     let onOpen: (HomeKey) -> Void
 
     var body: some View {
-        // Looks at the clock again each minute, and on coming back to the app.
-        TimelineView(.everyMinute) { timeline in
-            // The phase is read so that this runs again when it changes.
-            let now = scenePhase == .active ? max(timeline.date, .now) : timeline.date
-            home(HomeTime(at: now) == .day ? .day : .night)
-        }
+        home(time == .day ? .day : .night)
     }
 
     private func home(_ colors: HomeColors) -> some View {
@@ -504,7 +498,7 @@ private struct HomeScene: View {
 
     var body: some View {
         ZStack {
-            Canvas { context, size in drawPlace(context, size) }
+            Canvas { context, size in HomePlace(colors: colors).draw(context, size) }
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: isStill)) { timeline in
                 picture(of: player.frame(layout, at: timeline.date, isStill: isStill))
             }
@@ -516,13 +510,60 @@ private struct HomeScene: View {
     private func picture(of game: HomeGame) -> some View {
         Canvas { context, size in
             drawGame(game, context, size)
-            drawSaw(context, size, turn: Double(game.seconds) * 0.45)
+            HomePlace(colors: colors).drawSaw(context, size, turn: Double(game.seconds) * 0.45)
         }
     }
 
-    // MARK: Place
+    // MARK: Game
 
-    private func drawPlace(_ context: GraphicsContext, _ size: CGSize) {
+    private func drawGame(_ game: HomeGame, _ context: GraphicsContext, _ size: CGSize) {
+        // The line at the top that ends a run.
+        context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 5)), with: .color(colors.topLine))
+
+        for bar in game.bars {
+            let shown = min(1, (bar.y - layout.gameTop) / 24, (layout.gameBottom - bar.y) / 24)
+            guard shown > 0 else { continue }
+            var layer = context
+            layer.opacity = Double(shown)
+            let rect = CGRect(x: bar.x - bar.width / 2, y: bar.y, width: bar.width, height: HomeGame.barHeight)
+            layer.fill(Path(roundedRect: rect.offsetBy(dx: 0, dy: 4), cornerRadius: 6), with: .color(colors.barEdge))
+            layer.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(colors.bar))
+            for ring in bar.rings where !ring.isTaken {
+                let band = Path(ellipseIn: CGRect(x: ring.x - 6, y: bar.y - HomeGame.ringLift - 6, width: 12, height: 12))
+                layer.stroke(band, with: .color(colors.ringEdge), lineWidth: 7)
+                layer.stroke(band, with: .color(colors.ring), lineWidth: 4.6)
+            }
+        }
+
+        // Landing squashes the ball against the bar.
+        let radius = HomeGame.ballRadius
+        var ball = context
+        ball.translateBy(x: game.ball.x, y: game.ball.y + radius)
+        ball.scaleBy(x: 1 + game.squash * 0.22, y: 1 - game.squash * 0.25)
+        let body = Path(ellipseIn: CGRect(x: -radius, y: -2 * radius, width: 2 * radius, height: 2 * radius))
+        ball.fill(body, with: .color(colors.ball))
+        ball.stroke(body, with: .color(colors.ballEdge), lineWidth: 2.4)
+        ball.fill(
+            Path(ellipseIn: CGRect(x: -6.6, y: -radius - 7.2, width: 7.2, height: 4.4)),
+            with: .color(.white.opacity(0.85))
+        )
+
+        for popup in game.popups {
+            var layer = context
+            layer.opacity = Double(max(0, popup.alpha))
+            layer.draw(
+                Text(popup.text).font(.gameLabel(14)).foregroundStyle(colors.popup),
+                at: CGPoint(x: popup.x, y: popup.y - 5)
+            )
+        }
+    }
+}
+
+/// Home's sky, clouds, hills and saws. The menus stand in the same place.
+struct HomePlace {
+    let colors: HomeColors
+
+    func draw(_ context: GraphicsContext, _ size: CGSize) {
         let center = CGPoint(x: size.width / 2, y: size.height * 0.42)
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
@@ -579,50 +620,6 @@ private struct HomeScene: View {
         context.fill(path, with: .color(color))
     }
 
-    // MARK: Game
-
-    private func drawGame(_ game: HomeGame, _ context: GraphicsContext, _ size: CGSize) {
-        // The line at the top that ends a run.
-        context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 5)), with: .color(colors.topLine))
-
-        for bar in game.bars {
-            let shown = min(1, (bar.y - layout.gameTop) / 24, (layout.gameBottom - bar.y) / 24)
-            guard shown > 0 else { continue }
-            var layer = context
-            layer.opacity = Double(shown)
-            let rect = CGRect(x: bar.x - bar.width / 2, y: bar.y, width: bar.width, height: HomeGame.barHeight)
-            layer.fill(Path(roundedRect: rect.offsetBy(dx: 0, dy: 4), cornerRadius: 6), with: .color(colors.barEdge))
-            layer.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(colors.bar))
-            for ring in bar.rings where !ring.isTaken {
-                let band = Path(ellipseIn: CGRect(x: ring.x - 6, y: bar.y - HomeGame.ringLift - 6, width: 12, height: 12))
-                layer.stroke(band, with: .color(colors.ringEdge), lineWidth: 7)
-                layer.stroke(band, with: .color(colors.ring), lineWidth: 4.6)
-            }
-        }
-
-        // Landing squashes the ball against the bar.
-        let radius = HomeGame.ballRadius
-        var ball = context
-        ball.translateBy(x: game.ball.x, y: game.ball.y + radius)
-        ball.scaleBy(x: 1 + game.squash * 0.22, y: 1 - game.squash * 0.25)
-        let body = Path(ellipseIn: CGRect(x: -radius, y: -2 * radius, width: 2 * radius, height: 2 * radius))
-        ball.fill(body, with: .color(colors.ball))
-        ball.stroke(body, with: .color(colors.ballEdge), lineWidth: 2.4)
-        ball.fill(
-            Path(ellipseIn: CGRect(x: -6.6, y: -radius - 7.2, width: 7.2, height: 4.4)),
-            with: .color(.white.opacity(0.85))
-        )
-
-        for popup in game.popups {
-            var layer = context
-            layer.opacity = Double(max(0, popup.alpha))
-            layer.draw(
-                Text(popup.text).font(.gameLabel(14)).foregroundStyle(colors.popup),
-                at: CGPoint(x: popup.x, y: popup.y - 5)
-            )
-        }
-    }
-
     private static let blade: Path = {
         var path = Path()
         for i in 0..<11 {
@@ -636,7 +633,7 @@ private struct HomeScene: View {
     }()
 
     /// Half sunk in the grass, in its colors.
-    private func drawSaw(_ context: GraphicsContext, _ size: CGSize, turn: Double) {
+    func drawSaw(_ context: GraphicsContext, _ size: CGSize, turn: Double) {
         for (i, x) in stride(from: CGFloat(0), to: size.width + 28, by: 48).enumerated() {
             let center = CGPoint(x: x, y: size.height - 4)
             let blade = Self.blade.applying(

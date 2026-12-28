@@ -538,6 +538,17 @@ final class MultiplayerLobbyTests: XCTestCase {
 
     // MARK: - Leaving
 
+    func testL1_HomeShowsNoTeamOnceTheOtherPlayerIsRemoved() {
+        let team = lab.team("Ana", "Bo")
+        XCTAssertEqual(team.map(\.match.teamSize), [2, 2])
+        team[0].match.remove(team[0].match.members[1])
+        lab.settle()
+        XCTAssertTrue(team[0].match.isInOnlineTeam, "the game stays open, with its code")
+        XCTAssertEqual(team.map(\.match.teamSize), [0, 0])
+        lab.join(team[1], team[0])
+        XCTAssertEqual(team.map(\.match.teamSize), [2, 2])
+    }
+
     func testL1_TheCaptainRemovesAPlayerWhoIsToldAndCanComeBack() {
         let team = lab.team("Ana", "Bo", "Cy")
         XCTAssertFalse(team[1].match.canRemovePlayers)

@@ -1,6 +1,7 @@
 package com.mujassir.staylow
 
 import com.mujassir.staylow.game.HomeGame
+import com.mujassir.staylow.progression.MenuTheme
 import com.mujassir.staylow.ui.HomeLayout
 import com.mujassir.staylow.ui.HomeTime
 import com.mujassir.staylow.ui.SafeArea
@@ -54,8 +55,13 @@ class HomeTest {
     }
 
     @Test
-    fun nightIsFromSevenToSix() {
-        for (hour in 0..23) assertEquals("$hour", if (hour < 6 || hour >= 19) HomeTime.NIGHT else HomeTime.DAY, HomeTime.at(hour))
+    fun themeSaysDayOrNight() {
+        assertEquals(HomeTime.DAY, HomeTime.of(MenuTheme.SYSTEM, systemIsDark = false))
+        assertEquals(HomeTime.NIGHT, HomeTime.of(MenuTheme.SYSTEM, systemIsDark = true))
+        for (dark in listOf(false, true)) {
+            assertEquals(HomeTime.DAY, HomeTime.of(MenuTheme.LIGHT, dark))
+            assertEquals(HomeTime.NIGHT, HomeTime.of(MenuTheme.DARK, dark))
+        }
     }
 
     /** Five minutes on every screen: the ball never leaves its lane or misses a bar. */

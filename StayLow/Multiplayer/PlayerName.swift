@@ -7,6 +7,9 @@ enum PlayerName {
     static let maxLength = 24
     static let standIn = "Player"
 
+    /// A new profile's name until the player types one, such as "Player4821".
+    static func random() -> String { standIn + String(Int.random(in: 1000...9999)) }
+
     /// `name` cut to length, or "Player" when it's empty or not allowed.
     static func shown(_ name: String) -> String {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLength))

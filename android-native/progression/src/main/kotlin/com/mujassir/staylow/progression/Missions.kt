@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.serialization.Serializable
 
-enum class Period(val title: String) { DAILY("Daily"), WEEKLY("Weekly"), OVERALL("Overall") }
+enum class Period(val title: String) { DAILY("Daily"), WEEKLY("Weekly"), OVERALL("Global") }
 
 /** Sub-groups for Overall missions. */
 enum class MissionGroup(val title: String, val spokenTitle: String) {

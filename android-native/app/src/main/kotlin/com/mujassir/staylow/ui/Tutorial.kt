@@ -14,11 +14,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,7 +44,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +64,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
 import com.mujassir.staylow.engine.HapticCue
@@ -99,17 +103,14 @@ fun Tutorial(safe: SafeArea, first: Boolean, onDone: () -> Unit) {
         scope.launch { pager.animateScrollToPage((pager.targetPage + by).coerceIn(pages.indices), animationSpec = tween(250, easing = EaseInOut)) }
     }
     BackHandler { if (pager.targetPage > 0) go(-1) else if (!first) onDone() }
-    Column(Modifier.fillMaxSize().backdrop().padding(top = (safe.top + 8).dp, bottom = (safe.bottom + 24).dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("${pager.targetPage + 1} / ${pages.size}", Type.display(13), color = Ink.softText)
-            Spacer(Modifier.weight(1f))
+    Box(Modifier.fillMaxSize().blockTaps()) { MenuPlace() }
+    Column(Modifier.fillMaxSize().padding(top = (safe.top + 8).dp, bottom = (safe.bottom + 20).dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.End, Alignment.CenterVertically) {
             if (!isLast) {
-                val source = remember { MutableInteractionSource() }
-                Box(Modifier.height(48.dp).press(source, action = onDone), contentAlignment = Alignment.Center) {
-                    Label("Skip", Type.display(13), Modifier.background(Ink.key, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp), caps = true)
-                }
+                RaisedKey(onDone, Modifier.heightIn(min = 48.dp), radius = 15, depth = 4) { Label("Skip", Type.label(15), Modifier.padding(horizontal = 18.dp)) }
             }
         }
+        GameTitle("How to Play", Modifier.padding(horizontal = 20.dp), 30, tint = TitleTint.GOLD)
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
             val page = pages[index]
             Box(
@@ -122,8 +123,9 @@ fun Tutorial(safe: SafeArea, first: Boolean, onDone: () -> Unit) {
         Row(Modifier.padding(bottom = 20.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (i in pages.indices) {
                 val here = i == pager.targetPage
-                val width by animateDpAsState(if (here) 24.dp else 8.dp, tween(200), label = "dot")
-                Box(Modifier.size(width, 8.dp).background(if (here) Ink.accentInk else Ink.dimText.copy(alpha = 0.5f), CircleShape))
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (here) MenuIcon(R.drawable.ic_home_ring, 20) else Spacer(Modifier.size(12.dp).background(HomeInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
+                }
             }
         }
         Box(Modifier.padding(horizontal = 28.dp).widthIn(max = 420.dp)) {
@@ -132,7 +134,7 @@ fun Tutorial(safe: SafeArea, first: Boolean, onDone: () -> Unit) {
     }
     AnimatedVisibility(demo != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
         val power = remember { demo }
-        if (power != null) PowerUpDemo(power, safe) { demo = null }
+        if (power != null) CompositionLocalProvider(LocalInk provides MenuDay) { PowerUpDemo(power, safe) { demo = null } }
     }
 }
 
@@ -141,12 +143,19 @@ private fun PageView(page: TutorialPage, first: Boolean, onWatch: (PowerUp) -> U
     Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp, top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(22.dp),
 ) {
-    if (page == TutorialPage.POWER_UPS) PowerUpTiles(onWatch) else Illustration(page)
+    val isPowerUps = page == TutorialPage.POWER_UPS
+    if (isPowerUps) PowerUpTiles(onWatch)
     Column(
-        Modifier.padding(horizontal = 32.dp).widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.padding(horizontal = 16.dp).widthIn(max = 420.dp).fillMaxWidth().menuBox(ink.card, ink.cardEdge, 24, 6, 0f).padding(start = 3.dp, top = 3.dp, end = 3.dp, bottom = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        GameTitle(page.title, size = 28)
-        if (page == TutorialPage.POWER_UPS && first) WelcomeGift() else Label(page.text, Type.text(16), color = Ink.softText)
+        if (!isPowerUps) Illustration(page)
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Label(page.title, Type.display(22), Modifier.semantics { heading() })
+            if (isPowerUps && first) WelcomeGift() else Label(page.text, Type.text(16, FontWeight.Medium), color = ink.softText)
+        }
     }
 }
 
@@ -154,18 +163,16 @@ private fun PageView(page: TutorialPage, first: Boolean, onWatch: (PowerUp) -> U
 private fun WelcomeGift() = Box(Modifier.semantics(mergeDescendants = true) {
     contentDescription = "Welcome bonus, ${Economy.WELCOME_RINGS} rings and ${Economy.WELCOME_GEMS} gems"
 }) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(Modifier.matchParentSize().offset(y = 5.dp).background(Ink.ringGold, shape))
     Column(
-        Modifier.background(Ink.key, shape).border(3.dp, Ink.ringGold, shape).padding(horizontal = 28.dp, vertical = 14.dp).clearAndSetSemantics {},
+        Modifier.menuBox(ink.well, ink.ringGold, 18, 5, 0f).padding(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 19.dp).clearAndSetSemantics {},
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Label("Welcome Bonus", Type.display(13), caps = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Picture(Token.RING, 24)
-            Label("${Economy.WELCOME_RINGS}", Type.display(24), Modifier.padding(end = 12.dp), Ink.gold)
+            Label("${Economy.WELCOME_RINGS}", Type.display(24), Modifier.padding(end = 12.dp), ink.gold)
             Picture(Token.GEM, 24)
-            Label("${Economy.WELCOME_GEMS}", Type.display(24), color = Ink.gem)
+            Label("${Economy.WELCOME_GEMS}", Type.display(24), color = ink.gem)
         }
     }
 }
@@ -195,11 +202,9 @@ private fun Illustration(page: TutorialPage) {
         painterResource(R.drawable.ic_arrow_forward), painterResource(R.drawable.ic_arrow_back),
         painterResource(R.drawable.ic_arrow_forward), painterResource(R.drawable.ic_pan_tool_alt),
     )
-    val shape = RoundedCornerShape(24.dp)
-    Box(Modifier.clearAndSetSemantics {}) {
-        Box(Modifier.matchParentSize().offset(y = 7.dp).background(Ink.keyEdge, shape))
-        Box(
-            Modifier.size((WIDTH * 1.15f).dp, (HEIGHT * 1.15f).dp).clip(shape).background(Ink.field).drawBehind {
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(WIDTH / HEIGHT).clip(RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFA6E6FF), Color(0xFFE6F8FF)))).clearAndSetSemantics {}.drawBehind {
                 val art = game.artist
                 art.canvas(this, WIDTH) {
                     if (page == TutorialPage.DROP) drawRect(FieldGreen.copy(alpha = 0.18f), Offset(0f, HEIGHT * 0.64f), Size(WIDTH, HEIGHT * 0.36f))
@@ -211,10 +216,10 @@ private fun Illustration(page: TutorialPage) {
                         else -> rings(art)
                     }
                     drawRect(FieldDanger, size = Size(WIDTH, 11f))
+                    drawRect(HomeInk, Offset(0f, HEIGHT - 2.2f), Size(WIDTH, 2.2f))
                 }
-            }.border(5.dp, Ink.key, shape),
-        )
-    }
+            },
+    )
 }
 
 private fun DrawScope.rise(art: Artist, t: Float, icons: Arrows) {
@@ -239,18 +244,18 @@ private inline fun DrawScope.withRotation(degrees: Float, x: Float, y: Float, co
 
 private fun DrawScope.move(art: Artist, right: Float, icons: Arrows) {
     val left = 1 - right
-    drawRect(Ink.accent.copy(alpha = 0.28f * left), size = Size(WIDTH / 2, HEIGHT))
-    drawRect(Ink.accent.copy(alpha = 0.28f * right), Offset(WIDTH / 2, 0f), Size(WIDTH / 2, HEIGHT))
+    drawRect(MenuDay.accent.copy(alpha = 0.28f * left), size = Size(WIDTH / 2, HEIGHT))
+    drawRect(MenuDay.accent.copy(alpha = 0.28f * right), Offset(WIDTH / 2, 0f), Size(WIDTH / 2, HEIGHT))
     drawRoundRect(FieldInk.copy(alpha = 0.18f), Offset(129f, 23f), Size(2f, 110f), CornerRadius(1f))
     for ((x, pressed, name) in listOf(Triple(68f, left, "LEFT"), Triple(192f, right, "RIGHT"))) {
-        drawCircle(Ink.text.copy(alpha = 0.14f * pressed), 23f, Offset(x - 2, 52f))
-        art.glyph(this, icons.hand, x, 66f, 42f - 4 * pressed, Ink.text, 0.25f + 0.75f * pressed)
-        art.word(this, name, x, 101f, 11f, Ink.text, 0.45f + 0.55f * pressed)
+        drawCircle(MenuDay.text.copy(alpha = 0.14f * pressed), 23f, Offset(x - 2, 52f))
+        art.glyph(this, icons.hand, x, 66f, 42f - 4 * pressed, MenuDay.text, 0.25f + 0.75f * pressed)
+        art.word(this, name, x, 101f, 11f, MenuDay.text, 0.45f + 0.55f * pressed)
     }
     art.bar(this, 130f, 164f, 190f)
     art.ball(this, 82 + 96 * right, 146f)
-    art.glyph(this, icons.left, 54f, 146f, 18f, Ink.accentInk, left)
-    art.glyph(this, icons.right, 206f, 146f, 18f, Ink.accentInk, right)
+    art.glyph(this, icons.left, 54f, 146f, 18f, MenuDay.accentInk, left)
+    art.glyph(this, icons.right, 206f, 146f, 18f, MenuDay.accentInk, right)
 }
 
 /** Waits, falls, then rests on the lower bar before the loop starts again. */
@@ -277,7 +282,7 @@ private fun DrawScope.rings(art: Artist) {
     art.bar(this, 130f, 168f, 170f)
     art.ball(this, 130f, 150f)
     for (x in listOf(72f, 96f, 164f, 188f)) art.sprite(this, Sprites.ring, x, 148f, 18f)
-    art.word(this, "+25", 228f, 148f, 13f, Ink.gold)
+    art.word(this, "+25", 228f, 148f, 13f, MenuDay.gold)
 }
 
 // MARK: - Power-up tiles
@@ -300,12 +305,12 @@ private fun PowerUpTiles(onWatch: (PowerUp) -> Unit) {
                 )
             }
             PowerUpTile(
-                PowerUp.DOUBLE_SPEED, "Button", "Faster rise. Double points down low.", Ink.accentInk, Ink.accentEdge, listOf(Ink.accent, Ink.accent),
+                PowerUp.DOUBLE_SPEED, "Button", "Faster rise. Double points down low.", ink.accentInk, ink.accentEdge, listOf(ink.accent, ink.accent),
                 onWatch, Modifier.weight(1f),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Glyph(R.drawable.ic_fast_forward, 19, Ink.onAccent, Modifier.graphicsLayer { translationX = (-2 + 5 * eased(pulse.value)).dp.toPx() })
-                    Label("2×", Type.label(18), color = Ink.onAccent)
+                    Glyph(R.drawable.ic_fast_forward, 19, ink.onAccent, Modifier.graphicsLayer { translationX = (-2 + 5 * eased(pulse.value)).dp.toPx() })
+                    Label("2×", Type.label(18), color = ink.onAccent)
                 }
             }
         }
@@ -336,7 +341,7 @@ private fun PowerUpTile(
         ) {
             Label(power.title, Type.display(15), shrinkTo = 0.7f, caps = true)
             Label(tag, Type.label(10), Modifier.background(tint.copy(alpha = 0.12f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), tint, caps = true)
-            Label(text, Type.text(13), color = Ink.softText)
+            Label(text, Type.text(13), color = ink.softText)
         }
         Glyph(R.drawable.ic_play_arrow, 22, tint, Modifier.align(Alignment.TopEnd).padding(7.dp))
     }

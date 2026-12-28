@@ -28,6 +28,7 @@ import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchProblem
 import com.mujassir.staylow.net.VoiceState
+import com.mujassir.staylow.progression.MenuTheme
 import com.mujassir.staylow.progression.Profile
 import java.time.Duration
 import kotlinx.coroutines.launch
@@ -498,7 +499,11 @@ class TogetherTest : Shots() {
         shadowOf(rule.activity.application).denyPermissions(Manifest.permission.RECORD_AUDIO)
         val ana = start()
         ana.open(Screen.ARCADE)
-        play(100)
+        play(300)
+        // Without a profile the page asks for one at once; Not Now is fine too.
+        assertTrue(ana.together.sheet is Sheet.MakeProfile)
+        tap("Not Now")
+        assertNull(ana.together.sheet)
         tap("Share Game Code")
         assertTrue(ana.together.sheet is Sheet.MakeProfile)
         shot("make-profile")
@@ -508,6 +513,7 @@ class TogetherTest : Shots() {
         val code = ana.together.match.hostCode!!
         assertTrue(showing(InviteCode.formatted(code)))
         shot("team-online")
+        assertEquals("alone is no team yet", 0, ana.together.match.teamSize)
         val sent = shadowOf(rule.activity.application).nextStartedActivity
         val text = sent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!
         assertTrue(text, text.contains("https://staylow.io/join/?code=${InviteCode.formatted(code)}&from=Ana"))
@@ -519,6 +525,7 @@ class TogetherTest : Shots() {
         bo.together.center.joinLinkedGame()
         play(600)
         assertEquals(2, ana.together.match.members.size)
+        assertEquals(2, ana.together.match.teamSize)
         wait("the microphone question") { ana.together.sheet is Sheet.Mic }
         play(300)
         shot("mic-reason")
@@ -527,6 +534,11 @@ class TogetherTest : Shots() {
         assertTrue(ana.together.talk.micDenied)
         play(200)
         shot("team-voice")
+        ana.profile.changeSettings { copy(menuTheme = MenuTheme.DARK) }
+        play(300)
+        shot("night-team")
+        ana.profile.changeSettings { copy(menuTheme = MenuTheme.LIGHT) }
+        play(300)
 
         tap("More for Bo")
         shot("menu")
@@ -548,6 +560,17 @@ class TogetherTest : Shots() {
         wait("friends") { ana.together.player.friendsLoaded && ana.together.player.recent.isNotEmpty() }
         play(200)
         return ana
+    }
+
+    @Test
+    fun thePlayerIdIsOnTop() {
+        val ana = friendly()
+        assertTrue(rule.onAllNodes(hasContentDescription("Player ID 7 K Q 4 M 2 X P")).fetchSemanticsNodes().isNotEmpty())
+        assertNull("someone with a profile isn't asked for one", ana.together.sheet)
+        shot("arcade-player-id")
+        ana.profile.changeSettings { copy(menuTheme = MenuTheme.DARK) }
+        play(300)
+        shot("night-arcade-player-id")
     }
 
     private fun called(call: String) = synchronized(relay.calls) { relay.calls.any { it.startsWith(call) } }
@@ -814,6 +837,8 @@ class TogetherTest : Shots() {
         play(400)
         assertEquals(RunState.TITLE to Screen.ARCADE, new.runState to new.screen)
         assertTrue(showing("Zoë invited you to race"))
+        assertTrue(new.together.sheet is Sheet.MakeProfile)
+        tap("Not Now")
         shot("link-invite")
         tap("Join")
         assertTrue(new.together.sheet is Sheet.MakeProfile)

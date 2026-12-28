@@ -11,6 +11,12 @@ object PlayerName {
     const val MAX_LENGTH = 24
     private const val STAND_IN = "Player"
 
+    /** A new profile's name until the player types one, such as "Player4821". */
+    fun random(): String = STAND_IN + (1000..9999).random()
+
+    /** What a new profile starts with: the name the player [typed] themselves, else a [random] one. */
+    fun starting(typed: String): String = typed.trim().takeIf { it.isNotEmpty() && it != STAND_IN } ?: random()
+
     /** [name] cut to length, or "Player" when it is empty or not allowed. */
     fun shown(name: String): String {
         val trimmed = cut(name.trim())
