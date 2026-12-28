@@ -108,6 +108,7 @@ fun PausePanel(game: GameModel, modifier: Modifier) {
         Tiles("Level" to "${hud.mapLevel ?: hud.level}", "Rings" to number(hud.rings), third)
         MenuButton("Resume", game::unpause, primary = true)
         when {
+            hud.lesson != null -> MenuButton("Skip Lesson", { game.leaveLesson(done = false) })
             hud.isPractice -> MenuButton("End Practice", { game.leaveRun(Screen.PRACTICE) })
             hud.mapLevel != null -> MenuButton("Map", { game.leaveRun(Screen.MAP) })
             else -> MenuButton("Main Menu", { game.leaveRun(Screen.HOME) })

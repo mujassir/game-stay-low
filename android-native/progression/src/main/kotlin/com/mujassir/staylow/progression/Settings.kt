@@ -157,6 +157,8 @@ data class DeviceState(
     val review: ReviewState = ReviewState(),
     /** What's New version last seen. */
     val seenVersion: String? = null,
+    /** How to Play cards already seen, by name. */
+    val howToSeen: Set<String> = emptySet(),
     val together: TogetherState = TogetherState(),
     val notify: NotifyState = NotifyState(),
 )

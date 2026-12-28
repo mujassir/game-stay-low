@@ -91,6 +91,8 @@ struct GameOverlayView: View {
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
     /// doesn't vanish mid-fade after the rings are granted.
     @State private var tutorialBonus: Int?
+    /// The How to Play page that is open, or that a lesson goes back to.
+    @State private var tutorialPage = TutorialView.Page.chapters
     /// The run paused because the player dragged on Two thumbs: Pause shows the Controls choice.
     @State private var suggestingControls = false
     /// The level just passed, for the map's pass animation.
@@ -198,9 +200,12 @@ struct GameOverlayView: View {
                         Spacer(minLength: 0)
                         levelHeader
                         Spacer(minLength: 0)
-                        scoreHeader
-                            // Long scores keep their width; the level shrinks first.
-                            .layoutPriority(1)
+                        // A lesson shows its own.
+                        if session.lesson == nil {
+                            scoreHeader
+                                // Long scores keep their width; the level shrinks first.
+                                .layoutPriority(1)
+                        }
                     }
                 }
                 Spacer()
@@ -211,10 +216,15 @@ struct GameOverlayView: View {
 
             if session.state == .play {
                 Group {
-                    pauseAndBlastControls
-                    // Map levels: no Burst and no 2×.
-                    if session.mapLevel == nil {
-                        doubleSpeedControl
+                    if let lesson = session.lesson {
+                        // Only once there is something to burst.
+                        if lesson.step == .burst, lesson.phase == .doing { doubleSpeedControl }
+                    } else {
+                        pauseAndBlastControls
+                        // Map levels: no Burst and no 2×.
+                        if session.mapLevel == nil {
+                            doubleSpeedControl
+                        }
                     }
                 }
                 .modifier(HUDScale(scale: session.hudScale))
@@ -255,6 +265,21 @@ struct GameOverlayView: View {
                         .modifier(HUDScale(scale: session.hudScale))
                         .allowsHitTesting(false)
                 }
+            }
+
+            if session.state == .play, let lesson = session.lesson {
+                LessonOverlay(
+                    lesson: lesson,
+                    bonus: tutorialBonus,
+                    finishTitle: tutorialStartsGame ? "Let’s Begin" : "Done",
+                    onSkip: { leaveLesson() },
+                    onFinish: {
+                        HowToPlayStore.shared.markDone(lesson.steps)
+                        leaveLesson()
+                    },
+                    onAgain: tutorialStartsGame ? nil : { session.requestLesson(lesson.steps) }
+                )
+                .transition(.opacity)
             }
 
             if session.state == .countdown {
@@ -427,11 +452,25 @@ struct GameOverlayView: View {
 
             if showTutorial {
                 TutorialView(
-                    welcomeBonus: tutorialBonus,
-                    finishTitle: tutorialStartsGame ? "Let’s Begin" : "Back",
-                    onSkip: { finishTutorial(startGame: tutorialStartsGame) },
-                    onBegin: { finishTutorial(startGame: tutorialStartsGame) }
+                    page: $tutorialPage,
+                    onLearn: { steps in
+                        session.requestLesson(steps)
+                        withAnimation(.easeOut(duration: 0.2)) { showTutorial = false }
+                    },
+                    onOpen: { place in
+                        finishTutorial(startGame: false)
+                        switch place {
+                        case .map: menuScreen = .map
+                        case .friends: menuScreen = .arcade
+                        case .forge:
+                            forgeReturn = .root
+                            menuScreen = .forge
+                        }
+                    },
+                    onClose: { finishTutorial(startGame: tutorialStartsGame) }
                 )
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
                     .environment(\.appTheme, theme)
                     .modifier(MenuScale(scale: session.menuScale))
                     .transition(.opacity)
@@ -704,15 +743,28 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Opens the tutorial. From the first Play tap, skipping it still starts the run;
-    /// from How to Play, skipping just closes it.
+    /// Opens How to Play: on the first launch a welcome that leads into the lesson, where skipping
+    /// still starts the run; from Home, its chapters.
     private func presentTutorial(startsGame: Bool) {
         tutorialStartsGame = startsGame
         tutorialBonus = startsGame && leaderboard.welcomeBonusAvailable
             ? LocalLeaderboard.welcomeBonusRings
             : nil
+        tutorialPage = startsGame ? .welcome : .chapters
         withAnimation(.easeOut(duration: 0.2)) {
             showTutorial = true
+        }
+    }
+
+    /// Done or skipped: the first run, or back to the How to Play page it started from.
+    private func leaveLesson() {
+        if case .controls(_, let back) = tutorialPage { tutorialPage = back }
+        if tutorialStartsGame {
+            finishTutorial(startGame: true)
+        } else {
+            // Before the menus are back, so nothing else opens over Home.
+            showTutorial = true
+            session.requestMenu()
         }
     }
 
@@ -1802,7 +1854,12 @@ struct GameOverlayView: View {
                     Haptics.ui()
                     session.requestResume()
                 }
-                if session.isPlayground {
+                if session.lesson != nil {
+                    MenuButton(title: "Skip Lesson") {
+                        Haptics.ui()
+                        leaveLesson()
+                    }
+                } else if session.isPlayground {
                     MenuButton(title: "End Practice") {
                         endPractice()
                     }
@@ -2470,7 +2527,7 @@ struct GameOverlayView: View {
 
 /// iPad: lays the in-run HUD out at iPhone size, then draws it scaled up to fill the screen,
 /// so it grows in proportion with the playfield. Does nothing at scale 1 (iPhone).
-private struct HUDScale: ViewModifier {
+struct HUDScale: ViewModifier {
     let scale: CGFloat
 
     func body(content: Content) -> some View {

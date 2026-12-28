@@ -55,6 +55,8 @@ final class GameSession: ObservableObject {
     @Published var helpTip: String?
     /// The run is Playground practice (#19): no score, nothing banked, free continues.
     @Published var isPlayground = false
+    /// Learn by playing: the step being taught; nil outside a lesson.
+    @Published var lesson: LessonProgress?
     /// Playground: deaths so far this practice.
     @Published var playgroundDeaths = 0
     /// Playground: gems picked up this practice; never banked.
@@ -151,6 +153,13 @@ final class GameSession: ObservableObject {
         publish(\.room, .solo)
         bottomInset = nextRunBottomInset
         scene?.startPlay(playground: options)
+    }
+
+    /// Starts Learn by playing: these steps on the real play screen, with nothing banked.
+    func requestLesson(_ steps: [LessonStep]) {
+        publish(\.room, .solo)
+        bottomInset = nextRunBottomInset
+        scene?.startLesson(steps)
     }
 
     /// Starts a Play Nearby match run after `countdown` seconds.

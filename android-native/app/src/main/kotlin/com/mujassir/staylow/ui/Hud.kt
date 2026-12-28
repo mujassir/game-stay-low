@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.R
 import com.mujassir.staylow.engine.DoubleSpeedMode
+import com.mujassir.staylow.engine.LessonPhase
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.engine.StarRating
@@ -82,7 +84,7 @@ import com.mujassir.staylow.progression.Doubler
 import com.mujassir.staylow.progression.TimePass
 import kotlinx.coroutines.delay
 
-private const val BUTTON = 52
+internal const val BUTTON = 52
 
 /** Only what [read] takes from the match: another player's points then don't redo the caller. */
 @Composable
@@ -96,6 +98,16 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
     val playing = game.runState == RunState.PLAY || watching
     val quiet = game.runState == RunState.PAUSED || game.runState == RunState.COUNTDOWN
     if (!playing && !quiet) return
+    val lesson = game.hud.lesson
+    if (lesson != null) {
+        if (quiet || lesson.phase == LessonPhase.FINISHED) return
+        Box(Modifier.fillMaxSize()) {
+            // Only once there is something to burst.
+            if (lesson.step == LessonStep.BURST && lesson.phase == LessonPhase.DOING) PowerButtons(game, safe, stripHeight)
+            LessonOverlay(game, lesson, safe, stripHeight)
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().padding(top = safe.top.dp)) {
         if (quiet) {
             Counts(game, Modifier.padding(start = 16.dp, top = 18.dp))
@@ -307,8 +319,8 @@ private fun BoxScope.PowerButtons(game: GameModel, safe: SafeArea, stripHeight: 
         BurstButton(hud.burstCharge, hud.burstCost, badge = hud.autoBurstBadge) { game.engine.burst() }
     }
     val speed = @Composable {
-        // Keeps its place before it is unlocked and in a match, so Burst doesn't move.
-        if (ownsDoubleSpeed && hud.match == null) DoubleSpeedButton(hud.doubleSpeed, game.engine::tapDoubleSpeed, game.engine::armDoubleSpeed)
+        // Keeps its place before it is unlocked, in a match and in a lesson, so Burst doesn't move.
+        if (ownsDoubleSpeed && hud.match == null && hud.lesson == null) DoubleSpeedButton(hud.doubleSpeed, game.engine::tapDoubleSpeed, game.engine::armDoubleSpeed)
         else Box(Modifier.size(BUTTON.dp, (BUTTON + 4).dp))
     }
     if (hud.hasThumbStrip) {

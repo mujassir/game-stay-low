@@ -22,17 +22,22 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mujassir.staylow.engine.ArcadeRoom
+import com.mujassir.staylow.engine.LessonPhase
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MatchRunResult
+import com.mujassir.staylow.engine.MoveInput
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.Opponent
 import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.ui.GameRoot
+import com.mujassir.staylow.ui.HowToChapter
+import com.mujassir.staylow.ui.HowToPage
 import com.mujassir.staylow.ui.LocalGame
 import com.mujassir.staylow.ui.LocalInk
 import com.mujassir.staylow.ui.MenuDay
@@ -134,6 +139,79 @@ abstract class Shots {
             shot("$prefix-${room.name.lowercase()}")
         }
     }
+
+    // How to Play
+
+    private fun newPlayer() = GameModel(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
+
+    /** Moves the lesson on by real play until [until]. */
+    private fun GameModel.learn(input: MoveInput, until: GameModel.() -> Boolean) {
+        repeat(200) {
+            if (until()) return
+            engine.setMove(input)
+            pass(33)
+        }
+        error("Stuck at ${hud.lesson}")
+    }
+
+    protected fun welcome(name: String) {
+        val game = newPlayer()
+        show(game)
+        shot(name)
+        game.howToPage = HowToPage.Controls(LessonStep.entries, back = HowToPage.Welcome)
+        pass(1_500)
+        shot("$name-controls")
+    }
+
+    protected fun howToPages(name: String, chapters: List<HowToChapter>) {
+        val game = testGame { experienced(); markHowToSeen(listOf("ROLL", "DROP", "STAY_LOW", "COMBO")); passLevels(56) }
+        show(game, 100)
+        game.replayTutorial()
+        pass(1_600)
+        shot("$name-chapters")
+        for (chapter in chapters) {
+            game.howToPage = HowToPage.Chapter(chapter)
+            pass(2_600)
+            shot("$name-${chapter.name.lowercase()}")
+        }
+        game.howToPage = HowToPage.Bars
+        pass(1_600)
+        shot("$name-bars")
+    }
+
+    protected fun lesson(name: String, controls: ControlStyle) {
+        val game = newPlayer()
+        game.profile.changeSettings { copy(controls = controls) }
+        show(game, 300)
+        game.startLesson()
+        fun at(step: LessonStep, phase: LessonPhase = LessonPhase.DOING): GameModel.() -> Boolean = { hud.lesson?.step == step && hud.lesson?.phase == phase }
+        // Long enough for the pale ball to show the move.
+        pass(1_700)
+        shot("$name-1-roll")
+        game.learn(MoveInput.RIGHT, at(LessonStep.ROLL, LessonPhase.PRAISE))
+        game.learn(MoveInput.NONE, at(LessonStep.DROP))
+        pass(1_500)
+        shot("$name-2-drop")
+        game.learn(MoveInput.RIGHT, at(LessonStep.DROP, LessonPhase.PRAISE))
+        game.learn(MoveInput.NONE, at(LessonStep.RINGS))
+        pass(1_900)
+        shot("$name-3-rings")
+        game.startLesson(listOf(LessonStep.COMBO, LessonStep.BURST))
+        pass(1_600)
+        shot("$name-4-combo")
+        game.learn(MoveInput.RIGHT, at(LessonStep.COMBO, LessonPhase.PRAISE))
+        game.engine.setMove(MoveInput.NONE)
+        pass(400)
+        shot("$name-5-praise")
+        game.learn(MoveInput.NONE, at(LessonStep.BURST))
+        pass(700)
+        shot("$name-6-burst")
+        game.engine.burst()
+        pass(250)
+        shot("$name-7-boom")
+        pass(3_000)
+        shot("$name-8-end")
+    }
 }
 
 class MenuShots : Shots() {
@@ -223,6 +301,8 @@ class MenuShots : Shots() {
 /** The menus while the phone is dark, as Theme in Settings follows it. */
 @Config(qualifiers = "+night")
 class NightShots : Shots() {
+    @Test fun howTo() = howToPages("night-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
+    @Test fun welcome() = welcome("night-howto-welcome")
     @Test fun home() = screen(Screen.HOME, "home-night")
     @Test fun arcade() = friendsPage("night-arcade")
     @Test fun practice() = screen(Screen.PRACTICE, "night-practice")
@@ -385,17 +465,10 @@ class RunShots : Shots() {
 }
 
 class TutorialShots : Shots() {
-    @Test
-    fun tutorial() {
-        val game = GameModel(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
-        show(game)
-        shot("tutorial-1")
-        for (page in 2..5) {
-            rule.press("Next")
-            pass(1_100)
-            shot("tutorial-$page")
-        }
-    }
+    @Test fun welcome() = welcome("howto-welcome")
+    @Test fun chapters() = howToPages("howto", HowToChapter.entries)
+    @Test fun lesson() = lesson("lesson", ControlStyle.TWO_THUMBS)
+    @Test fun lessonOneThumb() = lesson("lesson-strip", ControlStyle.ONE_THUMB)
 
     private fun demo(power: PowerUp, vararg at: Long) {
         val game = testGame()
@@ -416,6 +489,9 @@ class TutorialShots : Shots() {
 
 @Config(qualifiers = "w800dp-h1280dp-xhdpi")
 class TabletShots : Shots() {
+    @Test fun howTo() = howToPages("tablet-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
+    @Test fun welcome() = welcome("tablet-howto-welcome")
+    @Test fun lesson() = lesson("tablet-lesson", ControlStyle.TWO_THUMBS)
     @Test fun home() = screen(Screen.HOME, "tablet-home")
     @Test fun map() = screen(Screen.MAP, "tablet-map")
     @Test fun shop() = screen(Screen.SHOP, "tablet-shop")
@@ -427,6 +503,10 @@ class TabletShots : Shots() {
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")
 class SmallShots : Shots() {
+    @Test fun howTo() = howToPages("small-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
+    @Test fun welcome() = welcome("small-howto-welcome")
+    @Test fun lesson() = lesson("small-lesson", ControlStyle.TWO_THUMBS)
+    @Test fun lessonOneThumb() = lesson("small-lesson-strip", ControlStyle.ONE_THUMB)
     @Test fun home() = screen(Screen.HOME, "small-home")
     @Test fun shop() = screen(Screen.SHOP, "small-shop")
     @Test fun missions() = screen(Screen.MISSIONS, "small-missions")

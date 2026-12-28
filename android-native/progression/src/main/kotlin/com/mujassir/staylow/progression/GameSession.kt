@@ -5,6 +5,7 @@ import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.HapticCue
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.LevelResult
 import com.mujassir.staylow.engine.MatchAssist
@@ -123,6 +124,14 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         chargedLevel = null
         profile.setPractice(options)
         begin(RunMode.Practice(options), field, Course.newSeed())
+    }
+
+    /** Learn by playing: [steps] on the real play screen. Counts toward nothing, like Practice, whose own choices stay. */
+    fun startLesson(steps: List<LessonStep>, field: FieldSize) {
+        settleRun()
+        chargedLevel = null
+        begin(RunMode.Practice(PracticeOptions()), field, Course.newSeed())
+        engine.startLesson(steps)
     }
 
     /** A match: rings and missions count, but its score stays off the leaderboard. */

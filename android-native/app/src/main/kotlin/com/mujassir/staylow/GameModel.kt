@@ -23,6 +23,8 @@ import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.HapticCue
+import com.mujassir.staylow.engine.LessonProgress
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelResult
 import com.mujassir.staylow.engine.MatchAttack
@@ -46,6 +48,8 @@ import com.mujassir.staylow.progression.Profile
 import com.mujassir.staylow.progression.RunOutput
 import com.mujassir.staylow.progression.Storage
 import com.mujassir.staylow.ui.Artist
+import com.mujassir.staylow.ui.HowToLesson
+import com.mujassir.staylow.ui.HowToPage
 import com.mujassir.staylow.ui.ScreenSize
 import com.mujassir.staylow.ui.Steering
 import com.mujassir.staylow.ui.WhatsNew
@@ -85,6 +89,9 @@ class Hud {
     var feats by mutableStateOf(LevelFeats())
 
     var isPractice by mutableStateOf(false)
+
+    /** Learn by playing: the step being taught; null outside a lesson. */
+    var lesson by mutableStateOf<LessonProgress?>(null)
     var practiceGems by mutableIntStateOf(0)
     var practiceDeaths by mutableIntStateOf(0)
     var seconds by mutableIntStateOf(0)
@@ -165,9 +172,10 @@ class GameModel(
     var forgeReturn = Screen.HOME
         private set
 
-    /** The tutorial over everything; true on the first launch, false for a replay from Home. */
+    /** How to Play over everything; true on the first launch, false when opened from Home. Stays set during its lessons. */
     var tutorial by mutableStateOf<Boolean?>(if (profile.progress.tutorialSeen) null else true)
         private set
+    var howToPage by mutableStateOf(if (tutorial == true) HowToPage.Welcome else HowToPage.Chapters)
     var showsGift by mutableStateOf(false)
         private set
     private var giftLaterUntil = 0L
@@ -244,10 +252,17 @@ class GameModel(
     }
 
     fun replayTutorial() {
+        howToPage = HowToPage.Chapters
         tutorial = false
     }
 
-    /** The first tutorial leads straight into a run, and pays the welcome gift once. */
+    /** From How to Play to a page it tells about. */
+    fun leaveHowTo(screen: Screen) {
+        tutorial = null
+        open(screen)
+    }
+
+    /** The first one leads straight into a run, and pays the welcome gift once. */
     fun closeTutorial() {
         val first = tutorial == true
         tutorial = null
@@ -300,6 +315,7 @@ class GameModel(
 
     fun startArcade() {
         if (!progress.tutorialSeen) {
+            howToPage = HowToPage.Welcome
             tutorial = true
             return
         }
@@ -370,6 +386,18 @@ class GameModel(
         together.center.joinCode(invite.code, PlayerName.shown(invite.name))
     }
 
+    /** Learn by playing: these steps on the real play screen, with nothing banked. */
+    fun startLesson(steps: List<LessonStep> = LessonStep.entries) = begin { session.startLesson(steps, field()) }
+
+    /** Done or skipped: the first run, or back to the How to Play page it started from. */
+    fun leaveLesson(done: Boolean) {
+        val lesson = hud.lesson ?: return
+        if (done) profile.markHowToSeen(lesson.steps.map { HowToLesson.taughtBy(it).name })
+        (howToPage as? HowToPage.Controls)?.let { howToPage = it.back }
+        leaveRun(screen)
+        if (tutorial == true) closeTutorial()
+    }
+
     fun startPractice(options: PracticeOptions) = begin { session.startPractice(options, field()) }
 
     private fun begin(start: () -> Unit) {
@@ -393,7 +421,7 @@ class GameModel(
 
     /** A Two thumbs player keeps dragging sideways: show them One thumb, once ever. */
     fun suggestSliding() {
-        if (device.slideTipShown || runState != RunState.PLAY) return
+        if (device.slideTipShown || runState != RunState.PLAY || hud.lesson != null) return
         suggestsSliding = true
         profile.markSlideTipShown()
         pause()
@@ -475,6 +503,7 @@ class GameModel(
         h.usedResume = e.levelUsedResume
         h.feats = e.levelFeats
         h.isPractice = e.isPractice
+        h.lesson = e.lesson
         h.practiceGems = e.gemsFound
         h.practiceDeaths = e.practiceDeaths
         h.seconds = e.elapsed.toInt()
