@@ -26,9 +26,10 @@ Drawn at 390 × 844 points. On other sizes, keep the edges and the bottom row fi
 
 | Where | What |
 |---|---|
-| Top left | Rings and gems |
+| Top left | Rings over gems |
+| Top center | The player: their avatar as a ball (56 pt), on a bar with their name (28 pt) |
 | Top right | Settings (46 pt key) |
-| Under the top row | Title, centered |
+| Under the player | Title, centered, at 86% |
 | Left side | Missions, Inventory, Shop (56 pt keys) |
 | Right side | Leaderboard, Practice, How to Play (56 pt keys) |
 | Above the bottom row | Play with Friends (58 pt high, full width) |
@@ -86,6 +87,7 @@ The picture shows the first version's icons beside the new ones.
 ## What the keys do and show
 
 - **Play** starts the mode played last. Its second line says which: `Map · Level 34`, `Map · Boss 35` or `Arcade`.
+- **The player's ball and name** open Edit Player, or Make a Profile when there is none (then a white ball with a +, on a yellow "Add your name" bar). The ball drops in and bounces once each time Home opens, not with Reduce Motion. The gold shield by the name is the same for everyone until there are ranks (#15).
 - **Missions** badge: rewards ready to claim.
 - **Inventory** flame: today's hot forge is unused.
 - **Play with Friends** opens the friends and teams page (`ArcadeView`, `ArcadePage`). It says how many are in your online team, else how many friends are online, looked up on opening Home and each minute.
@@ -97,10 +99,12 @@ The picture shows the first version's icons beside the new ones.
 1. **Day and night** follow the clock on Home only. The rest of the app is always light.
 2. **Best score:** small, under the title.
 3. **"Stay down. Don't hit the top."** is gone.
-4. **Short screens** draw the title smaller, down to 62%, before anything else moves closer.
+4. **Short screens** draw the title smaller, down to 62%, then the player's ball, down to 36 points, before anything else moves closer.
 5. **iPad and tablets:** the same layout, drawn larger like the other menus. The keys stay within the middle 560 points.
 6. **Other menus** keep their icons and colors for now.
 7. **Narrow phones** (under 390 points): Play gets narrower, so it keeps 12 points from Map and Arcade.
+
+8. **The player on Home** (December 28, 2026) is "Profile 3" on the design canvas. Long names get smaller on iPhone, then end in "…".
 
 ## Where it is in the code
 

@@ -33,7 +33,14 @@ final class HomeTests: XCTestCase {
             for showsBest in [false, true] {
                 let layout = screen.layout(showsBest: showsBest)
                 let sideBottom = layout.sideTop + 3 * HomeLayout.sideHeight + 2 * layout.sideGap
+                XCTAssertGreaterThanOrEqual(layout.playerTop * layout.scale, screen.safeTop - 0.01, screen.name)
+                let bar = layout.playerTop + layout.ballSize - 2
+                XCTAssertGreaterThanOrEqual(layout.titleTop, bar + HomeLayout.nameBar + HomeLayout.nameLip + 6 - 0.01, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.titleTop, layout.barTop + HomeLayout.settingsKey + 7, screen.name)
+                // The name's widest bar keeps clear of the gems; Settings is narrower than they are.
+                let pills = layout.menu.lowerBound + HomeLayout.margin + HomeLayout.pillWidth
+                XCTAssertGreaterThanOrEqual((layout.width - layout.nameWidth) / 2, pills + 6 - 0.01, screen.name)
+                XCTAssertGreaterThanOrEqual(layout.nameWidth, 120, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.sideTop, layout.headerBottom, screen.name)
                 XCTAssertLessThanOrEqual(sideBottom + 4, layout.friendsTop, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.bottomTop - layout.friendsTop, HomeLayout.friendsHeight + 20, screen.name)
@@ -50,15 +57,18 @@ final class HomeTests: XCTestCase {
         let layout = Screen(name: "", width: 390, height: 844, safeTop: 47, safeBottom: 34).layout(showsBest: false)
         XCTAssertEqual(layout.scale, 1)
         XCTAssertEqual(layout.barTop, 50)
-        XCTAssertEqual(layout.titleTop, 118, accuracy: 0.01)
-        XCTAssertEqual(layout.titleScale, 1)
+        XCTAssertEqual(layout.playerTop, 47)
+        XCTAssertEqual(layout.ballSize, 56)
+        XCTAssertEqual(layout.nameWidth, 158)
+        XCTAssertEqual(layout.titleTop, 146, accuracy: 0.01)
+        XCTAssertEqual(layout.titleScale, 0.86, accuracy: 0.001)
         XCTAssertEqual(layout.sideTop, 292, accuracy: 6)
         XCTAssertEqual(layout.sideGap, 10, accuracy: 4)
         XCTAssertEqual(layout.friendsTop, 594)
         XCTAssertEqual(layout.playWidth, 178)
         XCTAssertEqual(layout.bottomTop, 678)
         XCTAssertEqual(layout.lane, 84...306)
-        XCTAssertEqual(layout.gameTop, 286, accuracy: 0.01)
+        XCTAssertEqual(layout.gameTop, 292.72, accuracy: 0.01)
         XCTAssertEqual(layout.gameBottom, 580)
     }
 

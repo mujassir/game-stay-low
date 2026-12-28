@@ -10,7 +10,7 @@ import kotlin.math.min
  */
 class HomeLayout(screenWidth: Float, screenHeight: Float, safe: SafeArea, showsBest: Boolean) {
     /** The smallest screens draw Home a little smaller. */
-    val scale = min(1f, min(screenWidth / 360, (screenHeight - safe.top - safe.bottom) / 664)).coerceAtLeast(0.1f)
+    val scale = min(1f, min(screenWidth / 360, (screenHeight - safe.top - safe.bottom) / 680)).coerceAtLeast(0.1f)
     val width = screenWidth / scale
     val height = screenHeight / scale
 
@@ -25,10 +25,17 @@ class HomeLayout(screenWidth: Float, screenHeight: Float, safe: SafeArea, showsB
     val bottomTop = height - bottom - 132
     val friendsTop = bottomTop - FRIENDS_ROW
 
-    /** Short screens shrink the title first, then the space around it. */
-    val titleScale =
-        ((friendsTop - barTop - 53 - (if (showsBest) 6 + BEST_HEIGHT else 0f) - 3 * SIDE_HEIGHT - 24) / TITLE_HEIGHT).coerceIn(0.62f, 1f)
-    val titleTop = barTop + 53 + 15 * (titleScale - 0.62f) / 0.38f
+    /** Short screens shrink the title first, then the player's ball, then the space around them. */
+    private val room = friendsTop - barTop - (if (showsBest) 6 + BEST_HEIGHT else 0f) - 3 * SIDE_HEIGHT - 24
+
+    /** The player's ball stands on a bar with their name. */
+    val playerTop = barTop - 3
+    val ballSize = (room - UNDER_BALL - TITLE_SMALLEST * TITLE_HEIGHT).coerceIn(36f, 56f)
+
+    /** The name's bar grows this wide, clear of the gems and Settings. */
+    val nameWidth = min(200f, menuWidth - 2 * (MARGIN + PILL_WIDTH + 6))
+    val titleScale = ((room - UNDER_BALL - ballSize) / TITLE_HEIGHT).coerceIn(TITLE_SMALLEST, TITLE_LIMIT)
+    val titleTop = barTop + ballSize + UNDER_BALL + 6 * (titleScale - TITLE_SMALLEST) / (TITLE_LIMIT - TITLE_SMALLEST)
     private val titleBottom = titleTop + TITLE_HEIGHT * titleScale
     val bestTop = titleBottom + 6
 
@@ -66,6 +73,19 @@ class HomeLayout(screenWidth: Float, screenHeight: Float, safe: SafeArea, showsB
         const val FRIENDS_ROW = FRIENDS_HEIGHT + 26
         const val TITLE_HEIGHT = 152f
         const val BEST_HEIGHT = 20f
+
+        /** The title's largest size: the player stands above it. */
+        const val TITLE_LIMIT = 0.86f
+        private const val TITLE_SMALLEST = 0.62f
+        const val NAME_BAR = 28f
+        const val NAME_LIP = 5f
+
+        /** From the top row down to the title, without the ball. */
+        private const val UNDER_BALL = NAME_BAR + NAME_LIP + 1
+
+        /** Rings over gems, left of the player. */
+        const val PILL_HEIGHT = 30f
+        const val PILL_WIDTH = 96f
     }
 }
 

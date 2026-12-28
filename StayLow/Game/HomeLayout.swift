@@ -15,6 +15,15 @@ struct HomeLayout: Equatable {
     static let friendsRow: CGFloat = friendsHeight + 26
     static let titleHeight: CGFloat = 152
     static let bestHeight: CGFloat = 20
+    /// The title's largest size: the player stands above it.
+    static let titleLimit: CGFloat = 0.86
+    /// The player's ball stands on a bar with their name.
+    static let ballSizes: ClosedRange<CGFloat> = 36...56
+    static let nameBar: CGFloat = 28
+    static let nameLip: CGFloat = 5
+    /// Rings over gems, left of the player.
+    static let pillHeight: CGFloat = 30
+    static let pillWidth: CGFloat = 96
 
     /// iPad draws Home larger; the smallest screens draw it a little smaller.
     let scale: CGFloat
@@ -25,6 +34,11 @@ struct HomeLayout: Equatable {
     let menu: ClosedRange<CGFloat>
 
     let barTop: CGFloat
+    /// The top of the player's ball.
+    let playerTop: CGFloat
+    let ballSize: CGFloat
+    /// The name's bar grows this wide, clear of the gems and Settings.
+    let nameWidth: CGFloat
     let titleTop: CGFloat
     let titleScale: CGFloat
     let bestTop: CGFloat
@@ -38,7 +52,7 @@ struct HomeLayout: Equatable {
     let bottomTop: CGFloat
 
     init(screen: CGSize, safeTop: CGFloat, safeBottom: CGFloat, menuScale: CGFloat, showsBest: Bool) {
-        let fit = min(1, screen.width / menuScale / 360, (screen.height - safeTop - safeBottom) / menuScale / 664)
+        let fit = min(1, screen.width / menuScale / 360, (screen.height - safeTop - safeBottom) / menuScale / 680)
         scale = max(0.1, menuScale * fit)
         width = screen.width / scale
         height = screen.height / scale
@@ -52,9 +66,17 @@ struct HomeLayout: Equatable {
         friendsTop = bottomTop - Self.friendsRow
         let best = showsBest ? 6 + Self.bestHeight : 0
         let sides = 3 * Self.sideHeight
-        // Short screens shrink the title first, then the space around it.
-        titleScale = min(1, max(0.62, (friendsTop - barTop - 53 - best - sides - 24) / Self.titleHeight))
-        titleTop = barTop + 53 + 15 * (titleScale - 0.62) / 0.38
+        // Short screens shrink the title first, then the player's ball, then the space around them.
+        let smallest: CGFloat = 0.62
+        let room = friendsTop - barTop - best - sides - 24
+        // From the top row down to the title, without the ball.
+        let underBall = Self.nameBar + Self.nameLip + 1
+        let ball = min(Self.ballSizes.upperBound, max(Self.ballSizes.lowerBound, room - underBall - smallest * Self.titleHeight))
+        ballSize = ball
+        playerTop = barTop - 3
+        nameWidth = min(200, menuWidth - 2 * (Self.margin + Self.pillWidth + 6))
+        titleScale = min(Self.titleLimit, max(smallest, (room - underBall - ball) / Self.titleHeight))
+        titleTop = barTop + ball + underBall + 6 * (titleScale - smallest) / (Self.titleLimit - smallest)
         let titleBottom = titleTop + Self.titleHeight * titleScale
         bestTop = titleBottom + 6
         headerBottom = showsBest ? bestTop + Self.bestHeight : titleBottom
