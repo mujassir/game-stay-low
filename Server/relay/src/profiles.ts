@@ -4,8 +4,9 @@
 // Players only ever see each other's public ID and name, never a `pid`.
 
 import { answerAsk, ask, reportGame, shownGame, takeBackAsk } from "./asks";
-import { randomBytes, sha256, toBase64Url, utf8 } from "./bytes";
+import { sha256, toBase64Url, utf8 } from "./bytes";
 import type { Env } from "./env";
+import { isGoldenId, makePlainId } from "./goldenIds";
 import { BadRequest, json, readJson, string } from "./http";
 import { openInbox, ring } from "./inbox";
 import { clearInvite, invite, listInvites, reportStatus, takeBackInvite } from "./invites";
@@ -14,10 +15,7 @@ import { isOnline } from "./online";
 import { deletePushes, forgetPush, push, savePush } from "./push";
 import { block, isBanned, listBlocks, listRecent, report, unblock } from "./safety";
 
-/** No look-alikes (I, L, O, 0, 1), like room codes. 31^6 is about 890 million IDs. */
-const ID_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const ID_LENGTH = 6;
-/** Players from before 2027 keep their 8 characters. */
+/** No look-alikes (I, L, O, 0, 1), like room codes. Players from before 2027 keep their 8 characters. */
 const PLAYER_ID = /^(?:[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}|[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8})$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 
@@ -48,16 +46,8 @@ export type Relation = "none" | "friends" | "sent" | "received";
 const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1, avatar: p.avatar, gender: p.gender });
 export const problem = (error: string, status: number) => json({ error }, {}, status);
 
-export function makePlayerId(): string {
-  let id = "";
-  while (id.length < ID_LENGTH) {
-    // Bytes past the last whole multiple would favour the first characters.
-    for (const byte of randomBytes(16)) {
-      if (byte < 248 && id.length < ID_LENGTH) id += ID_CHARS[byte % ID_CHARS.length];
-    }
-  }
-  return id;
-}
+/** A new player's ID: plain, never one of the golden ones kept for later (src/goldenIds.ts). */
+export const makePlayerId = makePlainId;
 
 /** "7kq4-m2xp" as typed → "7KQ4M2XP", or null when it can't be an ID. */
 export function cleanPlayerId(text: string): string | null {
@@ -65,10 +55,11 @@ export function cleanPlayerId(text: string): string | null {
   return PLAYER_ID.test(id) ? id : null;
 }
 
-/** A new ID nobody has. Short IDs do clash now and then. */
+/** A new ID nobody has, and never a golden one. Short IDs do clash now and then. */
 export async function freePlayerId(env: Env, make: () => string = makePlayerId): Promise<string> {
   for (let tries = 0; tries < 5; tries++) {
     const id = make();
+    if (isGoldenId(id)) continue;
     if (!(await env.DB.prepare("SELECT 1 FROM profiles WHERE id = ?").bind(id).first())) return id;
   }
   throw new Error("no free player ID");

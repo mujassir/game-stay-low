@@ -131,7 +131,7 @@ Setup: create an app in the dashboard (Realtime → Serverless SFU), put its App
 ## Profiles, friends and safety (#71, #66)
 
 Kept in D1 (`DB`, schema in `migrations/`). A profile has a public, unique 8-character player
-ID (6 characters, shown as `7KQ-M2X`; players from before 2027 have 8, `7KQ4-M2XP`) and a name that may repeat. It belongs to the player, not the App
+ID (3 letters and 3 numbers, shown as `HAF-648`; every other ID is golden and kept back, see `src/goldenIds.ts`; some players have a mixed 6, `7KQ-M2X`, and players from before 2027 have 8, `7KQ4-M2XP`) and a name that may repeat. It belongs to the player, not the App
 Attest key: the phone keeps a secret in its Keychain that gets the profile back after a
 reinstall. The relay's own player ids are never sent to other players.
 
