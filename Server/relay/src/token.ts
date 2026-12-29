@@ -40,6 +40,10 @@ async function open(secret: string, signed: string): Promise<string | null> {
   return bytesEqual(given, await mac(secret, body)) ? body : null;
 }
 
+/** Any short text of ours, signed: `open` gives it back only when nobody changed it. */
+export const seal = sign;
+export const unseal = open;
+
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /** "c1.<issued>.<random>.<mac>": the app attests or asserts over it. */
