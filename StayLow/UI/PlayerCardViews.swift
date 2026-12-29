@@ -270,11 +270,12 @@ struct EditPlayerView: View {
         .padding(.bottom, 16)
         .background(theme.panelFill.ignoresSafeArea())
         .interactiveDismissDisabled(saving)
-        .alert("Delete your profile?", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive) { delete() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.")
+        .gamePrompt(isPresented: $confirmingDelete) {
+            GamePrompt(
+                art: .symbol("trash.fill", Color(hex: 0xF04B50)), title: "Delete your profile?",
+                message: "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
+                choices: [.init("Cancel"), .init("Delete", role: .danger) { delete() }]
+            )
         }
     }
 

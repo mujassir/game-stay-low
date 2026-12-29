@@ -109,18 +109,22 @@ struct ArcadeView: View {
             MakeProfileView { madeProfile = true }
                 .environment(\.appTheme, theme)
         }
-        .alert("Leave this game?", isPresented: $askingToLeave) {
-            Button("Leave", role: .destructive) {
-                match.leave()
-                match.stopDiscovery()
-                let next = afterLeaving
-                afterLeaving = nil
-                next?()
-            }
-            Button("Stay", role: .cancel) { afterLeaving = nil }
-        } message: {
-            Text(match.isHost && match.members.count > 1 ? "You're the leader, so the game ends for everyone."
-                : match.inMatchLobby ? "You'll need a new invite to play with them again." : "You can join again with the code.")
+        .gamePrompt(isPresented: $askingToLeave) {
+            GamePrompt(
+                art: .symbol("rectangle.portrait.and.arrow.right", Color(hex: 0xF04B50)), title: "Leave this game?",
+                message: match.isHost && match.members.count > 1 ? "You're the leader, so the game ends for everyone."
+                    : match.inMatchLobby ? "You'll need a new invite to play with them again." : "You can join again with the code.",
+                choices: [
+                    .init("Stay") { afterLeaving = nil },
+                    .init("Leave", role: .danger) {
+                        match.leave()
+                        match.stopDiscovery()
+                        let next = afterLeaving
+                        afterLeaving = nil
+                        next?()
+                    }
+                ]
+            )
         }
         .playerSafetyAlerts(
             adding: $adding,

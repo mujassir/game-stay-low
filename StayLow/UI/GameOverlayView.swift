@@ -16,6 +16,7 @@ private enum MenuScreen: Equatable {
     case map
     case arcade
     case ladder
+    case notifications
 }
 
 /// Builds its content in its own update, and keeps the content's type out of the parent's.
@@ -42,6 +43,7 @@ struct GameOverlayView: View {
     @ObservedObject var nearby = NearbyMatch.shared
     @ObservedObject private var profile = PlayerProfile.shared
     @ObservedObject private var notifications = GameNotifications.shared
+    @ObservedObject private var notices = Notices.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
     @StateObject private var updateChecker = UpdateChecker()
     /// The play screen's and the level map's look.
@@ -1302,6 +1304,8 @@ struct GameOverlayView: View {
             }
         case .arcade:
             Deferred { arcadeMenu }
+        case .notifications:
+            Deferred { notificationsMenu }
         case .map:
             LevelMapView(celebration: mapCelebration, opensNext: mapOpensNext, onPlay: { level in
                 startLevel(level)
@@ -1401,6 +1405,7 @@ struct GameOverlayView: View {
             teamSize: nearby.teamSize,
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
+            notices: waitingInvites.count + waitingAsks.count + (profile.needsProfile ? 0 : profile.received.count) + notices.unread,
             isCovered: !homeIsQuiet || askPrompt != nil || makingProfile || editingPlayer,
             menuScale: session.menuScale,
             onPlay: {
@@ -1416,6 +1421,10 @@ struct GameOverlayView: View {
             onLadder: {
                 Haptics.ui()
                 menuScreen = .ladder
+            },
+            onBell: {
+                Haptics.ui()
+                menuScreen = .notifications
             }
         )
         .sheet(isPresented: $makingProfile) {
@@ -1429,6 +1438,42 @@ struct GameOverlayView: View {
             guard homeIsQuiet else { return }
             await profile.followFriends()
         }
+    }
+
+    /// Game invites that can be joined now: the ones the prompt asks about.
+    private var waitingInvites: [PlayerProfile.GameInvite] {
+        nearby.canBeInvited && !profile.needsProfile ? profile.gameInvites : []
+    }
+
+    /// Those who want to join our team, while there is a place.
+    private var waitingAsks: [PlayerProfile.JoinAsk] {
+        profile.needsProfile ? [] : profile.joinAsks.filter { nearby.hasPlace(for: $0.id) }
+    }
+
+    /// Home's bell.
+    private var notificationsMenu: some View {
+        NotificationsView(
+            invites: waitingInvites, asks: waitingAsks,
+            onJoin: { invite in
+                goToTeamPage(.arcade)
+                nearby.join(invite)
+            },
+            onLetIn: letIn,
+            onInvite: { friend in
+                OnlineMatchmaker.shared.invite([friend.invitee])
+                menuScreen = .arcade
+            },
+            onLadder: { menuScreen = .ladder },
+            onRequests: { openFriends(.requests, from: .notifications) },
+            onFindFriends: { openFriends(.find, from: .notifications) },
+            onBack: { menuScreen = .root }
+        )
+    }
+
+    private func openFriends(_ page: FriendsView.Page, from screen: MenuScreen) {
+        friendsReturn = screen
+        friendsPage = page
+        menuScreen = .friends
     }
 
     private func openFromHome(_ key: HomeKey) {
@@ -2137,11 +2182,8 @@ struct GameOverlayView: View {
             }
             if isKnown, !profile.gameInvites.contains(where: { $0.id == opened.from }) { endedInvite = opened }
         case .request, .accepted:
-            if session.state == .title, !showTutorial, nearby.canBeInvited {
-                friendsReturn = .arcade
-                friendsPage = opened.about == .request ? .requests : .friends
-                menuScreen = .friends
-            }
+            // The list has the request with its buttons, and the new friend with Invite.
+            if session.state == .title, !showTutorial, nearby.canBeInvited { menuScreen = .notifications }
         }
         notifications.opened = nil
     }

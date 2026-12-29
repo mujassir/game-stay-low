@@ -1040,26 +1040,33 @@ private struct SkillsPage: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(theme.game.text)
         }
-        .alert(
-            gemAsk.map { "\($0.name) level \(store.book.level(of: $0) + 1)" } ?? "",
-            isPresented: Binding(get: { gemAsk != nil }, set: { if !$0 { gemAsk = nil } }),
-            presenting: gemAsk
-        ) { ability in
-            Button("Use \(store.book.gemPrice(of: ability, title: title) ?? 0) gems") {
-                let price = store.book.gemPrice(of: ability, title: title) ?? 0
-                spend(on: ability, cost: price, gem: true) { store.upgradeWithGems(ability) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { ability in
-            Text("Gems can buy \(Ability.gemLevelLimit) levels of each ability. \(ability.name) has \(store.book.gemLevelsLeft(of: ability)) left.")
+        .gamePrompt($gemAsk) { ability in
+            let price = store.book.gemPrice(of: ability, title: title) ?? 0
+            return GamePrompt(
+                art: .gem, title: "\(ability.name) level \(store.book.level(of: ability) + 1)",
+                message: "Gems can buy \(Ability.gemLevelLimit) levels of each ability. \(ability.name) has \(store.book.gemLevelsLeft(of: ability)) left.",
+                balance: (bank.totalGems, price),
+                choices: [
+                    .init("Cancel"),
+                    .init("Use", role: .main, gems: price) {
+                        spend(on: ability, cost: price, gem: true) { store.upgradeWithGems(ability) }
+                    }
+                ]
+            )
         }
-        .alert("Reset abilities?", isPresented: $resetAsk) {
-            Button(store.book.resetPrice == 0 ? "Reset" : "Reset for \(store.book.resetPrice) gems") {
-                if store.resetSkills() { Haptics.ui() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You get every Ability point back. Levels bought with gems stay. The first reset is free, then \(Ability.resetGems) gems.")
+        .gamePrompt(isPresented: $resetAsk) {
+            let price = store.book.resetPrice
+            return GamePrompt(
+                art: .symbol("arrow.counterclockwise", theme.game.accent), title: "Reset abilities?",
+                message: "You get every Ability point back. Levels bought with gems stay. The first reset is free, then \(Ability.resetGems) gems.",
+                balance: price > 0 ? (bank.totalGems, price) : nil,
+                choices: [
+                    .init("Cancel"),
+                    .init("Reset", role: .main, gems: price > 0 ? price : nil) {
+                        if store.resetSkills() { Haptics.ui() }
+                    }
+                ]
+            )
         }
 
         if let taste = store.tasteToday {

@@ -156,6 +156,8 @@ struct HomeView: View {
     let friendsOnline: Int
     /// Today's hot forge is still unused.
     let isForgeHot: Bool
+    /// What waits for an answer, and what's new, in the notification list.
+    var notices = 0
     /// Something covers Home, so the game behind it can rest.
     let isCovered: Bool
     let menuScale: CGFloat
@@ -165,6 +167,8 @@ struct HomeView: View {
     let onPlayer: () -> Void
     /// Opens the career and the season.
     var onLadder: () -> Void = {}
+    /// Opens the notification list.
+    var onBell: () -> Void = {}
 
     var body: some View {
         home(time == .day ? .day : .night)
@@ -217,6 +221,8 @@ struct HomeView: View {
 
             key(.settings, colors, side: HomeLayout.settingsKey, showsName: false)
                 .offset(x: right - HomeLayout.settingsKey, y: layout.barTop)
+            HomeBellKey(count: notices, colors: colors, action: onBell)
+                .offset(x: right - HomeLayout.bellLeft, y: layout.barTop)
 
             side(HomeKey.left, layout, colors)
                 .offset(x: left, y: layout.sideTop)
@@ -368,6 +374,45 @@ struct HomeView: View {
         case .friends where friendsOnline > 0: "Play with Friends, \(friendsOnline) online"
         case .inventory where isForgeHot: "Inventory, hot forge ready"
         default: key.name
+        }
+    }
+}
+
+/// The bell beside Settings: white like the pills, as it tells rather than leads somewhere. It
+/// swings when something new comes in.
+private struct HomeBellKey: View {
+    let count: Int
+    let colors: HomeColors
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var swing = 0.0
+
+    var body: some View {
+        let side = HomeLayout.settingsKey
+        Button(action: action) {
+            Image("home-bell")
+                .resizable()
+                .scaledToFit()
+                .frame(width: side * 0.675, height: side * 0.675)
+                .rotationEffect(.degrees(swing), anchor: .top)
+        }
+        .buttonStyle(HomeKeyStyle(
+            size: CGSize(width: side, height: side), radius: side / 2, fill: colors.pill,
+            edge: colors.hasStars ? Color(hex: 0x4B58A8) : Color(hex: 0xA3B2CE), shine: colors.hasStars ? 0.12 : 0
+        ))
+        .overlay(alignment: .topTrailing) {
+            NotificationBadge(count: count)
+                .background { if count > 0 { Capsule().fill(.white).padding(-2) } }
+                .offset(x: 5, y: -7)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityLabel(count > 0 ? "Notifications, \(count) new" : "Notifications")
+        .onChange(of: count) { before, now in
+            guard now > before, !reduceMotion else { return }
+            swing = 18
+            withAnimation(.interpolatingSpring(stiffness: 260, damping: 5)) { swing = 0 }
         }
     }
 }

@@ -148,6 +148,16 @@ final class PlayerProfile: ObservableObject {
             case .other: return "Something else"
             }
         }
+
+        /// An SF Symbol, for its row.
+        var symbol: String {
+            switch self {
+            case .name: return "person.text.rectangle"
+            case .voice: return "mic.fill"
+            case .cheating: return "exclamationmark.triangle.fill"
+            case .other: return "ellipsis"
+            }
+        }
     }
 
     @Published private(set) var me: Me?
@@ -310,6 +320,7 @@ final class PlayerProfile: ObservableObject {
             self.asking = nil
             self.newRequests = []
             self.friendsLoaded = false
+            Notices.shared.forgetPlayers()
         }
     }
 
@@ -364,6 +375,7 @@ final class PlayerProfile: ObservableObject {
         let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/friends")
         if people != reply.friends { people = reply.friends }
         if !friendsLoaded { friendsLoaded = true }
+        if let me { Notices.shared.heard(friends: friends.map { ($0.id, $0.shownName, $0.avatar) }, of: me.id) }
     }
 
     /// Everything on the Friends page.
@@ -426,6 +438,10 @@ final class PlayerProfile: ObservableObject {
             let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/friends/\(id)")
             state = reply.state
             GameNotifications.shared.offer()
+            // Their request, accepted here: nothing new to us when the list comes.
+            if reply.state == .friends, let them = self.people.first(where: { $0.id == id }) {
+                Notices.shared.accepted(id, name: them.shownName, avatar: them.avatar)
+            }
             try await self.fetchFriends()
         }
         return state
@@ -486,6 +502,10 @@ final class PlayerProfile: ObservableObject {
 
     private func take(_ waiting: Waiting) async {
         guard me != nil, !needsProfile else { return }
+        // Answered ones left `gameInvites` at once, so what's gone now ended by itself.
+        for invite in Notices.missed(gameInvites, now: waiting.invites) {
+            Notices.shared.add(.missedInvite(invite.id, name: invite.name, avatar: invite.avatar, at: .now))
+        }
         let new = Self.unanswered(waiting.invites, &answeredCodes)
         if new != gameInvites { gameInvites = new }
         if let sent = waiting.sent { NearbyMatch.shared.heard(sent) }
@@ -693,6 +713,7 @@ final class PlayerProfile: ObservableObject {
         await perform {
             let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/blocks/\(id)")
             done = true
+            Notices.shared.forget(player: id)
             try await self.fetchAll()
         }
         return done

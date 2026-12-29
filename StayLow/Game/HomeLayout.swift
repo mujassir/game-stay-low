@@ -5,6 +5,9 @@ import Foundation
 struct HomeLayout: Equatable {
     static let margin: CGFloat = 14
     static let settingsKey: CGFloat = 46
+    /// The bell stands left of Settings, as large. From the menu's right margin to its left edge.
+    static let bellGap: CGFloat = 6
+    static let bellLeft: CGFloat = 2 * settingsKey + bellGap
     static let sideKey: CGFloat = 56
     static let bottomKey: CGFloat = 74
     static let playHeight: CGFloat = 86
