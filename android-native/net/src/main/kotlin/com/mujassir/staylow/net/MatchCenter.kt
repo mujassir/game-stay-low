@@ -1,10 +1,12 @@
 package com.mujassir.staylow.net
 
+import com.mujassir.staylow.engine.CareerTitle
 import com.mujassir.staylow.engine.Course
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.MatchAssist
 import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchBall
+import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
@@ -31,11 +33,18 @@ interface MatchStage {
 
     /** The name other players see. */
     val playerName: String
-    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double)
+    /** [bars]: the match's bar level, 0 to 5: which special bars it has. */
+    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, bars: Int)
 
     /** Out of the match, back to the menus. */
     fun leaveMatch()
     fun earnGems(count: Int)
+
+    /** The match is decided, for the career and the season. [opponents] are the other side's player IDs. */
+    fun matchDecided(mode: MatchMode, seconds: Int, won: Boolean, online: Boolean, opponents: List<String>) {}
+
+    /** This player's career title and season tier, for the match's bars; null sends none (plain bars). */
+    val ladder: MatchBars.Player? get() = null
     fun buzz()
 
     /** The room for the code is open: hand the invite to WhatsApp and the like. */
@@ -305,7 +314,7 @@ class MatchCenter(
         set {
             it.copy(
                 problem = null, mode = mode, isHost = true, hostId = myId, readyIds = emptySet(), invites = emptyMap(),
-                members = listOf(MatchPlayer(myId, stage.playerName, stage.profileId, stage.avatar)), hostCode = code, phase = MatchPhase.HOST_LOBBY,
+                members = listOf(myPlayer), hostCode = code, phase = MatchPhase.HOST_LOBBY,
             )
         }
         updateNearby()
@@ -531,11 +540,12 @@ class MatchCenter(
 
     private fun beginMatch(players: List<MatchPlayer>) {
         val seed = Course.newSeed()
-        broadcast(NetMsg.Start(seed, now.mode, (START_DELAY * 1000).toInt(), players))
-        startMatch(seed, players, START_DELAY)
+        val bars = MatchBars.level(players.map { it.bars })
+        broadcast(NetMsg.Start(seed, now.mode, (START_DELAY * 1000).toInt(), players, bars))
+        startMatch(seed, players, START_DELAY, bars)
     }
 
-    private fun startMatch(seed: ULong, players: List<MatchPlayer>, countdown: Double) {
+    private fun startMatch(seed: ULong, players: List<MatchPlayer>, countdown: Double, bars: Int) {
         rescuesUsed = 0
         rescuesMade = 0
         myBars = 0
@@ -555,7 +565,7 @@ class MatchCenter(
             )
         }
         updateNearby()
-        stage.startMatch(seed, now.mode, countdown)
+        stage.startMatch(seed, now.mode, countdown, bars)
         engine.prepareGhosts(now.opponents.map { it.id to it.colorIndex })
         refreshTeamBonus()
         if (inBackground) startAwayTimer()
@@ -665,6 +675,9 @@ class MatchCenter(
             outcome = MatchRules.outcome(s.mode, me, others)
             place = if (outcome == MatchOutcome.LOSE) max(2, MatchRules.place(s.mode, me, others)) else 1
         }
+        // Only the other side counts as opponents.
+        val rivals = s.opponents.filter { !s.mode.isTeam || it.team != s.myTeam }.mapNotNull { s.profileId(it.id) }
+        stage.matchDecided(s.mode, me.elapsed.toInt(), outcome == MatchOutcome.WIN, s.isOnlineGame, rivals)
         val winGems = if (outcome == MatchOutcome.WIN) MatchRules.winnerGems(myBars) else 0
         val earned = winGems + teamGems
         if (earned > 0) stage.earnGems(earned)
@@ -786,7 +799,7 @@ class MatchCenter(
                 set { it.copy(mode = message.mode) }
                 // The captain counts from when it sent this; it got here about half a round trip later.
                 val countdown = (message.startInMs / 1000.0 - (link.bestRtt ?: 0.0) / 2).coerceIn(MIN_COUNTDOWN, MAX_COUNTDOWN)
-                startMatch(message.seed, players, countdown)
+                startMatch(message.seed, players, countdown, (message.bars ?: 0).coerceIn(0, MatchBars.MAX_LEVEL))
             }
             is NetMsg.Ball -> {
                 if (!playing) return
@@ -892,7 +905,7 @@ class MatchCenter(
                         invites = it.invites - hello.id,
                         // Back after leaving the last match.
                         opponents = it.opponents.filter { o -> o.id != hello.id },
-                        members = it.members.filter { m -> m.id != hello.id } + MatchPlayer(hello.id, PlayerName.shown(hello.name), hello.profile?.let(PlayerProfile::cleanId), hello.avatar),
+                        members = it.members.filter { m -> m.id != hello.id } + checked(listOf(MatchPlayer(hello.id, hello.name, hello.profile, hello.avatar, hello.career, hello.season))),
                         readyIds = if (ready) it.readyIds + hello.id else it.readyIds,
                     )
                 }
@@ -914,7 +927,15 @@ class MatchCenter(
     }
 
     private fun checked(players: List<MatchPlayer>) =
-        players.distinctBy { it.id }.take(MatchRules.MAX_PLAYERS).map { it.copy(name = PlayerName.shown(it.name), profile = it.profile?.let(PlayerProfile::cleanId)) }
+        players.distinctBy { it.id }.take(MatchRules.MAX_PLAYERS).map {
+            it.copy(
+                name = PlayerName.shown(it.name), profile = it.profile?.let(PlayerProfile::cleanId),
+                career = it.career?.coerceIn(0, CareerTitle.entries.lastIndex), season = it.season?.coerceIn(0, MatchBars.MAX_LEVEL),
+            )
+        }
+
+    private val myPlayer: MatchPlayer
+        get() = MatchPlayer(myId, stage.playerName, stage.profileId, stage.avatar, stage.ladder?.career, stage.ladder?.season)
 
     /** Says why, then hangs up a moment later so the reason gets there. */
     private fun refuse(link: Link, reason: String) {
@@ -1490,7 +1511,7 @@ class MatchCenter(
 
     private fun sayHello(link: Link) {
         link.lastHeard = clock()
-        link.send(NetMsg.Hello(myId, stage.playerName, appVersion, NetMsg.PROTOCOL_VERSION, stage.profileId.takeIf { link.room == null }, stage.avatar))
+        link.send(NetMsg.Hello(myId, stage.playerName, appVersion, NetMsg.PROTOCOL_VERSION, stage.profileId.takeIf { link.room == null }, stage.avatar, stage.ladder?.career, stage.ladder?.season))
         // A first round trip before the start, for the countdown.
         link.send(NetMsg.Ping(clock()))
     }

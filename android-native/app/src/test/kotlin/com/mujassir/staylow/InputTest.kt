@@ -116,7 +116,7 @@ class InputTest {
     fun nameOnHomeEditsTheProfile() {
         val game = testGame { madeProfile("SkyJumper", "cat") }
         show(game)
-        rule.onNodeWithContentDescription("Your profile, SkyJumper").assertIsDisplayed().performClick()
+        rule.onNodeWithContentDescription("Your profile, SkyJumper", substring = true).assertIsDisplayed().performClick()
         pass(300)
         assertEquals(Sheet.EditPlayer, game.together.sheet)
     }

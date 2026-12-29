@@ -65,6 +65,9 @@ private fun mapBar(fill: Int, shade: Double) = BarColors(fill, FieldColors.mapEd
 
 val finishColors = mapBar(FieldColors.gold, 0.3)
 
+/** Arcade's hot bar: red, and it glows brighter the longer the ball stays. */
+val hotColors = mapBar(rgb(0.95, 0.31, 0.32), 0.25)
+
 val hurdleColors: Map<Hurdle, BarColors> = Hurdle.entries.associateWith {
     mapBar(
         when (it) {

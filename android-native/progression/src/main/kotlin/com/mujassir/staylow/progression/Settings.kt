@@ -1,5 +1,7 @@
 package com.mujassir.staylow.progression
 
+import com.mujassir.staylow.engine.BallWeight
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Board
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.engine.QuickDeathTracker
@@ -89,6 +91,8 @@ data class SavedProgress(
     val shop: ShopState = ShopState(),
     val settings: Settings = Settings(),
     val lastPlayed: LastPlayed? = null,
+    /** Career, season and skills. */
+    val ladders: LadderState = LadderState(),
 ) {
     // Two devices spending the same rings offline can briefly go below zero; show 0.
     val rings: Int get() = wallets.values.sumOf { it.ringsEarned - it.ringsSpent }.coerceAtLeast(0)
@@ -123,6 +127,7 @@ data class SavedProgress(
             shop = shop.merged(o.shop),
             settings = newer(settings, o.settings),
             lastPlayed = if (lastPlayed != null && o.lastPlayed != null) newer(lastPlayed, o.lastPlayed) else lastPlayed ?: o.lastPlayed,
+            ladders = ladders.merged(o.ladders),
         )
     }
 
@@ -140,7 +145,13 @@ data class SavedProgress(
 
 /** An Arcade run not recorded yet, kept on disk in case the app is closed first. */
 @Serializable
-data class UnfinishedRun(val result: RunResult, val level: Int)
+data class UnfinishedRun(
+    val result: RunResult,
+    val level: Int,
+    /** For the career: the level before the run's first Resume, and safe landings on hurdles. */
+    val levelBeforeResume: Int = level,
+    val landings: Map<BarKind, Int> = emptyMap(),
+)
 
 /** What belongs to this install only: never backed up or synced. */
 @Serializable
@@ -149,6 +160,10 @@ data class DeviceState(
     val hearts: Hearts = Hearts(),
     val practice: PracticeOptions = PracticeOptions(),
     val unfinishedRun: UnfinishedRun? = null,
+    /** The ball weight worn on this phone. */
+    val ballWeight: BallWeight = BallWeight.STANDARD,
+    /** Multiplayer wins in a row right now. */
+    val winStreak: Int = 0,
     val quickDeaths: QuickDeathTracker = QuickDeathTracker(),
     /** The "Sliding?" suggestion was shown. */
     val slideTipShown: Boolean = false,

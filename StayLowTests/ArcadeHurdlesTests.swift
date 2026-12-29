@@ -1,0 +1,269 @@
+import XCTest
+import SpriteKit
+@testable import Stay_Low
+
+/// Arcade hurdles, abilities and ball weights in the game itself (#31).
+@MainActor
+final class ArcadeHurdlesTests: XCTestCase {
+    private func scene(_ skills: RunSkills = RunSkills(plan: .arcade)) -> GameScene {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.arcadeSkills = { skills }
+        scene.startPlay()
+        return scene
+    }
+
+    private func skills(_ abilities: Set<Ability> = [], weight: BallWeight = .standard) -> RunSkills {
+        RunSkills(plan: .arcade, handling: Handling(weight: weight, abilities: abilities))
+    }
+
+    /// Every bar of the first `count` in a run's course, by its place.
+    private func course(_ scene: GameScene, bars count: Int) -> [Int: (kind: BarKind, width: CGFloat)] {
+        var seen: [Int: (kind: BarKind, width: CGFloat)] = [:]
+        for bar in scene.debugBarKinds { seen[bar.index] = (bar.kind, bar.width) }
+        scene.debugScrollCourse(bars: count) { bars in
+            for bar in bars { seen[bar.index] = (bar.kind, bar.width) }
+        }
+        return seen
+    }
+
+    // MARK: Which bars appear
+
+    func testHurdlesArriveByLevel() {
+        let bars = course(scene(), bars: 640)
+        XCTAssertGreaterThan(bars.count, 600)
+        var firstLevel: [BarKind: Int] = [:]
+        for (index, bar) in bars where bar.kind != .plain {
+            let level = index / 20 + 1
+            firstLevel[bar.kind] = min(firstLevel[bar.kind] ?? .max, level)
+            XCTAssertGreaterThanOrEqual(level, bar.kind.fromLevel, "\(bar.kind) at level \(level)")
+        }
+        for index in 0..<60 {
+            XCTAssertEqual(bars[index]?.kind, .plain, "Levels 1 to 3 are plain, bar \(index)")
+        }
+        // Each one does turn up, within a few levels of its start.
+        for kind in BarKind.hurdles {
+            let first = try? XCTUnwrap(firstLevel[kind], "\(kind) never appeared")
+            if let first { XCTAssertLessThanOrEqual(first, kind.fromLevel + 4, "\(kind)") }
+        }
+    }
+
+    func testAHurdleAlwaysHasAPlainBarUnderIt() {
+        let bars = course(scene(), bars: 640)
+        for (index, bar) in bars where bar.kind != .plain {
+            XCTAssertEqual(bars[index + 1]?.kind ?? .plain, .plain, "bar \(index)")
+        }
+    }
+
+    func testHurdleShareStaysFair() {
+        let bars = course(scene(), bars: 640)
+        let late = bars.filter { $0.key >= 600 }
+        let share = Double(late.filter { $0.value.kind != .plain }.count) / Double(late.count)
+        XCTAssertLessThanOrEqual(share, 0.45)
+        let early = bars.filter { (60..<80).contains($0.key) }
+        XCTAssertLessThanOrEqual(early.filter { $0.value.kind != .plain }.count, 5, "a new bar starts rare")
+    }
+
+    func testNarrowBarsAreNarrow() {
+        let bars = course(scene(), bars: 640)
+        let narrow = bars.values.filter { $0.kind == .narrow }
+        XCTAssertFalse(narrow.isEmpty)
+        for bar in narrow { XCTAssertLessThanOrEqual(bar.width, 80) }
+    }
+
+    func testNoHurdlesWithoutAPlan() {
+        let bars = course(scene(.none), bars: 300)
+        XCTAssertTrue(bars.values.allSatisfy { $0.kind == .plain })
+    }
+
+    func testMapLevelsAndMatchStyleRunsKeepTheirOwnBars() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.arcadeSkills = { RunSkills(plan: .arcade, handling: Handling(weight: .light, abilities: [.fastBurst])) }
+        scene.startLevel(LevelMap.level(1))
+        XCTAssertEqual(scene.debugRunSkills, .none, "A map level is the same for every player")
+        scene.returnToTitle()
+        scene.startPlay(playground: PlaygroundOptions())
+        XCTAssertEqual(scene.debugRunSkills, .none, "Plain practice has no hurdles")
+    }
+
+    func testPracticeOnOneBar() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.nextPracticeSkills = RunSkills(plan: HurdlePlan(allowed: [.conveyor], startLevel: [.conveyor: 1], fixedShare: 0.6))
+        scene.startPlay(playground: PlaygroundOptions())
+        let bars = course(scene, bars: 60)
+        let kinds = Set(bars.values.map(\.kind))
+        XCTAssertEqual(kinds, [.plain, .conveyor])
+        XCTAssertGreaterThan(bars.values.filter { $0.kind == .conveyor }.count, 10)
+        // Only the next practice: the one after is plain again.
+        scene.returnToTitle()
+        scene.startPlay(playground: PlaygroundOptions())
+        XCTAssertEqual(scene.debugRunSkills, .none)
+    }
+
+    // MARK: How each bar behaves, and what each ability changes
+
+    func testConveyorPushesAndGripCutsIt() {
+        func drift(_ run: RunSkills) -> CGFloat {
+            let scene = scene(run)
+            scene.debugPut(.conveyor)
+            let start = scene.debugBallX
+            scene.debugStep(0.5)
+            XCTAssertTrue(scene.debugIsOnBar)
+            return abs(scene.debugBallX - start)
+        }
+        let plain = drift(skills())
+        XCTAssertEqual(plain, 42.5, accuracy: 3)
+        XCTAssertEqual(drift(skills([.grip])), plain * 0.4, accuracy: 2, "the top level: 60% less")
+        let half = RunSkills(plan: .arcade, handling: Handling(levels: [.grip: 5]))
+        XCTAssertEqual(drift(half), plain * 0.7, accuracy: 2, "level 5: 30% less")
+        XCTAssertGreaterThan(drift(skills(weight: .light)), plain + 5, "Light is pushed more")
+        XCTAssertLessThan(drift(skills(weight: .heavy)), plain - 5, "Heavy holds")
+    }
+
+    func testCrumblingBarBreaksAndLightFeetHoldsIt() {
+        func rideTime(_ run: RunSkills) -> TimeInterval {
+            let scene = scene(run)
+            scene.debugPut(.crumbling, falling: true)
+            var time = 0.0
+            var landed = false
+            while time < 3 {
+                scene.debugStep(1.0 / 60)
+                if scene.debugIsOnBar { landed = true; time += 1.0 / 60 } else if landed { break }
+            }
+            XCTAssertTrue(landed)
+            return time
+        }
+        XCTAssertEqual(rideTime(skills()), 0.6, accuracy: 0.08)
+        XCTAssertEqual(rideTime(skills([.lightFeet])), 1.1, accuracy: 0.08)
+        XCTAssertEqual(rideTime(RunSkills(plan: .arcade, handling: Handling(levels: [.lightFeet: 4]))), 0.8, accuracy: 0.08)
+    }
+
+    func testHotBarBurnsAndLightFeetGivesLonger() {
+        func survives(_ run: RunSkills, seconds: TimeInterval) -> Bool {
+            let scene = scene(run)
+            scene.debugPut(.hot)
+            scene.debugStep(seconds)
+            if scene.debugState == .dead { XCTAssertEqual(scene.debugDeathBar, .hot) }
+            return scene.debugState == .play
+        }
+        XCTAssertTrue(survives(skills(), seconds: 1.7))
+        XCTAssertFalse(survives(skills(), seconds: 2.2))
+        XCTAssertTrue(survives(skills([.lightFeet]), seconds: 3.2))
+        XCTAssertFalse(survives(skills([.lightFeet]), seconds: 3.7))
+    }
+
+    func testLeavingAHotBarCoolsIt() {
+        let scene = scene(skills())
+        scene.debugPut(.hot)
+        scene.debugStep(1.5)
+        scene.setMove(left: true, right: false)
+        scene.debugStep(0.6)
+        XCTAssertFalse(scene.debugIsOnBar, "rolled off the side")
+        XCTAssertEqual(scene.debugState, .play)
+    }
+
+    func testBouncyBarThrowsTheBallAndSoftLandingStopsIt() {
+        func lands(_ run: RunSkills, steering: Bool) -> (onBar: Bool, up: CGFloat) {
+            let scene = scene(run)
+            scene.debugPut(.bouncy, falling: true)
+            if steering { scene.setMove(left: false, right: true) }
+            var up: CGFloat = 0
+            for _ in 0..<30 {
+                scene.debugStep(1.0 / 60)
+                up = min(up, scene.debugBallVY)
+                if scene.debugIsOnBar { return (true, up) }
+            }
+            return (false, up)
+        }
+        let plain = lands(skills(), steering: false)
+        XCTAssertFalse(plain.onBar)
+        XCTAssertLessThan(plain.up, -400)
+        XCTAssertTrue(lands(skills([.softLanding]), steering: false).onBar)
+        XCTAssertFalse(lands(skills([.softLanding]), steering: true).onBar, "steering still bounces")
+        let heavy = lands(skills(weight: .heavy), steering: false)
+        XCTAssertGreaterThan(heavy.up, plain.up, "Heavy bounces lower")
+    }
+
+    func testMovingBarSwingsSlowerUnderTheBallWithBrake() {
+        func travel(_ run: RunSkills) -> CGFloat {
+            let scene = scene(run)
+            let id = scene.debugPut(.moving)
+            var last = scene.debugBar(id)!.x
+            var total: CGFloat = 0
+            for _ in 0..<60 {
+                scene.debugStep(1.0 / 60)
+                guard let x = scene.debugBar(id)?.x else { break }
+                total += abs(x - last)
+                last = x
+            }
+            return total
+        }
+        let plain = travel(skills())
+        XCTAssertGreaterThan(plain, 20)
+        XCTAssertLessThan(travel(skills([.brake])), plain * 0.6)
+    }
+
+    func testIceSlidesAndGripStopsSooner() {
+        func slide(_ run: RunSkills) -> CGFloat {
+            let scene = scene(run)
+            scene.debugPut(.ice)
+            scene.setMove(left: false, right: true)
+            scene.debugStep(0.12)
+            scene.setMove(left: false, right: false)
+            let start = scene.debugBallX
+            scene.debugStep(0.25)
+            return scene.debugBallX - start
+        }
+        let plain = slide(skills())
+        XCTAssertGreaterThan(plain, 5, "the ball keeps sliding with no thumb down")
+        // Grip answers the thumb faster, so compare how much of the speed is kept.
+        XCTAssertGreaterThan(skills().handling.iceFriction, 0)
+        XCTAssertGreaterThan(skills([.grip]).handling.iceFriction, skills().handling.iceFriction)
+        XCTAssertGreaterThan(slide(skills(weight: .light)), 0)
+    }
+
+    func testBallWeightChangesSpeedOnPlainBars() {
+        func run(_ weight: BallWeight) -> CGFloat {
+            let scene = scene(skills(weight: weight))
+            scene.debugPut(.plain)
+            let start = scene.debugBallX
+            scene.setMove(left: false, right: true)
+            scene.debugStep(0.2)
+            return scene.debugBallX - start
+        }
+        let standard = run(.standard)
+        XCTAssertEqual(standard, GameScene.debugMoveSpeed * 0.2, accuracy: 6, "plain bars feel as before")
+        XCTAssertEqual(run(.light), standard * 1.1, accuracy: 2)
+        XCTAssertEqual(run(.heavy), standard * 0.9, accuracy: 2)
+    }
+
+    func testFastBurstNeedsFewerRings() {
+        XCTAssertEqual(scene(skills()).debugBlastCapacity, 50)
+        XCTAssertEqual(scene(skills([.fastBurst])).debugBlastCapacity, 35, "the top level: 30% less")
+        let half = RunSkills(plan: .arcade, handling: Handling(levels: [.fastBurst: 5]))
+        XCTAssertLessThan(scene(half).debugBlastCapacity, 50)
+        XCTAssertGreaterThan(scene(half).debugBlastCapacity, 35)
+    }
+
+    // MARK: What a run reports
+
+    func testLandingsCountTowardMastery() {
+        let scene = scene(skills())
+        scene.debugPut(.conveyor, falling: true)
+        scene.debugStep(0.3)
+        XCTAssertEqual(scene.debugLandings[.conveyor], 1)
+    }
+
+    func testDeathSoonAfterAHurdleIsPutDownToIt() {
+        let scene = scene(skills())
+        scene.debugPut(.conveyor)
+        scene.debugStep(0.2)
+        scene.debugDie()
+        XCTAssertEqual(scene.debugDeathBar, .conveyor)
+
+        let plain = self.scene(skills())
+        plain.debugPut(.plain)
+        plain.debugStep(0.2)
+        plain.debugDie()
+        XCTAssertNil(plain.debugDeathBar)
+    }
+}

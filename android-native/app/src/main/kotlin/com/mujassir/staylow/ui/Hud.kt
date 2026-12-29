@@ -132,6 +132,31 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
         if (game.hud.match != null) MatchHud(game, playing = !watching)
         if (game.hud.mapLevel != null) LevelHud(game, Modifier.padding(start = 62.dp, top = 8.dp, end = 12.dp)) else Score(game, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp))
         if (game.hud.mapLevel == null && !watching) PowerButtons(game, safe, stripHeight)
+        if (game.hud.match == null && game.hud.mapLevel == null) RunNotes(game, Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 16.dp, end = 16.dp))
+    }
+}
+
+/** A new kind of bar, or the day's free ability: shown for a few seconds, the bar first. */
+@Composable
+private fun RunNotes(game: GameModel, modifier: Modifier) {
+    val bar = game.hud.newBar
+    val taste = game.hud.taste
+    var barShown by remember { mutableStateOf(false) }
+    var tasteShown by remember { mutableStateOf(false) }
+    LaunchedEffect(bar) {
+        barShown = bar != null
+        delay(4_000)
+        barShown = false
+    }
+    LaunchedEffect(taste) {
+        tasteShown = taste != null && !game.hud.isPractice
+        delay(4_000)
+        tasteShown = false
+    }
+    AnimatedVisibility(barShown || tasteShown, modifier, enter = fadeIn(tween(200)), exit = fadeOut(tween(300))) {
+        // Kept while it fades out.
+        val shown = remember(barShown, tasteShown) { if (barShown) bar to null else null to taste }
+        if (shown.first != null || shown.second != null) RunSkillNote(shown.first, shown.second)
     }
 }
 

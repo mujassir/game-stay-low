@@ -25,6 +25,7 @@ struct StayLowApp: App {
                 .onAppear {
                     NearbyMatch.shared.session = session
                     gameCenter.authenticate()
+                    ProgressStore.shared.appBecameActive()
                 }
         }
     }

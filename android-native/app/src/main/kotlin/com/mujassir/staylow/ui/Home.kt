@@ -126,15 +126,15 @@ fun BlockText(text: String, size: Int, color: Color, shade: Color, drop: Int, mo
 @Composable
 fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val game = LocalGame.current
-    val best = game.progress.bestScore
-    val layout = remember(maxWidth, maxHeight, safe, best > 0) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = best > 0) }
+    // The career and season row is always under the title, where the best score used to be.
+    val layout = remember(maxWidth, maxHeight, safe) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = true) }
     val density = LocalDensity.current
     val colors = HomeColors.at(homeTime())
     CountFriends(isCovered)
     // Everything has its place here, so sizes don't follow the phone's text size.
     CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f), LocalHomeColors provides colors) {
         HomeScene(layout, colors, moves = !isCovered && !game.reduceMotion)
-        Title(layout, best)
+        Title(layout)
         Pills(layout)
         PlayerKey(layout, isCovered)
         HomeKey(
@@ -169,7 +169,7 @@ private fun CountFriends(isCovered: Boolean) {
  * every phone: made from Docs/home-redesign/title.html. It has 8 dp of room above the letters.
  */
 @Composable
-private fun Title(layout: HomeLayout, best: Int) {
+private fun Title(layout: HomeLayout) {
     val scale = layout.titleScale
     val color = LocalHomeColors.current.text
     Image(
@@ -179,13 +179,11 @@ private fun Title(layout: HomeLayout, best: Int) {
             .size((270 * scale).dp, (164 * scale).dp)
             .clearAndSetSemantics { contentDescription = "Stay Low"; heading() },
     )
-    if (best > 0) Row(
-        Modifier.offset(y = layout.bestTop.dp).width(layout.width.dp).height(HomeLayout.BEST_HEIGHT.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Glyph(R.drawable.ic_crown, 16, color)
-        Label("Best ${number(best)}", Type.label(14), color = color, lines = 1, caps = true)
-    }
+    // Taller than it looks, so it is easy to tap.
+    Row(
+        Modifier.offset(y = (layout.bestTop - (44 - HomeLayout.BEST_HEIGHT) / 2).dp).width(layout.width.dp).height(44.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) { HomeLadderRow(color) }
 }
 
 @Composable
@@ -216,7 +214,7 @@ private fun Pill(@DrawableRes icon: Int, name: String, amount: Int) = Row(
 private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
     val game = LocalGame.current
     val player = game.together.player
-    val hasProfile = !player.needsProfile
+    val hasProfile = !player.needsProfile || game.showsDemoPlayer
     val name = if (hasProfile) player.me?.name ?: "Player" else "Add your name"
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -248,7 +246,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
         Column(
             Modifier.widthIn(max = layout.nameWidth.dp).press(source) {
                 game.together.sheet = if (hasProfile) Sheet.EditPlayer else Sheet.MakeProfile()
-            }.semantics { contentDescription = if (hasProfile) "Your profile, $name" else "Make a profile" },
+            }.semantics { contentDescription = if (hasProfile) "Your profile, $name, ${game.progress.ladders.rank.name}, ${game.season.tier.title} season" else "Make a profile" },
             horizontalAlignment = Alignment.CenterHorizontally,
             // The bar's top edge covers the foot of the ball.
             verticalArrangement = Arrangement.spacedBy((-2).dp),
@@ -261,7 +259,19 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
                     scaleX = 1 + squash.value * 0.12f
                     scaleY = 1 - squash.value * 0.14f
                 },
-            ) { PlayerFace(if (hasProfile) name else null, player.me?.avatar, layout.ballSize) }
+            ) {
+                PlayerFace(if (hasProfile) name else null, player.me?.avatar, layout.ballSize)
+                if (hasProfile) {
+                    // The career shield on the corner of the picture, clear of the bar that covers the ball's foot.
+                    val rank = game.progress.ladders.rank
+                    val shield = (layout.ballSize * 0.4f).toInt()
+                    RankShield(
+                        rank, shield,
+                        Modifier.align(Alignment.BottomEnd)
+                            .offset(x = (rankShieldWidth(rank.title, shield) / 2 - layout.ballSize * 0.03f).dp, y = (-layout.ballSize * 0.1f).dp),
+                    )
+                }
+            }
             Row(
                 Modifier
                     .widthIn(min = min(138f, layout.nameWidth).dp)
@@ -278,7 +288,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
                     .clearAndSetSemantics {},
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasProfile) RankShield()
+                if (hasProfile) SeasonTrophy(game.season.tier, 20)
                 Label(name, Type.label(14), color = if (hasProfile) Color.White else HomeInk, lines = 1)
             }
         }
@@ -287,23 +297,6 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
 
 private val Falling = Easing { it * it }
 private val Rising = Easing { 1 - (1 - it) * (1 - it) }
-
-/** The same gold shield for everyone until there are ranks (#15). */
-@Composable
-private fun RankShield() = Canvas(Modifier.size(16.dp, 18.dp)) {
-    val px = 1.dp.toPx()
-    val shield = Path().apply {
-        moveTo(8 * px, 1.5f * px)
-        lineTo(14 * px, 3.5f * px)
-        lineTo(14 * px, 8.5f * px)
-        quadraticTo(14 * px, 13.5f * px, 8 * px, 16.5f * px)
-        quadraticTo(2 * px, 13.5f * px, 2 * px, 8.5f * px)
-        lineTo(2 * px, 3.5f * px)
-        close()
-    }
-    drawPath(shield, Color(0xFFFFD21F))
-    drawPath(shield, Color.White, style = Stroke(1.4f * px, join = StrokeJoin.Round))
-}
 
 /** The player's avatar in a gold frame, or a + with no profile yet, when [name] is null. */
 @Composable

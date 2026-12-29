@@ -14,6 +14,7 @@ import androidx.compose.runtime.snapshotFlow
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchAssist
+import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
@@ -40,6 +41,7 @@ import com.mujassir.staylow.net.VoiceChat
 import com.mujassir.staylow.net.VoiceEngine
 import com.mujassir.staylow.net.invitee
 import com.mujassir.staylow.net.inviteWait
+import com.mujassir.staylow.progression.LadderMatch
 import com.mujassir.staylow.progression.MatchRun
 import com.mujassir.staylow.progression.TogetherState
 import java.util.UUID
@@ -175,15 +177,29 @@ class Together(private val game: GameModel, private val context: Context, parts:
             return PlayerName.shown(if (mine.isNotEmpty() && me?.nameRefused != true) mine else me?.name.orEmpty())
         }
 
-    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+    override val ladder: MatchBars.Player
+        get() = MatchBars.Player(game.profile.rank.title.ordinal, game.profile.season.tier.ordinal)
+
+    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, bars: Int) {
         // No question may cover a run. Voice then starts by listening only.
         (sheet as? Sheet.Mic)?.answer?.complete(false)
         sheet = null
-        game.startMatch(seed, mode, countdown)
+        game.startMatch(seed, mode, countdown, bars)
     }
 
     override fun leaveMatch() = game.leaveMatch()
     override fun earnGems(count: Int) = game.profile.earn(gems = count)
+
+    override fun matchDecided(mode: MatchMode, seconds: Int, won: Boolean, online: Boolean, opponents: List<String>) {
+        game.profile.recordLadderMatch(
+            LadderMatch(
+                mode = mode.wireName, group = mode.group.name.lowercase(), seconds = seconds, won = won,
+                online = online, versus = mode != MatchMode.TAG_DUO, opponents = opponents,
+            ),
+            // Safe landings on the match's special bars count like Arcade's.
+            landings = engine.landings,
+        )
+    }
     override fun buzz() = game.haptics.play(HapticCue.UI)
     override fun shareInvite(text: String) = share(text)
     override fun showTeam(online: Boolean) = game.showTeam(online)

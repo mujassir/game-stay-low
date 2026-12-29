@@ -15,6 +15,7 @@ private enum MenuScreen: Equatable {
     case nearby
     case map
     case arcade
+    case ladder
 }
 
 /// Builds its content in its own update, and keeps the content's type out of the parent's.
@@ -61,6 +62,9 @@ struct GameOverlayView: View {
     /// Matches: the winner's celebration, shown before the results panel.
     @State private var celebratingWin = false
     @State private var menuScreen: MenuScreen = .root
+    @ObservedObject private var ladders = ProgressStore.shared
+    /// A new kind of bar, or the day's free ability, noted at the top of a run for a moment.
+    @State private var skillNote: RunSkillNote.Kind?
     /// The player's own bar on Home: makes a profile, or edits it.
     @State private var makingProfile = false
     @State private var editingPlayer = false
@@ -503,6 +507,31 @@ struct GameOverlayView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(60)
             }
+            if session.state == .play, let skillNote {
+                RunSkillNote(kind: skillNote)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .modifier(HUDScale(scale: session.hudScale))
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(58)
+            }
+            if session.state == .title || session.state == .dead, session.matchMode == nil, let rank = ladders.pendingTitle {
+                Color.black.opacity(0.5).ignoresSafeArea().zIndex(62)
+                NewTitlePopup(rank: rank) { ladders.pendingTitle = nil }
+                    .environment(\.appTheme, .menu(menuTime))
+                    .padding(.horizontal, 28)
+                    .modifier(MenuScale(scale: session.menuScale))
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .zIndex(63)
+            } else if session.state == .title, let medal = ladders.pendingRecap {
+                Color.black.opacity(0.5).ignoresSafeArea().zIndex(62)
+                SeasonRecapPopup(medal: medal, newTier: ladders.season.tier) { ladders.pendingRecap = nil }
+                    .environment(\.appTheme, .menu(menuTime))
+                    .padding(.horizontal, 28)
+                    .modifier(MenuScale(scale: session.menuScale))
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .zIndex(63)
+            }
             if let text = profile.askNote {
                 // Touches go through it.
                 TopAlert(text: text)
@@ -523,6 +552,26 @@ struct GameOverlayView: View {
             if !Task.isCancelled { profile.askNote = nil }
         }
         .animation(.easeOut(duration: 0.25), value: runAlert)
+        .animation(.easeOut(duration: 0.25), value: skillNote)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: ladders.pendingTitle)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: ladders.pendingRecap)
+        .onChange(of: session.newBar) { _, bar in
+            guard let bar else { return }
+            skillNote = .bar(bar)
+            session.newBar = nil
+        }
+        .onChange(of: session.state) { old, state in
+            // A run starts with the day's free ability: say so once.
+            if state == .play, old != .paused, old != .countdown, session.matchMode == nil, session.mapLevel == nil,
+               !session.isPlayground, let taste = session.scene?.currentTaste {
+                skillNote = .taste(taste)
+            }
+        }
+        .task(id: skillNote) {
+            guard skillNote != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { skillNote = nil }
+        }
         .animation(.easeOut(duration: 0.25), value: asksInCentre)
         .onChange(of: asks, initial: true) { _, _ in noteAsks() }
         .onChange(of: asksInCentre) { _, _ in noteAsks() }
@@ -1235,6 +1284,11 @@ struct GameOverlayView: View {
             }
         case .playground:
             Deferred { playgroundMenu }
+        case .ladder:
+            LadderView(playerName: profile.me?.name ?? nearby.displayName, onBack: { menuScreen = .root }) { skills in
+                menuScreen = .root
+                session.requestSkillPractice(skills)
+            }
         case .nearby:
             NearbyView(match: nearby, opening: $nearbyOpening) {
                 menuScreen = .arcade
@@ -1327,6 +1381,14 @@ struct GameOverlayView: View {
         session.requestMenu()
     }
 
+    private var homePlayer: HomePlayer? {
+        #if DEBUG
+        // Simulator checks: `-ladderDemo` shows the name bar and its badges without a profile.
+        if profile.needsProfile, UserDefaults.standard.string(forKey: "ladderDemo") != nil { return HomePlayer(name: "Player", avatar: nil) }
+        #endif
+        return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar)
+    }
+
     private var home: some View {
         HomeView(
             time: menuTime,
@@ -1335,7 +1397,7 @@ struct GameOverlayView: View {
             bestScore: leaderboard.bestScore,
             playSubtitle: playLastSubtitle,
             missionsToClaim: challenges.claimableCount,
-            player: profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar),
+            player: homePlayer,
             teamSize: nearby.teamSize,
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
@@ -1350,6 +1412,10 @@ struct GameOverlayView: View {
             onPlayer: {
                 Haptics.ui()
                 if profile.needsProfile { makingProfile = true } else { editingPlayer = true }
+            },
+            onLadder: {
+                Haptics.ui()
+                menuScreen = .ladder
             }
         )
         .sheet(isPresented: $makingProfile) {
@@ -2240,6 +2306,19 @@ struct GameOverlayView: View {
 
             BankPills(rings: leaderboard.totalRings, gems: leaderboard.totalGems)
                 .modifier(PopIn(shown: gameOverShows(.results), order: 2))
+
+            if !session.isPlayground, let reward = session.ladderReward {
+                LadderRewardRows(reward: reward, shown: gameOverShows(.results))
+                    .modifier(PopIn(shown: gameOverShows(.results), order: 3))
+            }
+            if let bar = session.deathBar {
+                HurdleDeathCard(bar: bar) { skills in
+                    menuScreen = .root
+                    session.requestMenu()
+                    session.requestSkillPractice(skills)
+                }
+                .modifier(PopIn(shown: gameOverShows(.results), order: 4))
+            }
 
             VStack(spacing: 12) {
                 MenuButton(title: "Play Again", style: .primary) {

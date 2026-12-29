@@ -81,7 +81,7 @@ final class GameScene: SKScene {
     private var blastUses: Int = 0
     private var blastCapacity: Int {
         let index = min(blastUses, Constants.blastCapacities.count - 1)
-        return Constants.blastCapacities[index]
+        return Int((Double(Constants.blastCapacities[index]) * runSkills.handling.burstCost).rounded())
     }
     private var skipStreak: Int = 0
     /// Rings already pushed into the lifetime bank this run.
@@ -167,6 +167,8 @@ final class GameScene: SKScene {
     private struct MatchRun {
         let seed: UInt64
         let mode: MatchMode
+        /// The match's bar level, 0 to 5: which special bars it has.
+        let bars: Int
     }
     private var match: MatchRun?
     /// The match this scene plays in; tests have one for each phone.
@@ -287,6 +289,35 @@ final class GameScene: SKScene {
     private var barNodes: [SKShapeNode] = []
     private var onBar: BarData?
 
+    /// Arcade hurdles and the ball's handling this run (#31). `.none` gives the game as it
+    /// was: map levels, lessons, matches and plain practice use it.
+    private var runSkills = RunSkills.none
+    #if DEBUG
+    private var demoStarted = false
+    /// The bar the demo ball is walking off, and which way.
+    private var demoLeaving: (bar: SKShapeNode, input: MoveInput)?
+    #endif
+    /// Asked as a single Arcade run starts; replaced in tests.
+    var arcadeSkills: () -> RunSkills = { ProgressStore.shared.beginArcadeRun() }
+    /// Skills for the next practice run only (Try it, Practice on a bar).
+    var nextPracticeSkills: RunSkills?
+    /// Safe landings on each hurdle this run, toward bar mastery.
+    private var runLandings: [BarKind: Int] = [:]
+    /// The hurdle the ball last touched, and when; a death soon after is put down to it.
+    private var lastHurdleTouch: (bar: BarKind, at: TimeInterval)?
+    /// The hurdle that ended the run.
+    private var deathBar: BarKind?
+    /// The level when the run's first Resume was used; nil before one.
+    private var levelAtFirstResume: Int?
+    /// Hurdles already checked this run for the "new bar" card.
+    private var announcedBars: Set<BarKind> = []
+    /// A hot bar burned the ball this frame.
+    private var hotBurned = false
+    /// The ability lent for this run, if any.
+    var currentTaste: Ability? { runSkills.taste }
+    private var usesArcadeHurdles: Bool { mapLevel == nil && !runSkills.plan.allowed.isEmpty }
+    private static let hotColor = SKColor(red: 0.95, green: 0.31, blue: 0.32, alpha: 1)
+
     private var ballX: CGFloat = 0
     private var ballY: CGFloat = 0
     private var ballVX: CGFloat = 0
@@ -336,6 +367,10 @@ final class GameScene: SKScene {
         var crumbleLeft: TimeInterval? = nil
         /// Blinking: false while faded out; the ball falls through.
         var solid = true
+        /// Arcade: the bar's type; `plain` in map levels, which use `hurdle` alone.
+        var kind = BarKind.plain
+        /// Hot: seconds left while the ball stays on it; nil when the ball is off.
+        var hotLeft: TimeInterval? = nil
     }
 
     override func didMove(to view: SKView) {
@@ -599,7 +634,8 @@ final class GameScene: SKScene {
         rolls: BarRolls = .none,
         courseIndex: Int? = nil,
         hurdle: Hurdle? = nil,
-        isFinish: Bool = false
+        isFinish: Bool = false,
+        kind: BarKind = .plain
     ) -> BarData {
         let (node, shadow) = makeBarNode(width: w)
         let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w, roll: rolls.rings))
@@ -644,6 +680,7 @@ final class GameScene: SKScene {
         )
         bar.courseIndex = courseIndex
         bar.hurdle = hurdle
+        bar.kind = kind
         bar.isFinish = isFinish
         if hurdle != nil || isFinish {
             setUpHurdle(&bar, rolls: rolls)
@@ -818,6 +855,7 @@ final class GameScene: SKScene {
 
     private static func hurdleColor(_ bar: BarData) -> SKColor? {
         if bar.isFinish { return Constants.ringGold }
+        if bar.kind == .hot { return hotColor }
         return bar.hurdle?.color
     }
 
@@ -996,11 +1034,20 @@ final class GameScene: SKScene {
             let x = rolls.side < 0.5 ? 0 : size.width - w
             return addBar(x: x, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle)
         }
-        let w = lerp(minW ?? mapLevel?.minBarWidth ?? 100, maxW ?? mapLevel?.maxBarWidth ?? 190, rolls.width)
+        var kind = BarKind.plain
+        if usesArcadeHurdles, index % 2 == 1 {
+            // Odd bars only, with the share doubled on them, so every hurdle has a plain bar
+            // right under it. By the bar's place in the course, so a seed gives the same bars.
+            let barLevel = index / Constants.barsPerLevel + 1
+            kind = runSkills.plan.kind(at: barLevel, roll: rolls.hurdle / 2, pick: rolls.pick)
+        }
+        let w = kind == .narrow
+            ? lerp(56, 80, rolls.width)
+            : lerp(minW ?? mapLevel?.minBarWidth ?? 100, maxW ?? mapLevel?.maxBarWidth ?? 190, rolls.width)
         let margin = Self.barMargin
         let maxX = max(margin + 1, size.width - w - margin)
         let barX = lerp(margin, maxX, rolls.x)
-        return addBar(x: barX, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle)
+        return addBar(x: barX, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle ?? kind.hurdle, kind: kind)
     }
 
     /// The gold bar that ends a map level: the whole width, so the ball can't miss it.
@@ -1111,12 +1158,12 @@ final class GameScene: SKScene {
     }
 
     /// Starts a Play Nearby match run on the shared course, after a countdown both phones share.
-    func startMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
+    func startMatch(seed: UInt64, mode: MatchMode, bars: Int = 0, countdown: TimeInterval) {
         endRunEarly()
         playground = nil
         mapLevel = nil
         endLesson()
-        match = MatchRun(seed: seed, mode: mode)
+        match = MatchRun(seed: seed, mode: mode, bars: bars)
         highTime = 0
         suddenDeathSteps = 0
         spectateClock = nil
@@ -1607,6 +1654,9 @@ final class GameScene: SKScene {
         if mapLevel != nil {
             levelUsedResume = true
         }
+        if levelAtFirstResume == nil {
+            levelAtFirstResume = level
+        }
         Haptics.start()
         placeBallAfterContinue()
         doubleSpeedMode = .off
@@ -1691,6 +1741,32 @@ final class GameScene: SKScene {
         runBarStyle = shop.barStyle
         clearBars()
         courseSeed = match?.seed ?? mapLevel?.seed ?? Course.newSeed()
+        if let match {
+            // Everyone has the same bars and the same handling: no abilities, the Standard ball.
+            runSkills = RunSkills(plan: .match(level: match.bars, mode: match.mode))
+            #if DEBUG
+            if demoBars != nil {
+                // A recording: the bars a match has after bar 80, from the start.
+                let plan = runSkills.plan
+                runSkills.plan = HurdlePlan(
+                    allowed: plan.allowed, startLevel: plan.startLevel.mapValues { _ in 1 }, fixedShare: plan.maxShare
+                )
+            }
+            #endif
+        } else if mapLevel != nil {
+            runSkills = .none
+        } else if isPlayground {
+            runSkills = nextPracticeSkills ?? .none
+        } else {
+            runSkills = arcadeSkills()
+        }
+        nextPracticeSkills = nil
+        runLandings = [:]
+        lastHurdleTouch = nil
+        deathBar = nil
+        levelAtFirstResume = nil
+        announcedBars = []
+        hotBurned = false
         levelUsedResume = false
         levelUsedBurst = false
         levelRingsAppeared = 0
@@ -1823,6 +1899,10 @@ final class GameScene: SKScene {
             flashColor = nil
         }
 
+        #if DEBUG
+        runDemo()
+        #endif
+
         switch gameState {
         case .title, .paused, .cleared:
             break
@@ -1922,6 +2002,10 @@ final class GameScene: SKScene {
         if gentleRun {
             baseSpeed *= NewPlayerHelp.gentleRiseFactor
         }
+        if usesArcadeHurdles, match == nil {
+            // A little slower while a new bar type starts, so two kinds of difficulty don't arrive together.
+            baseSpeed = max(70, baseSpeed - CGFloat(runSkills.plan.easedSteps(at: level)) * Constants.speedPerLevel)
+        }
         if slowdownRemaining > 0 {
             let reduction = CGFloat(Constants.slowdownLevelSteps) * Constants.speedPerLevel
             riseSpeed = max(min(70, baseSpeed), baseSpeed - reduction)
@@ -1946,13 +2030,21 @@ final class GameScene: SKScene {
         }
         nextBarY -= riseSpeed * dt
         courseScroll += riseSpeed * dt
-        if mapLevel != nil {
+        if mapLevel != nil || usesArcadeHurdles {
             updateHurdles(dt: dt)
+            if hotBurned {
+                hotBurned = false
+                kill(atBottom: false)
+                return
+            }
         }
         let riding = ridingBar
+        if let riding, riding.kind != .plain {
+            lastHurdleTouch = (riding.kind, elapsed)
+        }
 
         // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
-        var moveSpeed = Constants.moveSpeed
+        var moveSpeed = Constants.moveSpeed * CGFloat(runSkills.handling.speedFactor)
         if riding?.hurdle == .sticky {
             moveSpeed *= 0.5
         }
@@ -1972,9 +2064,9 @@ final class GameScene: SKScene {
         if riding?.hurdle == .icy {
             // Ice: slow to start and stop; with no thumb the ball keeps sliding.
             if moveInput == .none {
-                ballVX *= max(0, 1 - 0.6 * dt)
+                ballVX *= max(0, 1 - CGFloat(runSkills.handling.iceFriction) * dt)
             } else {
-                let step = 520 * dt
+                let step = CGFloat(runSkills.handling.iceAnswer) * dt
                 ballVX += min(max(targetVX - ballVX, -step), step)
             }
         } else {
@@ -1982,7 +2074,7 @@ final class GameScene: SKScene {
         }
         ballX += ballVX * dt
         if riding?.hurdle == .conveyor, let riding {
-            ballX += riding.direction * 85 * dt
+            ballX += riding.direction * CGFloat(runSkills.handling.conveyorPush) * dt
         }
 
         let minX = ballMinX
@@ -2107,8 +2199,33 @@ final class GameScene: SKScene {
         var broken: [Int] = []
         for i in bars.indices {
             let isRidden = onBar.map { $0.node === bars[i].node } ?? false
+            let kind = bars[i].kind
+            if kind != .plain, !announcedBars.contains(kind), bars[i].y < playHeight {
+                // On screen for the first time ever: its card shows once.
+                announcedBars.insert(kind)
+                if ProgressStore.shared.meet(kind) {
+                    session?.newBar = kind
+                }
+            }
+            if kind == .hot {
+                let limit = runSkills.handling.hotTime
+                if isRidden {
+                    let left = (bars[i].hotLeft ?? limit) - TimeInterval(dt)
+                    bars[i].hotLeft = left
+                    let heat = CGFloat(max(0, min(1, 1 - left / limit)))
+                    bars[i].node.fillColor = SKColor(red: 0.95 + 0.05 * heat, green: 0.31 + 0.6 * heat, blue: 0.32 - 0.12 * heat, alpha: 1)
+                    if left <= 0 { hotBurned = true }
+                } else if bars[i].hotLeft != nil {
+                    bars[i].hotLeft = nil
+                    bars[i].node.fillColor = Self.hotColor
+                }
+            }
             switch bars[i].hurdle {
             case .moving?:
+                if isRidden {
+                    // Brake: the bar swings slower under the ball.
+                    bars[i].phase -= 1.6 * dt * CGFloat(1 - runSkills.handling.movingRideFactor)
+                }
                 let x = bars[i].baseX + bars[i].moveAmp * sin(CGFloat(animTime) * 1.6 + bars[i].phase)
                 let dx = x - bars[i].x
                 bars[i].x = x
@@ -2219,6 +2336,8 @@ final class GameScene: SKScene {
                 usedBurst: usedBurst,
                 feats: feats
             )
+            let map = MapProgressStore.shared.progress
+            ProgressStore.shared.recordMap(stars: map.totalStars, levelsPassed: map.levelsPassed)
             self.session?.levelResult = result
             self.publishSession()
         }
@@ -2845,9 +2964,10 @@ final class GameScene: SKScene {
                ballY + Constants.ballRadius >= top,
                ballY + Constants.ballRadius <= top + 24 {
                 ballY = top - Constants.ballRadius
-                if bar.hurdle == .bouncy {
+                if bar.hurdle == .bouncy, runSkills.handling.bounces(steering: moveInput != .none) {
                     // Thrown back up instead of riding it.
-                    ballVY = -470
+                    ballVY = -CGFloat(runSkills.handling.bounceSpeed)
+                    if bar.kind != .plain { lastHurdleTouch = (bar.kind, elapsed) }
                     dropStartedLow = isInBonusZone
                     Haptics.land()
                     spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - top))
@@ -2855,7 +2975,7 @@ final class GameScene: SKScene {
                 }
                 ballVY = 0
                 if bar.hurdle == .crumbling, bars[i].crumbleLeft == nil {
-                    bars[i].crumbleLeft = 0.6
+                    bars[i].crumbleLeft = runSkills.handling.crumbleTime
                 }
                 onBar = bars[i]
                 Haptics.land()
@@ -2868,6 +2988,9 @@ final class GameScene: SKScene {
 
     /// Banks pending skip points and awards land score after a safe touchdown.
     private func commitSafeLanding(at index: Int) {
+        if bars[index].kind != .plain {
+            runLandings[bars[index].kind, default: 0] += 1
+        }
         if mapLevel != nil {
             if skipStreak > 1 {
                 levelFeats.combos.append(skipStreak)
@@ -3123,6 +3246,7 @@ final class GameScene: SKScene {
             return
         }
         diedAtBottom = atBottom
+        deathBar = lastHurdleTouch.flatMap { elapsed - $0.at < 2.5 ? $0.bar : nil }
         gameState = .dead
         deadTimer = 0
         shake = 12
@@ -3173,10 +3297,15 @@ final class GameScene: SKScene {
         if ringsToBank > 0 {
             ringsBanked = ringsEarned
         }
+        let preview = (level: level, seconds: Int(floor(elapsed)), noResume: levelAtFirstResume ?? level, bar: deathBar)
+        let isPractice = isPlayground
         Task { @MainActor in
             if ringsToBank > 0 {
                 LocalLeaderboard.shared.recordRings(ringsToBank)
             }
+            self.session?.ladderReward = isPractice ? nil : ProgressStore.shared.previewArcadeRun(
+                level: preview.level, seconds: preview.seconds, levelBeforeResume: preview.noResume, deathBar: preview.bar
+            )
             self.publishSession()
         }
     }
@@ -3197,6 +3326,7 @@ final class GameScene: SKScene {
         guard score > 0, mapLevel == nil else { return }
         var saved = runResult.savedFields
         saved["level"] = level
+        saved.merge(ladderFields) { $1 }
         UserDefaults.standard.set(saved, forKey: Self.savedRunKey)
     }
 
@@ -3205,9 +3335,26 @@ final class GameScene: SKScene {
         RunResult(seconds: Int(floor(elapsed)), score: score, rings: ringsCollected, stats: runStats)
     }
 
-    /// Records a finished run once: the local board, Games Played, then Game Center boards and achievements.
-    private static func recordRun(_ result: RunResult, level: Int) {
+    /// What the career and season need from the run, in the saved-run dictionary's form.
+    private var ladderFields: [String: Int] {
+        var fields = ["levelNoResume": levelAtFirstResume ?? level]
+        for (bar, count) in runLandings { fields["land." + bar.rawValue] = count }
+        if let deathBar, let index = BarKind.allCases.firstIndex(of: deathBar) { fields["deathBar"] = index }
+        return fields
+    }
+
+    /// Records a finished run once: the local board, Games Played, the career and season, then
+    /// Game Center boards and achievements.
+    private static func recordRun(_ result: RunResult, level: Int, ladder: [String: Int]) {
         Task { @MainActor in
+            var landings: [BarKind: Int] = [:]
+            for bar in BarKind.hurdles {
+                if let count = ladder["land." + bar.rawValue] { landings[bar] = count }
+            }
+            ProgressStore.shared.recordArcadeRun(
+                level: level, seconds: result.seconds, levelBeforeResume: ladder["levelNoResume"] ?? level,
+                landings: landings, deathBar: ladder["deathBar"].flatMap { BarKind.allCases.indices.contains($0) ? BarKind.allCases[$0] : nil }
+            )
             LocalLeaderboard.shared.submit(score: result.score, level: level)
             var run = result
             if run.countsAsGame {
@@ -3223,7 +3370,7 @@ final class GameScene: SKScene {
         guard let saved = defaults.dictionary(forKey: Self.savedRunKey) as? [String: Int],
               saved["score"] != nil else { return }
         defaults.removeObject(forKey: Self.savedRunKey)
-        Self.recordRun(RunResult(saved: saved), level: saved["level"] ?? 1)
+        Self.recordRun(RunResult(saved: saved), level: saved["level"] ?? 1, ladder: saved)
     }
 
     private func bankUnbankedRings() {
@@ -3245,7 +3392,7 @@ final class GameScene: SKScene {
 
         // Matches and map levels bank rings and count for missions, but no leaderboard scores.
         guard match == nil, mapLevel == nil else { return }
-        Self.recordRun(runResult, level: level)
+        Self.recordRun(runResult, level: level, ladder: ladderFields)
     }
 
     private func spawnBurst(at point: CGPoint, count: Int) {
@@ -3315,10 +3462,14 @@ final class GameScene: SKScene {
         let publishedUsedResume = levelUsedResume
         let publishedUsedBurst = levelUsedBurst
         let publishedFeats = levelFeats
+        let publishedDeathBar = gameState == .dead ? deathBar : nil
+        let publishedTaste = runSkills.taste
         Task { @MainActor in
             // Only what changed: this runs every frame, and each write redraws every menu
             // (an open "…" menu was rebuilt so often that its buttons missed taps).
             session.publish(\.mapLevel, publishedMapLevel)
+            session.publish(\.deathBar, publishedDeathBar)
+            session.publish(\.runTaste, publishedTaste)
             session.publish(\.levelGoal, publishedLevelGoal)
             session.publish(\.levelBarsPassed, publishedLevelPassed)
             session.publish(\.levelRingsAppeared, publishedRingsAppeared)
@@ -3753,5 +3904,152 @@ extension GameScene {
         return CGPoint(x: node.position.x, y: size.height - node.position.y)
     }
     var debugBarYs: [CGFloat] { bars.map(\.y).sorted() }
+
+    // Arcade hurdles and abilities (#31).
+    var debugRunSkills: RunSkills { runSkills }
+
+    #if DEBUG
+    // MARK: - A match that plays itself, for recordings
+
+    /// `-matchDemo <bar level>`: a match of four at that bar level, with every ball steered by the game.
+    private var demoBars: Int? {
+        let level = UserDefaults.standard.integer(forKey: "matchDemo")
+        return level > 0 ? level : nil
+    }
+
+    private func runDemo() {
+        guard let level = demoBars else { return }
+        if !demoStarted {
+            // Once Home has settled.
+            guard gameState == .title, animTime > 2.5, matchEngine.session != nil else { return }
+            demoStarted = true
+            matchEngine.debugStartDemo(bars: level)
+            return
+        }
+        guard match != nil, gameState == .play else { return }
+        steerDemoBall()
+        moveDemoBots()
+    }
+
+    /// Stays low: walks off the bar toward the next one down when it is high on the screen or the
+    /// bar is one to leave, and aims at the bar below while it falls.
+    private func steerDemoBall() {
+        func toward(_ x: CGFloat) {
+            if abs(x - ballX) < 6 { moveInput = .none } else { moveInput = x > ballX ? .right : .left }
+        }
+        let below = bars.filter { !$0.isFinish && $0.y > ballY + Constants.ballRadius + 4 && $0.y < playHeight - 50 }
+            .sorted { $0.y < $1.y }
+        guard let riding = onBar.flatMap({ on in bars.first { $0.node === on.node } }) else {
+            // Still beside the bar it left: keep going, or it steps back onto it.
+            if let leaving = demoLeaving, let left = bars.first(where: { $0.node === leaving.bar }),
+               ballY < left.y + left.h + Constants.ballRadius + 6 {
+                moveInput = leaving.input
+                return
+            }
+            demoLeaving = nil
+            // Falling: land in the middle of the next bar down.
+            guard let next = below.first else { moveInput = .none; return }
+            if next.kind == .bouncy {
+                // Around it: it would throw the ball back up.
+                let reach = Constants.ballRadius + 10
+                let left = next.x - reach, right = next.x + next.w + reach
+                let goLeft = right > size.width - Constants.ballRadius || (left > Constants.ballRadius && ballX < next.x + next.w / 2)
+                toward(goLeft ? left : right)
+            } else {
+                toward(next.x + next.w / 2)
+            }
+            return
+        }
+        let mustLeave = [.hot, .crumbling, .blinking, .conveyor, .bouncy].contains(riding.kind)
+        guard ballY < playHeight * 0.55 || mustLeave, let next = below.first(where: { $0.y > riding.y + 4 }) else {
+            // Low enough: rest in the middle.
+            toward(riding.x + riding.w / 2)
+            return
+        }
+        // Off the end nearer to the next bar's middle.
+        let target = next.x + next.w / 2
+        // Keeps walking until it is off: a ball hangs on a bar's end for a while.
+        moveInput = target < riding.x + riding.w / 2 ? .left : .right
+        demoLeaving = (riding.node, moveInput)
+    }
+
+    /// The three others sit on bars near this ball's, each a little off, and change bars as it does.
+    private func moveDemoBots() {
+        let onScreen = bars.filter { $0.courseIndex != nil && $0.y > 60 && $0.y < playHeight - 20 }.sorted { $0.y < $1.y }
+        guard !onScreen.isEmpty else { return }
+        let mine = onScreen.firstIndex { $0.y > ballY } ?? onScreen.count - 1
+        let now = matchEngine.services.now()
+        for (number, bot) in NearbyMatch.demoBots.enumerated() {
+            let offset = [-1, 1, 2][number]
+            let bar = onScreen[min(onScreen.count - 1, max(0, mine + offset))]
+            let share = 0.5 + 0.35 * sin(CGFloat(animTime) * (0.9 + 0.3 * CGFloat(number)) + CGFloat(number) * 2)
+            receiveGhost(id: bot.0, time: now, x: share, y: -Constants.ballRadius, bar: bar.courseIndex)
+            matchEngine.debugBot(bot.0, score: max(0, score + [-40, 25, 60][number]), level: level)
+        }
+    }
+    #endif
+    var debugLandings: [BarKind: Int] { runLandings }
+    /// Safe landings on special bars in the match being played.
+    var matchLandings: [BarKind: Int] { match == nil ? [:] : runLandings }
+    var debugDeathBar: BarKind? { deathBar }
+    var debugBlastCapacity: Int { blastCapacity }
+    var debugLevel: Int { level }
+    var debugBallVY: CGFloat { ballVY }
+    /// Bar types by place in the course, with their widths.
+    var debugBarKinds: [(index: Int, kind: BarKind, width: CGFloat)] {
+        bars.compactMap { bar in bar.courseIndex.map { ($0, bar.kind, bar.w) } }
+    }
+    /// Scrolls the course up by `bars` bar gaps, as play does, laying new bars below.
+    func debugScrollCourse(bars count: Int, each: ([(index: Int, kind: BarKind, width: CGFloat)]) -> Void) {
+        for _ in 0..<count {
+            for i in bars.indices { bars[i].y -= Constants.barGap }
+            nextBarY -= Constants.barGap
+            ensureBars()
+            each(debugBarKinds)
+            // Bars far above the screen are done with, as in play.
+            for bar in bars where bar.y < -400 { removeNodes(of: bar) }
+            bars.removeAll { $0.y < -400 }
+        }
+    }
+    /// Lays a bar of `kind` in the middle of the field, alone, with the ball resting on it or
+    /// falling onto it from just above.
+    @discardableResult
+    func debugPut(_ kind: BarKind, falling: Bool = false) -> UUID {
+        clearBars()
+        var rolls = BarRolls.none
+        rolls.side = 0.75
+        let width: CGFloat = kind == .narrow ? 70 : 170
+        let bar = addBar(
+            x: size.width / 2 - width / 2, y: playHeight * 0.6, w: width, scored: true, ringCount: 0,
+            rolls: rolls, courseIndex: 1, hurdle: kind.hurdle, kind: kind
+        )
+        // A floor of bars far below, so the course doesn't lay new ones into the test.
+        nextBarY = size.height + 400
+        let placed = bars.first { $0.id == bar.id } ?? bar
+        ballX = placed.x + placed.w / 2
+        ballVX = 0
+        if falling {
+            onBar = nil
+            ballY = placed.y - Constants.ballRadius - 30
+            ballVY = 200
+        } else {
+            ballY = placed.y - Constants.ballRadius
+            ballVY = 0
+            onBar = placed
+        }
+        return bar.id
+    }
+    func debugBar(_ id: UUID) -> (x: CGFloat, y: CGFloat, width: CGFloat)? {
+        bars.first { $0.id == id }.map { ($0.x, $0.y, $0.w) }
+    }
+    /// Runs the game for `seconds` at 60 frames a second.
+    func debugStep(_ seconds: TimeInterval) {
+        var clock = lastUpdateTime == 0 ? 1000 : lastUpdateTime
+        if lastUpdateTime == 0 { update(clock) }
+        for _ in 0..<Int((seconds * 60).rounded()) {
+            clock += 1.0 / 60
+            update(clock)
+        }
+    }
 }
 #endif

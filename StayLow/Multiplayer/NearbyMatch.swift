@@ -34,6 +34,12 @@ final class NearbyMatch: ObservableObject {
         /// Instead of the share sheet.
         var share: (@MainActor (_ code: String) -> Void)?
         var giveGems: @MainActor (Int) -> Void = { LocalLeaderboard.shared.recordGems($0) }
+        /// A finished match, for the career and the season.
+        var recordMatch: @MainActor (LadderMatch, [BarKind: Int]) -> Void = { ProgressStore.shared.recordMatch($0, landings: $1) }
+        /// This player's career title and season tier, for the match's bars.
+        var ladder: @MainActor () -> MatchBars.Player? = {
+            MatchBars.Player(career: ProgressStore.shared.rank.title.rawValue, season: ProgressStore.shared.season.tier.rawValue)
+        }
         var defaults = UserDefaults.standard
         var usesVoice = true
         /// Bonjour, for players nearby.
@@ -713,7 +719,7 @@ final class NearbyMatch: ObservableObject {
             isHost = true
             hostID = myID
             readyIDs = []
-            members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
+            members = [myPlayer]
             phase = .hostLobby
             startHeartbeat()
         }
@@ -725,7 +731,7 @@ final class NearbyMatch: ObservableObject {
         guard phase == .setup else { return }
         isHost = true
         hostID = myID
-        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
+        members = [myPlayer]
         phase = .hostLobby
         startHeartbeat()
     }
@@ -967,7 +973,7 @@ final class NearbyMatch: ObservableObject {
         phase = .joining(name: invite.hostName)
         link.peerID = hostID
         link.lastHeard = services.now()
-        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar), on: link)
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar, career: myLadder?.career, season: myLadder?.season), on: link)
         send(.ping(services.now()), on: link)
         startHeartbeat()
     }
@@ -1160,11 +1166,12 @@ final class NearbyMatch: ObservableObject {
     private func beginMatch(with players: [MatchPlayer]) {
         let seed = services.seed()
         members = players
-        broadcast(.start(seed: seed, mode: mode, startInMs: Int(Self.startDelay * 1000), players: players))
-        startMatch(seed: seed, countdown: Self.startDelay)
+        let bars = MatchBars.level(players.map(\.bars))
+        broadcast(.start(seed: seed, mode: mode, startInMs: Int(Self.startDelay * 1000), players: players, bars: bars))
+        startMatch(seed: seed, bars: bars, countdown: Self.startDelay)
     }
 
-    private func startMatch(seed: UInt64, countdown: TimeInterval) {
+    private func startMatch(seed: UInt64, bars: Int, countdown: TimeInterval) {
         for link in links where link.peerID != nil {
             Self.log.notice("Match starting: \(link.peerID ?? "?", privacy: .public) via \(Self.route(link), privacy: .public)")
         }
@@ -1204,7 +1211,7 @@ final class NearbyMatch: ObservableObject {
         nudged = []
         phase = .playing
         session?.scene?.prepareGhosts(opponents.map { ($0.id, $0.colorIndex) })
-        session?.requestMatch(seed: seed, mode: mode, countdown: countdown)
+        session?.requestMatch(seed: seed, mode: mode, bars: bars, countdown: countdown)
         refreshTeamBonus()
     }
 
@@ -1339,6 +1346,12 @@ final class NearbyMatch: ObservableObject {
             place = result == .lose ? max(2, MatchRules.place(mode: mode, of: me, among: others)) : 1
         }
         outcome = result
+        // The career and the season. Only the other side counts as opponents.
+        let rivals = opponents.filter { !mode.isTeam || $0.team != myTeam }.compactMap { profileID(of: $0.id) }
+        services.recordMatch(LadderMatch(
+            mode: mode.rawValue, group: "\(mode.group)", seconds: Int(me.elapsed), won: result == .win,
+            online: isOnlineGame, versus: mode != .tagDuo, opponents: rivals
+        ), session?.scene?.matchLandings ?? [:])
         let winGems = result == .win ? MatchRules.winnerGems(bars: myBars) : 0
         winGemsMissed = result == .win && winGems == 0
         let earned = winGems + teamGemsWon
@@ -1419,7 +1432,7 @@ final class NearbyMatch: ObservableObject {
 
     private func handle(_ message: NetMsg, from link: Link) {
         switch message {
-        case let .hello(id, name, _, version, profile, avatar):
+        case let .hello(id, name, _, version, profile, avatar, career, season):
             guard isHost else { return }
             Self.log.notice("Captain: hello from \(name, privacy: .public) via \(Self.route(link), privacy: .public)")
             if version != NetMsg.protocolVersion {
@@ -1437,7 +1450,7 @@ final class NearbyMatch: ObservableObject {
                 invites[id] = nil
                 members.removeAll { $0.id == id }
                 opponents.removeAll { $0.id == id && $0.gone }
-                members.append(MatchPlayer(id: id, name: PlayerName.shown(name), profile: profile.flatMap(PlayerProfile.cleanID), avatar: avatar))
+                members.append(Self.checked([MatchPlayer(id: id, name: name, profile: profile, avatar: avatar, career: career, season: season)])[0])
                 if invited {
                     readyIDs.insert(id)
                 }
@@ -1516,13 +1529,13 @@ final class NearbyMatch: ObservableObject {
             if phase.isJoining {
                 phase = .guestLobby
             }
-        case let .start(seed, mode, startInMs, players):
+        case let .start(seed, mode, startInMs, players, bars):
             guard !isHost else { return }
             self.mode = mode
             members = Self.checked(players)
             // The host counts from when it sent this; we got it about half a round trip later.
             let countdown = max(0.5, Double(startInMs) / 1000 - (link.bestRTT ?? 0) / 2)
-            startMatch(seed: seed, countdown: countdown)
+            startMatch(seed: seed, bars: min(MatchBars.maxLevel, max(0, bars ?? 0)), countdown: countdown)
         case let .ball(from, t, x, y, bar, score, level, progress, sx, sy):
             guard phase == .playing else { return }
             update(from) { opponent in
@@ -1809,7 +1822,7 @@ final class NearbyMatch: ObservableObject {
         isHost = true
         hostID = myID
         readyIDs = []
-        members = [MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar)]
+        members = [myPlayer]
         hostCode = code
         phase = .hostLobby
         startHeartbeat()
@@ -1954,8 +1967,43 @@ final class NearbyMatch: ObservableObject {
         Set(playerIDs.values).union(members.filter { $0.id != myID }.compactMap(\.profile))
     }
 
+    private var myLadder: MatchBars.Player? { services.ladder() }
+
+    #if DEBUG
+    /// Simulator recordings (`-matchDemo <bar level>`): a match of four, the other three played by the game.
+    static let demoBots = [("bot1", "Ana"), ("bot2", "Bo"), ("bot3", "Cy")]
+
+    func debugStartDemo(bars: Int) {
+        mode = .survive
+        isHost = true
+        hostID = myID
+        members = [myPlayer] + Self.demoBots.map { MatchPlayer(id: $0.0, name: $0.1) }
+        startMatch(seed: services.seed(), bars: bars, countdown: 3)
+    }
+
+    func debugBot(_ id: String, score: Int, level: Int) {
+        update(id) { $0.score = score; $0.level = level }
+    }
+    #endif
+
+    private var myPlayer: MatchPlayer {
+        MatchPlayer(id: myID, name: displayName, profile: myProfileID, avatar: myAvatar, career: myLadder?.career, season: myLadder?.season)
+    }
+
+    /// The special bars the next match will have with the team as it stands: "Moving, Crumbling".
+    /// Nil for plain bars only.
+    var barsNote: String? {
+        MatchBars.summary(level: MatchBars.level(nextTeam.map(\.bars)), mode: mode)
+    }
+
     private static func checked(_ players: [MatchPlayer]) -> [MatchPlayer] {
-        players.map { MatchPlayer(id: $0.id, name: PlayerName.shown($0.name), profile: $0.profile.flatMap(PlayerProfile.cleanID), avatar: $0.avatar) }
+        players.map {
+            MatchPlayer(
+                id: $0.id, name: PlayerName.shown($0.name), profile: $0.profile.flatMap(PlayerProfile.cleanID), avatar: $0.avatar,
+                career: $0.career.map { min(CareerTitle.allCases.count - 1, max(0, $0)) },
+                season: $0.season.map { min(SeasonTier.allCases.count - 1, max(0, $0)) }
+            )
+        }
     }
 
     /// We blocked someone here: the captain takes them off the team; anyone else leaves it.
@@ -2135,7 +2183,7 @@ final class NearbyMatch: ObservableObject {
 
     private func sayHello(on link: Link) {
         link.lastHeard = services.now()
-        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, avatar: myAvatar), on: link)
+        send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, avatar: myAvatar, career: myLadder?.career, season: myLadder?.season), on: link)
         // A first round trip before the start, for the countdown.
         send(.ping(services.now()), on: link)
     }
@@ -2295,7 +2343,7 @@ final class NearbyMatch: ObservableObject {
                 send(.invite(hostID: myID, hostName: displayName, mode: mode), on: link)
             } else if !isHost, link.outgoing, phase.isJoining {
                 link.peerID = hostID
-                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar), on: link)
+                send(.hello(id: myID, name: displayName, appVersion: WhatsNew.appVersion, protocolVersion: NetMsg.protocolVersion, profile: myProfileID, avatar: myAvatar, career: myLadder?.career, season: myLadder?.season), on: link)
                 // A first round trip before the start, for the countdown.
                 send(.ping(services.now()), on: link)
             }

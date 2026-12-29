@@ -37,6 +37,9 @@ struct BarRolls: Equatable {
     /// others, so the rolls above stay the same as before they existed.
     var hurdle: Double = 1
     var side: Double = 0.5
+    /// Arcade hurdles: which of the allowed bars this one is. Drawn last, so every roll above
+    /// stays the same as before it existed.
+    var pick: Double = 0.5
 
     /// For bars made without rolls (start and rescue bars): nothing spawns.
     static let none = BarRolls(width: 0.5, x: 0.5, gap: 0.5, rings: 1, gem: 1, magnet: 1, slowdown: 1)
@@ -83,7 +86,8 @@ enum Course {
             magnet: rng.unit(),
             slowdown: rng.unit(),
             hurdle: rng.unit(),
-            side: rng.unit()
+            side: rng.unit(),
+            pick: rng.unit()
         )
     }
 

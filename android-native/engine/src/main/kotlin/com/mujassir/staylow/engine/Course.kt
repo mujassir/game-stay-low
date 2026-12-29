@@ -43,6 +43,8 @@ data class BarRolls(
     /** Map levels: which hurdle the bar is, and its side or direction. */
     val hurdle: Double = 1.0,
     val side: Double = 0.5,
+    /** Arcade hurdles: which of the allowed bars this one is. Drawn last, so the rolls above stay as they were. */
+    val pick: Double = 0.5,
 ) {
     companion object {
         /**
@@ -89,6 +91,7 @@ object Course {
             slowdown = rng.unit(),
             hurdle = rng.unit(),
             side = rng.unit(),
+            pick = rng.unit(),
         )
     }
 

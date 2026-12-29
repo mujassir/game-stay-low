@@ -1,5 +1,6 @@
 package com.mujassir.staylow.net
 
+import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
@@ -209,6 +210,9 @@ data class MatchState(
 
     /** Everyone for the next game: who stayed, and who joined since. */
     val nextTeam: List<MatchPlayer> get() = if (!isInMatch) members else members.filter { m -> opponents.firstOrNull { it.id == m.id }?.gone != true }
+
+    /** The special bars the next match will have with the team as it stands: "Moving, Crumbling". Null for plain bars only. */
+    val barsNote: String? get() = MatchBars.summary(MatchBars.level(nextTeam.map { it.bars }), mode)
 
     /** Between matches: they want the next one. */
     fun wantsNext(player: MatchPlayer): Boolean =

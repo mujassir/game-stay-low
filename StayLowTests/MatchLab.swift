@@ -15,6 +15,11 @@ final class MatchLab {
         var takenBack: [String] = []
         var shared: [String] = []
         var gems = 0
+        var ladderMatches: [LadderMatch] = []
+        /// Safe landings on special bars, as the last match recorded them.
+        var landings: [BarKind: Int] = [:]
+        /// Career title and season tier this phone joins with; nil is an older version.
+        var ladder: MatchBars.Player? = MatchBars.Player(career: 0, season: 0)
         var inviteError: Error?
         /// Why the relay turns this phone away: "noProfile", "suspended".
         var refusal: String?
@@ -120,6 +125,11 @@ final class MatchLab {
         services.share = { phone.shared.append($0) }
         services.seed = { [weak self] in self?.courseSeed ?? 1 }
         services.giveGems = { phone.gems += $0 }
+        services.recordMatch = { match, landings in
+            phone.ladderMatches.append(match)
+            phone.landings = landings
+        }
+        services.ladder = { phone.ladder }
         services.defaults = UserDefaults(suiteName: suite)!
         services.usesVoice = false
         services.searchesNearby = false

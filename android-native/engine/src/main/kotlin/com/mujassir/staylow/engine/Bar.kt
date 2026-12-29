@@ -15,7 +15,13 @@ class Bar internal constructor(
     val hurdle: Hurdle?,
     /** The gold bar that ends a map level. */
     val isFinish: Boolean,
+    /** Arcade: the bar's type; plain on map levels, which use [hurdle] alone. */
+    val kind: BarKind = BarKind.PLAIN,
 ) {
+    /** Hot: seconds left while the ball stays on it; null when the ball is off. */
+    var hotLeft: Double? = null
+        internal set
+
     /** Where the bar was one step ago, for smooth drawing between steps. */
     var prevX = x
         internal set
@@ -162,6 +168,11 @@ object Tuning {
     const val CONVEYOR_SPEED = 85.0
     const val ICE_ACCELERATION = 520.0
     const val ICE_FRICTION = 0.6
+    const val NARROW_MIN = 56.0
+    const val NARROW_MAX = 80.0
+
+    /** A death this soon after touching a hurdle is put down to it. */
+    const val HURDLE_BLAME_SECONDS = 2.5
 
     /** Bosses: seconds between the saw's rises, how long each lasts and how high it goes. */
     const val SAW_WAVE_INTERVAL = 9.0

@@ -181,6 +181,18 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         }
         // Away while a lesson from it is played.
         AnimatedVisibility(game.tutorial != null && !inRun, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { HowToPlay(menuSafe) }
+        // Never over a run in play: they wait for Game Over or the menus.
+        val calm = (state == RunState.TITLE || state == RunState.DEAD || state == RunState.CLEARED) && game.tutorial == null && !game.showsGift && release == null
+        val title = game.newTitle
+        val recap = game.seasonRecap
+        AppearingPanel(calm && recap != null) {
+            val shown = remember { recap }
+            if (shown != null) SeasonRecapPopup(game, shown)
+        }
+        AppearingPanel(calm && recap == null && title != null) {
+            val shown = remember { title }
+            if (shown != null) NewTitlePopup(game, shown)
+        }
         PlayerAsks(game, menuSafe)
         Sheets(game.together, menuSafe)
         AskAndroidForNotifications(game.together.notifications)
@@ -248,6 +260,7 @@ private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(
                 Screen.SETTINGS -> SettingsPage(safe)
                 Screen.MULTIPLAYER -> MultiplayerPage(safe)
                 Screen.FRIENDS -> FriendsPage(safe)
+                Screen.RANKS -> RanksPage(safe)
                 Screen.HOME, Screen.MAP -> Unit
             }
         }

@@ -17,6 +17,8 @@ import com.mujassir.staylow.device.PlayGamesLink
 import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.device.Sounds
 import com.mujassir.staylow.device.phoneParts
+import com.mujassir.staylow.engine.Ability
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Board
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.DoubleSpeedMode
@@ -33,6 +35,7 @@ import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MoveInput
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.engine.SkillBook
 import com.mujassir.staylow.engine.SoundCue
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.game.Effects
@@ -45,11 +48,17 @@ import com.mujassir.staylow.progression.GameSession
 import com.mujassir.staylow.progression.MapTitle
 import com.mujassir.staylow.progression.PlayMode
 import com.mujassir.staylow.progression.Profile
+import com.mujassir.staylow.progression.CareerFacts
+import com.mujassir.staylow.progression.LadderState
 import com.mujassir.staylow.progression.RunOutput
+import com.mujassir.staylow.progression.SeasonMedal
+import com.mujassir.staylow.progression.SeasonTier
+import com.mujassir.staylow.progression.Season
 import com.mujassir.staylow.progression.Storage
 import com.mujassir.staylow.ui.Artist
 import com.mujassir.staylow.ui.HowToLesson
 import com.mujassir.staylow.ui.HowToPage
+import com.mujassir.staylow.ui.RanksTab
 import com.mujassir.staylow.ui.ScreenSize
 import com.mujassir.staylow.ui.Steering
 import com.mujassir.staylow.ui.WhatsNew
@@ -59,7 +68,7 @@ import kotlin.math.ceil
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS }
+enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS, RANKS }
 
 /** What the screens read during a run. Each value changes on its own, so a new score doesn't redraw the buttons. */
 @Stable
@@ -101,6 +110,10 @@ class Hud {
 
     /** The kind of match being played. */
     var match by mutableStateOf<MatchMode?>(null)
+
+    /** A kind of bar met for the first time, and an ability lent for this run: each gets a note at the top. */
+    var newBar by mutableStateOf<BarKind?>(null)
+    var taste by mutableStateOf<Ability?>(null)
 
     /** Timed Sprints: whole seconds to go. */
     var timeLeft by mutableIntStateOf(0)
@@ -164,6 +177,22 @@ class GameModel(
 
     var screen by mutableStateOf(Screen.HOME)
 
+    /** Career, season and skills. */
+    var ranksTab by mutableStateOf(RanksTab.CAREER)
+
+    /** A new career title and a season that ended, each waiting for its pop-up. */
+    var newTitle by mutableStateOf(profile.pendingTitle)
+        private set
+    var seasonRecap by mutableStateOf(profile.pendingRecap)
+        private set
+
+    /** This month's season. */
+    val season: Season get() = progress.ladders.seasonOn(profile.ladderDay)
+
+    /** Where a practice run goes back to. */
+    var practiceReturn = Screen.PRACTICE
+        private set
+
     /** Where Friends goes back to. */
     var friendsReturn = Screen.ARCADE
         private set
@@ -197,6 +226,8 @@ class GameModel(
             val before = progress
             progress = profile.progress
             device = profile.device
+            newTitle = profile.pendingTitle
+            seasonRecap = profile.pendingRecap
             together.notifications.planHearts()
             if (before.settings != progress.settings) applySettings()
             if (before != progress) playGames.saveLater()
@@ -243,6 +274,11 @@ class GameModel(
     fun openFriends(part: FriendsPart = FriendsPart.FRIENDS) {
         friendsPart = part
         open(Screen.FRIENDS)
+    }
+
+    fun openRanks(tab: RanksTab = RanksTab.CAREER) {
+        ranksTab = tab
+        open(Screen.RANKS)
     }
 
     fun openForgeFromGift() {
@@ -334,12 +370,12 @@ class GameModel(
 
     // MARK: - Matches
 
-    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, bars: Int = 0) {
         // Whatever was on screen.
         showsGift = false
         tutorial = null
         whatsNew = null
-        begin { session.startMatch(seed, mode, countdown, field()) }
+        begin { session.startMatch(seed, mode, countdown, field(), bars) }
     }
 
     /** Out of the match, to the page it was started from. */
@@ -398,7 +434,17 @@ class GameModel(
         if (tutorial == true) closeTutorial()
     }
 
-    fun startPractice(options: PracticeOptions) = begin { session.startPractice(options, field()) }
+    fun startPractice(options: PracticeOptions) {
+        practiceReturn = Screen.PRACTICE
+        begin { session.startPractice(options, field()) }
+    }
+
+    /** Practice on one kind of bar, with [lend] for the run: from the Skills page and from Game Over. */
+    fun startSkillPractice(bar: BarKind, lend: Ability?) {
+        practiceReturn = Screen.RANKS
+        ranksTab = RanksTab.SKILLS
+        begin { session.startSkillPractice(bar, lend, field()) }
+    }
 
     private fun begin(start: () -> Unit) {
         effects.clear()
@@ -508,6 +554,8 @@ class GameModel(
         h.practiceDeaths = e.practiceDeaths
         h.seconds = e.elapsed.toInt()
         h.autoBurstBadge = session.autoBurstBadge
+        h.newBar = session.newBar
+        h.taste = session.runTaste
         publishMatch()
         if (runState != e.state) together.showPresence(onMenus = e.state == RunState.TITLE)
         updateMusic(e.level)
@@ -551,6 +599,7 @@ class GameModel(
     fun enterForeground() {
         readMotionSetting()
         profile.refreshMissions()
+        profile.refreshLadders()
         sounds?.setForeground(true)
         together.enterForeground()
         checkGift()
@@ -565,6 +614,53 @@ class GameModel(
     }
 
     val bestScore: Int get() = maxOf(progress.bestScore, progress.boardBests[Board.HIGH_SCORE] ?: 0)
+
+    /** Debug builds: sets up a player for checks. fresh, striker, almostRookie or monthEnd, as on iPhone. */
+    /** Emulator checks: Home shows the name bar and its badges without a profile. Only `applyLadderDemo` sets it. */
+    var showsDemoPlayer by mutableStateOf(false)
+        private set
+
+    fun applyLadderDemo(name: String) {
+        if (!BuildConfig.DEBUG) return
+        showsDemoPlayer = true
+        tutorial = null
+        whatsNew = null
+        showsGift = false
+        profile.finishTutorial(claimsBonus = false)
+        val month = Season.month(profile.ladderDay)
+        profile.debugSetLadders {
+            when (name) {
+                "striker" -> LadderState(
+                    facts = CareerFacts(
+                        points = 12_520, mapLevelsPassed = 34, mapStars = 82, arcadeBestLevel = 12, arcadeBestSeconds = 140,
+                        arcadeBestLevelNoResume = 9, matches = 24, wins = 7, bestWinStreak = 2,
+                        groupsWon = setOf("survive", "sprint"), modesWon = setOf("survive", "sprint60"),
+                    ),
+                    book = SkillBook(
+                        landings = mapOf(BarKind.CONVEYOR to 137, BarKind.BOUNCY to 250),
+                        pointLevels = mapOf(Ability.BRAKE to 3, Ability.GRIP to 2, Ability.LIGHT_FEET to 1),
+                        gemSlots = mapOf(Ability.GRIP to listOf(3)),
+                        bonusPoints = 4,
+                        leveled = true,
+                    ),
+                    season = Season(month, points = 2_340, wins = 6, bestLevel = 12, played = true, daysPlayed = 9),
+                    medals = listOf(SeasonMedal(Season.monthBefore(month), SeasonTier.SILVER, 1_420, 3, 10, 11)),
+                    seeded = true,
+                )
+                "almostRookie" -> LadderState(
+                    facts = CareerFacts(points = 2_495, mapLevelsPassed = 20, mapStars = 44, arcadeBestLevel = 4, arcadeBestSeconds = 70),
+                    seeded = true,
+                )
+                "monthEnd" -> LadderState(
+                    facts = CareerFacts(points = 9_000, mapLevelsPassed = 30, arcadeBestLevel = 9, matches = 12, wins = 9),
+                    season = Season(Season.monthBefore(month), points = 5_400, wins = 9, bestLevel = 14, played = true, daysPlayed = 17),
+                    seeded = true,
+                )
+                else -> LadderState(seeded = true)
+            }
+        }
+        profile.refreshLadders()
+    }
 
     companion object {
         const val STEP = 1.0 / 60

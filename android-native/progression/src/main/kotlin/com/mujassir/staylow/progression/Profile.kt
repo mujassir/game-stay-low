@@ -1,6 +1,12 @@
 package com.mujassir.staylow.progression
 
+import com.mujassir.staylow.engine.Ability
+import com.mujassir.staylow.engine.BallWeight
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Board
+import com.mujassir.staylow.engine.Handling
+import com.mujassir.staylow.engine.HurdlePlan
+import com.mujassir.staylow.engine.RunSkills
 import com.mujassir.staylow.engine.LevelResult
 import com.mujassir.staylow.engine.LevelReward
 import com.mujassir.staylow.engine.LevelFeats
@@ -12,6 +18,7 @@ import com.mujassir.staylow.engine.RunResult
 import com.mujassir.staylow.engine.StarRating
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -28,6 +35,19 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     val nowMs: Long get() = clock.millis()
     val today: LocalDate get() = LocalDate.now(clock)
     private val install get() = device.installId
+
+    // Above `init`, which may already set them.
+    /** The last finished run or match, for Game Over. */
+    var lastReward: LadderReward? = null
+        private set
+
+    /** A new title to celebrate; cleared when its popup closes. */
+    var pendingTitle: CareerRank? = null
+        private set
+
+    /** A season that just ended; cleared when its recap closes. */
+    var pendingRecap: SeasonMedal? = null
+        private set
 
     init {
         device = load(DEVICE_FILE) ?: DeviceState(installId = UUID.randomUUID().toString())
@@ -46,6 +66,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         }
         saveDevice()
         saveProgress()
+        refreshLadders(seed = true)
         recoverUnfinishedRun()
     }
 
@@ -84,6 +105,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     fun merge(text: String): Boolean {
         val other = runCatching { json.decodeFromString<SavedProgress>(text) }.getOrNull() ?: return false
         update { merged(other).let { it.copy(missions = it.missions.rolled(today)) } }
+        refreshLadders(seed = true)
         return true
     }
 
@@ -179,7 +201,16 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
 
     fun claim(mission: Mission): Boolean {
         val next = progress.missions.claimed(mission, today) ?: return false
-        update { copy(missions = next).earning(mission.rings, mission.gems) }
+        update {
+            val paid = copy(missions = next).earning(mission.rings, mission.gems)
+            // The season: once a day for the day's three missions, and for each weekly one.
+            val (ladders, _) = paid.ladders.refreshed(ladderDay)
+            when (mission.period) {
+                Period.DAILY -> if (dailyForSeason.all(next::isClaimed)) paid.copy(ladders = ladders.withDailyMissions(ladderDay)) else paid
+                Period.WEEKLY -> paid.copy(ladders = ladders.withWeeklyMission(ladderDay))
+                Period.OVERALL -> paid
+            }
+        }
         return true
     }
 
@@ -292,9 +323,12 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         // Paid once, even if two devices both made a first pass.
         if (level.number in map.bonusPaid) reward = reward.copy(bonusGems = 0)
         val after = map.withPass(level.number, stars, ringShare, paidBonus = reward.bonusGems > 0)
+        val rankBefore = ladders.rank
         update {
-            copy(map = after).earning(reward.extraRings + reward.newStarRings, reward.extraGems + reward.bonusGems)
+            copy(map = after, ladders = ladders.withMap(after.totalStars, after.levelsPassed))
+                .earning(reward.extraRings + reward.newStarRings, reward.extraGems + reward.bonusGems)
         }
+        noteTitle(rankBefore)
         return LevelResult(
             level = level.number,
             stars = stars,
@@ -314,9 +348,10 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     // MARK: - Finished runs
 
     /** Keeps an unfinished Arcade run on disk, in case the app is closed before it is recorded. */
-    fun keepUnfinished(result: RunResult, level: Int) = updateDevice {
-        copy(unfinishedRun = UnfinishedRun(result, level).takeIf { result.score > 0 })
-    }
+    fun keepUnfinished(result: RunResult, level: Int, levelBeforeResume: Int = level, landings: Map<BarKind, Int> = emptyMap()) =
+        updateDevice {
+            copy(unfinishedRun = UnfinishedRun(result, level, levelBeforeResume, landings).takeIf { result.score > 0 })
+        }
 
     fun recordRun(result: RunResult, level: Int) {
         val games = progress.gamesPlayed + if (result.countsAsGame) 1 else 0
@@ -335,7 +370,159 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
 
     private fun recoverUnfinishedRun() {
         val run = device.unfinishedRun ?: return
+        recordLadderRun(run.level, run.result.seconds, run.levelBeforeResume, run.landings, deathBar = null)
         recordRun(run.result, run.level)
+    }
+
+    // MARK: - Career and season
+
+    /** The season's day: UTC, so a month ends at the same moment for everyone. */
+    val ladderDay: LocalDate get() = LocalDate.now(clock.withZone(ZoneOffset.UTC))
+    val ladders: LadderState get() = progress.ladders
+    val rank: CareerRank get() = ladders.rank
+    val season: Season get() = ladders.seasonOn(ladderDay)
+    val abilities: Set<Ability> get() = ladders.abilities
+    val seasonDaysLeft: Int get() = Season.daysLeft(ladderDay)
+
+    fun closeTitlePopup() {
+        pendingTitle = null
+        onChange()
+    }
+
+    fun closeSeasonRecap() {
+        pendingRecap = null
+        onChange()
+    }
+
+    private fun noteTitle(before: CareerRank) {
+        val after = rank
+        if (after.title > before.title) {
+            pendingTitle = after
+            onChange()
+        }
+    }
+
+    /**
+     * At launch and each time the app comes back: a new month's season, with the medal and career points of the
+     * one that ended. [seed] also gives a player from before ranks their starting points: only at launch and when
+     * a cloud save arrives, never in the middle of play, where a first run's own progress would pass for it.
+     */
+    fun refreshLadders(seed: Boolean = false) {
+        val before = rank
+        var ended: SeasonMedal? = null
+        update {
+            val seeded = if (seed) ladders.seededFrom(map.totalStars, map.levelsPassed, bestLevel, gamesPlayed) else ladders
+            val (next, medal) = seeded.refreshed(ladderDay)
+            ended = medal
+            copy(ladders = next)
+        }
+        ended?.let {
+            pendingRecap = it
+            onChange()
+        }
+        noteTitle(before)
+    }
+
+    /** A finished Arcade single run. */
+    fun recordLadderRun(level: Int, seconds: Int, levelBeforeResume: Int, landings: Map<BarKind, Int>, deathBar: BarKind?): LadderReward {
+        refreshLadders()
+        val before = rank
+        val (next, reward) = ladders.withArcadeRun(level, seconds, levelBeforeResume, landings, deathBar, ladderDay)
+        lastReward = reward
+        update { copy(ladders = next) }
+        noteTitle(before)
+        return reward
+    }
+
+    /** What [recordLadderRun] would give, for Game Over: the run isn't recorded until the player leaves, because a Resume may carry it on. */
+    fun previewLadderRun(level: Int, seconds: Int, levelBeforeResume: Int, landings: Map<BarKind, Int>, deathBar: BarKind?): LadderReward {
+        val (now, _) = ladders.refreshed(ladderDay)
+        return now.withArcadeRun(level, seconds, levelBeforeResume, landings, deathBar, ladderDay).second
+    }
+
+    /** A finished multiplayer match. */
+    fun recordLadderMatch(match: LadderMatch, landings: Map<BarKind, Int> = emptyMap()): LadderReward {
+        refreshLadders()
+        val before = rank
+        val result = ladders.withMatch(match, device.winStreak, ladderDay, landings)
+        lastReward = result.reward
+        updateDevice { copy(winStreak = result.winStreak) }
+        update { copy(ladders = result.state) }
+        noteTitle(before)
+        return result.reward
+    }
+
+    /** Claims a reward step of the season and pays it. False when it isn't reached yet or was claimed before. */
+    fun claimSeasonStep(step: Int): Boolean {
+        val next = ladders.withStepClaimed(step, ladderDay) ?: return false
+        val (rings, gems) = Season.stepReward(step)
+        update { copy(ladders = next).earning(rings, gems) }
+        return true
+    }
+
+    /** Reward steps reached and not claimed yet. */
+    val seasonStepsToClaim: List<Int> get() = season.let { s -> (1..s.stepsReached).filter { it !in s.stepsClaimed } }
+
+    /** Hurdles and handling for a single Arcade run that starts now. Uses up the day's free taste. */
+    fun beginArcadeRun(): RunSkills {
+        val day = ladderDay.toString()
+        val (levels, taste) = ladders.book.runLevels(day)
+        if (taste != null) update { copy(ladders = ladders.copy(book = ladders.book.copy(tasteDay = day))) }
+        return RunSkills(HurdlePlan.arcade, Handling(weight, levels), taste)
+    }
+
+    /** The ability that plays two levels higher on today's next Arcade run, if the taste is unused. */
+    val tasteToday: Ability? get() = ladders.book.taste(ladderDay.toString())
+
+    /** Practice on one bar, with one ability lent at a middle level: the "Try it" and "Practice" buttons. */
+    fun practiceSkills(bar: BarKind, lend: Ability? = null): RunSkills {
+        val plan = HurdlePlan(setOf(bar), mapOf(bar to 1), fixedShare = 0.6)
+        val own = ladders.book.levels
+        val levels = if (lend == null) own else own + (lend to maxOf(own[lend] ?: 0, Ability.TRY_LEVEL))
+        return RunSkills(plan, Handling(weight, levels), lend)
+    }
+
+    /** Skill points left to spend. */
+    val skillPoints: Int get() = ladders.skillPoints
+
+    /** Buys the next level of [ability] with Skill points. */
+    fun upgradeAbility(ability: Ability): Boolean {
+        val next = ladders.withUpgrade(ability) ?: return false
+        update { copy(ladders = next) }
+        return true
+    }
+
+    /** Buys the next level of [ability] with gems: at most two levels of each ability, ever. */
+    fun upgradeAbilityWithGems(ability: Ability): Boolean {
+        val price = ladders.gemPrice(ability) ?: return false
+        return pay(price) { copy(ladders = ladders.withGemLevel(ability)) }
+    }
+
+    /** Gives every spent Skill point back; gem levels stay. Free the first time, then gems. */
+    fun resetAbilities(): Boolean {
+        val book = ladders.book
+        if (book.spent <= 0) return false
+        val price = book.resetPrice
+        if (price == 0) {
+            update { copy(ladders = ladders.copy(book = ladders.book.reset())) }
+            return true
+        }
+        return pay(price) { copy(ladders = ladders.copy(book = ladders.book.reset())) }
+    }
+
+    /** The worn ball weight, or Standard when the title doesn't cover it. */
+    val weight: BallWeight
+        get() = device.ballWeight.takeIf { ladders.book.owns(it, rank.title) } ?: BallWeight.STANDARD
+
+    fun setWeight(weight: BallWeight) {
+        if (ladders.book.owns(weight, rank.title)) updateDevice { copy(ballWeight = weight) }
+    }
+
+    /** True the first time the player meets [bar]; the "new bar" note shows once. */
+    fun meet(bar: BarKind): Boolean {
+        if (bar == BarKind.PLAIN || bar in ladders.book.met) return false
+        update { copy(ladders = ladders.copy(book = ladders.book.copy(met = ladders.book.met + bar))) }
+        return true
     }
 
     /** Play Games took these values; newer ones stay queued. */
@@ -407,7 +594,17 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     fun markReviewAsked(version: String) =
         updateDevice { copy(review = review.copy(happyMoment = false, askedVersion = version)) }
 
+    /** Tests and the debug build's demo players: replaces the ladders. */
+    fun debugSetLadders(change: LadderState.() -> LadderState) {
+        val before = rank
+        update { copy(ladders = ladders.change().settled()) }
+        noteTitle(before)
+    }
+
     companion object {
+        /** The day's missions that pay the season: all but "beat your max level", which not every day allows. */
+        val dailyForSeason: List<Mission> = Mission.list(Period.DAILY).filter { it.metric != Metric.NEXT_MAX_LEVEL }
+
         const val PROGRESS_FILE = "progress.json"
 
         /** Left out of backups: a restored install id on two phones would make them share one wallet. */

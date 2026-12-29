@@ -5,6 +5,7 @@ import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.MatchAssist
+import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunHost
@@ -279,10 +280,16 @@ class Phone(private val world: World, name: String, val id: String, private val 
     ).also { it.stage = this }
     val state get() = center.state.value
 
-    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) {
+    /** Career title and season tier this phone joins with; null is an older version. */
+    override var ladder: MatchBars.Player? = MatchBars.Player(0, 0)
+    /** The bar level the last match started with. */
+    var startBars = -1
+
+    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, bars: Int) {
         starts++
         ended = null
-        engine.start(RunMode.Match(world.courseSeed ?: seed, mode, countdown), field)
+        startBars = bars
+        engine.start(RunMode.Match(world.courseSeed ?: seed, mode, countdown, bars), field)
         loop?.cancel()
         val bot = Bot(engine)
         loop = world.scope.launch {
