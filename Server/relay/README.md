@@ -197,7 +197,7 @@ address, never the ID or address. Progress (levels, gems, ranks) is not part of 
 
 | Call | Body | What |
 |---|---|---|
-| `GET /v1/links` | | `{links: [{provider, since}], methods: [provider]}`: what is linked, and what this relay can link |
+| `GET /v1/links` | | `{links: [{provider, since, label}], methods: [provider]}`: what is linked, and what this relay can link. `label` says which account: a masked email address (`mu•••r@gmail.com`) or its name there; null for a link from before labels |
 | `POST /v1/links/<provider>` | the proof, below | `{linked: true, links, methods}`, or `{linked: false, found, mine, ticket}` when the account is on another profile |
 | `POST /v1/links/email/code` | `{email}` | Sends a 6-digit code: 10 minutes, 5 tries, one a minute per phone |
 | `POST /v1/links/resolve` | `{ticket, action, keep?}` | `switch`: this phone uses the found profile. `merge`: the two become one, with the ID, name and avatar of `keep` (`mine` or `found`). `{linked: true, profile, links, methods, leftOut?}` |
@@ -228,7 +228,7 @@ Linking is off until `LINK_SECRET` is set, and each kind until its own settings 
 | `GOOGLE_CLIENT_IDS` (var) | The OAuth client IDs of the iPhone app, the Android app and the web client, with commas |
 | `PLAY_GAMES_CLIENT_ID` (var), `PLAY_GAMES_CLIENT_SECRET` (secret) | The web client Play Games makes server codes for |
 | `APPLE_SIGNIN_KEY`, `APPLE_SIGNIN_KEY_ID` (secrets) | A Sign in with Apple key's `.p8` text and ID. Links work without them, but only with them does Apple hear when a link or profile is deleted, as App Store rule 5.1.1(v) asks |
-| `EMAIL` (`send_email` binding), `EMAIL_FROM` (var) | Cloudflare Email Service, with staylow.io onboarded to it, and the sender, e.g. `Stay Low <codes@staylow.io>`. Sending to any address needs the Workers Paid plan |
+| `EMAIL` (`send_email` binding), `EMAIL_FROM` (var) | Cloudflare Email Service, with staylow.io onboarded to it, and the sender, e.g. `noreply@staylow.io`. Sending to any address needs the Workers Paid plan |
 
 ```jsonc
 // wrangler.jsonc, in each environment that sends codes:

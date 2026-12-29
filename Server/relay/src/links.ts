@@ -4,8 +4,9 @@
 // about it. When the account already belongs to another profile, the player chooses:
 // use that profile on this phone (switch), or join the two into one (merge).
 
-import { appleRefreshToken, appleRevoke, LinkRefused, LinkUnavailable, methods, PROVIDERS, prove, type Provider } from "./accounts";
+import { appleRefreshToken, appleRevoke, LinkRefused, LinkUnavailable, maskEmail, methods, PROVIDERS, prove, type Provider } from "./accounts";
 import { toBase64Url, utf8 } from "./bytes";
+import { codeEmail } from "./codeEmail";
 import type { Env } from "./env";
 import { errorLog } from "./errorLog";
 import { BadRequest, json, readJson, string } from "./http";
@@ -52,9 +53,12 @@ export async function handleLinks(request: Request, env: Env, path: string, pid:
   return problem("not found", 404);
 }
 
-/** GET /v1/links → {links: [{provider, since}], methods: [provider]}: what is linked, and what this relay can link. */
+/**
+ * GET /v1/links → {links: [{provider, since, label}], methods: [provider]}: what is linked, and what this relay can link.
+ * `label`: a masked email address or the account's name, or null for a link from before labels.
+ */
 async function listLinks(env: Env, profile: string) {
-  const rows = await env.DB.prepare("SELECT provider, created AS since FROM links WHERE profile = ? ORDER BY created, provider").bind(profile).all<{ provider: Provider; since: number }>();
+  const rows = await env.DB.prepare("SELECT provider, created AS since, label FROM links WHERE profile = ? ORDER BY created, provider").bind(profile).all<{ provider: Provider; since: number; label: string | null }>();
   return { links: rows.results, methods: methods(env) };
 }
 
@@ -89,13 +93,16 @@ async function link(request: Request, env: Env, pid: string, me: Profile, provid
   if (!methods(env).includes(provider)) return problem(OFF, 503);
   const body = await readJson(request);
   let account: string;
+  let label: string | null;
   if (provider === "email") {
     const checked = await checkCode(env, pid, string(body, "code", 20));
-    if (typeof checked !== "string") return checked;
-    account = checked;
+    if (checked instanceof Response) return checked;
+    ({ account, label } = checked);
   } else {
     try {
-      account = await accountHash(env, provider, await prove(provider, body, env));
+      const proven = await prove(provider, body, env);
+      account = await accountHash(env, provider, proven.id);
+      label = proven.label;
     } catch (error) {
       if (error instanceof LinkRefused) return problem("That sign-in didn't work. Try again.", 401);
       if (error instanceof LinkUnavailable) {
@@ -114,10 +121,13 @@ async function link(request: Request, env: Env, pid: string, me: Profile, provid
     const code = provider === "apple" && typeof body.authorizationCode === "string" ? body.authorizationCode.slice(0, 2000) : null;
     const refresh = code ? await appleRefreshToken(env, code) : null;
     // Someone else may be linking the same account right now: the first one has it.
-    await env.DB.prepare("INSERT INTO links (provider, account, profile, refresh, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(provider, account, me.id, refresh, Date.now())
+    await env.DB.prepare("INSERT INTO links (provider, account, profile, refresh, created, label) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(provider, account, me.id, refresh, Date.now(), label)
       .run();
     linked = await owner();
+  } else if (linked === me.id && label) {
+    // Linked again: the name there may have changed, or the link is from before labels.
+    await env.DB.prepare("UPDATE links SET label = ? WHERE provider = ? AND account = ?").bind(label, provider, account).run();
   }
   if (linked === me.id) return json({ linked: true, ...(await listLinks(env, me.id)) });
   const found = linked ? await profileById(env, linked) : null;
@@ -196,7 +206,7 @@ export function cleanEmail(text: string): string | null {
 
 const codeHash = (env: Env, pid: string, code: string) => keyed(env, `code:${pid}:${code}`);
 
-/** POST /v1/links/email/code {email} → {}: sends a 6-digit code there. The address itself isn't kept. */
+/** POST /v1/links/email/code {email} → {}: sends a 6-digit code there. Of the address only a masked form is kept ("mu•••r@gmail.com"). */
 async function sendCode(request: Request, env: Env, pid: string): Promise<Response> {
   if (!env.EMAIL || !env.EMAIL_FROM) return problem(OFF, 503);
   const email = cleanEmail(string(await readJson(request), "email", 300));
@@ -212,16 +222,11 @@ async function sendCode(request: Request, env: Env, pid: string): Promise<Respon
     return problem("Wait a minute before asking for another code.", 429);
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-  await env.DB.prepare("INSERT OR REPLACE INTO email_codes (pid, account, code_hash, tries, sent) VALUES (?, ?, ?, 0, ?)")
-    .bind(pid, account, await codeHash(env, pid, code), now)
+  await env.DB.prepare("INSERT OR REPLACE INTO email_codes (pid, account, code_hash, tries, sent, label) VALUES (?, ?, ?, 0, ?, ?)")
+    .bind(pid, account, await codeHash(env, pid, code), now, maskEmail(email))
     .run();
   try {
-    await env.EMAIL.send({
-      to: email,
-      from: env.EMAIL_FROM,
-      subject: `${code} is your Stay Low code`,
-      text: `Your Stay Low code is ${code}.\n\nType it into the game within ${CODE_MINUTES} minutes. If you didn't ask for it, you can ignore this email.`,
-    });
+    await env.EMAIL.send({ to: email, from: env.EMAIL_FROM, ...codeEmail(code, CODE_MINUTES) });
   } catch (error) {
     await env.DB.prepare("DELETE FROM email_codes WHERE pid = ? AND sent = ?").bind(pid, now).run();
     errorLog.add(pid, "email code", error);
@@ -231,9 +236,9 @@ async function sendCode(request: Request, env: Env, pid: string): Promise<Respon
 }
 
 /** The account the code proves, or what to tell the player. A right code works once. */
-async function checkCode(env: Env, pid: string, typed: string): Promise<string | Response> {
+async function checkCode(env: Env, pid: string, typed: string): Promise<{ account: string; label: string | null } | Response> {
   const code = typed.replace(/\s/g, "");
-  const row = await env.DB.prepare("SELECT account, code_hash, tries, sent FROM email_codes WHERE pid = ?").bind(pid).first<{ account: string; code_hash: string; tries: number; sent: number }>();
+  const row = await env.DB.prepare("SELECT account, code_hash, tries, sent, label FROM email_codes WHERE pid = ?").bind(pid).first<{ account: string; code_hash: string; tries: number; sent: number; label: string | null }>();
   if (!row || row.sent < Date.now() - CODE_MINUTES * 60_000 || row.tries >= MAX_CODE_TRIES) {
     return problem("That code has expired. Ask for a new one.", 401);
   }
@@ -243,7 +248,7 @@ async function checkCode(env: Env, pid: string, typed: string): Promise<string |
   }
   // Only the request that takes the row away may use it.
   const used = await env.DB.prepare("DELETE FROM email_codes WHERE pid = ? AND code_hash = ?").bind(pid, row.code_hash).run();
-  return used.meta.changes > 0 ? row.account : problem("That code has expired. Ask for a new one.", 401);
+  return used.meta.changes > 0 ? { account: row.account, label: row.label } : problem("That code has expired. Ask for a new one.", 401);
 }
 
 // MARK: Two profiles into one
