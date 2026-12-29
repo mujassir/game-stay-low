@@ -57,6 +57,11 @@ import com.mujassir.staylow.ui.Panel
 import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
 import com.mujassir.staylow.ui.Results
+import com.mujassir.staylow.engine.CareerTitle
+import com.mujassir.staylow.progression.CareerRank
+import com.mujassir.staylow.progression.Notice
+import com.mujassir.staylow.progression.SeasonMedal
+import com.mujassir.staylow.progression.SeasonTier
 import com.mujassir.staylow.ui.SafeArea
 import com.mujassir.staylow.ui.WhatsNew
 import org.junit.Assert.assertEquals
@@ -228,6 +233,31 @@ abstract class Shots {
 
 class MenuShots : Shots() {
     @Test fun home() = screen(Screen.HOME)
+
+    /** Two new notices: the bell's count on Home, then the list with its dots, and Home again with the count gone. */
+    @Test
+    fun notifications() {
+        val game = testGame {
+            experienced()
+            note(Notice.seasonEnded(SeasonMedal("2026-11", SeasonTier.SILVER, 0, 0, 0, 0), nowMs - 3 * 86_400_000L))
+            note(Notice.rankUp(CareerRank(CareerTitle.ROOKIE, 1), nowMs - 26 * 3_600_000L))
+            note(Notice.missedInvite("BBBBBBB2", "Bo", null, nowMs - 2 * 3_600_000L))
+            note(Notice.friends("CCCCCCC2", "Chidi", null, nowMs - 5 * 60_000L))
+        }
+        show(game, 3_000)
+        assertEquals(2, game.device.notices.unread)
+        shot("home-bell")
+        rule.press("Notifications, 2 new")
+        pass(600)
+        assertEquals(Screen.NOTIFICATIONS, game.screen)
+        assertEquals(0, game.device.notices.unread)
+        shot("notifications")
+        game.open(Screen.HOME)
+        pass(600)
+        shot("home-bell-read")
+    }
+
+    @Test fun notificationsEmpty() = screen(Screen.NOTIFICATIONS, "notifications-empty")
     @Test fun homePlayer() = homeOf("SkyJumper", "cat", "home-player")
     @Test fun homeLongName() = homeOf("Captain Bounce The Third", "toyastronaut", "home-player-long")
     @Test fun homeLetter() = homeOf("Ana", null, "home-player-letter")

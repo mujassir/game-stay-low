@@ -31,6 +31,8 @@ class HomeTest {
             // The name's widest bar keeps clear of the gems; Settings is narrower than they are.
             assertTrue(name, (layout.width - layout.nameWidth) / 2 >= layout.left + HomeLayout.PILL_WIDTH + 6 - 0.01f)
             assertTrue(name, layout.nameWidth >= 120)
+            // The bell and Settings keep clear of it on the other side.
+            assertTrue(name, layout.right - HomeLayout.BELL_LEFT >= (layout.width + layout.nameWidth) / 2 + 4 - 0.01f)
             assertTrue(name, layout.sideTop >= layout.headerBottom)
             assertTrue(name, layout.sideTop + 3 * HomeLayout.SIDE_HEIGHT + 2 * layout.sideGap + 4 <= layout.friendsTop)
             assertTrue(name, layout.bottomTop - layout.friendsTop >= HomeLayout.FRIENDS_HEIGHT + 20)

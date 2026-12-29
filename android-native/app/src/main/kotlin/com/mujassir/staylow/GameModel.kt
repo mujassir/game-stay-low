@@ -68,7 +68,7 @@ import kotlin.math.ceil
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS, RANKS }
+enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORGE, LEADERBOARD, SETTINGS, MULTIPLAYER, FRIENDS, RANKS, NOTIFICATIONS }
 
 /** What the screens read during a run. Each value changes on its own, so a new score doesn't redraw the buttons. */
 @Stable

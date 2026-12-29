@@ -220,10 +220,14 @@ class NotificationsTest : Shots() {
     }
 
     @Test
-    fun aTappedRequestOpensThePage() {
+    fun aTappedRequestOpensTheList() {
         val ana = start()
+        // The notification list has the request with its buttons, and a new friend with Invite.
         ana.together.notifications.open("request", "CCCCCCC2", "Chidi")
-        assertEquals(Screen.FRIENDS to FriendsPart.REQUESTS, ana.screen to ana.friendsPart)
+        assertEquals(Screen.NOTIFICATIONS, ana.screen)
+        ana.open(Screen.HOME)
+        ana.together.notifications.open("accepted", "CCCCCCC2", "Chidi")
+        assertEquals(Screen.NOTIFICATIONS, ana.screen)
         ana.open(Screen.HOME)
         // Anyone can open the game with these.
         ana.together.notifications.open("request", "../x", null)
