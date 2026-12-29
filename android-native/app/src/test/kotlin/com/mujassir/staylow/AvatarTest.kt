@@ -12,7 +12,7 @@ import org.junit.Test
 class AvatarTest {
     @Test
     fun everyAvatarHasAnIdTheRelayTakes() {
-        assertEquals(listOf(30, 32, 16), Avatar.groups.map { it.avatars.size })
+        assertEquals(listOf(29, 32, 16), Avatar.groups.map { it.avatars.size })
         assertEquals(Avatar.all.size, Avatar.all.map { it.id }.toSet().size)
         for (avatar in Avatar.all) assertTrue(avatar.id, Regex("[a-z]{1,20}").matches(avatar.id))
     }
@@ -30,8 +30,8 @@ class AvatarTest {
         assertNull(Avatar.known(null))
     }
 
-    /** Out of the picker since 1.5.4. */
-    private val retired = listOf("toywarrior", "toydemon")
+    /** Out of the picker: the first two since 1.5.4, Casual boy later. */
+    private val retired = listOf("toycasualboy", "toywarrior", "toydemon")
 
     @Test
     fun retiredAvatarsAreDrawnButNotOffered() {
