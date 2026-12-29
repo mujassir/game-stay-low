@@ -1,5 +1,5 @@
 -- Local only (npm run db:seed): 80 made-up players, with friends, games, reports and a suspension.
-DELETE FROM profiles; DELETE FROM devices; DELETE FROM friends; DELETE FROM recent; DELETE FROM reports; DELETE FROM bans; DELETE FROM blocks; DELETE FROM push_tokens;
+DELETE FROM profiles; DELETE FROM devices; DELETE FROM friends; DELETE FROM recent; DELETE FROM reports; DELETE FROM bans; DELETE FROM blocks; DELETE FROM push_tokens; DELETE FROM links;
 WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 79)
 INSERT INTO profiles (id, name, name_key, findable, secret_hash, created, avatar, seen, game)
 SELECT 'H' || substr('ABCDEFGHJKMNPQRSTUVWXYZ', i / 23 + 1, 1) || substr('ABCDEFGHJKMNPQRSTUVWXYZ', i % 23 + 1, 1) || '648',
@@ -17,4 +17,5 @@ INSERT INTO reports SELECT id, 'HAA648', (unixepoch() - rowid_ * 86400) / 86400,
   FROM (SELECT id, row_number() OVER (ORDER BY id) AS rowid_ FROM profiles WHERE id LIKE 'HB%');
 UPDATE reports SET reason = trim(reason);
 INSERT INTO reports VALUES ('HAA648', 'HAD648', unixepoch() / 86400, 'cheating', 'Lucky Panda', unixepoch() * 1000);
+INSERT INTO links VALUES ('email', 'seed', 'HAA648', NULL, unixepoch() * 1000), ('gamecenter', 'seed', 'HAA648', NULL, unixepoch() * 1000);
 INSERT INTO bans VALUES ('pid-HAD648', unixepoch() * 1000), ('pid-gone', unixepoch() * 1000 - 864000000);

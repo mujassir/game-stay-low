@@ -63,6 +63,7 @@ export interface Entry {
 
 export interface PlayerDetails extends Player {
   phoneList: Phone[];
+  links: { provider: string; since: number }[];
   friends: (Person & { state: string; since: number })[];
   blocks: (Person & { since: number })[];
   recent: (Person & { played: number })[];

@@ -143,6 +143,8 @@ interface Check {
   golden: boolean;
   free: boolean;
   owner: { id: string; name: string } | null;
+  /** The profile it was joined into. */
+  retired: string | null;
 }
 
 export function IdsPage() {
@@ -173,7 +175,7 @@ export function IdsPage() {
               {!checked.valid ? <span className="tag bad">Not an ID: 6 letters and numbers, without I, L, O, 0 and 1</span> : (
                 <>
                   {checked.golden && <span className="tag warn">Golden</span>}
-                  {checked.free ? <span className="tag good">Free</span> : checked.owner ? <PersonLink person={{ ...checked.owner, avatar: null }} /> : <span className="tag bad">Was a deleted player's, with reports still kept</span>}
+                  {checked.free ? <span className="tag good">Free</span> : checked.owner ? <PersonLink person={{ ...checked.owner, avatar: null }} /> : checked.retired ? <span className="tag bad">Never again: joined into {showId(checked.retired)}</span> : <span className="tag bad">Was a deleted player's, with reports still kept</span>}
                 </>
               )}
             </div>
@@ -194,7 +196,7 @@ interface System {
   tables: { name: string; rows: number }[];
   checks: { today: number; limit: number };
 }
-const TABLES: Record<string, string> = { profiles: "Players", devices: "Phones signed in", friends: "Friend links, one from each side", recent: "Played together, one from each side", blocks: "Blocks", reports: "Reports", bans: "Suspended phones", invites: "Game invites waiting", asks: "Asks to join waiting", push_tokens: "Phones with notifications" };
+const TABLES: Record<string, string> = { profiles: "Players", devices: "Phones signed in", links: "Linked accounts", friends: "Friend links, one from each side", recent: "Played together, one from each side", blocks: "Blocks", reports: "Reports", bans: "Suspended phones", invites: "Game invites waiting", asks: "Asks to join waiting", push_tokens: "Phones with notifications" };
 
 export function SystemPage() {
   const { data: s, error, reload } = useLoad<System>("system");

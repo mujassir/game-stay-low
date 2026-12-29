@@ -8,6 +8,10 @@ export interface Env {
   LOGIN_LIMIT: RateLimit;
   MAIL_FROM: string;
   RELAY_URL: string;
+  /** As the relay's. The two secrets let us tell Apple when a Sign in with Apple link goes; without them it isn't told. */
+  APP_ID: string;
+  APPLE_SIGNIN_KEY?: string;
+  APPLE_SIGNIN_KEY_ID?: string;
 }
 
 export const DAY_MS = 24 * 3600 * 1000;

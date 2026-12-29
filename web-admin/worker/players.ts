@@ -2,13 +2,16 @@
 // changes count at once; a phone shows its own new name or ID when it next opens the game.
 //
 // The game has no passwords. A phone is let in by its own key (`pid`, a row in `devices`), and gets
-// its profile back after a reinstall with a secret it keeps (`secret_hash`). So a "password reset" is
+// its profile back after a reinstall with a secret it keeps (`secret_hash`), or with an account the
+// player linked (`links`, the relay's links.ts). So a "password reset" is
 // `recover`, onto a new phone, and ending sessions is `signOut` or `unlinkPhone`.
 
+import { appleRevoke } from "../../Server/relay/src/accounts";
 import { randomBytes, toBase64Url } from "../../Server/relay/src/bytes";
 import { ID_DIGITS, ID_LETTERS, isGoldenId, makePlainId } from "../../Server/relay/src/goldenIds";
 import { BadRequest, json, readJson, string } from "../../Server/relay/src/http";
 import { cleanName, isOffensive, nameKey } from "../../Server/relay/src/names";
+import type { Env as RelayEnv } from "../../Server/relay/src/env";
 import { isOnline, ONLINE_MS } from "../../Server/relay/src/online";
 import { audit, listAudit } from "./audit";
 import type { Admin } from "./auth";
@@ -81,7 +84,7 @@ export async function listPlayers(env: Env, query: URLSearchParams) {
 }
 
 export async function getPlayer(env: Env, id: string): Promise<Response | object> {
-  const [[player, phones, friends, blocks, recent, reports], notes, history] = await Promise.all([
+  const [[player, phones, friends, blocks, recent, reports, links], notes, history] = await Promise.all([
     env.GAME.batch<unknown>([
       env.GAME.prepare(`SELECT ${COLUMNS} FROM profiles p WHERE p.id = ?`).bind(id),
       env.GAME.prepare(
@@ -98,6 +101,7 @@ export async function getPlayer(env: Env, id: string): Promise<Response | object
         `SELECT r.reporter AS id, p.name, p.avatar, r.reason, r.reported_name, r.created FROM reports r LEFT JOIN profiles p ON p.id = r.reporter
          WHERE r.reported = ? ORDER BY r.created DESC LIMIT 200`,
       ).bind(id),
+      env.GAME.prepare("SELECT provider, created AS since FROM links WHERE profile = ? ORDER BY created, provider").bind(id),
     ]),
     env.ADMIN.prepare("SELECT id, text, admin, created FROM notes WHERE player = ? ORDER BY id DESC").bind(id).all(),
     listAudit(env, null, id),
@@ -107,6 +111,7 @@ export async function getPlayer(env: Env, id: string): Promise<Response | object
   return {
     ...shown(row),
     phoneList: phones.results,
+    links: links.results,
     friends: friends.results,
     blocks: blocks.results,
     recent: recent.results,
@@ -147,11 +152,13 @@ export async function editPlayer(request: Request, env: Env, me: Admin, id: stri
 /** Whether `text` can be given out as an ID, and whether it's golden. */
 export async function checkId(env: Env, text: string) {
   const id = cleanId(text);
-  if (!NEW_ID.test(id)) return { id, valid: false, golden: false, free: false, owner: null };
+  if (!NEW_ID.test(id)) return { id, valid: false, golden: false, free: false, owner: null, retired: null };
   const owner = await env.GAME.prepare("SELECT id, name FROM profiles WHERE id = ?").bind(id).first<{ id: string; name: string }>();
+  // The ID of a profile joined into another: old links to it must not lead to a stranger.
+  const retired = await env.GAME.prepare("SELECT joined FROM retired_ids WHERE id = ?").bind(id).first<string>("joined");
   // Reports about a deleted player would become the new one's.
   const left = owner ? null : await env.GAME.prepare("SELECT 1 FROM reports WHERE reported = ? LIMIT 1").bind(id).first();
-  return { id, valid: true, golden: isGoldenId(id), free: !owner && !left, owner };
+  return { id, valid: true, golden: isGoldenId(id), free: !owner && !retired && !left, owner, retired };
 }
 
 /** Plain IDs nobody has. */
@@ -176,6 +183,8 @@ export const ID_COLUMNS = [
   ["reports", "reported"],
   ["pushes", "profile"],
   ["pushes", "sender"],
+  ["links", "profile"],
+  ["retired_ids", "joined"],
 ] as const;
 
 /** {id, golden?}: a new public ID; friends, reports and all come along. A golden one only when `golden` says it's meant. */
@@ -184,6 +193,7 @@ export async function changeId(request: Request, env: Env, me: Admin, old: strin
   const check = await checkId(env, string(body, "id", 20));
   if (!check.valid) throw new BadRequest("An ID is 6 letters and numbers, without I, L, O, 0 and 1.");
   if (check.owner) return problem(check.id === old ? "That's their ID already." : "Another player has that ID.", 409);
+  if (check.retired) return problem("That ID belonged to a profile joined into another, and is never given out again.", 409);
   if (!check.free) return problem("That ID was a deleted player's, and reports about them are still kept.", 409);
   if (check.golden && body.golden !== true) return problem("That's a golden ID, kept back for later.", 409);
   if (!(await exists(env, old))) return NO_PLAYER();
@@ -212,7 +222,7 @@ const noSecret = () => `none-${toBase64Url(randomBytes(24))}`;
 
 /**
  * Signs every phone out and makes its secret useless. A phone that opens the game after this gets a
- * new, empty profile; `recover` can put this one on it.
+ * new, empty profile; `recover` can put this one on it, and so can the player with a linked account.
  */
 export async function signOut(env: Env, me: Admin, id: string): Promise<Response> {
   if (!(await exists(env, id))) return NO_PLAYER();
@@ -253,15 +263,20 @@ export async function recover(request: Request, env: Env, me: Admin, id: string)
   if (!phone || !(await exists(env, id))) return NO_PLAYER();
   if (phone.phones === 0) return problem("The new phone's ID isn't on any phone.", 409);
   if ((await isSuspended(env, id)) || (await isSuspended(env, from))) return problem("One of them is suspended. End that first.", 409);
+  const dropped = await appleLinks(env, from, id);
   await env.GAME.batch([
     ...(keepOld ? [] : [env.GAME.prepare(`DELETE FROM push_tokens WHERE pid IN ${PHONES}`).bind(id), env.GAME.prepare("DELETE FROM devices WHERE profile = ?1").bind(id)]),
     env.GAME.prepare("UPDATE devices SET profile = ? WHERE profile = ?").bind(id, from),
     // Reports about the phone's short-lived profile are about this player.
     env.GAME.prepare("UPDATE OR IGNORE reports SET reported = ? WHERE reported = ?").bind(id, from),
+    // Accounts linked on the new phone come along, but one of each kind: this profile's own stays.
+    env.GAME.prepare("UPDATE OR IGNORE links SET profile = ? WHERE profile = ?").bind(id, from),
+    env.GAME.prepare("INSERT OR IGNORE INTO retired_ids (id, joined, since) VALUES (?, ?, ?)").bind(from, id, Date.now()),
     ...forgetProfile(env, from),
     // The phone's own secret now gets this profile back.
     env.GAME.prepare("UPDATE profiles SET secret_hash = ? WHERE id = ?").bind(phone.secret_hash, id),
   ]);
+  await revoke(env, dropped);
   await env.ADMIN.prepare("UPDATE notes SET player = ? WHERE player = ?").bind(id, from).run();
   await audit(env, me.email, "recovered onto a new phone", id, { replaced: from, oldPhonesKept: keepOld });
   return json({});
@@ -276,19 +291,52 @@ const forgetProfile = (env: Env, id: string) =>
     "DELETE FROM asks WHERE profile = ?1 OR sender = ?1",
     "DELETE FROM reports WHERE reporter = ?1",
     "DELETE FROM pushes WHERE profile = ?1 OR sender = ?1",
+    "DELETE FROM links WHERE profile = ?1",
     "DELETE FROM profiles WHERE id = ?1",
   ].map((sql) => env.GAME.prepare(sql).bind(id));
+
+/** Sign in with Apple links of `id` that go; those that would move to `heir` don't count. */
+async function appleLinks(env: Env, id: string, heir = ""): Promise<string[]> {
+  const rows = await env.GAME.prepare(
+    `SELECT refresh FROM links WHERE profile = ?1 AND provider = 'apple' AND refresh IS NOT NULL
+       AND (?2 = '' OR EXISTS (SELECT 1 FROM links WHERE profile = ?2 AND provider = 'apple'))`,
+  )
+    .bind(id, heir)
+    .all<{ refresh: string }>();
+  return rows.results.map((row) => row.refresh);
+}
+
+/** Tells Apple, as its rules ask. The change stands even when Apple can't be reached. */
+async function revoke(env: Env, refreshes: string[]): Promise<void> {
+  // Only the settings that appleRevoke reads.
+  const settings = { APP_ID: env.APP_ID, APPLE_SIGNIN_KEY: env.APPLE_SIGNIN_KEY, APPLE_SIGNIN_KEY_ID: env.APPLE_SIGNIN_KEY_ID } as RelayEnv;
+  for (const refresh of refreshes) {
+    await appleRevoke(settings, refresh).catch((error: unknown) => console.error("apple not told", error instanceof Error ? error.message : "unknown"));
+  }
+}
+
+/** One linked account: it no longer gets the profile back. */
+export async function removeLink(env: Env, me: Admin, id: string, provider: string): Promise<Response> {
+  const gone = await env.GAME.prepare("DELETE FROM links WHERE profile = ? AND provider = ? RETURNING refresh").bind(id, provider).first<{ refresh: string | null }>();
+  if (!gone) return problem("That account isn't linked any more.", 404);
+  if (gone.refresh) await revoke(env, [gone.refresh]);
+  await audit(env, me.email, "removed linked account", id, { account: provider });
+  return json({});
+}
 
 /** As when the player does it in the game: reports about them stay their 90 days, and so do suspensions. */
 export async function deletePlayer(env: Env, me: Admin, id: string): Promise<Response> {
   if (!(await exists(env, id))) return NO_PLAYER();
+  const apple = await appleLinks(env, id);
   await env.GAME.batch([
     // Before `devices`, which says which rows are theirs.
     env.GAME.prepare(`DELETE FROM push_tokens WHERE pid IN ${PHONES}`).bind(id),
     env.GAME.prepare(`DELETE FROM recent WHERE pid IN ${PHONES} OR other IN ${PHONES}`).bind(id),
+    env.GAME.prepare(`DELETE FROM email_codes WHERE pid IN ${PHONES}`).bind(id),
     env.GAME.prepare("DELETE FROM devices WHERE profile = ?1").bind(id),
     ...forgetProfile(env, id),
   ]);
+  await revoke(env, apple);
   await env.ADMIN.prepare("DELETE FROM notes WHERE player = ?").bind(id).run();
   await audit(env, me.email, "deleted player", id);
   return json({});

@@ -41,7 +41,7 @@ export async function system(env: Env) {
     },
     () => ({ ok: false, status: null, ms: null }),
   );
-  const tables = ["profiles", "devices", "friends", "recent", "blocks", "reports", "bans", "invites", "asks", "push_tokens"];
+  const tables = ["profiles", "devices", "links", "friends", "recent", "blocks", "reports", "bans", "invites", "asks", "push_tokens"];
   const counts = await env.GAME.batch<{ n: number }>(tables.map((table) => env.GAME.prepare(`SELECT count(*) AS n FROM ${table}`)));
   const checks = await env.GAME.prepare("SELECT count FROM checks WHERE day = ?").bind(Math.floor(Date.now() / DAY_MS)).first<number>("count");
   return {

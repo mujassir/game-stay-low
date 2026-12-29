@@ -5,6 +5,7 @@ import { Loading, PersonLink, useAsk, useLoad, useMay } from "./ui";
 
 const FILTERS: Record<string, string> = { all: "All players", online: "Online now", team: "In an online team", reported: "Reported", suspended: "Suspended", nophone: "No phone signed in" };
 const GAME = { open: "In a team, places free", playing: "In a match", full: "In a full team" };
+const ACCOUNTS: Record<string, string> = { gamecenter: "Game Center", apple: "Sign in with Apple", playgames: "Play Games", google: "Google", email: "Email" };
 const REASONS: Record<string, string> = { name: "Name", voice: "Voice", cheating: "Cheating", other: "Other" };
 
 const Tags = ({ player }: { player: Player }) => (
@@ -116,7 +117,7 @@ export function PlayerPage({ id }: { id: string }) {
     title: "Move to a new phone",
     text: (
       <>
-        The game has no passwords, so this is how a player who lost their phone gets back in. Ask them to open Stay Low on the new phone and tell you the ID it shows. That phone then gets {p.name}'s profile, and the one it has now is deleted. First make sure it's really them.
+        The game has no passwords, so this is how a player who lost their phone and linked no account gets back in. Ask them to open Stay Low on the new phone and tell you the ID it shows. That phone then gets {p.name}'s profile, and the one it has now is deleted. First make sure it's really them.
       </>
     ),
     fields: (
@@ -132,7 +133,7 @@ export function PlayerPage({ id }: { id: string }) {
   });
   const signOut = () => ask.open({
     title: "Sign out all phones?",
-    text: "Each phone gets a new, empty profile when it next opens the game, and can't get this one back by itself. Use “Move to a new phone” to return it.",
+    text: "Each phone gets a new, empty profile when it next opens the game, and can't get this one back by itself. It comes back with “Move to a new phone”, or when someone signs in with an account linked to it: remove any that aren't the player's first.",
     button: "Sign out all",
     danger: true,
     confirm: p.id,
@@ -146,6 +147,14 @@ export function PlayerPage({ id }: { id: string }) {
     danger: true,
     run: () => api("DELETE", `${path}/phones/${encodeURIComponent(phone.pid)}`),
     done: "Signed out",
+  });
+  const removeLink = (provider: string) => ask.open({
+    title: `Remove ${ACCOUNTS[provider] ?? provider}?`,
+    text: "It no longer gets this profile back on a new phone. The player can link it again.",
+    button: "Remove",
+    danger: true,
+    run: () => api("DELETE", `${path}/links/${provider}`),
+    done: "Account removed",
   });
   const suspend = () => ask.open({
     title: `Suspend ${p.name}?`,
@@ -203,7 +212,7 @@ export function PlayerPage({ id }: { id: string }) {
         </section>
         <section className="panel">
           <h2>Phones signed in</h2>
-          {p.phoneList.length === 0 ? <p className="muted">None. This profile can only be opened again by moving it to a phone.</p> : (
+          {p.phoneList.length === 0 ? <p className="muted">None. This profile comes back by moving it to a phone, or with a linked account.</p> : (
             <div>
               {p.phoneList.map((phone) => (
                 <div className="item" key={phone.pid}>
@@ -222,6 +231,17 @@ export function PlayerPage({ id }: { id: string }) {
               <button onClick={recover}>Move to a new phone</button>
               {p.phoneList.length > 0 && <button className="danger" onClick={signOut}>Sign out all</button>}
             </div>
+          )}
+        </section>
+        <section className="panel">
+          <h2>Linked accounts</h2>
+          {p.links.length === 0 ? <p className="muted">None. Without one, only we can bring this profile back on a new phone.</p> : (
+            <div>{p.links.map((link) => (
+              <div className="item" key={link.provider}>
+                <div><strong>{ACCOUNTS[link.provider] ?? link.provider}</strong><div className="muted small">Since {date(link.since)}</div></div>
+                {may("manage") && <button className="danger" onClick={() => removeLink(link.provider)}>Remove</button>}
+              </div>
+            ))}</div>
           )}
         </section>
         <Notes player={p} reload={reload} remove={(note) => ask.open({ title: "Remove this note?", button: "Remove", danger: true, run: () => api("DELETE", `${path}/notes/${note}`) })} />

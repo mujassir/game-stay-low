@@ -220,8 +220,8 @@ describe("players", () => {
   it("knows every column of the relay that holds a player ID", async () => {
     // A new table or column in the relay: add it to ID_COLUMNS, forgetProfile and here if it holds a player ID.
     const tables = await env.GAME.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' AND name != 'd1_migrations' ORDER BY name").all<{ name: string }>();
-    expect(tables.results.map((t) => t.name)).toEqual(["asks", "bans", "blocks", "checks", "devices", "friends", "invites", "profiles", "push_passes", "push_tokens", "pushes", "recent", "reports"]);
-    const holds = ["profile", "friend", "blocked", "sender", "reporter", "reported"];
+    expect(tables.results.map((t) => t.name)).toEqual(["asks", "bans", "blocks", "checks", "devices", "email_codes", "friends", "invites", "links", "profiles", "push_passes", "push_tokens", "pushes", "recent", "reports", "retired_ids"]);
+    const holds = ["profile", "friend", "blocked", "sender", "reporter", "reported", "joined"];
     const found: string[] = [];
     for (const { name } of tables.results) {
       const columns = await env.GAME.prepare(`SELECT name FROM pragma_table_info('${name}')`).all<{ name: string }>();
@@ -251,6 +251,29 @@ describe("players", () => {
     expect(body.phoneList.map((p: { pid: string }) => p.pid)).toEqual([fresh.pid]);
     expect(await one("SELECT secret_hash FROM profiles WHERE id = ?", lost.id)).toEqual({ secret_hash: `hash-${fresh.id}` });
     expect((await me("GET", `players/${fresh.id}`)).status).toBe(404);
+  });
+
+  it("takes linked accounts along: to a new ID, on recovery, and away on delete", async () => {
+    const me = await as("admin");
+    const [lost, fresh] = [await player(), await player()];
+    const link = (provider: string, id: string) => env.GAME.prepare("INSERT INTO links VALUES (?1, ?1 || ?2, ?2, NULL, 0)").bind(provider, id).run();
+    await link("email", lost.id);
+    await link("email", fresh.id);
+    await link("google", fresh.id);
+    await me("POST", `players/${lost.id}/recover`, { phone: fresh.id });
+    const accounts = async (id: string) => (await env.GAME.prepare("SELECT account FROM links WHERE profile = ? ORDER BY account").bind(id).all<{ account: string }>()).results.map((row) => row.account);
+    expect(await accounts(lost.id)).toEqual([`email${lost.id}`, `google${fresh.id}`]);
+    expect(await accounts(fresh.id)).toEqual([]);
+    // The ID that went is never given out again, and follows the profile's own ID.
+    expect((await me("GET", `ids/check/${fresh.id}`)).body).toMatchObject({ free: false, retired: lost.id });
+    expect((await me("POST", `players/${lost.id}/id`, { id: fresh.id })).status).toBe(409);
+    expect((await me("POST", `players/${lost.id}/id`, { id: "ACE365", golden: true })).status).toBe(200);
+    expect((await me("GET", `ids/check/${fresh.id}`)).body.retired).toBe("ACE365");
+    expect((await me("GET", "players/ACE365")).body.links.map((l: { provider: string }) => l.provider)).toEqual(["email", "google"]);
+    expect((await me("DELETE", "players/ACE365/links/google")).status).toBe(200);
+    expect((await me("DELETE", "players/ACE365/links/google")).status).toBe(404);
+    await me("DELETE", "players/ACE365");
+    expect(await accounts("ACE365")).toEqual([]);
   });
 
   it("doesn't recover onto or from a suspended phone", async () => {

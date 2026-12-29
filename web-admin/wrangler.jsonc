@@ -16,7 +16,7 @@
   ],
   "send_email": [{ "name": "EMAIL" }],
   "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "7201", "simple": { "limit": 10, "period": 60 } }],
-  "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay-staging.staylow.io" },
+  "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay-staging.staylow.io", "APP_ID": "KMW97A6XG2.com.mujassir.staylow" },
   "env": {
     "production": {
       "name": "staylow-admin",
@@ -34,7 +34,7 @@
       ],
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["admin@staylow.io"] }],
       "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "7221", "simple": { "limit": 10, "period": 60 } }],
-      "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay.staylow.io" }
+      "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay.staylow.io", "APP_ID": "KMW97A6XG2.com.mujassir.staylow" }
     }
   }
 }

@@ -6,7 +6,7 @@ For the people who run Stay Low, at `https://staylow.io/admin`. A Cloudflare Wor
 |---|---|
 | Dashboard | Online now, players, activity, new players and reports by day |
 | Players | Search by any part of a name or ID, and filter |
-| A player | Edit name, avatar and "can be found by name"; change ID; phones signed in; recovery; suspend; delete; friends, blocks, recent players, reports, notes, and what admins did |
+| A player | Edit name, avatar and "can be found by name"; change ID; phones signed in and linked accounts; recovery; suspend; delete; friends, blocks, recent players, reports, notes, and what admins did |
 | Reports | One entry per reported player, until reviewed or reported again |
 | Suspensions | Every suspended phone, also of deleted players |
 | Player IDs | Is an ID golden, free or taken; free plain IDs |
@@ -18,8 +18,8 @@ For the people who run Stay Low, at `https://staylow.io/admin`. A Cloudflare Wor
 
 The game has no passwords, for players or here.
 
-- **"Password reset" for a player** is *Move to a new phone*. They open the game on the new phone and tell us the ID it shows. That phone gets their old profile, and the old phones are signed out.
-- **Sessions** are the phones signed in. *Sign out all* also makes the phone's kept secret useless, so a reinstall doesn't bring the profile back. A signed-out phone gets a new, empty profile.
+- **"Password reset" for a player** is *Move to a new phone*. They open the game on the new phone and tell us the ID it shows. That phone gets their old profile, and the old phones are signed out. A player who linked an account (Game Center, Apple, Google and so on) can do this alone in the game.
+- **Sessions** are the phones signed in. *Sign out all* also makes the phone's kept secret useless, so a reinstall doesn't bring the profile back. A linked account still does: remove it too if it isn't the player's. A signed-out phone gets a new, empty profile.
 - **Admins** get a 6-digit code by email: one use, 10 minutes, 5 tries, 6 codes an hour, only in the browser that asked. A session ends after a day unused, or 7 days.
 
 ## Roles
@@ -79,7 +79,9 @@ Then, and for every new version:
 npm run deploy:production
 ```
 
-The production relay's database must have all the relay's migrations (up to `0010_asks.sql`).
+The production relay's database must have all the relay's migrations (up to `0011_links.sql`), or players' pages fail.
+
+If the relay has the `APPLE_SIGNIN_KEY` and `APPLE_SIGNIN_KEY_ID` secrets, set them here as well (`npx wrangler secret put <name> --env production`): with them Apple hears when deleting a player or a link here ends a Sign in with Apple link, as App Store rule 5.1.1(v) asks.
 
 It takes only `staylow.io/admin` and `staylow.io/admin/*`; the rest stays with the website. The two share an origin, so a script on the website could act as a signed-in admin: keep third-party scripts off staylow.io.
 

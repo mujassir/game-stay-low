@@ -18,6 +18,7 @@ import {
   recover,
   removeBlock,
   removeFriend,
+  removeLink,
   removeNote,
   signOut,
   suggestIds,
@@ -118,6 +119,7 @@ const ROUTES: Route[] = [
   ["POST", "players/*/recover", "manage", ({ request, env, me }, id) => recover(request, env, me, id)],
   ["DELETE", "players/*/phones/*", "manage", ({ env, me }, id, pid) => unlinkPhone(env, me, id, pid)],
   ["DELETE", "players/*/friends/*", "manage", ({ env, me }, id, other) => removeFriend(env, me, id, other)],
+  ["DELETE", "players/*/links/*", "manage", ({ env, me }, id, provider) => removeLink(env, me, id, provider)],
   ["DELETE", "players/*/blocks/*", "manage", ({ env, me }, id, other) => removeBlock(env, me, id, other)],
 
   ["GET", "ids/suggest", null, ({ env }) => suggestIds(env)],
