@@ -148,6 +148,16 @@ final class PlayerProfile: ObservableObject {
             case .other: return "Something else"
             }
         }
+
+        /// An SF Symbol, for its row.
+        var symbol: String {
+            switch self {
+            case .name: return "person.text.rectangle"
+            case .voice: return "mic.fill"
+            case .cheating: return "exclamationmark.triangle.fill"
+            case .other: return "ellipsis"
+            }
+        }
     }
 
     @Published private(set) var me: Me?

@@ -203,22 +203,30 @@ struct FriendsView: View {
             await profile.followOnline(recent: true)
         }
         .task(id: trimmed) { await search() }
-        .alert("Nickname", isPresented: isShowing($renaming), presenting: renaming) { friend in
-            TextField(friend.name, text: $nickname)
-            Button("Save") {
-                act(on: friend.id) { await profile.edit(friend.id, nickname: nickname) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { friend in
-            Text("Only you see it. Leave it empty to show \(friend.name).")
+        .gamePrompt($renaming) { friend in
+            GamePrompt(
+                art: .symbol("pencil", HomeKey.friends.fill), title: "Nickname",
+                message: "Only you see it. Leave it empty to show \(friend.name).",
+                field: .init(text: $nickname, placeholder: friend.name),
+                choices: [
+                    .init("Cancel"),
+                    .init("Save", role: .main) {
+                        act(on: friend.id) { await profile.edit(friend.id, nickname: nickname) }
+                    }
+                ]
+            )
         }
-        .alert("Remove friend?", isPresented: isShowing($removing), presenting: removing) { friend in
-            Button("Remove", role: .destructive) {
-                act(on: friend.id) { await profile.remove(friend.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { friend in
-            Text("You and \(friend.shownName) won't be friends any more.")
+        .gamePrompt($removing) { friend in
+            GamePrompt(
+                art: .symbol("person.fill.xmark", Color(hex: 0xF04B50)), title: "Remove friend?",
+                message: "You and \(friend.shownName) won't be friends any more.",
+                choices: [
+                    .init("Cancel"),
+                    .init("Remove", role: .danger) {
+                        act(on: friend.id) { await profile.remove(friend.id) }
+                    }
+                ]
+            )
         }
         .playerSafetyAlerts(
             reporting: $reporting,
@@ -293,10 +301,6 @@ struct FriendsView: View {
         note(text)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 8)
-    }
-
-    private func isShowing<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
-        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
     private func act(on id: String, _ work: @escaping () async -> Void) {

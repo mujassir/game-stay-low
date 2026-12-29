@@ -86,16 +86,16 @@ struct NearbyView: View {
             MakeProfileView { madeProfile = true }
                 .environment(\.appTheme, theme)
         }
-        .alert("Join with Code", isPresented: $enteringCode) {
-            TextField("Code", text: $typedCode)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-            Button("Join") {
-                OnlineMatchmaker.shared.join(code: typedCode)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter the code your friend shared, like UYU-234.")
+        .gamePrompt(isPresented: $enteringCode) {
+            GamePrompt(
+                art: .symbol("key.fill", HomeKey.friends.fill), title: "Join with Code",
+                message: "Enter the code your friend shared, like UYU-234.",
+                field: .init(text: $typedCode, placeholder: "Code", isCode: true),
+                choices: [
+                    .init("Cancel"),
+                    .init("Join", role: .main) { OnlineMatchmaker.shared.join(code: typedCode) }
+                ]
+            )
         }
         .playerSafetyAlerts(
             adding: $adding,

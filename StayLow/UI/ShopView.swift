@@ -134,25 +134,17 @@ struct ShopView: View {
         let gems: Int
 
         func body(content: Content) -> some View {
-            content.alert(
-                confirming.map { "Buy \($0.title)?" } ?? "",
-                isPresented: Binding(
-                    get: { confirming != nil },
-                    set: { if !$0 { confirming = nil } }
-                ),
-                presenting: confirming
-            ) { purchase in
-                Button("Buy for \(purchase.gems) gems") {
-                    if purchase.buy() {
-                        Haptics.blast()
-                    }
-                    confirming = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    confirming = nil
-                }
-            } message: { purchase in
-                Text("You have \(gems) gems. \(gems - purchase.gems) left after buying. \(purchase.whereFound)")
+            content.gamePrompt($confirming) { purchase in
+                GamePrompt(
+                    art: .gem, title: "Buy \(purchase.title)?", message: purchase.whereFound,
+                    balance: (gems, purchase.gems),
+                    choices: [
+                        .init("Cancel"),
+                        .init("Buy", role: .main, gems: purchase.gems) {
+                            if purchase.buy() { Haptics.blast() }
+                        }
+                    ]
+                )
             }
         }
     }

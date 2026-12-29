@@ -37,18 +37,8 @@ struct ContentView: View {
         .onChange(of: session.level, initial: true) { _, level in
             SoundManager.shared.setGameLevel(level)
         }
-        .alert(
-            "Game Center",
-            isPresented: Binding(
-                get: { gameCenter.statusMessage != nil },
-                set: { if !$0 { gameCenter.statusMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                gameCenter.statusMessage = nil
-            }
-        } message: {
-            Text(gameCenter.statusMessage ?? "")
+        .gamePrompt($gameCenter.statusMessage) { message in
+            .note("Game Center", message)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             session.clearMove()
