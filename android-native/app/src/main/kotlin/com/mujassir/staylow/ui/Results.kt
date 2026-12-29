@@ -123,7 +123,7 @@ fun PausePanel(game: GameModel, modifier: Modifier) {
         MenuButton("Resume", game::unpause, primary = true)
         when {
             hud.lesson != null -> MenuButton("Skip Lesson", { game.leaveLesson(done = false) })
-            hud.isPractice -> MenuButton("End Practice", { game.leaveRun(Screen.PRACTICE) })
+            hud.isPractice -> MenuButton("End Practice", { game.leaveRun(game.practiceReturn) })
             hud.mapLevel != null -> MenuButton("Map", { game.leaveRun(Screen.MAP) })
             else -> MenuButton("Main Menu", { game.leaveRun(Screen.HOME) })
         }
@@ -230,7 +230,7 @@ fun GameOver(game: GameModel, modifier: Modifier) {
     if (stage > 0) {
         Panel(
             modifier.offset(y = (-24).dp).entering(entry.value, still, rise = 100, from = 0.8f),
-            stroke = ink.gameOverStroke, padding = PaddingValues(horizontal = 22.dp, vertical = 24.dp), spacing = 14,
+            stroke = ink.gameOverStroke, padding = PaddingValues(horizontal = 22.dp, vertical = 20.dp), spacing = 12, scrolls = true,
         ) {
             NewBestTitle(newBest, still)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -243,7 +243,12 @@ fun GameOver(game: GameModel, modifier: Modifier) {
                 toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(16), color = ink.gold) }
             }
             PopIn(stage >= 2, 0) { Tiles("Level" to "${game.hud.level}", "Rings" to number(game.hud.rings)) }
-            PopIn(stage >= 2, 1) { BankPills() }
+            // Career and season: what the run gives. Kept when the player leaves this screen.
+            val reward = remember { game.session.ladderReward }
+            if (reward != null) PopIn(stage >= 2, 1) { LadderRewardRows(reward, shown = stage >= 2) }
+            val deathBar = reward?.deathBar
+            if (deathBar != null) PopIn(stage >= 2, 2) { HurdleDeathCard(game, deathBar) }
+            PopIn(stage >= 2, 2) { BankPills() }
             PopIn(stage >= 3) {
                 if (stage >= 3) TouchGuard(onUnlock = { unlocked = true }) {
                     val tip = game.session.helpTip
@@ -529,7 +534,7 @@ fun PracticeDeath(game: GameModel, modifier: Modifier) {
         delay(FALL_MS)
         entry.animateTo(1f, tween(250))
     }
-    BackHandler { if (unlocked) game.leaveRun(Screen.PRACTICE) }
+    BackHandler { if (unlocked) game.leaveRun(game.practiceReturn) }
     val visible = entry.value > 0
     Scrim(visible)
     if (!visible) return
@@ -541,7 +546,7 @@ fun PracticeDeath(game: GameModel, modifier: Modifier) {
         }
         TouchGuard(onUnlock = { unlocked = true }) {
             MenuButton("Continue", game::resumeAfterDeath, primary = true)
-            MenuButton("End Practice", { game.leaveRun(Screen.PRACTICE) })
+            MenuButton("End Practice", { game.leaveRun(game.practiceReturn) })
         }
     }
 }

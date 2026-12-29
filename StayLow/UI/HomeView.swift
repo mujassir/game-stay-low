@@ -163,6 +163,8 @@ struct HomeView: View {
     let onOpen: (HomeKey) -> Void
     /// Edits the profile, or makes one.
     let onPlayer: () -> Void
+    /// Opens the career and the season.
+    var onLadder: () -> Void = {}
 
     var body: some View {
         home(time == .day ? .day : .night)
@@ -176,7 +178,7 @@ struct HomeView: View {
                     width: geo.size.width + insets.leading + insets.trailing,
                     height: geo.size.height + insets.top + insets.bottom
                 ),
-                safeTop: insets.top, safeBottom: insets.bottom, menuScale: menuScale, showsBest: bestScore > 0
+                safeTop: insets.top, safeBottom: insets.bottom, menuScale: menuScale, showsBest: true
             )
             ZStack(alignment: .topLeading) {
                 HomeScene(layout: layout, colors: colors, isCovered: isCovered)
@@ -196,11 +198,11 @@ struct HomeView: View {
             HomeTitle(scale: layout.titleScale)
                 .frame(width: layout.width)
                 .offset(y: layout.titleTop)
-            if bestScore > 0 {
-                best(colors)
-                    .frame(width: layout.width)
-                    .offset(y: layout.bestTop)
-            }
+            // The career rank and the season tier, where the best score was (it is on the Leaderboard).
+            HomeLadderKey(textColor: colors.text, action: onLadder)
+                .frame(height: HomeLayout.bestHeight)
+                .frame(width: layout.width)
+                .offset(y: layout.bestTop)
 
             VStack(alignment: .leading, spacing: 5) {
                 HomePill(icon: "home-ring", name: "Rings", count: rings, colors: colors)
@@ -424,6 +426,8 @@ private struct HomePill: View {
 private struct HomePlayerKey: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ObservedObject private var store = ProgressStore.shared
+
     let player: HomePlayer?
     let layout: HomeLayout
     let isCovered: Bool
@@ -434,7 +438,7 @@ private struct HomePlayerKey: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if player != nil { HomeRankShield() }
+                if player != nil { SeasonTrophy(tier: store.season.tier, size: 20) }
                 Text(player?.name ?? "Add your name")
                     .font(.gameLabel(14.5))
                     .lineLimit(1)
@@ -442,12 +446,12 @@ private struct HomePlayerKey: View {
                     .foregroundStyle(player == nil ? HomeColors.ink : .white)
             }
         }
-        .buttonStyle(HomePlayerStyle(player: player, layout: layout, drops: drops))
+        .buttonStyle(HomePlayerStyle(player: player, rank: player == nil ? nil : store.rank, layout: layout, drops: drops))
         // Once each time Home opens, when nothing covers it.
         .onChange(of: isCovered, initial: true) { _, isCovered in
             if !isCovered, !reduceMotion, drops == 0 { drops = 1 }
         }
-        .accessibilityLabel(player.map { "Your profile, \($0.name)" } ?? "Make a profile")
+        .accessibilityLabel(player.map { "Your profile, \($0.name), \(store.rank.name), \(store.season.tier.name) season" } ?? "Make a profile")
     }
 }
 
@@ -474,6 +478,8 @@ private struct HomeRankShield: View {
 
 private struct HomePlayerStyle: ButtonStyle {
     let player: HomePlayer?
+    /// The career shield on the corner of the picture.
+    let rank: CareerRank?
     let layout: HomeLayout
     let drops: Int
 
@@ -486,6 +492,14 @@ private struct HomePlayerStyle: ButtonStyle {
         // The bar's top edge covers the foot of the ball.
         VStack(spacing: -2) {
             HomeBall(player: player, size: layout.ballSize)
+                .overlay(alignment: .bottomTrailing) {
+                    if let rank {
+                        // Clear of the bar, which covers the foot of the ball.
+                        RankShield(rank: rank, size: layout.ballSize * 0.4)
+                            .alignmentGuide(.trailing) { $0[HorizontalAlignment.center] + layout.ballSize * 0.03 }
+                            .padding(.bottom, layout.ballSize * 0.1)
+                    }
+                }
                 .keyframeAnimator(initialValue: Pose(), trigger: drops) { ball, pose in
                     ball
                         .scaleEffect(x: 1 + pose.squash * 0.12, y: 1 - pose.squash * 0.14, anchor: .bottom)

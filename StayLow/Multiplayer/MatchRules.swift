@@ -209,6 +209,15 @@ struct MatchPlayer: Codable, Equatable, Identifiable {
     var profile: String? = nil
     /// Their picked avatar. Older versions don't send it.
     var avatar: String? = nil
+    /// Their career title and season tier as numbers (Novice and Bronze are 0), for the match's
+    /// bars. Older versions don't send them, and a match with one of those has plain bars.
+    var career: Int? = nil
+    var season: Int? = nil
+
+    var bars: MatchBars.Player? {
+        guard let career, let season else { return nil }
+        return MatchBars.Player(career: career, season: season)
+    }
 }
 
 /// Invited to an online team and not in it yet, by player ID.
@@ -658,7 +667,7 @@ struct MatchVerdict: Equatable {
 /// which passes their news on to the others.
 enum NetMsg: Codable, Equatable {
     /// Guest → host, first thing after connecting.
-    case hello(id: String, name: String, appVersion: String, protocolVersion: Int, profile: String? = nil, avatar: String? = nil)
+    case hello(id: String, name: String, appVersion: String, protocolVersion: Int, profile: String? = nil, avatar: String? = nil, career: Int? = nil, season: Int? = nil)
     /// Host → guest: can't join (full, started or another version).
     case refused(String)
     /// Host → a nearby player: asks them to join. Their answer is hello (Join) or decline.
@@ -672,8 +681,9 @@ enum NetMsg: Codable, Equatable {
     case addPlayer(from: String, playerID: String)
     /// Team member → captain: Ready, or not any more.
     case ready(from: String, isReady: Bool)
-    /// Host → guests: start after `startInMs`, with these players.
-    case start(seed: UInt64, mode: MatchMode, startInMs: Int, players: [MatchPlayer])
+    /// Host → guests: start after `startInMs`, with these players. `bars`: the match's bar
+    /// level (`MatchBars.level`); older versions send none and play plain bars.
+    case start(seed: UInt64, mode: MatchMode, startInMs: Int, players: [MatchPlayer], bars: Int? = nil)
     /// ~15 times a second while alive. With `bar` (its place in the course, -1 for the start
     /// bar): x is a share of that bar's width and y is points from its top, so the ball sits
     /// on the same bar on any screen. Without: x across the bars' track, y down the course.

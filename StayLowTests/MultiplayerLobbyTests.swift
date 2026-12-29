@@ -530,7 +530,7 @@ final class MultiplayerLobbyTests: XCTestCase {
                 // Everyone has the same colour on every phone.
                 for opponent in phone.match.opponents { XCTAssertEqual(opponent.colorIndex, names.firstIndex(of: opponent.name)) }
             }
-            let seeds = team.dropFirst().map { $0.heard.compactMap { if case let .start(seed, _, _, _) = $0 { seed } else { nil } } }
+            let seeds = team.dropFirst().map { $0.heard.compactMap { if case let .start(seed, _, _, _, _) = $0 { seed } else { nil } } }
             XCTAssertEqual(Set(seeds).count, 1)
             XCTAssertEqual(seeds[0].count, 1)
         }

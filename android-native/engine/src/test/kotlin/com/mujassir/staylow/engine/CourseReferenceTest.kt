@@ -40,7 +40,8 @@ class CourseReferenceTest {
                 r.number("width"), r.number("x"), r.number("gap"), r.number("rings"), r.number("gem"),
                 r.number("magnet"), r.number("slowdown"), r.number("hurdle"), r.number("side"),
             )
-            assertEquals("$r", expected, got)
+            // `pick` (Arcade hurdles) is drawn after these and isn't in the reference: the older rolls must not move.
+            assertEquals("$r", expected, got.copy(pick = expected.pick))
         }
     }
 

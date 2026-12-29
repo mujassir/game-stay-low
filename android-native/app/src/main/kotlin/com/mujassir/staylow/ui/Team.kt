@@ -63,6 +63,8 @@ fun TeamGameRow(match: MatchState, onChange: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Label(match.mode.title, Type.text(16, FontWeight.Bold), align = TextAlign.Start, shrinkTo = 0.8f)
                 Label(note ?: match.mode.summary, Type.text(13), color = ink.mutedText, align = TextAlign.Start)
+                // The special bars the match will have, from everyone's career and season.
+                match.barsNote?.let { Label("Bars: $it", Type.text(13, FontWeight.Bold), color = ink.accentInk, align = TextAlign.Start) }
             }
             if (note == null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("Change", Type.label(12), color = ink.gem, caps = true)

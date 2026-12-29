@@ -91,6 +91,19 @@ final class ChallengeStore: ObservableObject {
         case .rings(let count): LocalLeaderboard.shared.recordRings(count)
         case .gems(let count): LocalLeaderboard.shared.recordGems(count)
         }
+        // Season points: the day's missions done, and each weekly mission.
+        switch challenge.period {
+        case .daily:
+            // "Beat your max level" can't be done every day, so it isn't asked for.
+            let needed = Challenge.all.filter { $0.period == .daily && $0.metric != .nextMaxLevel }
+            if needed.allSatisfy({ progress.isClaimed($0) }) {
+                ProgressStore.shared.recordDailyMissionsDone()
+            }
+        case .weekly:
+            ProgressStore.shared.recordWeeklyMissionClaimed()
+        case .overall:
+            break
+        }
         return true
     }
 

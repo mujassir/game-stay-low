@@ -84,6 +84,14 @@ final class GameSession: ObservableObject {
     @Published var levelUsedBurst = false
     /// Map level: what the run did so far toward an extra ★★★ goal.
     @Published var levelFeats = LevelFeats()
+    /// Arcade: a bar type the player is meeting for the first time; its card shows for a moment.
+    @Published var newBar: BarKind?
+    /// Arcade: the hurdle that ended the run, for Game Over.
+    @Published var deathBar: BarKind?
+    /// Arcade: the ability lent for this run (the day's free taste).
+    @Published var runTaste: Ability?
+    /// Arcade: what the run on Game Over would add to the career and the season.
+    @Published var ladderReward: LadderReward?
     /// The last map level passed, until the next run starts.
     @Published var levelResult: LevelResult?
 
@@ -162,8 +170,16 @@ final class GameSession: ObservableObject {
         scene?.startLesson(steps)
     }
 
+    /// Practice on one kind of bar, with an ability lent or not (Skills: Try it, Practice).
+    func requestSkillPractice(_ skills: RunSkills) {
+        scene?.nextPracticeSkills = skills
+        publish(\.room, .solo)
+        bottomInset = nextRunBottomInset
+        scene?.startPlay(playground: PlaygroundOptions())
+    }
+
     /// Starts a Play Nearby match run after `countdown` seconds.
-    func requestMatch(seed: UInt64, mode: MatchMode, countdown: TimeInterval) {
+    func requestMatch(seed: UInt64, mode: MatchMode, bars: Int = 0, countdown: TimeInterval) {
         clearMove()
         bottomInset = nextRunBottomInset
         // The team may start while this player has a sheet or a question open somewhere.
@@ -171,7 +187,7 @@ final class GameSession: ObservableObject {
             for window in scene.windows { window.rootViewController?.dismiss(animated: false) }
         }
         publish(\.room, .match(seed: seed))
-        scene?.startMatch(seed: seed, mode: mode, countdown: countdown)
+        scene?.startMatch(seed: seed, mode: mode, bars: bars, countdown: countdown)
     }
 
     func requestPause() {

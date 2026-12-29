@@ -1,5 +1,7 @@
 package com.mujassir.staylow.progression
 
+import com.mujassir.staylow.engine.Ability
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Course
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
@@ -73,6 +75,17 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
     private var chargedLevel: Int? = null
     private var needsRecording = false
 
+    /** Career and season: what this run gave. On Game Over, what it would give; a Resume may still carry it on. */
+    var ladderReward: LadderReward? = null
+        private set
+
+    /** A kind of bar the player just met for the first time, for the note on the play screen. */
+    var newBar: BarKind? = null
+        private set
+
+    /** An ability lent for this run. */
+    val runTaste: Ability? get() = engine.skills.taste
+
     init {
         readLooks()
     }
@@ -94,6 +107,8 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         helpTip = null
         levelResult = null
         titleEarned = null
+        ladderReward = null
+        newBar = null
         bestBefore = profile.progress.bestScore
         engine.start(mode, field, seed)
     }
@@ -103,7 +118,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         chargedLevel = null
         profile.setPlayMode(PlayMode.ARCADE)
         val gentle = NewPlayerHelp.isGentle(profile.progress.missions.overall.rounds)
-        begin(RunMode.Arcade(gentle, profile.takeHeadStart()?.level), field, seed)
+        begin(RunMode.Arcade(gentle, profile.takeHeadStart()?.level, profile.beginArcadeRun()), field, seed)
     }
 
     /** False, starting nothing, when the level costs a heart and none are left. */
@@ -126,6 +141,13 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         begin(RunMode.Practice(options), field, Course.newSeed())
     }
 
+    /** Practice on one kind of bar, with an ability lent or not: "Try it" on the Skills page. Counts toward nothing. */
+    fun startSkillPractice(bar: BarKind, lend: Ability?, field: FieldSize) {
+        settleRun()
+        chargedLevel = null
+        begin(RunMode.Practice(PracticeOptions(), profile.practiceSkills(bar, lend)), field, Course.newSeed())
+    }
+
     /** Learn by playing: [steps] on the real play screen. Counts toward nothing, like Practice, whose own choices stay. */
     fun startLesson(steps: List<LessonStep>, field: FieldSize) {
         settleRun()
@@ -135,12 +157,12 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
     }
 
     /** A match: rings and missions count, but its score stays off the leaderboard. */
-    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, field: FieldSize) {
+    fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, field: FieldSize, bars: Int = 0) {
         // The team's game starts over a run alone, which counts as far as it got.
         if (engine.match == null && engine.isInRun && !engine.isPractice) needsRecording = true
         settleRun()
         chargedLevel = null
-        begin(RunMode.Match(seed, mode, countdown), field, seed)
+        begin(RunMode.Match(seed, mode, countdown, bars), field, seed)
     }
 
     /** Pauses a run in play. The app may be closed while paused, so rings and the result are kept now. */
@@ -189,13 +211,21 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         if (!needsRecording) return
         needsRecording = false
         bankRings()
-        if (engine.mapLevel == null) profile.recordRun(engine.result, engine.level)
+        if (engine.mapLevel != null) return
+        // A run alone, never a match: those are recorded when the match is decided.
+        if (engine.match == null) {
+            ladderReward = profile.recordLadderRun(
+                engine.level, engine.result.seconds, engine.levelBeforeResume, engine.landings, engine.deathBar,
+            )
+        }
+        profile.recordRun(engine.result, engine.level)
     }
 
     private fun bankRings() = profile.earn(rings = engine.takeUnbankedRings())
 
     private fun keepUnfinished() {
-        if (!engine.isPractice && engine.mapLevel == null) profile.keepUnfinished(engine.result, engine.level)
+        if (engine.isPractice || engine.mapLevel != null) return
+        profile.keepUnfinished(engine.result, engine.level, engine.levelBeforeResume, engine.landings)
     }
 
     // MARK: - Auto Burst
@@ -237,9 +267,18 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
     override fun onGems(count: Int) = profile.earn(gems = count)
     override fun onPlay(delta: PlayDelta) = profile.recordPlay(delta)
 
+    override fun onBarSeen(kind: BarKind) {
+        if (profile.meet(kind)) newBar = kind
+    }
+
     override fun onDeath() {
         if (engine.isPractice) return
         needsRecording = true
+        if (engine.mapLevel == null) {
+            ladderReward = profile.previewLadderRun(
+                engine.level, engine.result.seconds, engine.levelBeforeResume, engine.landings, engine.deathBar,
+            )
+        }
         freeResume = profile.noteDeath(engine.elapsed)
         helpTip = if (freeResume) NewPlayerHelp.tip(engine.diedAtBottom).text else null
         keepUnfinished()

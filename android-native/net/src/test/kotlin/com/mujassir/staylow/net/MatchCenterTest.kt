@@ -1,6 +1,7 @@
 package com.mujassir.staylow.net
 
 import com.mujassir.staylow.engine.FieldSize
+import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
 import com.mujassir.staylow.engine.MatchPlayer
@@ -60,6 +61,45 @@ class MatchCenterTest {
     }
 
     private fun Phone.outcome() = state.outcome
+
+    @Test
+    fun theMatchsBarsComeFromEveryonesCareerAndSeason() = world { world ->
+        val phones = listOf(world.phone("Ana", "PHONE000"), world.phone("Bo", "PHONE001"))
+        phones[0].ladder = MatchBars.Player(career = 2, season = 2) // Striker in Gold
+        phones[1].ladder = MatchBars.Player(career = 3, season = 1) // Veteran in Silver
+        phones[0].center.openPage()
+        phones[0].center.shareCode()
+        seconds(1.0)
+        phones[1].center.openPage()
+        phones[1].center.joinCode(phones[0].state.hostCode!!)
+        seconds(1.0)
+        assertEquals("Moving, Crumbling", phones[0].state.barsNote)
+        assertEquals("the guest sees the same line", "Moving, Crumbling", phones[1].state.barsNote)
+        phones[1].center.toggleReady()
+        seconds(0.5)
+        phones[0].center.startGame()
+        until(what = "both started") { phones.all { it.starts == 1 } }
+        assertEquals(listOf(2, 2), phones.map { it.startBars })
+    }
+
+    @Test
+    fun anOlderVersionKeepsTheMatchPlain() = world { world ->
+        val phones = listOf(world.phone("Ana", "PHONE000"), world.phone("Bo", "PHONE001"))
+        phones[0].ladder = MatchBars.Player(career = 5, season = 5)
+        phones[1].ladder = null
+        phones[0].center.openPage()
+        phones[0].center.shareCode()
+        seconds(1.0)
+        phones[1].center.openPage()
+        phones[1].center.joinCode(phones[0].state.hostCode!!)
+        seconds(1.0)
+        assertNull(phones[0].state.barsNote)
+        phones[1].center.toggleReady()
+        seconds(0.5)
+        phones[0].center.startGame()
+        until(what = "both started") { phones.all { it.starts == 1 } }
+        assertEquals(listOf(0, 0), phones.map { it.startBars })
+    }
 
     @Test
     fun twoPhonesPlayOnlineFromCodeToRematch() = world { world ->

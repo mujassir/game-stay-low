@@ -55,6 +55,9 @@ interface RunHost {
     /** Play for the missions, about every 2 s and when a run stops. */
     fun onPlay(delta: PlayDelta) {}
     fun onDeath() {}
+
+    /** Arcade: a kind of hurdle came on screen, once a run for each kind. */
+    fun onBarSeen(kind: BarKind) {}
     fun onLevelCleared() {}
 
     /** After each step of a match run: the moment to tell the others where the ball is. */
@@ -86,10 +89,13 @@ data class FieldSize(
 /** What kind of run to start. */
 sealed interface RunMode {
     /** [headStartLevel] comes from the Shop and replaces the gentle start. */
-    data class Arcade(val gentle: Boolean = false, val headStartLevel: Int? = null) : RunMode
-    data class Practice(val options: PracticeOptions) : RunMode
+    data class Arcade(val gentle: Boolean = false, val headStartLevel: Int? = null, val skills: RunSkills = RunSkills.NONE) : RunMode
+
+    /** [skills]: practice on one kind of bar, with an ability lent or not. */
+    data class Practice(val options: PracticeOptions, val skills: RunSkills = RunSkills.NONE) : RunMode
     data class Level(val level: MapLevel) : RunMode
 
     /** A shared course: everyone has the same bars. [countdown] is how long until GO. */
-    data class Match(val seed: ULong, val match: MatchMode, val countdown: Double) : RunMode
+    /** [bars]: the match's bar level, 0 to 5: which special bars it has. */
+    data class Match(val seed: ULong, val match: MatchMode, val countdown: Double, val bars: Int = 0) : RunMode
 }

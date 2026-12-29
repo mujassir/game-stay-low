@@ -243,6 +243,15 @@ struct TeamGameRow: View {
                     .foregroundStyle(theme.mutedText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                // The special bars the match will have, from everyone's career and season.
+                if let bars = match.barsNote {
+                    Text("Bars: \(bars)")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(game.accentInk)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("lobby-bars")
+                }
             }
             Spacer(minLength: 4)
             trailing()

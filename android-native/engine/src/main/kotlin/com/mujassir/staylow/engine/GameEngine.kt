@@ -47,6 +47,26 @@ class GameEngine(private val host: RunHost) {
     private var headStartSpeed = 0.0
     private var pending = PlayDelta()
 
+    /** Arcade hurdles and the ball's handling this run. `NONE` is the game as it was: levels, lessons and matches. */
+    var skills = RunSkills.NONE
+        private set
+
+    /** Safe landings on each hurdle this run, toward bar mastery. */
+    var landings: Map<BarKind, Int> = emptyMap()
+        private set
+
+    /** The hurdle that ended the run. */
+    var deathBar: BarKind? = null
+        private set
+
+    /** The level when the run's first Resume was used; the level now before one. */
+    val levelBeforeResume: Int get() = levelAtFirstResume ?: level
+    private var levelAtFirstResume: Int? = null
+    private var lastHurdle: BarKind? = null
+    private var lastHurdleAt = 0.0
+    private var seenKinds = HashSet<BarKind>()
+    private val usesHurdles: Boolean get() = mapLevel == null && skills.plan.allowed.isNotEmpty()
+
     val mapLevel: MapLevel? get() = (mode as? RunMode.Level)?.level
     val practice: PracticeOptions? get() = (mode as? RunMode.Practice)?.options
     val isPractice: Boolean get() = mode is RunMode.Practice
@@ -101,7 +121,8 @@ class GameEngine(private val host: RunHost) {
     var burstCharge = 0
         private set
     private var burstUses = 0
-    val burstCost: Int get() = Tuning.BURST_COSTS[min(burstUses, Tuning.BURST_COSTS.lastIndex)]
+    val burstCost: Int
+        get() = (Tuning.BURST_COSTS[min(burstUses, Tuning.BURST_COSTS.lastIndex)] * skills.handling.burstCost).roundToInt()
     val burstReady: Boolean get() = burstCharge >= burstCost
     var magnetRemaining = 0.0
         private set
@@ -234,6 +255,13 @@ class GameEngine(private val host: RunHost) {
         this.field = field
         courseSeed = mapLevel?.seed ?: (mode as? RunMode.Match)?.seed ?: seed
         practiceDeaths = 0
+        skills = when (mode) {
+            is RunMode.Arcade -> mode.skills
+            is RunMode.Practice -> mode.skills
+            // Everyone has the same bars and the same handling: no abilities, the Standard ball.
+            is RunMode.Match -> RunSkills(plan = HurdlePlan.match(mode.bars, mode.match))
+            else -> RunSkills.NONE
+        }
         reset()
         applyStart()
         state = RunState.PLAY
@@ -278,6 +306,11 @@ class GameEngine(private val host: RunHost) {
         doubleSpeed = DoubleSpeedMode.OFF
         discardPendingSkips()
         dropStartedLow = false
+        landings = emptyMap()
+        deathBar = null
+        levelAtFirstResume = null
+        lastHurdle = null
+        seenKinds = HashSet()
         hurdleTime = 0.0
         levelUsedResume = false
         levelRingsAppeared = 0
@@ -363,6 +396,7 @@ class GameEngine(private val host: RunHost) {
     fun resumeAfterDeath(): Boolean {
         if (state != RunState.DEAD || match != null) return false
         if (mapLevel != null) levelUsedResume = true
+        if (levelAtFirstResume == null) levelAtFirstResume = level
         host.haptic(HapticCue.START)
         placeOnRescueBar()
         doubleSpeed = DoubleSpeedMode.OFF
@@ -561,7 +595,11 @@ class GameEngine(private val host: RunHost) {
         for (bar in barList) bar.y -= riseSpeed * dt
         nextBarY -= riseSpeed * dt
         courseScroll += riseSpeed * dt
-        if (mapLevel != null) updateHurdles(dt)
+        if (mapLevel != null || usesHurdles) {
+            updateHurdles(dt)
+            if (state != RunState.PLAY) return
+        }
+        onBar?.let { if (it.kind != BarKind.PLAIN) touched(it.kind) }
 
         moveSideways(dt)
         moveVertically(dt)
@@ -603,6 +641,8 @@ class GameEngine(private val host: RunHost) {
         } else {
             min(Tuning.MAX_RISE, Tuning.BASE_RISE + headStartSpeed + elapsed * Tuning.RISE_PER_SECOND)
         }
+        // A little slower while a new bar type starts, so two kinds of difficulty don't arrive together.
+        if (usesHurdles && mode !is RunMode.Match) base = max(Tuning.BASE_RISE, base - skills.plan.easedSteps(level) * Tuning.SPEED_PER_LEVEL)
         if (gentle) base *= NewPlayerHelp.GENTLE_RISE_FACTOR
         val speed = if (slowdownRemaining > 0) {
             max(min(Tuning.BASE_RISE, base), base - Tuning.SLOWDOWN_REDUCTION)
@@ -617,7 +657,8 @@ class GameEngine(private val host: RunHost) {
 
     private fun moveSideways(dt: Double) {
         val riding = onBar
-        val top = if (riding?.hurdle == Hurdle.STICKY) Tuning.MOVE_SPEED * 0.5 else Tuning.MOVE_SPEED
+        val handling = skills.handling
+        val top = (if (riding?.hurdle == Hurdle.STICKY) Tuning.MOVE_SPEED * 0.5 else Tuning.MOVE_SPEED) * handling.speedFactor
         val wanted = when (moveInput) {
             MoveInput.LEFT -> -top
             MoveInput.RIGHT -> top
@@ -627,16 +668,16 @@ class GameEngine(private val host: RunHost) {
         if (riding?.hurdle == Hurdle.ICY) {
             // Ice: slow to start and stop; with no thumb the ball keeps sliding.
             if (moveInput == MoveInput.NONE) {
-                ballVX *= max(0.0, 1 - Tuning.ICE_FRICTION * dt)
+                ballVX *= max(0.0, 1 - handling.iceFriction * dt)
             } else {
-                val step = Tuning.ICE_ACCELERATION * dt
+                val step = handling.iceAnswer * dt
                 ballVX += (wanted - ballVX).coerceIn(-step, step)
             }
         } else {
             ballVX = wanted
         }
         ballX += ballVX * dt
-        if (riding?.hurdle == Hurdle.CONVEYOR) ballX += riding.direction * Tuning.CONVEYOR_SPEED * dt
+        if (riding?.hurdle == Hurdle.CONVEYOR) ballX += riding.direction * handling.conveyorPush * dt
         if (ballX < ballMinX) {
             ballX = ballMinX
             ballVX = 0.0
@@ -685,13 +726,14 @@ class GameEngine(private val host: RunHost) {
                 prevBottom <= it.y + 4 && bottom >= it.y && bottom <= it.y + 24
         } ?: return null
         ballY = bar.y - Tuning.BALL_RADIUS
-        if (bar.hurdle == Hurdle.BOUNCY) {
+        if (bar.hurdle == Hurdle.BOUNCY && skills.handling.bounces(steering = moveInput != MoveInput.NONE)) {
             // Thrown back up instead of riding it.
-            ballVY = Tuning.BOUNCE_SPEED
+            ballVY = -skills.handling.bounceSpeed
             dropStartedLow = inLowerHalf
+            if (bar.kind != BarKind.PLAIN) touched(bar.kind)
         } else {
             ballVY = 0.0
-            if (bar.hurdle == Hurdle.CRUMBLING && bar.crumbleLeft == null) bar.crumbleLeft = Tuning.CRUMBLE_SECONDS
+            if (bar.hurdle == Hurdle.CRUMBLING && bar.crumbleLeft == null) bar.crumbleLeft = skills.handling.crumbleTime
             onBar = bar
         }
         host.haptic(HapticCue.LAND)
@@ -701,11 +743,30 @@ class GameEngine(private val host: RunHost) {
 
     // MARK: - Hurdles
 
+    private fun touched(kind: BarKind) {
+        lastHurdle = kind
+        lastHurdleAt = elapsed
+    }
+
     private fun updateHurdles(dt: Double) {
         var broken = false
+        var burned = false
         for (bar in barList) {
+            val kind = bar.kind
+            if (kind != BarKind.PLAIN && bar.y < playHeight && seenKinds.add(kind)) host.onBarSeen(kind)
+            if (kind == BarKind.HOT) {
+                if (bar === onBar) {
+                    val left = (bar.hotLeft ?: skills.handling.hotTime) - dt
+                    bar.hotLeft = left
+                    if (left <= 0) burned = true
+                } else {
+                    bar.hotLeft = null
+                }
+            }
             when (bar.hurdle) {
                 Hurdle.MOVING -> {
+                    // Brake: the bar swings slower under the ball.
+                    if (bar === onBar) bar.phase -= 1.6 * dt * (1 - skills.handling.movingRideFactor)
                     val x = bar.baseX + bar.moveAmp * sin(hurdleTime * 1.6 + bar.phase)
                     val dx = x - bar.x
                     bar.x = x
@@ -727,6 +788,11 @@ class GameEngine(private val host: RunHost) {
                 }
                 else -> Unit
             }
+        }
+        if (burned) {
+            touched(BarKind.HOT)
+            die(atBottom = false)
+            return
         }
         if (!broken) return
         for (i in barList.indices.reversed()) {
@@ -766,6 +832,7 @@ class GameEngine(private val host: RunHost) {
     // MARK: - Scoring
 
     private fun commitLanding(bar: Bar) {
+        if (bar.kind != BarKind.PLAIN) landings = landings + (bar.kind to (landings[bar.kind] ?: 0) + 1)
         if (mapLevel != null) {
             if (skipStreak > 1) {
                 levelFeats = levelFeats.copy(
@@ -1029,6 +1096,19 @@ class GameEngine(private val host: RunHost) {
         val rolls = Course.rolls(courseSeed, index)
         lastGapRoll = rolls.gap
         val map = mapLevel
+        // Arcade hurdles: odd bars only, with the share doubled on them, so every hurdle has a plain bar right
+        // under it. By the bar's place in the course, so a seed gives the same bars.
+        val kind = if (usesHurdles && index % 2 == 1) {
+            skills.plan.kind(index / Tuning.BARS_PER_LEVEL + 1, rolls.hurdle / 2, rolls.pick)
+        } else {
+            BarKind.PLAIN
+        }
+        if (kind != BarKind.PLAIN) {
+            val w = if (kind == BarKind.NARROW) lerp(Tuning.NARROW_MIN, Tuning.NARROW_MAX, rolls.width) else lerp(minW, maxW, rolls.width)
+            val margin = Tuning.BAR_MARGIN
+            val x = lerp(margin, max(margin + 1, field.width - w - margin), rolls.x)
+            return addBar(x, y, w, rolls = rolls, courseIndex = index, hurdle = kind.hurdle, kind = kind)
+        }
         val hurdle = map?.let { LevelMap.pick(it.hurdles, rolls.hurdle) }
         if (hurdle == Hurdle.SIDE) {
             // Stuck to a wall, leaving one open lane.
@@ -1050,8 +1130,9 @@ class GameEngine(private val host: RunHost) {
         courseIndex: Int? = null,
         hurdle: Hurdle? = null,
         isFinish: Boolean = false,
+        kind: BarKind = BarKind.PLAIN,
     ): Bar {
-        val bar = Bar(nextBarId++, x, y, w, courseIndex, hurdle, isFinish)
+        val bar = Bar(nextBarId++, x, y, w, courseIndex, hurdle, isFinish, kind)
         bar.scored = scored
         if (!scored && !isFinish) addRings(bar, rolls.rings)
         if (!scored) addGift(bar, rolls)
@@ -1161,6 +1242,42 @@ class GameEngine(private val host: RunHost) {
         nextBarY = max(nextBarY, lowest + Tuning.BAR_GAP)
     }
 
+    // MARK: - Test hooks
+
+    /** Tests: a bar of [kind] in the middle of the field, alone, with the ball resting on it or falling onto it. */
+    internal fun testPut(kind: BarKind, falling: Boolean = false): Bar {
+        clearBars()
+        val w = if (kind == BarKind.NARROW) 70.0 else 170.0
+        val bar = addBar(
+            field.width / 2 - w / 2, playHeight * 0.6, w, scored = true,
+            rolls = BarRolls.NONE.copy(side = 0.75), courseIndex = 1, hurdle = kind.hurdle, kind = kind,
+        )
+        bar.rings.clear()
+        // Far below, so the course doesn't lay new bars into the test.
+        nextBarY = field.height + 400
+        if (falling) {
+            placeBall(bar.x + bar.w / 2, bar.y - Tuning.BALL_RADIUS - 30)
+            ballVY = 200.0
+        } else {
+            placeBall(bar.x + bar.w / 2, bar.y - Tuning.BALL_RADIUS)
+            onBar = bar
+        }
+        return bar
+    }
+
+    internal val testOnBar: Boolean get() = onBar != null
+    internal val testBallVY: Double get() = ballVY
+
+    /** Tests: scrolls the course up by [count] bar gaps, as play does, laying new bars below. */
+    internal fun testScrollCourse(count: Int, each: (List<Bar>) -> Unit) {
+        repeat(count) {
+            for (bar in barList) bar.y -= Tuning.BAR_GAP
+            nextBarY -= Tuning.BAR_GAP
+            ensureBars()
+            each(barList)
+        }
+    }
+
     // MARK: - Ends
 
     private fun completeLevel() {
@@ -1190,6 +1307,7 @@ class GameEngine(private val host: RunHost) {
             }
         }
         diedAtBottom = atBottom
+        deathBar = lastHurdle?.takeIf { elapsed - lastHurdleAt < Tuning.HURDLE_BLAME_SECONDS }
         state = RunState.DEAD
         onBar = null
         moveInput = MoveInput.NONE

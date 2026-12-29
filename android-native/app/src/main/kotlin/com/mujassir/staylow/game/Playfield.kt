@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import com.mujassir.staylow.engine.Bar
 import com.mujassir.staylow.engine.GameEngine
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Hurdle
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.Look
@@ -94,7 +95,12 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
 
     private fun drawBar(canvas: Canvas, bar: Bar, part: Double) {
         val hurdle = bar.hurdle
-        val colors = if (bar.isFinish) finishColors else if (hurdle != null) hurdleColors.getValue(hurdle) else plain
+        val colors = when {
+            bar.isFinish -> finishColors
+            hurdle != null -> hurdleColors.getValue(hurdle)
+            bar.kind == BarKind.HOT -> hotColors
+            else -> plain
+        }
         val height = Tuning.BAR_HEIGHT.toFloat()
         val x = mix(bar.prevX, bar.x, part)
         val y = mix(bar.prevY, bar.y, part)
@@ -106,9 +112,16 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
             fill(colors.shadow, shown)
             canvas.drawRoundRect(x, y + 2.5f, right, y + height + 2.5f, height / 2, height / 2, paint)
         }
-        val jitter = if (bar.crumbleLeft != null && !effects.reduceMotion) random.nextFloat() * 3 - 1.5f else 0f
+        val hotLeft = bar.hotLeft
+        val jitter = if ((bar.crumbleLeft != null || hotLeft != null) && !effects.reduceMotion) random.nextFloat() * 3 - 1.5f else 0f
         fill(colors.fill, alpha)
         canvas.drawRoundRect(x + jitter, y, right + jitter, y + height, height / 2, height / 2, paint)
+        if (hotLeft != null) {
+            // Heating up under the ball: yellow shows through as the time runs out.
+            val heat = (1 - hotLeft / engine.skills.handling.hotTime).coerceIn(0.0, 1.0).toFloat()
+            fill(FieldColors.gold, alpha * heat * 0.85f)
+            canvas.drawRoundRect(x + jitter, y, right + jitter, y + height, height / 2, height / 2, paint)
+        }
         if (colors.edgeWidth > 0) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = colors.edgeWidth

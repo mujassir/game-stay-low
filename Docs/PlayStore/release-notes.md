@@ -69,6 +69,36 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Nothing is lost:** both addresses reach the same server, so friends, profiles and games are shared.
 - **No menu for friends in a team or after a match.** ([#107](https://github.com/mujassir/game-stay-low/issues/107)) A friend's menu there only held Report and Block, so it is gone. Both are still in the Friends list, and other players keep their menu.
 
+- **Career and season ranks.** Two ladders, with the same rules and numbers as the iPhone app.
+  - **Career:** Novice to Legend, three steps each. It never goes down. Points come from Arcade runs, map stars, matches and each season's end; a title also needs its parts done in the map, Arcade alone and multiplayer.
+  - **Season:** Bronze to Ace, new each month (by UTC). 30 reward steps pay rings and gems. A new month starts two tiers below where the last one ended, and the old month leaves a medal.
+  - **Badges:** each career title has its own shield, which gains points, blades, wings, a star and a crown from Novice to Legend, with one to three chevrons for the step. Each season tier is a trophy, from a bare cup for Bronze to a winged, crowned cup in navy and gold for Ace. On Home the shield sits on the corner of the profile picture and the trophy on the name bar. Checked on an emulator: Home, the Career page and the Season page.
+  - **Where to see it:** the row under Home's title (it replaces the best score there) opens a page with Career, Season and Abilities. Game Over shows what the run gave to both ladders.
+  - **New bars in Arcade alone:** moving from level 4, crumbling from 8, conveyor and ice from 12, bouncy and narrow from 18, hot and blinking from 25. A plain bar is always right under one. Practice has none, and matches have their own (below).
+  - **Abilities with levels 1 to 10:** Brake, Light feet, Grip, Soft landing and Fast Burst. The player picks which one to unlock or level up on the Abilities page, and every level is a small step better (for example Brake: moving bars 6% slower a level).
+    - **Ability points** pay for levels. They come from play only: each rank step +3, a new season tier in a month +2, 100 safe landings on one kind of special bar +1, all of the day's missions +1. Levels cost 1, 1, 2, 2, 3, 3, 4, 4, 5, 5 points.
+    - **The title sets the top level:** Novice 2, Rookie 3, Striker 5, Veteran 6, Elite 8, Master 9, Legend 10.
+    - **Gems** can buy at most 2 levels of each ability, for 10 gems times the level reached. The first level always takes Ability points, and gems never pass the title's top level.
+    - **Reset** gives every Ability point back; levels bought with gems stay. The first reset is free, then 20 gems.
+    - **Spending animation:** the Ability point and gem counts stay at the top of the Abilities tab while the list scrolls. When a level is bought, icons leave the count one by one as it counts down, fly to the level bar, and the new step fills and pops when they land; a chip under the count shows what it cost. Gems show as the game's own gem picture everywhere on the tab. With "reduce motion" on, the numbers and the bar change at once.
+    - **Free today:** one ability plays 2 levels higher for one Arcade run a day.
+    - **Ball weights:** Light and Heavy balls come with Striker and Veteran.
+  - **Try and practice:** the Abilities page and the Game Over card start practice on one kind of bar. A locked ability is lent at level 5.
+  - **Players from before:** they start with points for their map stars, best level and games played, once.
+  - **Saved:** with the rest of the progress, so it follows the player through Play Games.
+  - **Special bars in multiplayer matches.** Nobody picks them: the match works them out from who is playing.
+    - **Each player's bar level:** career title (Novice 0 to Master and Legend 5) counted twice, plus season tier (Bronze 0 to Ace 5), divided by 3.
+    - **The match level** is the average, rounded down, and never more than one above the lowest player. Level 0 is plain bars; 1 adds moving; 2 crumbling; 3 conveyor and ice; 4 bouncy and narrow; 5 hot and blinking.
+    - **In the match:** the bars arrive by distance (moving from bar 20, the last kinds from bar 80), at most 10% to 25% of bars by level, with a plain bar right under each. Every phone gets the same bars from the match's seed.
+    - **By game:** Low Ground has no bouncy bars. Sudden Death adds nothing after bar 60.
+    - **Fair for all:** no abilities and the Standard ball in matches.
+    - **Shown before the match:** the team's game row says "Bars: Moving, Crumbling", and changes as players join or leave.
+    - **Older versions:** a match with a player on a version from before this has plain bars. iPhone and Android send the same fields, so mixed matches work.
+    - **Counts for abilities:** safe landings on special bars in a match add to the landings that earn Ability points.
+    - **Not checked on phones:** tests cover the rules, the start message and the bars in the game. No real match between two phones was played with these bars yet.
+  - **Not in yet:** a month board with friends, and wins checked by the server. Sharing sends a line of text, not a picture. Phones report their own title and tier, so until the server holds the ladders a changed app could ask for easier bars.
+  - **Checked:** 64 new tests pass (rules, saving, the bars in the game, levels and gems). On an emulator: the Home row, all three tabs, practice on conveyor bars, the free ability note, Game Over, the new title and month-end pop-ups, and levelling up two abilities with Ability points. Not checked by hand: a real multiplayer match, bars from level 4 up in a real run, and buying a level with gems or a reset on Android (both are covered by tests).
+
 ## 1.0.0 (3): submitted December 25, 2026, closed testing
 
 **For testers (Google Play text)**

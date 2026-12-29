@@ -27,6 +27,9 @@ sealed interface NetMsg {
         val protocolVersion: Int,
         val profile: String? = null,
         val avatar: String? = null,
+        /** Career title and season tier as numbers, for the match's bars. Older versions send none. */
+        val career: Int? = null,
+        val season: Int? = null,
     ) : NetMsg
 
     /** Captain → guest: can't join (full, started or another version). */
@@ -60,9 +63,18 @@ sealed interface NetMsg {
     @Serializable
     data class Ready(val from: String, val isReady: Boolean) : NetMsg
 
-    /** Captain → guests: start after [startInMs], with these players. */
+    /**
+     * Captain → guests: start after [startInMs], with these players. [bars]: the match's bar level
+     * ([com.mujassir.staylow.engine.MatchBars.level]); older versions send none and play plain bars.
+     */
     @Serializable
-    data class Start(val seed: ULong, val mode: MatchMode, val startInMs: Int, val players: List<MatchPlayer>) : NetMsg
+    data class Start(
+        val seed: ULong,
+        val mode: MatchMode,
+        val startInMs: Int,
+        val players: List<MatchPlayer>,
+        val bars: Int? = null,
+    ) : NetMsg
 
     /** About 15 times a second while alive. See [com.mujassir.staylow.engine.MatchBall] for the places. */
     @Serializable

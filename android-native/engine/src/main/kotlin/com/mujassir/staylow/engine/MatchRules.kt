@@ -60,6 +60,9 @@ enum class MatchMode(val group: ModeGroup, val option: String, val title: String
 
     val isTeam: Boolean get() = group == ModeGroup.TEAM
 
+    /** The name iPhones use for this mode, for records shared by both apps. */
+    val wireName: String get() = serializer().descriptor.getElementName(ordinal)
+
     /** Players needed to start; null for any number from 2. */
     val requiredPlayers: Int? get() = when (this) {
         TAG_DUO -> 2
@@ -162,7 +165,15 @@ data class MatchPlayer(
     val profile: String? = null,
     /** Their picked avatar. Older versions don't send it. */
     val avatar: String? = null,
-)
+    /**
+     * Their career title and season tier as numbers (Novice and Bronze are 0), for the match's bars.
+     * Older versions don't send them, and a match with one of those has plain bars.
+     */
+    val career: Int? = null,
+    val season: Int? = null,
+) {
+    val bars: MatchBars.Player? get() = if (career != null && season != null) MatchBars.Player(career, season) else null
+}
 
 /** Every phone works out the same result from the same runs, so nobody has to decide it. */
 object MatchRules {

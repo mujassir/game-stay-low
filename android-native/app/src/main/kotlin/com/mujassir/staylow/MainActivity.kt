@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openLink(intent: Intent) {
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(game.together::openLink)
+        // Checks in an emulator: `adb shell am start -n …/.MainActivity --es ladderDemo striker`.
+        if (BuildConfig.DEBUG) intent.getStringExtra("ladderDemo")?.let(game::applyLadderDemo)
         // A notification's, but not again from the list of recent apps.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             game.together.notifications.open(intent.getStringExtra("kind"), intent.getStringExtra("player"), intent.getStringExtra("name"))

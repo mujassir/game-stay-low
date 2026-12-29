@@ -212,6 +212,11 @@ final class MultiplayerMatchTests: XCTestCase {
         lab.end(team[0], score: 9, at: 9, finished: true)
         XCTAssertEqual(outcomes([team[0], team[2]]), [.win, .lose])
         XCTAssertEqual([team[0], team[2]].map(\.match.place), [1, 2])
+        // Each phone reports its match to the career and the season, once.
+        XCTAssertEqual(team[0].ladderMatches.map(\.won), [true])
+        XCTAssertEqual(team[2].ladderMatches.map(\.won), [false])
+        XCTAssertEqual(team[0].ladderMatches.first?.mode, team[0].match.mode.rawValue)
+        XCTAssertEqual(team[0].ladderMatches.first?.versus, true)
     }
 
     func testD3_TheCaptainLeavingAMatchOfTwoLoses() {
@@ -711,6 +716,87 @@ final class MultiplayerMatchTests: XCTestCase {
         XCTAssertEqual(session.matchMode, .survive)
         while scene.debugState != .play, time < 20 { time += 1.0 / 60; scene.update(time) }
         XCTAssertEqual(scene.debugState, .play)
+    }
+
+    // MARK: - Special bars
+
+    private func ladder(_ title: CareerTitle, _ tier: SeasonTier) -> MatchBars.Player {
+        MatchBars.Player(career: title.rawValue, season: tier.rawValue)
+    }
+
+    /// The bar level every phone starts the match with, as the captain sent it.
+    private func startBars(_ phone: MatchLab.Phone) -> Int? {
+        for case let .start(_, _, _, _, bars) in phone.heard { return bars }
+        return nil
+    }
+
+    func testB1_TheMatchLevelComesFromEveryonesCareerAndSeason() {
+        let team = lab.team("Ana", "Bo")
+        team[0].ladder = ladder(.striker, .gold)
+        team[1].ladder = ladder(.veteran, .silver)
+        let again = [lab.phone("Cy"), lab.phone("Dee")]
+        again[0].ladder = ladder(.striker, .gold)
+        again[1].ladder = ladder(.veteran, .silver)
+        again[0].match.matchmaker.createGame()
+        lab.settle()
+        lab.join(again[1], again[0])
+        XCTAssertEqual(again[0].match.barsNote, "Moving, Crumbling")
+        XCTAssertEqual(again[1].match.barsNote, "Moving, Crumbling", "the guest sees the same line")
+        lab.start(again)
+        XCTAssertEqual(startBars(again[1]), 2)
+        // The first team joined as new players: plain bars.
+        XCTAssertNil(team[0].match.barsNote)
+        lab.start(team)
+        XCTAssertEqual(startBars(team[1]), 0)
+    }
+
+    func testB2_AnOlderVersionKeepsTheMatchPlain() {
+        let team = [lab.phone("Ana"), lab.phone("Bo")]
+        team[0].ladder = ladder(.master, .ace)
+        team[1].ladder = nil
+        team[0].match.matchmaker.createGame()
+        lab.settle()
+        lab.join(team[1], team[0])
+        XCTAssertNil(team[0].match.barsNote)
+        lab.start(team)
+        XCTAssertEqual(startBars(team[1]), 0)
+    }
+
+    func testB3_BothGamesGetTheSameSpecialBars() {
+        let team = [lab.phone("Ana"), lab.phone("Bo")]
+        team.forEach { $0.ladder = ladder(.legend, .ace) }
+        team[0].match.matchmaker.createGame()
+        lab.settle()
+        lab.join(team[1], team[0])
+        let games = team.map(scene)
+        lab.start(team)
+        func course(_ scene: GameScene) -> [Int: BarKind] {
+            var seen: [Int: BarKind] = [:]
+            for bar in scene.debugBarKinds { seen[bar.index] = bar.kind }
+            scene.debugScrollCourse(bars: 200) { bars in
+                for bar in bars { seen[bar.index] = bar.kind }
+            }
+            return seen
+        }
+        let (mine, theirs) = (course(games[0].0), course(games[1].0))
+        XCTAssertEqual(mine, theirs)
+        XCTAssertGreaterThan(mine.count, 180)
+        for index in 0..<20 { XCTAssertEqual(mine[index], .plain, "bar \(index)") }
+        for (index, kind) in mine where kind != .plain {
+            XCTAssertEqual(index % 2, 1, "a plain bar sits under every special one")
+            XCTAssertGreaterThanOrEqual(index / 20 + 1, kind.matchStart, "\(kind) at bar \(index)")
+        }
+        XCTAssertGreaterThanOrEqual(Set(mine.values).count, 5, "several kinds within 200 bars")
+        XCTAssertEqual(games[0].0.debugRunSkills.handling, .standard, "no abilities in a match")
+    }
+
+    func testB4_APlainMatchHasNoSpecialBars() {
+        let team = lab.team("Ana", "Bo")
+        let games = team.map(scene)
+        lab.start(team)
+        var kinds: Set<BarKind> = []
+        games[0].0.debugScrollCourse(bars: 200) { bars in kinds.formUnion(bars.map(\.kind)) }
+        XCTAssertEqual(kinds, [.plain])
     }
 
     func testG2_NoDoubleSpeedInMatches() {

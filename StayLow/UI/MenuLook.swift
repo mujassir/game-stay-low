@@ -110,7 +110,7 @@ struct TitleTint: Equatable {
     let main: Color
     let edge: Color
 
-    private init(_ light: UInt32, _ main: UInt32, _ edge: UInt32) {
+    init(_ light: UInt32, _ main: UInt32, _ edge: UInt32) {
         self.light = Color(hex: light)
         self.main = Color(hex: main)
         self.edge = Color(hex: edge)

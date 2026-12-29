@@ -251,9 +251,9 @@ private class RealPhone(private val scope: CoroutineScope, rooms: Rooms, private
         "1.0.0", clock, id,
     ).also { it.stage = this }
 
-    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double) =
+    override fun startMatch(seed: ULong, mode: MatchMode, countdown: Double, bars: Int) =
         engine.start(
-            RunMode.Match(seed, mode, countdown), FieldSize(393.0, 852.0),
+            RunMode.Match(seed, mode, countdown, bars), FieldSize(393.0, 852.0),
         )
     override fun leaveMatch() = engine.returnToTitle()
     override fun earnGems(count: Int) {}
