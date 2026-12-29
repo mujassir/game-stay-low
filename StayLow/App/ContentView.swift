@@ -26,6 +26,8 @@ struct ContentView: View {
             GameOverlayView()
         }
         .background(theme.canvas.ignoresSafeArea())
+        // Before the theme is set, so the demo pages get it too.
+        .accountDemo()
         .environment(\.appTheme, theme)
         .onChange(of: session.state, initial: true) { _, state in
             switch state {

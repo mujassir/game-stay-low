@@ -3989,8 +3989,6 @@ extension GameScene {
     }
     #endif
     var debugLandings: [BarKind: Int] { runLandings }
-    /// Safe landings on special bars in the match being played.
-    var matchLandings: [BarKind: Int] { match == nil ? [:] : runLandings }
     var debugDeathBar: BarKind? { deathBar }
     var debugBlastCapacity: Int { blastCapacity }
     var debugLevel: Int { level }
@@ -4053,3 +4051,8 @@ extension GameScene {
     }
 }
 #endif
+
+extension GameScene {
+    /// Safe landings on special bars in the match being played. The match's end reads it, so not only for tests.
+    var matchLandings: [BarKind: Int] { match == nil ? [:] : runLandings }
+}

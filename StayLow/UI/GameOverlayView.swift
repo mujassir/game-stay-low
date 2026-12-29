@@ -42,6 +42,7 @@ struct GameOverlayView: View {
     @ObservedObject private var shop = ShopStore.shared
     @ObservedObject var nearby = NearbyMatch.shared
     @ObservedObject private var profile = PlayerProfile.shared
+    @ObservedObject private var accountLinks = AccountLinks.shared
     @ObservedObject private var notifications = GameNotifications.shared
     @ObservedObject private var notices = Notices.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
@@ -1432,6 +1433,14 @@ struct GameOverlayView: View {
         }
         .sheet(isPresented: $editingPlayer) {
             EditPlayerView().environment(\.appTheme, theme)
+        }
+        // Game Center links by itself; if it already has another profile, the player chooses.
+        .task(id: homeIsQuiet && profile.me != nil && gameCenter.isAuthenticated) {
+            guard homeIsQuiet else { return }
+            await accountLinks.linkGameCenterQuietly()
+        }
+        .sheet(item: $accountLinks.found) { found in
+            AccountConflictView(conflict: found).environment(\.appTheme, theme)
         }
         // How many friends are online. Off while something covers Home.
         .task(id: homeIsQuiet && profile.me != nil) {

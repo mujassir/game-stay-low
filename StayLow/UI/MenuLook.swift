@@ -13,6 +13,8 @@ enum MenuInk {
     static let line = Color(hex: 0x3A3456)
     static let text = Color(hex: 0x1B1440)
     static let shadow = Color(hex: 0x14103C).opacity(0.14)
+    /// The top corners of a sheet, as the shop's.
+    static let sheetCorner: CGFloat = 28
 }
 
 /// A rounded box. Wide, low ones have round ends when `isKey`.
@@ -79,6 +81,8 @@ extension AppTheme {
     var teamEdge: Color { Color(hex: isLight ? 0x3587B5 : 0x25307A) }
     /// What's written straight on it.
     var onTeam: Color { isLight ? MenuInk.text : .white }
+    /// Behind a sheet of cards: by day a soft blue, so the white cards stand out from it.
+    var sheetFill: Color { isLight ? Color(hex: 0xE4ECF8) : panelFill }
     /// The cursor in text fields: iOS's blue hardly shows on the night cards.
     var cursor: Color { isLight ? MenuInk.text : Color(hex: 0xFFD21F) }
 }

@@ -122,7 +122,7 @@ struct ShopView: View {
             .presentationDetents([.height(openedHeight)])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
-            .presentationBackground(theme.panelFill)
+            .presentationBackground(theme.sheetFill)
             .environment(\.appTheme, theme)
             .modifier(ConfirmPurchase(confirming: $confirming, gems: gems))
         }

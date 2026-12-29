@@ -14,6 +14,7 @@
 		08856E4CF0A12C6A0D3DF612 /* SawStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22C6289C0636583AAD52E57 /* SawStyle.swift */; };
 		09245A35817A9EE72CC1B3E0 /* ForgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4922B385B9DD09F7DAB9E349 /* ForgeView.swift */; };
 		0A6E52F0178B5F25782EE003 /* CourseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B8F8C71678A6DAE7F454C11 /* CourseTests.swift */; };
+		0B9EB08033E839974D48B669 /* AccountLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D83F0E8C0B9DC5CB654E6A /* AccountLinksTests.swift */; };
 		0CE72A3B209312255C24C83F /* sfx_star2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 571BAEF28B59C2B0887C8EF5 /* sfx_star2.m4a */; };
 		0D7DE52D6776CF1A3D29B521 /* PlayerProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EC12584C393E7380E1650D7 /* PlayerProfileTests.swift */; };
 		0FA1E013136F495835012A9D /* sfx_win.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 1B304DD072B9D5C113BC7702 /* sfx_win.m4a */; };
@@ -86,6 +87,7 @@
 		810E8A09E2F8E6243D075272 /* ArcadeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18053CB16EDFCFCEFF875F7B /* ArcadeView.swift */; };
 		81A8FBC12222272D0C542E2F /* LessonOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013D7D3251D345F325FAF8AD /* LessonOverlay.swift */; };
 		8313B484F3A68264E0B63AE5 /* WinCelebration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8DDD3859E83A1491CB7E463 /* WinCelebration.swift */; };
+		865A00AB338AF8220701F412 /* AccountLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FCFE3ABA440BD9D926506EB /* AccountLinks.swift */; };
 		893BC8F73603F8259F78B73A /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F09988E0AEC4ACE0E275B5 /* WhatsNewView.swift */; };
 		896962CA5B5ACBF4BB30E75F /* VoicePlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78621494CFF4897B17BA100 /* VoicePlanTests.swift */; };
 		8D19ABCDD2834B7DC19F161B /* LevelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA2B3CE926A20A58C3ECA66 /* LevelMapView.swift */; };
@@ -109,6 +111,7 @@
 		AFE7144B7849D097B1BFAC1A /* AchievementRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6181D2525814CD61B3B671FC /* AchievementRules.swift */; };
 		B0934860A48ABCCCE3045906 /* PlayerIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4BB99F49FF70B3C22D0EE0C /* PlayerIdentity.swift */; };
 		B0FD7389873FCAA80011A193 /* sfx_burst.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 624A182CCAE301A56363802C /* sfx_burst.m4a */; };
+		B1AFCE5F1DE1B99E9A0AD2EA /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0E75B7762AD0A254A74BC9F /* AccountView.swift */; };
 		B4434756E93E15A6D22CE230 /* InviteLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4175915637B9DA337537A8D0 /* InviteLine.swift */; };
 		B9BD28097885E1311B26B0DA /* Ladders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DE78583F4E63E5E907AEE89 /* Ladders.swift */; };
 		BBA01141113703DFB58CF798 /* SlowdownStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */; };
@@ -170,6 +173,7 @@
 		0982BDAACB8F1ACC0A7C4E57 /* sfx_star1.m4a */ = {isa = PBXFileReference; path = sfx_star1.m4a; sourceTree = "<group>"; };
 		0DDA2FC6ABC0254F2461F518 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
 		0FAB41B210AA9FD118392CC9 /* InventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryView.swift; sourceTree = "<group>"; };
+		0FCFE3ABA440BD9D926506EB /* AccountLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLinks.swift; sourceTree = "<group>"; };
 		0FE9A7C6518177542E8B88EB /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameState.swift; sourceTree = "<group>"; };
 		110680F1F2308C46C381E643 /* GamePromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePromptTests.swift; sourceTree = "<group>"; };
 		13448D85BE0E2A7529FD859A /* NearbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyView.swift; sourceTree = "<group>"; };
@@ -207,6 +211,7 @@
 		4C95F73516572FBB6FC29625 /* RelayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayClient.swift; sourceTree = "<group>"; };
 		4ED9BE1677ABB076ACA46DFC /* SlowdownStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowdownStyle.swift; sourceTree = "<group>"; };
 		56AD509759E2B71D1E0EE29B /* Celebration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Celebration.swift; sourceTree = "<group>"; };
+		56D83F0E8C0B9DC5CB654E6A /* AccountLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLinksTests.swift; sourceTree = "<group>"; };
 		571BAEF28B59C2B0887C8EF5 /* sfx_star2.m4a */ = {isa = PBXFileReference; path = sfx_star2.m4a; sourceTree = "<group>"; };
 		571E04496893E207FB16DA7D /* GameNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameNotifications.swift; sourceTree = "<group>"; };
 		583709D4E2E18E56E6450D95 /* sfx_death.m4a */ = {isa = PBXFileReference; path = sfx_death.m4a; sourceTree = "<group>"; };
@@ -249,6 +254,7 @@
 		9DE78583F4E63E5E907AEE89 /* Ladders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ladders.swift; sourceTree = "<group>"; };
 		9FDB6137977101CAE0C92587 /* sfx_death_bottom.m4a */ = {isa = PBXFileReference; path = sfx_death_bottom.m4a; sourceTree = "<group>"; };
 		A0721DF1989F31F87389207C /* GameCenterCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterCard.swift; sourceTree = "<group>"; };
+		A0E75B7762AD0A254A74BC9F /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
 		A3D17E7B4D0007D27591594F /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScene.swift; sourceTree = "<group>"; };
 		A40142C3757F12A8278AAC8A /* bgm_menu.m4a */ = {isa = PBXFileReference; path = bgm_menu.m4a; sourceTree = "<group>"; };
 		A43F75BD0265111D3614C536 /* PlayerName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerName.swift; sourceTree = "<group>"; };
@@ -329,6 +335,7 @@
 		2FA72B7D83013769F8F8FDE7 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				A0E75B7762AD0A254A74BC9F /* AccountView.swift */,
 				18053CB16EDFCFCEFF875F7B /* ArcadeView.swift */,
 				56AD509759E2B71D1E0EE29B /* Celebration.swift */,
 				9C4D3B473815FF42F2E0D3B0 /* ChallengesView.swift */,
@@ -373,6 +380,7 @@
 		308BFBDE240F31FD136AFF2C /* Multiplayer */ = {
 			isa = PBXGroup;
 			children = (
+				0FCFE3ABA440BD9D926506EB /* AccountLinks.swift */,
 				571E04496893E207FB16DA7D /* GameNotifications.swift */,
 				4175915637B9DA337537A8D0 /* InviteLine.swift */,
 				AA264BEDCC26BBBF5126657E /* MatchRules.swift */,
@@ -455,6 +463,7 @@
 		68A1BECD209D429E1088015B /* StayLowTests */ = {
 			isa = PBXGroup;
 			children = (
+				56D83F0E8C0B9DC5CB654E6A /* AccountLinksTests.swift */,
 				0307585830973758BC6E5507 /* AchievementRulesTests.swift */,
 				EAF9FF8440C94F74742E978A /* ArcadeHurdlesTests.swift */,
 				1B8F8C71678A6DAE7F454C11 /* CourseTests.swift */,
@@ -655,6 +664,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0B9EB08033E839974D48B669 /* AccountLinksTests.swift in Sources */,
 				3C3CF27A0F5E590F756F8404 /* AchievementRulesTests.swift in Sources */,
 				79160EFA9083A64130E76FF2 /* ArcadeHurdlesTests.swift in Sources */,
 				0A6E52F0178B5F25782EE003 /* CourseTests.swift in Sources */,
@@ -689,6 +699,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				865A00AB338AF8220701F412 /* AccountLinks.swift in Sources */,
+				B1AFCE5F1DE1B99E9A0AD2EA /* AccountView.swift in Sources */,
 				AFE7144B7849D097B1BFAC1A /* AchievementRules.swift in Sources */,
 				2368C0A03F54BC8628CDADBB /* AppSettings.swift in Sources */,
 				30C5CBE298C946379ED83B1C /* AppTheme.swift in Sources */,
@@ -904,7 +916,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 37;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -922,7 +934,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.5.4;
+				MARKETING_VERSION = 1.5.5;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -987,7 +999,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 37;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1011,7 +1023,7 @@
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.5.4;
+				MARKETING_VERSION = 1.5.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

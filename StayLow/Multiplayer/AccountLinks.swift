@@ -1,0 +1,561 @@
+import AuthenticationServices
+import CryptoKit
+import Foundation
+import GameKit
+import UIKit
+
+/// Accounts linked to this player's profile (Server/relay, "Linked accounts"): Game Center,
+/// Sign in with Apple, Google and email here; a Play Games link made on another phone shows
+/// too. A link gets the player ID, name and friends back on a new phone. Levels, gems and ranks
+/// aren't part of it: iCloud keeps those.
+@MainActor
+final class AccountLinks: ObservableObject {
+    static let shared = AccountLinks()
+
+    enum Provider: String, CaseIterable, Identifiable {
+        case gamecenter, apple, email, google, playgames
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .gamecenter: return "Game Center"
+            case .apple: return "Sign in with Apple"
+            case .email: return "Email"
+            case .google: return "Google"
+            case .playgames: return "Play Games"
+            }
+        }
+
+        /// In a sentence: "This Game Center account already has a profile."
+        var account: String {
+            switch self {
+            case .gamecenter: return "Game Center account"
+            case .apple: return "Apple Account"
+            case .email: return "email address"
+            case .google: return "Google account"
+            case .playgames: return "Play Games account"
+            }
+        }
+
+        /// An SF Symbol.
+        var symbol: String {
+            switch self {
+            case .gamecenter: return "gamecontroller.fill"
+            case .apple: return "apple.logo"
+            case .email: return "envelope.fill"
+            case .google: return "g.circle.fill"
+            case .playgames: return "arcade.stick"
+            }
+        }
+
+        /// This phone can link it. The others only show once linked elsewhere, to be removed here.
+        var linksHere: Bool { self != .playgames }
+    }
+
+    struct Link: Decodable, Equatable {
+        /// A `Provider`, or one this version doesn't know yet.
+        let provider: String
+        /// Milliseconds since 1970.
+        let since: Double
+        /// Which account it is: a masked email address or its name there. None for older links.
+        var label: String?
+
+        var date: Date { Date(timeIntervalSince1970: since / 1000) }
+
+        /// The label, when there is one to show.
+        var shownLabel: String? { label.flatMap { $0.isEmpty ? nil : $0 } }
+        var linkedText: String { "Linked " + date.formatted(date: .abbreviated, time: .omitted) }
+    }
+
+    /// A profile as the player sees it when choosing between two.
+    struct Card: Decodable, Equatable {
+        let id: String
+        let name: String
+        var avatar: String?
+        let friends: Int
+        /// Ours only: a switch deletes it, as nothing else leads to it.
+        var goes: Bool?
+    }
+
+    /// The account belongs to another profile. The player chooses with `settle`.
+    struct Conflict: Equatable, Identifiable {
+        let provider: Provider
+        let found: Card
+        let mine: Card
+        let ticket: String
+
+        var id: String { ticket }
+    }
+
+    enum Outcome: Equatable {
+        case linked
+        case conflict(Conflict)
+    }
+
+    enum Side: String {
+        case mine, found
+    }
+
+    enum Choice: Equatable {
+        /// This phone uses the found profile from now on.
+        case useFound
+        /// The two become one, with this one's ID, name and avatar.
+        case join(keep: Side)
+    }
+
+    /// The player closed the sign-in sheet: nothing to say.
+    struct Stopped: Error {}
+
+    @Published private(set) var links: [Link] = []
+    /// What the relay can link. Empty: an older relay, or linking is off there.
+    @Published private(set) var methods: [String] = []
+    @Published private(set) var isLoaded = false
+    /// The Game Center account, tried quietly, already has another profile: Home asks.
+    @Published var found: Conflict?
+
+    /// Nothing to show: this relay links nothing and nothing is linked.
+    var isOff: Bool { methods.isEmpty && links.isEmpty }
+
+    func link(for provider: Provider) -> Link? {
+        links.first { $0.provider == provider.rawValue }
+    }
+
+    /// The rows of the Account page: what this phone can link, then what was linked elsewhere.
+    var rows: [Provider] {
+        Self.rows(links: links.map(\.provider), methods: methods)
+    }
+
+    nonisolated static func rows(links: [String], methods: [String]) -> [Provider] {
+        Provider.allCases.filter { links.contains($0.rawValue) || ($0.linksHere && methods.contains($0.rawValue)) }
+    }
+
+    /// Enough to ask the relay, which has the last word.
+    nonisolated static func looksLikeEmail(_ text: String) -> Bool {
+        let parts = text.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !text.contains(where: \.isWhitespace) else { return false }
+        return parts[1].contains(".") && !parts[1].hasPrefix(".") && !parts[1].hasSuffix(".")
+    }
+
+    private static let quietOffKey = "links.gamecenter.off"
+    private static let notNowKey = "links.gamecenter.notNow"
+    private var triedQuietly = false
+
+    // MARK: - The relay's answers
+
+    struct Reply: Decodable {
+        var linked: Bool?
+        var links: [Link]?
+        var methods: [String]?
+        var found: Card?
+        var mine: Card?
+        var ticket: String?
+        /// After `settle`: ours from now on.
+        var profile: PlayerProfile.Me?
+        /// After joining: friends that didn't fit.
+        var leftOut: Int?
+    }
+
+    /// What an answer to a link means. Nil: not an answer we know.
+    nonisolated static func outcome(of reply: Reply, for provider: Provider) -> Outcome? {
+        if reply.linked == true { return .linked }
+        guard let found = reply.found, let mine = reply.mine, let ticket = reply.ticket else { return nil }
+        return .conflict(Conflict(provider: provider, found: found, mine: mine, ticket: ticket))
+    }
+
+    private func take(_ reply: Reply) {
+        if let links = reply.links { self.links = links }
+        if let methods = reply.methods { self.methods = methods }
+        isLoaded = true
+    }
+
+    private func finish(_ reply: Reply, for provider: Provider) throws -> Outcome {
+        guard let outcome = Self.outcome(of: reply, for: provider) else { throw PlayerIdentity.Failure.server }
+        if outcome == .linked { take(reply) }
+        return outcome
+    }
+
+    // MARK: - Calls
+
+    /// What is linked. An older relay has no such call: then nothing shows.
+    func load() async throws {
+        if demo != nil { return loadDemo() }
+        do {
+            take(try await PlayerIdentity.shared.call("GET", "v1/links"))
+        } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
+            take(Reply(links: [], methods: []))
+        }
+    }
+
+    /// Game Center, Sign in with Apple or Google. Throws for the page to show; `Stopped` when the player closed the sheet.
+    func link(_ provider: Provider) async throws -> Outcome {
+        if demo != nil { return demoConflict(provider) }
+        let reply: Reply
+        switch provider {
+        case .gamecenter:
+            reply = try await PlayerIdentity.shared.call("POST", "v1/links/gamecenter", body: try await gameCenterProof())
+            // By hand: quiet linking may try again after a later Remove.
+            UserDefaults.standard.set(false, forKey: Self.quietOffKey)
+        case .apple:
+            reply = try await PlayerIdentity.shared.call("POST", "v1/links/apple", body: try await appleProof())
+        case .google:
+            reply = try await PlayerIdentity.shared.call("POST", "v1/links/google", body: try await googleProof())
+        case .email, .playgames:
+            throw PlayerIdentity.Failure.refused("That can't be linked on this phone.")
+        }
+        return try finish(reply, for: provider)
+    }
+
+    /// Sends a 6-digit code to the address.
+    func sendCode(to email: String) async throws {
+        if demo != nil { return }
+        let _: Reply = try await PlayerIdentity.shared.call("POST", "v1/links/email/code", body: ["email": email])
+    }
+
+    /// The code from the email.
+    func linkEmail(code: String) async throws -> Outcome {
+        if demo != nil { return demoConflict(.email) }
+        return try finish(try await PlayerIdentity.shared.call("POST", "v1/links/email", body: ["code": code]), for: .email)
+    }
+
+    func remove(_ provider: Provider) async throws {
+        if demo != nil { return links.removeAll { $0.provider == provider.rawValue } }
+        take(try await PlayerIdentity.shared.call("DELETE", "v1/links/\(provider.rawValue)"))
+        // Their choice: don't link it again behind their back.
+        if provider == .gamecenter { UserDefaults.standard.set(true, forKey: Self.quietOffKey) }
+    }
+
+    private struct Settle: Encodable {
+        let ticket: String
+        let action: String
+        var keep: String?
+    }
+
+    /// The player chose. Returns ours from now on, and how many friends didn't fit when joining.
+    @discardableResult
+    func settle(_ conflict: Conflict, _ choice: Choice) async throws -> (me: PlayerProfile.Me, leftOut: Int) {
+        if demo != nil { return (PlayerProfile.Me(id: conflict.found.id, name: conflict.found.name, findable: true), 3) }
+        let body: Settle
+        switch choice {
+        case .useFound: body = Settle(ticket: conflict.ticket, action: "switch")
+        case let .join(keep): body = Settle(ticket: conflict.ticket, action: "merge", keep: keep.rawValue)
+        }
+        let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/links/resolve", body: body)
+        guard let me = reply.profile else { throw PlayerIdentity.Failure.server }
+        take(reply)
+        if found == conflict { found = nil }
+        await PlayerProfile.shared.moved(to: me)
+        return (me, reply.leftOut ?? 0)
+    }
+
+    // MARK: - Game Center, quietly
+
+    /// May quiet linking go ahead? Not twice in one run, not after the player removed the link.
+    nonisolated static func mayLinkQuietly(tried: Bool, signedIn: Bool, methods: [String], links: [String], turnedOff: Bool) -> Bool {
+        !tried && signedIn && !turnedOff && methods.contains(Provider.gamecenter.rawValue) && !links.contains(Provider.gamecenter.rawValue)
+    }
+
+    /// A player signed in to Game Center gets it linked without asking: nothing to tap, and a new
+    /// phone finds the profile by itself. Quiet: a problem is no news. If the account already has
+    /// another profile, `found` is set for Home to ask, unless the player said Not Now to that one.
+    func linkGameCenterQuietly() async {
+        guard demo == nil, !triedQuietly, GKLocalPlayer.local.isAuthenticated,
+              PlayerProfile.shared.me != nil, !PlayerProfile.shared.needsProfile else { return }
+        if !isLoaded { try? await load() }
+        guard isLoaded, Self.mayLinkQuietly(
+            tried: triedQuietly, signedIn: GKLocalPlayer.local.isAuthenticated, methods: methods, links: links.map(\.provider),
+            turnedOff: UserDefaults.standard.bool(forKey: Self.quietOffKey)
+        ) else { return }
+        triedQuietly = true
+        guard let proof = try? await gameCenterProof(),
+              let reply: Reply = try? await PlayerIdentity.shared.call("POST", "v1/links/gamecenter", body: proof),
+              case let .conflict(conflict) = try? finish(reply, for: .gamecenter),
+              conflict.found.id != UserDefaults.standard.string(forKey: Self.notNowKey) else { return }
+        found = conflict
+    }
+
+    /// Not Now on Home's question: that profile isn't asked about again. The Account page still links it.
+    func notNow(_ conflict: Conflict) {
+        guard found == conflict else { return }
+        UserDefaults.standard.set(conflict.found.id, forKey: Self.notNowKey)
+        found = nil
+    }
+
+    // MARK: - Proofs
+
+    private struct GameCenterProof: Encodable {
+        let playerId: String
+        let publicKeyUrl: String
+        let signature: String
+        let salt: String
+        let timestamp: UInt64
+        /// Their Game Center name, to show them which account is linked.
+        let name: String
+    }
+
+    /// Apple signs who the player is, for the relay to check.
+    private func gameCenterProof() async throws -> GameCenterProof {
+        let player = GKLocalPlayer.local
+        guard player.isAuthenticated else {
+            throw PlayerIdentity.Failure.refused("Sign in to Game Center in the Settings app first.")
+        }
+        do {
+            let (url, signature, salt, timestamp) = try await player.fetchItemsForIdentityVerificationSignature()
+            return GameCenterProof(
+                playerId: player.teamPlayerID, publicKeyUrl: url.absoluteString,
+                signature: signature.base64EncodedString(), salt: salt.base64EncodedString(), timestamp: timestamp,
+                name: player.alias
+            )
+        } catch {
+            throw PlayerIdentity.Failure.refused("Game Center didn't answer. Try again in a moment.")
+        }
+    }
+
+    private struct AppleProof: Encodable {
+        let identityToken: String
+        let challenge: String
+        var authorizationCode: String?
+    }
+
+    /// The Sign in with Apple sheet. No name or email is asked for.
+    private func appleProof() async throws -> AppleProof {
+        let challenge = try await PlayerIdentity.shared.fetchChallenge()
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        // Only to show which Apple Account is linked: the relay keeps a masked form, or "Hidden email".
+        request.requestedScopes = [.email]
+        // Comes back inside the signed token: the relay knows it's for this sign-in.
+        request.nonce = challenge
+        let credential = try await AppleSheet().run(request)
+        guard let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) }) else {
+            throw PlayerIdentity.Failure.refused("Sign in with Apple didn't work. Try again.")
+        }
+        return AppleProof(
+            identityToken: token, challenge: challenge,
+            authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+        )
+    }
+
+    private struct GoogleProof: Encodable {
+        let idToken: String
+        let challenge: String
+    }
+
+    /// Google's sign-in page in the system's web sheet, then its token for the relay.
+    private func googleProof() async throws -> GoogleProof {
+        let challenge = try await PlayerIdentity.shared.fetchChallenge()
+        let ask = GoogleSignIn.Ask(nonce: challenge)
+        let back = try await GoogleSheet().run(ask.url, scheme: GoogleSignIn.scheme)
+        let failed = PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again.")
+        guard let code = ask.code(in: back) else {
+            // "Cancel" on Google's own page comes back as an error, not as a closed sheet.
+            if GoogleSignIn.wasDenied(back) { throw Stopped() }
+            throw failed
+        }
+        var request = URLRequest(url: GoogleSignIn.tokenURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(ask.trade(code).utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else {
+            throw PlayerIdentity.Failure.refused("Couldn't reach Google. Check your connection.")
+        }
+        struct Tokens: Decodable { let id_token: String }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let tokens = try? JSONDecoder().decode(Tokens.self, from: data) else { throw failed }
+        return GoogleProof(idToken: tokens.id_token, challenge: challenge)
+    }
+
+    // MARK: - Simulator checks
+
+    /// `-accountDemo page | conflict`: the Account page with made-up links and no relay.
+    private(set) lazy var demo: String? = {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "accountDemo")
+        #else
+        return nil
+        #endif
+    }()
+
+    private func loadDemo() {
+        guard !isLoaded else { return }
+        take(Reply(
+            links: [
+                Link(provider: "gamecenter", since: Date.now.timeIntervalSince1970 * 1000 - 86_400_000 * 12, label: "LowRoller"),
+                Link(provider: "email", since: Date.now.timeIntervalSince1970 * 1000, label: "mu•••r@gmail.com"),
+            ],
+            methods: ["gamecenter", "apple", "email"]
+        ))
+    }
+
+    private func demoConflict(_ provider: Provider) -> Outcome {
+        .conflict(Self.demoConflict(provider))
+    }
+
+    static func demoConflict(_ provider: Provider) -> Conflict {
+        Conflict(
+            provider: provider,
+            found: Card(id: "7KQM2X", name: "Swift Otter", avatar: nil, friends: 14),
+            mine: Card(id: "HAF648", name: "Player", avatar: nil, friends: 2, goes: true),
+            ticket: "demo"
+        )
+    }
+}
+
+/// One showing of the Sign in with Apple sheet.
+@MainActor
+private final class AppleSheet: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private var waiting: CheckedContinuation<ASAuthorizationAppleIDCredential, Error>?
+
+    func run(_ request: ASAuthorizationAppleIDRequest) async throws -> ASAuthorizationAppleIDCredential {
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        return try await withCheckedThrowingContinuation { continuation in
+            waiting = continuation
+            controller.performRequests()
+        }
+    }
+
+    private func end(_ result: Result<ASAuthorizationAppleIDCredential, Error>) {
+        waiting?.resume(with: result)
+        waiting = nil
+    }
+
+    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        MainActor.assumeIsolated {
+            if let credential = authorization.credential as? ASAuthorizationAppleIDCredential {
+                end(.success(credential))
+            } else {
+                end(.failure(PlayerIdentity.Failure.refused("Sign in with Apple didn't work. Try again.")))
+            }
+        }
+    }
+
+    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        MainActor.assumeIsolated {
+            let code = (error as? ASAuthorizationError)?.code
+            if code == .canceled {
+                end(.failure(AccountLinks.Stopped()))
+            } else {
+                end(.failure(PlayerIdentity.Failure.refused("Sign in with Apple didn't work. Try again.")))
+            }
+        }
+    }
+
+    nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+        }
+    }
+}
+
+/// Google's sign-in for an installed app: its web page, then a one-time code traded for a token
+/// that Google signed. No Google library, and no secret in the app: the page comes back to the
+/// app by the client's own URL scheme, and a verifier only this sign-in knows guards the trade.
+enum GoogleSignIn {
+    /// "Stay Low iOS" in the Google console. The relay takes tokens made for it (`GOOGLE_CLIENT_IDS`).
+    static let clientID = "381802756791-9e4ck1l2cbmiutqqtvg34chj5ld5sc1s.apps.googleusercontent.com"
+    static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
+
+    /// The client ID backwards, as Google wants it for coming back to an iPhone app.
+    static var scheme: String { clientID.split(separator: ".").reversed().joined(separator: ".") }
+    static var redirect: String { scheme + ":/oauth2redirect" }
+
+    static func wasDenied(_ back: URL) -> Bool {
+        URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "error" && $0.value == "access_denied" } ?? false
+    }
+
+    /// One sign-in.
+    struct Ask {
+        /// The relay's challenge: Google puts it in the token, so the relay knows the token is for this sign-in.
+        let nonce: String
+        let verifier: String
+        let state: String
+
+        init(nonce: String, verifier: String = Ask.random(), state: String = Ask.random()) {
+            self.nonce = nonce
+            self.verifier = verifier
+            self.state = state
+        }
+
+        static func random() -> String {
+            var bytes = [UInt8](repeating: 0, count: 32)
+            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+            return base64URL(Data(bytes))
+        }
+
+        static func base64URL(_ data: Data) -> String {
+            data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        }
+
+        /// Google's page. Only who they are and their address, which the relay masks, are asked for.
+        var url: URL {
+            var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+            parts.queryItems = [
+                URLQueryItem(name: "client_id", value: GoogleSignIn.clientID),
+                URLQueryItem(name: "redirect_uri", value: GoogleSignIn.redirect),
+                URLQueryItem(name: "response_type", value: "code"),
+                URLQueryItem(name: "scope", value: "openid email"),
+                URLQueryItem(name: "nonce", value: nonce),
+                URLQueryItem(name: "state", value: state),
+                URLQueryItem(name: "code_challenge", value: Ask.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))),
+                URLQueryItem(name: "code_challenge_method", value: "S256"),
+                // Which account, every time: a phone often has several.
+                URLQueryItem(name: "prompt", value: "select_account"),
+            ]
+            return parts.url!
+        }
+
+        /// The one-time code in what came back, if it answers this sign-in.
+        func code(in back: URL) -> String? {
+            let items = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let value = { (name: String) in items.first { $0.name == name }?.value }
+            guard value("state") == state, let code = value("code"), !code.isEmpty else { return nil }
+            return code
+        }
+
+        /// The form that trades the code for the token.
+        func trade(_ code: String) -> String {
+            var form = URLComponents()
+            form.queryItems = [
+                URLQueryItem(name: "client_id", value: GoogleSignIn.clientID),
+                URLQueryItem(name: "code", value: code),
+                URLQueryItem(name: "code_verifier", value: verifier),
+                URLQueryItem(name: "grant_type", value: "authorization_code"),
+                URLQueryItem(name: "redirect_uri", value: GoogleSignIn.redirect),
+            ]
+            return (form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        }
+    }
+}
+
+/// The system's web sign-in sheet.
+@MainActor
+private final class GoogleSheet: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+
+    func run(_ url: URL, scheme: String) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { back, error in
+                if let back {
+                    continuation.resume(returning: back)
+                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                    continuation.resume(throwing: AccountLinks.Stopped())
+                } else {
+                    continuation.resume(throwing: PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again."))
+                }
+            }
+            session.presentationContextProvider = self
+            self.session = session
+            if !session.start() {
+                continuation.resume(throwing: PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again."))
+            }
+        }
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+        }
+    }
+}
