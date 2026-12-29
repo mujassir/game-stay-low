@@ -9,6 +9,7 @@ import type { Env } from "./env";
 import { isGoldenId, makePlainId } from "./goldenIds";
 import { BadRequest, json, readJson, string } from "./http";
 import { openInbox, ring } from "./inbox";
+import { forgetLinks, handleLinks } from "./links";
 import { clearInvite, invite, listInvites, reportStatus, takeBackInvite } from "./invites";
 import { cleanName, isOffensive, nameKey } from "./names";
 import { isOnline } from "./online";
@@ -28,7 +29,7 @@ const MIN_NAME_QUERY = 2;
 const AVATAR = /^[a-z]{1,20}$/;
 const GENDERS = ["male", "female"];
 
-interface Profile {
+export interface Profile {
   id: string;
   name: string;
   findable: number;
@@ -43,7 +44,7 @@ type Listed = Pick<Profile, "id" | "name" | "avatar">;
 
 export type Relation = "none" | "friends" | "sent" | "received";
 
-const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1, avatar: p.avatar, gender: p.gender });
+export const publicProfile = (p: Profile) => ({ id: p.id, name: p.name, findable: p.findable === 1, avatar: p.avatar, gender: p.gender });
 export const problem = (error: string, status: number) => json({ error }, {}, status);
 
 /** A new player's ID: plain, never one of the golden ones kept for later (src/goldenIds.ts). */
@@ -60,7 +61,8 @@ export async function freePlayerId(env: Env, make: () => string = makePlayerId):
   for (let tries = 0; tries < 5; tries++) {
     const id = make();
     if (isGoldenId(id)) continue;
-    if (!(await env.DB.prepare("SELECT 1 FROM profiles WHERE id = ?").bind(id).first())) return id;
+    // Not one a player has, or had before joining two profiles into one.
+    if (!(await env.DB.prepare("SELECT 1 FROM profiles WHERE id = ?1 UNION ALL SELECT 1 FROM retired_ids WHERE id = ?1").bind(id).first())) return id;
   }
   throw new Error("no free player ID");
 }
@@ -73,7 +75,8 @@ const notBlocked = (a: string, b: string) =>
 export async function handleProfiles(request: Request, env: Env, path: string, pid: () => Promise<string | null>): Promise<Response | null> {
   const sent = /^\/v1\/(invites|asks)\/([^/]+)\/sent$/.exec(path);
   const one = /^\/v1\/(friends|blocks|reports|invites|asks)\/([^/]+)$/.exec(path);
-  if (!one && !sent && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/game", "/v1/inbox", "/v1/push"].includes(path)) return null;
+  const links = path === "/v1/links" || path.startsWith("/v1/links/");
+  if (!one && !sent && !links && !["/v1/profile", "/v1/players/search", "/v1/friends", "/v1/recent", "/v1/blocks", "/v1/invites", "/v1/game", "/v1/inbox", "/v1/push"].includes(path)) return null;
   const player = await pid();
   if (!player) return problem("sign in again", 401);
   // Suspended players can still delete their profile.
@@ -84,6 +87,7 @@ export async function handleProfiles(request: Request, env: Env, path: string, p
   const me = await profileOf(env, player);
   if (!me) return problem("no profile", 404);
   if (path === "/v1/profile" && request.method === "DELETE") return deleteProfile(env, me.id);
+  if (links) return handleLinks(request, env, path, player, me);
   if (path === "/v1/players/search" && request.method === "POST") return search(request, env, me.id);
   if (path === "/v1/friends" && request.method === "GET") return listFriends(env, me.id);
   if (path === "/v1/recent" && request.method === "GET") return listRecent(env, me.id);
@@ -150,7 +154,7 @@ async function about(call: string, request: Request, env: Env, me: string, id: s
   }
 }
 
-function profileOf(env: Env, pid: string): Promise<Profile | null> {
+export function profileOf(env: Env, pid: string): Promise<Profile | null> {
   return env.DB.prepare("SELECT p.id, p.name, p.findable, p.avatar, p.gender FROM devices d JOIN profiles p ON p.id = d.profile WHERE d.pid = ?")
     .bind(pid)
     .first<Profile>();
@@ -195,8 +199,12 @@ async function saveProfile(request: Request, env: Env, pid: string): Promise<Res
     me = await profileOf(env, pid);
     if (!me) return problem("server error", 500);
   } else {
-    // The phone lost its old secret and made a new one: that one gets the profile back now.
-    await env.DB.prepare("UPDATE OR IGNORE profiles SET secret_hash = ?1 WHERE id = ?2 AND secret_hash != ?1").bind(hash, me.id).run();
+    // The phone lost its old secret and made a new one, or moved here from another profile
+    // (src/links.ts): its secret gets this profile back now, and no longer the other one.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE profiles SET secret_hash = 'moved:' || lower(hex(randomblob(16))) WHERE secret_hash = ?1 AND id != ?2").bind(hash, me.id),
+      env.DB.prepare("UPDATE profiles SET secret_hash = ?1 WHERE id = ?2 AND secret_hash != ?1").bind(hash, me.id),
+    ]);
   }
 
   const next: Profile = {
@@ -224,8 +232,10 @@ function choice(body: Record<string, unknown>, key: string, isValid: (value: str
 }
 
 /** DELETE /v1/profile: all of it, except other players' reports about it. */
-async function deleteProfile(env: Env, me: string): Promise<Response> {
+export async function deleteProfile(env: Env, me: string): Promise<Response> {
+  const linksGone = await forgetLinks(env, me);
   await env.DB.batch([
+    ...linksGone,
     env.DB.prepare("DELETE FROM friends WHERE profile = ?1 OR friend = ?1").bind(me),
     env.DB.prepare("DELETE FROM blocks WHERE profile = ?1 OR blocked = ?1").bind(me),
     env.DB.prepare("DELETE FROM invites WHERE profile = ?1 OR sender = ?1").bind(me),

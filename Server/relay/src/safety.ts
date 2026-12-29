@@ -36,6 +36,7 @@ export async function forgetOld(env: Env, now = Date.now()): Promise<void> {
     forgetInvites(env, now),
     forgetAsks(env, now),
     ...forgetPushes(env, now),
+    env.DB.prepare("DELETE FROM email_codes WHERE sent < ?").bind(now - DAY_MS),
     env.DB.prepare("DELETE FROM checks WHERE day < ?").bind(Math.floor(now / DAY_MS) - 30),
   ]);
 }
