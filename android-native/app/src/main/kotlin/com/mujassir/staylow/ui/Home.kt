@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -141,6 +142,7 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
             null, R.drawable.ic_home_settings, Color(0xFFD8323C), Color(0xFF841019), { game.open(Screen.SETTINGS) },
             Modifier.offset((layout.right - HomeLayout.SETTINGS_KEY).dp, layout.barTop.dp), side = HomeLayout.SETTINGS_KEY, label = "Settings",
         )
+        BellKey(layout)
         LeftKeys(layout)
         RightKeys(layout)
         FriendsKey(layout)
@@ -322,6 +324,42 @@ private fun PlayerFace(name: String?, avatar: String?, size: Float) = Box(
         // The first letter, on the colour of the player's own ball.
         Avatar.known(avatar) == null -> Label(name.trim().let { it.substring(0, it.offsetByCodePoints(0, if (it.isEmpty()) 0 else 1)) }, Type.label((side * 0.55f).toInt()), color = HomeInk, caps = true)
         else -> AvatarView(avatar, name, side.toInt())
+    }
+}
+
+/**
+ * The bell beside Settings: white like the pills, as it tells rather than leads somewhere. It swings
+ * when something new comes in.
+ */
+@Composable
+private fun BellKey(layout: HomeLayout) {
+    val game = LocalGame.current
+    val colors = LocalHomeColors.current
+    val count = game.together.waiting + game.device.notices.unread
+    val swing = remember { Animatable(0f) }
+    var last by remember { mutableStateOf(count) }
+    LaunchedEffect(count) {
+        val grew = count > last
+        last = count
+        if (!grew || game.reduceMotion) return@LaunchedEffect
+        swing.snapTo(18f)
+        swing.animateTo(0f, spring(dampingRatio = 0.18f, stiffness = 260f))
+    }
+    val side = HomeLayout.SETTINGS_KEY
+    Box(Modifier.offset((layout.right - HomeLayout.BELL_LEFT).dp, layout.barTop.dp)) {
+        OutlinedKey(
+            { game.open(Screen.NOTIFICATIONS) }, if (count > 0) "Notifications, $count new" else "Notifications", side, side,
+            colors.pill, if (colors.hasStars) Color(0xFF4B58A8) else Color(0xFFA3B2CE), radius = side / 2, shine = if (colors.hasStars) 0.12f else 0f,
+        ) {
+            Image(
+                painterResource(R.drawable.ic_home_bell), null,
+                Modifier.size((side * 0.675f).dp).graphicsLayer {
+                    rotationZ = swing.value
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                },
+            )
+        }
+        if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-7).dp).background(Color.White, CircleShape).padding(2.dp).clearAndSetSemantics {}) { Badge(count) }
     }
 }
 

@@ -183,6 +183,12 @@ data class FriendRequest(val id: String, val name: String, val avatar: String? =
 data class SentInvite(val id: String, val code: String, val status: String)
 
 /** What the player is doing, for those whose invites wait here. */
+/**
+ * Invites that were waiting and are gone from the relay's list without an answer from us. One from
+ * the same player with a new code is the same invite still.
+ */
+fun missedInvites(before: List<GameInvite>, now: List<GameInvite>): List<GameInvite> = before.filter { old -> now.none { it.id == old.id } }
+
 enum class OwnStatus(val wire: String) { FREE("free"), PLAYING("playing"), TEAM("team") }
 
 enum class ReportReason(val wire: String, val title: String) {
@@ -329,6 +335,18 @@ class PlayerProfile(
     /** The player asked someone to be friends, or said yes. */
     var onAdded: () -> Unit = {}
 
+    /** For the notification list: our friends as the relay lists them, and whose profile they are. */
+    var onFriends: (List<Friend>, me: String) -> Unit = { _, _ -> }
+
+    /** We accepted this player's request ourselves. */
+    var onAccepted: (Friend) -> Unit = {}
+
+    /** An invite that was waiting ended without an answer from us. */
+    var onMissed: (GameInvite) -> Unit = {}
+
+    /** A blocked player, by ID, or with null everyone: the profile was deleted. */
+    var onForget: (String?) -> Unit = {}
+
     /** Codes answered here: the relay may still list them for a moment. */
     private val answeredCodes = HashSet<String>()
 
@@ -390,6 +408,7 @@ class PlayerProfile(
         store.deleted = true
         store.savedProfile = null
         _state.value = ProfileState(isDeleted = true)
+        onForget(null)
     }
 
     private suspend fun save(name: String? = null, findable: Boolean? = null, avatar: String? = null): MyProfile {
@@ -414,6 +433,7 @@ class PlayerProfile(
     private suspend fun fetchFriends() {
         val friends = identity.call("GET", "v1/friends", FriendsReply.serializer()).friends
         _state.update { it.copy(people = friends, friendsLoaded = true) }
+        now.me?.let { onFriends(now.friends, it.id) }
     }
 
     suspend fun loadFriends() {
@@ -443,6 +463,8 @@ class PlayerProfile(
         perform {
             state = identity.call("POST", "v1/friends/$id", StateReply.serializer()).state
             onAdded()
+            // Their request, accepted here: nothing new to us when the list comes.
+            if (state == Relation.FRIENDS) now.people.firstOrNull { it.id == id }?.let(onAccepted)
             fetchFriends()
         }
         return state
@@ -536,6 +558,8 @@ class PlayerProfile(
         answeredAsks.retainAll(reply.asks.map { it.id }.toSet())
         val before = now.newRequests
         val asking = now.asking
+        // Answered ones left the list at once, so what's gone now ended by itself.
+        missedInvites(now.gameInvites, reply.invites).forEach(onMissed)
         _state.update { s ->
             s.copy(
                 gameInvites = reply.invites.filter { it.code !in answeredCodes },
@@ -670,6 +694,7 @@ class PlayerProfile(
         perform {
             identity.call("POST", "v1/blocks/$id", Empty.serializer())
             done = true
+            onForget(id)
             fetchAll()
         }
         return done

@@ -176,6 +176,8 @@ data class DeviceState(
     val howToSeen: Set<String> = emptySet(),
     val together: TogetherState = TogetherState(),
     val notify: NotifyState = NotifyState(),
+    /** The notification list's Earlier part. */
+    val notices: NoticeLog = NoticeLog(),
 )
 
 /** What the game can notify about while it's closed. */

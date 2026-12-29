@@ -61,6 +61,10 @@ class HomeLayout(screenWidth: Float, screenHeight: Float, safe: SafeArea, showsB
     companion object {
         const val MARGIN = 14f
         const val SETTINGS_KEY = 46f
+
+        /** The bell stands left of Settings, as large. From the menu's right margin to its left edge. */
+        const val BELL_GAP = 6f
+        const val BELL_LEFT = 2 * SETTINGS_KEY + BELL_GAP
         const val SIDE_KEY = 56f
         const val BOTTOM_KEY = 74f
         const val PLAY_HEIGHT = 86f

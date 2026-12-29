@@ -261,6 +261,7 @@ private fun Menu(game: GameModel, safe: SafeArea, colors: Palette) = Box(
                 Screen.MULTIPLAYER -> MultiplayerPage(safe)
                 Screen.FRIENDS -> FriendsPage(safe)
                 Screen.RANKS -> RanksPage(safe)
+                Screen.NOTIFICATIONS -> NotificationsPage(safe)
                 Screen.HOME, Screen.MAP -> Unit
             }
         }

@@ -41,6 +41,8 @@ import com.mujassir.staylow.net.VoiceChat
 import com.mujassir.staylow.net.VoiceEngine
 import com.mujassir.staylow.net.invitee
 import com.mujassir.staylow.net.inviteWait
+import com.mujassir.staylow.progression.Notice
+import com.mujassir.staylow.progression.NoticePlayer
 import com.mujassir.staylow.progression.LadderMatch
 import com.mujassir.staylow.progression.MatchRun
 import com.mujassir.staylow.progression.TogetherState
@@ -136,6 +138,11 @@ class Together(private val game: GameModel, private val context: Context, parts:
         scope.launch { snapshotFlow { canBeInvited }.collect { if (!it) profile.stopAsking() } }
         profile.onSent = center::heard
         profile.onAdded = notifications::offer
+        // The notification list's Earlier part.
+        profile.onFriends = { friends, me -> game.profile.changeNotices { heard(friends.map { NoticePlayer(it.id, it.shownName, it.avatar) }, me, game.profile.nowMs) } }
+        profile.onAccepted = { game.profile.changeNotices { accepted(NoticePlayer(it.id, it.shownName, it.avatar), game.profile.nowMs) } }
+        profile.onMissed = { game.profile.note(Notice.missedInvite(it.id, it.name, it.avatar, game.profile.nowMs)) }
+        profile.onForget = { id -> game.profile.changeNotices { if (id == null) withoutPlayers() else forgetting(id) } }
         scope.launch {
             voice.state.collect {
                 talk = it
@@ -350,6 +357,13 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     /** Someone who wants to join our team, while there is a place. After a match, not during it. */
     val joinAsk: JoinAsk? get() = player.joinAsks.firstOrNull { match.hasPlace(it.id) }
+
+    /** For the notification list: game invites that can be joined now, and asks there is a place for. */
+    val waitingInvites: List<GameInvite> get() = if (canBeInvited && !player.needsProfile) player.gameInvites else emptyList()
+    val waitingAsks: List<JoinAsk> get() = if (player.needsProfile) emptyList() else player.joinAsks.filter { match.hasPlace(it.id) }
+
+    /** Everything that waits for an answer: the bell's count, with what's new. */
+    val waiting: Int get() = waitingInvites.size + waitingAsks.size + if (player.needsProfile) 0 else player.received.size
 
     /** Yes: a place is kept for them, and their phone takes our invite by itself. */
     fun letIn(ask: JoinAsk) {

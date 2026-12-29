@@ -13,9 +13,15 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 > Your avatar and name are now at the top of Home. Tap them to change either one.
 >
 > Play with Friends is easier to use, and friends who are online come first.
+>
+> A bell on Home shows friend requests, game invites and what you missed.
 
 **Improvements**
 
+- **A notification bell on Home.** It stands beside Settings and shows a red count of what waits for an answer and what is new.
+  - **Waiting for you:** game invites, players who ask to join your team and friend requests, each with its buttons.
+  - **Earlier:** new friends, invites you missed, season medals and new career titles, kept on the phone for 30 days. New friends and missed invites have **Invite** and **Invite Back**.
+  - **Notifications:** tapping a friend request or "request accepted" notification now opens this list.
 - **Levels are easier to read.** Bigger words, fewer of them, and pictures for the rest.
   - **Level card:** each star shows what it needs as a picture. Tap one for the full words. A boss card shows its loot, bonus gems and saw.
   - **During a level:** one bar shows your progress with the count inside, and the third star is crossed out once it can't be earned.

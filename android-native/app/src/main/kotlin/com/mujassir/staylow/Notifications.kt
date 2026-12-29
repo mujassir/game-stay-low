@@ -204,13 +204,9 @@ class Notifications(
                     }
                 }
             }
-            "request" -> openFriends(FriendsPart.REQUESTS)
-            "accepted" -> openFriends(FriendsPart.FRIENDS)
+            // The list has the request with its buttons, and the new friend with Invite.
+            "request", "accepted" -> if (game.runState == RunState.TITLE && game.tutorial == null && game.together.canBeInvited) game.open(Screen.NOTIFICATIONS)
         }
-    }
-
-    private fun openFriends(part: FriendsPart) {
-        if (game.runState == RunState.TITLE && game.tutorial == null && game.together.canBeInvited) game.openFriends(part)
     }
 
     fun closeEnded() {

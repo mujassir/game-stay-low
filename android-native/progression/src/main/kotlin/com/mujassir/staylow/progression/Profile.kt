@@ -398,6 +398,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         val after = rank
         if (after.title > before.title) {
             pendingTitle = after
+            note(Notice.rankUp(after, nowMs))
             onChange()
         }
     }
@@ -418,6 +419,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         }
         ended?.let {
             pendingRecap = it
+            note(Notice.seasonEnded(it, nowMs))
             onChange()
         }
         noteTitle(before)
@@ -563,6 +565,10 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     }
 
     fun changeNotify(change: NotifyState.() -> NotifyState) = updateDevice { copy(notify = notify.change()) }
+
+    /** For the notification list. */
+    fun note(notice: Notice) = changeNotices { adding(notice, nowMs) }
+    fun changeNotices(change: NoticeLog.() -> NoticeLog) = updateDevice { copy(notices = notices.change()) }
     fun changeTogether(change: TogetherState.() -> TogetherState) = updateDevice { copy(together = together.change()) }
     fun markSlideTipShown() = updateDevice { copy(slideTipShown = true) }
     fun markHowToSeen(cards: Collection<String>) = updateDevice { copy(howToSeen = howToSeen + cards) }

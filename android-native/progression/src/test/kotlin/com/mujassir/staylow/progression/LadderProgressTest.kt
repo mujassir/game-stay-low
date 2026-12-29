@@ -135,6 +135,7 @@ class LadderProgressTest {
         assertEquals(CareerTitle.ROOKIE, reward.rankAfter.title)
         assertEquals(3, reward.skillPoints)
         assertEquals(CareerRank(CareerTitle.ROOKIE, 1), profile.pendingTitle)
+        assertEquals(listOf("rank Rookie"), profile.device.notices.list.map { it.id })
         assertEquals(3, profile.ladders.levelCap)
         profile.closeTitlePopup()
         assertNull(profile.pendingTitle)
@@ -245,6 +246,7 @@ class LadderProgressTest {
         assertEquals(SeasonTier.SILVER, profile.season.tier)
         assertEquals(600, profile.season.points)
         assertEquals(SeasonTier.DIAMOND, profile.pendingRecap?.tier)
+        assertEquals(listOf("Diamond"), profile.device.notices.list.filter { it.kind == NoticeKind.SEASON_ENDED }.map { it.name })
         assertEquals(listOf("2027-01"), profile.ladders.medals.map { it.month })
         assertEquals(points + 800, profile.ladders.facts.points)
         // Coming back again in the same month changes nothing.
