@@ -21,8 +21,8 @@ android {
         applicationId = "com.mujassir.staylow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "1.0.1"
         // Online play and friends: see Server/relay.
         buildConfigField("String", "RELAY_URL", "\"https://relay.staylow.io\"")
     }
