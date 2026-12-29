@@ -38,45 +38,75 @@ private struct PlayerSafetyAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Report player", isPresented: isShowing($reporting), presenting: reporting) { person in
-                ForEach(PlayerProfile.ReportReason.allCases) { reason in
-                    Button(reason.title) {
-                        Task {
-                            if await report(person, reason) { reported = person } else { failed = true }
-                        }
-                    }
+            // One at a time, in one place: the thanks follows the report without a gap.
+            .gamePrompt(asking) { ask in
+                switch ask {
+                case let .report(person):
+                    return GamePrompt(
+                        title: "Report \(person.name)", message: "What's wrong? They won't know you reported them.",
+                        options: PlayerProfile.ReportReason.allCases.map { reason in
+                            .init(reason.title, symbol: reason.symbol) {
+                                Task {
+                                    if await report(person, reason) { reported = person } else { failed = true }
+                                }
+                            }
+                        },
+                        choices: [.init("Cancel")]
+                    )
+                case let .reported(person):
+                    return GamePrompt(
+                        art: .symbol("checkmark", Color(hex: 0x48BD57)), title: "Report sent",
+                        message: "Thanks, we'll look into it. You can also block \(person.name). \(blockNote)",
+                        choices: [.init("Done"), .init("Block Too", role: .danger) { runBlock(person) }]
+                    )
+                case let .block(person):
+                    return GamePrompt(
+                        art: .symbol("hand.raised.fill", Color(hex: 0xF04B50)), title: "Block \(person.name)?",
+                        message: "You won't be able to join each other's online games, find each other or be friends. \(blockNote)",
+                        choices: [.init("Cancel"), .init("Block", role: .danger) { runBlock(person) }]
+                    )
+                case .failed:
+                    return .note("That didn't work", PlayerProfile.shared.problem ?? "Try again in a moment.")
+                case let .added(note):
+                    return .note("Add Friend", note, art: .symbol("person.fill.badge.plus", HomeKey.friends.fill))
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: { person in
-                Text("What's wrong with \(person.name)? They won't know you reported them.")
-            }
-            .alert("Report sent", isPresented: isShowing($reported), presenting: reported) { person in
-                Button("Block Too", role: .destructive) { runBlock(person) }
-                Button("Done", role: .cancel) {}
-            } message: { person in
-                Text("Thanks, we'll look into it. You can also block \(person.name). \(blockNote)")
-            }
-            .alert("Block player?", isPresented: isShowing($blocking), presenting: blocking) { person in
-                Button("Block", role: .destructive) { runBlock(person) }
-                Button("Cancel", role: .cancel) {}
-            } message: { person in
-                Text("You and \(person.name) won't be able to join each other's online games, find each other or be friends. \(blockNote)")
-            }
-            .alert("That didn't work", isPresented: $failed) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(PlayerProfile.shared.problem ?? "Try again in a moment.")
-            }
-            .alert("Add Friend", isPresented: Binding(get: { addNote != nil }, set: { if !$0 { addNote = nil } }), presenting: addNote) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { note in
-                Text(note)
             }
             .onChange(of: adding) { _, person in
                 guard let person else { return }
                 adding = nil
                 add(person)
             }
+    }
+
+    private enum Ask {
+        case report(SafetyPerson), reported(SafetyPerson), block(SafetyPerson), failed, added(String)
+    }
+
+    /// What is asked now. Closing it clears whichever it was.
+    private var asking: Binding<Ask?> {
+        Binding(
+            get: {
+                if let reporting { return .report(reporting) }
+                if let reported { return .reported(reported) }
+                if let blocking { return .block(blocking) }
+                if failed { return .failed }
+                return addNote.map(Ask.added)
+            },
+            set: { new in
+                guard new == nil else { return }
+                if reporting != nil {
+                    reporting = nil
+                } else if reported != nil {
+                    reported = nil
+                } else if blocking != nil {
+                    blocking = nil
+                } else if failed {
+                    failed = false
+                } else {
+                    addNote = nil
+                }
+            }
+        )
     }
 
     private func add(_ person: SafetyPerson) {
@@ -95,9 +125,6 @@ private struct PlayerSafetyAlerts: ViewModifier {
         }
     }
 
-    private func isShowing(_ person: Binding<SafetyPerson?>) -> Binding<Bool> {
-        Binding(get: { person.wrappedValue != nil }, set: { if !$0 { person.wrappedValue = nil } })
-    }
 }
 
 /// Before anything goes to the server: what a profile is, and what others will see (#71).
