@@ -102,6 +102,8 @@ final class ProgressStore: ObservableObject {
     private let now: () -> Date
     private let usesCloud: Bool
     private let spendGems: @MainActor (Int) -> Bool
+    /// For the notification list.
+    private let note: @MainActor (Notice) -> Void
     private let key = "ladders.v1"
     private let cloudKey = "ladders.sync.v1"
 
@@ -124,10 +126,12 @@ final class ProgressStore: ObservableObject {
     /// `defaults`, `now` and `spendGems` are replaced in tests; the shared store uses iCloud too.
     init(
         defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init, usesCloud: Bool = true,
+        note: @escaping @MainActor (Notice) -> Void = { Notices.shared.add($0) },
         spendGems: @escaping @MainActor (Int) -> Bool = { LocalLeaderboard.shared.spendGems($0) }
     ) {
         self.defaults = defaults
         self.spendGems = spendGems
+        self.note = note
         self.now = now
         self.usesCloud = usesCloud
         if let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode(LadderSnapshot.self, from: data) {
@@ -214,6 +218,7 @@ final class ProgressStore: ObservableObject {
             snapshot.medals.append(ended)
             snapshot.facts.points += CareerPoints.seasonEnd(ended.tier)
             pendingRecap = ended
+            note(.seasonEnded(ended, at: now()))
             changed = true
         }
         if changed || snapshot.season?.tierPaid == nil || !snapshot.book.leveled { save() }
@@ -240,7 +245,10 @@ final class ProgressStore: ObservableObject {
 
     private func noteTitle(from before: CareerRank) {
         let after = rank
-        if after.title > before.title { pendingTitle = after }
+        if after.title > before.title {
+            pendingTitle = after
+            note(.rankUp(after, at: now()))
+        }
     }
 
     private func reward(

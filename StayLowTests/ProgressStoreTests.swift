@@ -9,12 +9,15 @@ final class ProgressStoreTests: XCTestCase {
     private var suite = ""
     /// The gem bank the store spends from.
     private var gems = 0
+    /// What it told the notification list.
+    private var notices: [Notice] = []
 
     override func setUp() async throws {
         suite = "progress.tests." + UUID().uuidString
         defaults = UserDefaults(suiteName: suite)
         clock = date("2027-01-01 10:00")
         gems = 0
+        notices = []
     }
 
     override func tearDown() async throws {
@@ -29,7 +32,7 @@ final class ProgressStoreTests: XCTestCase {
     }
 
     private func store() -> ProgressStore {
-        ProgressStore(defaults: defaults, now: { [unowned self] in self.clock }, usesCloud: false) { [unowned self] price in
+        ProgressStore(defaults: defaults, now: { [unowned self] in self.clock }, usesCloud: false, note: { [unowned self] in self.notices.append($0) }) { [unowned self] price in
             guard self.gems >= price else { return false }
             self.gems -= price
             return true
@@ -111,6 +114,7 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertTrue(reward.newTitle)
         XCTAssertEqual(reward.skillPoints, 3, "one career step")
         XCTAssertEqual(store.pendingTitle?.title, .rookie)
+        XCTAssertEqual(notices.map(\.id), ["rank Rookie"])
         XCTAssertEqual(store.levelCap, 3)
         XCTAssertEqual(store.skillPoints, 12, "four steps so far")
     }
@@ -274,6 +278,7 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertEqual(store.medals.map(\.month), ["2027-01"])
         XCTAssertEqual(store.medals.first?.tier, .diamond)
         XCTAssertEqual(store.pendingRecap?.tier, .diamond)
+        XCTAssertEqual(notices.filter { $0.kind == .seasonEnded }.map(\.name), ["Diamond"])
         XCTAssertEqual(store.facts.points, careerBefore + CareerPoints.seasonEnd(.diamond))
 
         // Opening the app again gives nothing twice.

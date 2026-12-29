@@ -41,6 +41,9 @@ final class HomeTests: XCTestCase {
                 let pills = layout.menu.lowerBound + HomeLayout.margin + HomeLayout.pillWidth
                 XCTAssertGreaterThanOrEqual((layout.width - layout.nameWidth) / 2, pills + 6 - 0.01, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.nameWidth, 120, screen.name)
+                // The bell and Settings keep clear of it on the other side.
+                let bell = layout.menu.upperBound - HomeLayout.margin - HomeLayout.bellLeft
+                XCTAssertGreaterThanOrEqual(bell, (layout.width + layout.nameWidth) / 2 + 4 - 0.01, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.sideTop, layout.headerBottom, screen.name)
                 XCTAssertLessThanOrEqual(sideBottom + 4, layout.friendsTop, screen.name)
                 XCTAssertGreaterThanOrEqual(layout.bottomTop - layout.friendsTop, HomeLayout.friendsHeight + 20, screen.name)
