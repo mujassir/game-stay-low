@@ -189,6 +189,56 @@ An invite's notification runs out with the invite. The same player can cause one
 a minute and one of each friend kind a day for the same person, and 20 in an hour in all. Tokens Apple or Google call dead are
 deleted, and so are those not saved again for 60 days.
 
+### Linked accounts
+
+`src/links.ts` links outside accounts to a profile, so it comes back on a new phone; Google and email
+also carry it between iPhone and Android. The relay keeps a keyed hash of each account's ID or email
+address, never the ID or address. Progress (levels, gems, ranks) is not part of a profile and doesn't move.
+
+| Call | Body | What |
+|---|---|---|
+| `GET /v1/links` | | `{links: [{provider, since}], methods: [provider]}`: what is linked, and what this relay can link |
+| `POST /v1/links/<provider>` | the proof, below | `{linked: true, links, methods}`, or `{linked: false, found, mine, ticket}` when the account is on another profile |
+| `POST /v1/links/email/code` | `{email}` | Sends a 6-digit code: 10 minutes, 5 tries, one a minute per phone |
+| `POST /v1/links/resolve` | `{ticket, action, keep?}` | `switch`: this phone uses the found profile. `merge`: the two become one, with the ID, name and avatar of `keep` (`mine` or `found`). `{linked: true, profile, links, methods, leftOut?}` |
+| `DELETE /v1/links/<provider>` | | Removes the link |
+
+| Provider | Phones | Proof | Checked against |
+|---|---|---|---|
+| `gamecenter` | iPhone | `{playerId, publicKeyUrl, signature, salt, timestamp}` from GameKit's `fetchItems(forIdentityVerificationSignature:)`, with `teamPlayerID` | Apple's certificate at `static.gc.apple.com` |
+| `apple` | iPhone | `{identityToken, challenge, authorizationCode?}` | Apple's keys, our bundle ID |
+| `playgames` | Android | `{serverAuthCode}` from `requestServerSideAccess` | Google, with the web client's secret |
+| `google` | both | `{idToken, challenge}` | Google's keys, `GOOGLE_CLIENT_IDS` |
+| `email` | both | `{code}` | The code we sent |
+
+For `apple` and `google` the app takes a challenge from `GET /v1/challenge` and gives it to the sign-in as
+its nonce, as it is. A ticket is good for 10 minutes, on the phone it was made for. After a switch or merge
+the app saves its profile again (`POST /v1/profile`), so its secret gets the new profile back.
+
+A switch deletes the profile the phone leaves when no other phone or link leads to it (`mine.goes`). A merge
+joins friends (the closer tie wins; past the limits the newest of the profile that goes stay out, counted in
+`leftOut`), blocks (a block ends a friendship), reports, links (one account of each kind: the kept profile's
+stays) and phones, with their suspensions. The ID that goes is kept in `retired_ids` and never given out again.
+
+Linking is off until `LINK_SECRET` is set, and each kind until its own settings are:
+
+| Setting | What |
+|---|---|
+| `LINK_SECRET` (secret) | Keys the hashes. Make it once (`openssl rand -base64 32`) and **never change it**: every link would be lost |
+| `GOOGLE_CLIENT_IDS` (var) | The OAuth client IDs of the iPhone app, the Android app and the web client, with commas |
+| `PLAY_GAMES_CLIENT_ID` (var), `PLAY_GAMES_CLIENT_SECRET` (secret) | The web client Play Games makes server codes for |
+| `APPLE_SIGNIN_KEY`, `APPLE_SIGNIN_KEY_ID` (secrets) | A Sign in with Apple key's `.p8` text and ID. Links work without them, but only with them does Apple hear when a link or profile is deleted, as App Store rule 5.1.1(v) asks |
+| `EMAIL` (`send_email` binding), `EMAIL_FROM` (var) | Cloudflare Email Service, with staylow.io onboarded to it, and the sender, e.g. `Stay Low <codes@staylow.io>`. Sending to any address needs the Workers Paid plan |
+
+```jsonc
+// wrangler.jsonc, in each environment that sends codes:
+"send_email": [{ "name": "EMAIL" }],
+```
+
+Game Center and Sign in with Apple need no settings. The checks for Play Games and Game Center are written
+from Apple's and Google's documentation and tested against stand-ins: try each against the real service on
+staging before production.
+
 ### Database
 
 Each environment has its own. Create it once, add the `database_id` it prints to
