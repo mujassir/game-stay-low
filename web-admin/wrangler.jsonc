@@ -1,0 +1,40 @@
+{
+  // Stay Low admin portal: https://staylow.io/admin. Local: `npm run dev`. See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "staylow-admin",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  // Daily: old login codes, sessions, audit entries and notes about deleted players.
+  "triggers": { "crons": ["41 3 * * *"] },
+  // The Worker answers everything, so every page gets the security headers.
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": true },
+  // GAME is the relay's database. Its migrations belong to the relay: here they are only for local use.
+  "d1_databases": [
+    { "binding": "ADMIN", "database_name": "staylow-admin-local", "migrations_dir": "migrations" },
+    { "binding": "GAME", "database_name": "staylow-local", "migrations_dir": "../Server/relay/migrations" }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "7201", "simple": { "limit": 10, "period": 60 } }],
+  "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay-staging.staylow.io", "APP_ID": "KMW97A6XG2.com.mujassir.staylow" },
+  "env": {
+    "production": {
+      "name": "staylow-admin",
+      "workers_dev": false,
+      "preview_urls": false,
+      // Only these paths: the rest of staylow.io stays with the website.
+      "routes": [
+        { "pattern": "staylow.io/admin", "zone_name": "staylow.io" },
+        { "pattern": "staylow.io/admin/*", "zone_name": "staylow.io" }
+      ],
+      "d1_databases": [
+        // Before the first deploy: put the id that `wrangler d1 create staylow-admin` prints here.
+        { "binding": "ADMIN", "database_name": "staylow-admin", "database_id": "REPLACE_WITH_STAYLOW_ADMIN_ID", "migrations_dir": "migrations" },
+        { "binding": "GAME", "database_name": "staylow-production", "database_id": "5dc0315d-bc44-4c61-9362-f44f2eab02e4", "migrations_dir": "../Server/relay/migrations" }
+      ],
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["admin@staylow.io"] }],
+      "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "7221", "simple": { "limit": 10, "period": 60 } }],
+      "vars": { "MAIL_FROM": "admin@staylow.io", "RELAY_URL": "https://relay.staylow.io", "APP_ID": "KMW97A6XG2.com.mujassir.staylow" }
+    }
+  }
+}

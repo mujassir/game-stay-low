@@ -1,0 +1,29 @@
+{
+  "name": "staylow-admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "npm run build && wrangler dev",
+    "db:local": "wrangler d1 migrations apply ADMIN --local && wrangler d1 migrations apply GAME --local",
+    "db:seed": "npm run db:local && wrangler d1 execute ADMIN --local --file dev/admin.sql && wrangler d1 execute GAME --local --file dev/game.sql",
+    "test": "vitest run",
+    "typecheck": "tsc -p worker && tsc -p web",
+    "deploy:production": "npm run typecheck && npm test && npm run build && wrangler deploy --env production"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "~4.1.0",
+    "wrangler": "^4.177.0"
+  }
+}
