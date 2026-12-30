@@ -703,17 +703,22 @@ final class GameScene: SKScene {
         return bar
     }
 
-    /// A saw bar's striped body, and its blades standing half out of the top.
+    /// A saw bar: a thin striped body over whole blades, their teeth out above and below it.
     private func addBlades(to bar: BarData) {
-        let body = SKSpriteNode(texture: SawStyle.barTexture(width: bar.w, height: bar.h))
-        body.size = CGSize(width: bar.w, height: bar.h)
+        let height = SawStyle.barBodyHeight
+        // The bar's own shape hides under the picture; it keeps the color for the pieces when it breaks.
+        let under = CGRect(x: -bar.w / 2, y: -height / 2, width: bar.w, height: height).insetBy(dx: 1.5, dy: 1.5)
+        bar.node.path = CGPath(roundedRect: under, cornerWidth: under.height / 2, cornerHeight: under.height / 2, transform: nil)
+        bar.shadow.path = bar.node.path
+        let body = SKSpriteNode(texture: SawStyle.barTexture(width: bar.w))
+        body.size = CGSize(width: bar.w, height: height)
         body.zPosition = 0.5
         bar.node.addChild(body)
         let spins = !UIAccessibility.isReduceMotionEnabled
         for (i, x) in SawStyle.barBladeCenters(width: bar.w).enumerated() {
             let blade = SKSpriteNode(texture: SawStyle.bladeTexture)
             blade.size = CGSize(width: SawStyle.barBladeSide, height: SawStyle.barBladeSide)
-            blade.position = CGPoint(x: x - bar.w / 2, y: bar.h / 2)
+            blade.position = CGPoint(x: x - bar.w / 2, y: 0)
             // Behind the bar, in front of its shadow.
             blade.zPosition = -0.5
             let facing: CGFloat = i.isMultiple(of: 2) ? 1 : -1

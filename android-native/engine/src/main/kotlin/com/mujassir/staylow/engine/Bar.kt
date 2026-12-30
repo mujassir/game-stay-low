@@ -117,8 +117,11 @@ object SawBars {
 
     /** The teeth cut this far above the bar; they are drawn a little taller. */
     const val TEETH = 6.0
-    const val BLADE_SIDE = 24.0
-    const val BLADE_SPACING = 16.0
+    const val BLADE_SIDE = 30.0
+    const val BLADE_SPACING = 26.0
+
+    /** The body between the teeth above and below: thinner than a plain bar, on the same middle line. */
+    const val BODY_HEIGHT = 8.0
 
     /** Boss Rush: the first place in the course that can have one. */
     const val FIRST_INDEX = 5

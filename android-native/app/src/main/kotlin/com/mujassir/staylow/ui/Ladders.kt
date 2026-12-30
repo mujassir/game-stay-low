@@ -172,11 +172,11 @@ fun BarSwatch(kind: BarKind, width: Int = 54) = Box(Modifier.width(width.dp).cle
     if (kind == BarKind.SAW) {
         // As in a run, blades and all.
         val brush = remember { SpriteBrush() }
-        Canvas(Modifier.size(width.dp, 24.dp)) {
+        Canvas(Modifier.size(width.dp, 30.dp)) {
             drawIntoCanvas {
                 it.save()
                 it.scale(density, density)
-                brush.sawBar(it.nativeCanvas, 0f, 12f, width.toFloat(), 0.0, spins = false)
+                brush.sawBar(it.nativeCanvas, 0f, 9f, width.toFloat(), 0.0, spins = false)
                 it.restore()
             }
         }

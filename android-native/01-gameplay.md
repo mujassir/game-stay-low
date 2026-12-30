@@ -272,7 +272,7 @@ A bar with saw blades on top. The ball can't land on it: it has to drop past.
 - **The bar below** is moved, if needed, to reach from 10 inside the open end to 48 past it.
 - **Nothing on it:** no rings, gifts or level-up magnet. Passing it pays as any skipped bar.
 - **Resume:** one within 1.5 gaps under the rescue bar comes back as a plain bar without rings.
-- **Look:** the bottom saw, small: a striped red bar (12 high) with blades 24 across, 16 apart, centred on its top edge.
+- **Look:** double-sided. Whole blades 30 across, 26 apart, on the middle line of a plain bar, with a striped red body 8 high over them, so teeth show above and below. The teeth below are only a picture: the underside stays harmless.
 
 ### Finish and bosses
 

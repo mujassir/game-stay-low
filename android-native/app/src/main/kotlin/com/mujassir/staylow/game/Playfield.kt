@@ -7,6 +7,7 @@ import com.mujassir.staylow.engine.Bar
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Hurdle
+import com.mujassir.staylow.engine.SawBars
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.Look
 import com.mujassir.staylow.progression.LookKind
@@ -111,7 +112,9 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         val alpha = shown * if (bar.solid) 1f else if (bar.returning) 0.45f else 0.18f
         if (bar.solid) {
             fill(colors.shadow, shown)
-            canvas.drawRoundRect(x, y + 2.5f, right, y + height + 2.5f, height / 2, height / 2, paint)
+            // A saw bar's body is thinner, on the same middle line.
+            val inset = if (bar.kind == BarKind.SAW) (height - SawBars.BODY_HEIGHT.toFloat()) / 2 else 0f
+            canvas.drawRoundRect(x, y + inset + 2.5f, right, y + height - inset + 2.5f, height / 2, height / 2, paint)
         }
         if (bar.kind == BarKind.SAW) {
             brush.sawBar(canvas, x, y, bar.w.toFloat(), engine.animTime, !effects.reduceMotion)

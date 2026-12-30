@@ -26,12 +26,14 @@ enum SawStyle {
         return (0...count).map { CGFloat($0) * step }
     }
 
-    // Saw bars: a small copy of the saw, its blades standing half out of a rounded bar.
-    static let barBladeSide: CGFloat = 24
-    static let barBladeSpacing: CGFloat = 16
+    // Saw bars: whole blades, their teeth out above and below a thin rounded body.
+    static let barBladeSide: CGFloat = 30
+    static let barBladeSpacing: CGFloat = 26
+    /// Thinner than a plain bar, on the same middle line.
+    static let barBodyHeight: CGFloat = 8
 
-    static func barTexture(width: CGFloat, height: CGFloat) -> SKTexture {
-        SKTexture(image: image(size: CGSize(width: width, height: height)) { drawBar(in: $0, size: $1) })
+    static func barTexture(width: CGFloat) -> SKTexture {
+        SKTexture(image: image(size: CGSize(width: width, height: barBodyHeight)) { drawBar(in: $0, size: $1) })
     }
 
     /// Blade centers along a saw bar, all inside its ends.
@@ -41,16 +43,15 @@ enum SawStyle {
         return (0...gaps).map { barBladeSide / 2 + run / CGFloat(gaps) * CGFloat($0) }
     }
 
-    /// Still picture of a saw bar for the menus: the blades, then the bar under them.
-    static func barImage(width: CGFloat, height: CGFloat) -> UIImage {
-        let above = barBladeSide / 2
-        return image(size: CGSize(width: width, height: above + height)) { cg, _ in
+    /// Still picture of a saw bar for the menus: the blades, then the body over their middle.
+    static func barImage(width: CGFloat) -> UIImage {
+        image(size: CGSize(width: width, height: barBladeSide)) { cg, _ in
             for (i, x) in barBladeCenters(width: width).enumerated() {
-                let rect = CGRect(x: x - above, y: 0, width: barBladeSide, height: barBladeSide)
+                let rect = CGRect(x: x - barBladeSide / 2, y: 0, width: barBladeSide, height: barBladeSide)
                 (i.isMultiple(of: 2) ? bladeImage : mirroredBladeImage).draw(in: rect)
             }
-            cg.translateBy(x: 0, y: above)
-            drawBar(in: cg, size: CGSize(width: width, height: height))
+            cg.translateBy(x: 0, y: (barBladeSide - barBodyHeight) / 2)
+            drawBar(in: cg, size: CGSize(width: width, height: barBodyHeight))
         }
     }
 

@@ -112,14 +112,14 @@ final class ArcadeHurdlesTests: XCTestCase {
         return seen.values.sorted { $0.index < $1.index }
     }
 
-    private func levelScene(_ number: Int) -> GameScene {
-        let scene = GameScene(size: CGSize(width: 402, height: 874))
+    private func levelScene(_ number: Int, width: CGFloat = 402) -> GameScene {
+        let scene = GameScene(size: CGSize(width: width, height: 874))
         scene.startLevel(LevelMap.level(number))
         return scene
     }
 
     /// Every saw bar can be passed by dropping straight off the bar above, onto the bar below.
-    private func checkFair(_ bars: [CourseBar], _ name: String) -> Int {
+    private func checkFair(_ bars: [CourseBar], width: CGFloat = 402, _ name: String) -> Int {
         var saws = 0
         // The last bar laid so far has nothing under it yet.
         for i in bars.indices.dropFirst().dropLast() where bars[i].kind == .saw {
@@ -137,7 +137,7 @@ final class ArcadeHurdlesTests: XCTestCase {
             let drop = saw.opensRight ? above.maxX + 1 : above.minX - 1
             let clear = saw.opensRight ? drop - saw.frame.maxX : saw.frame.minX - drop
             XCTAssertGreaterThan(clear, GameScene.debugBallRadius * 2, "\(at) clears the blades")
-            XCTAssertTrue(drop > GameScene.debugBallRadius && drop < 402 - GameScene.debugBallRadius, "\(at) has room")
+            XCTAssertTrue(drop > GameScene.debugBallRadius && drop < width - GameScene.debugBallRadius, "\(at) has room")
             XCTAssertTrue(drop > below.minX && drop < below.maxX, "\(at) has a bar to land on")
         }
         return saws
@@ -157,7 +157,11 @@ final class ArcadeHurdlesTests: XCTestCase {
         XCTAssertEqual(LevelMap.level(101).sawShare, 0.08, accuracy: 1e-9)
         XCTAssertEqual(LevelMap.level(116).sawShare, 0.15, accuracy: 1e-9)
         for number in 101...116 {
-            XCTAssertGreaterThan(checkFair(layout(levelScene(number), bars: 300), "level \(number)"), 0)
+            // A small iPhone, a usual one, and iPads upright and in a wide window.
+            for width: CGFloat in [320, 402, 600, 800, 1280] {
+                let bars = layout(levelScene(number, width: width), bars: 300)
+                XCTAssertGreaterThan(checkFair(bars, width: width, "level \(number), \(width) wide"), 0)
+            }
         }
     }
 

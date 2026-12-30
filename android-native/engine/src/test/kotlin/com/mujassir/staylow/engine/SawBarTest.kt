@@ -69,7 +69,7 @@ class SawBarTest {
 
     @Test
     fun practiceOnThemIsFair() {
-        for (width in listOf(320.0, 393.0, 800.0)) {
+        for (width in listOf(320.0, 393.0, 600.0, 800.0, 1280.0)) {
             val engine = GameEngine(Host())
             engine.start(RunMode.Practice(PracticeOptions(), sawsOnly), FieldSize(width, 852.0), 3uL)
             assertTrue(assertFair(course(engine, 300), width, "$width wide") > 60)
@@ -82,7 +82,7 @@ class SawBarTest {
         var saws = 0
         var all = 0
         for (number in 101..116) {
-            for (width in listOf(320.0, 393.0)) assertFair(course(level(number, FieldSize(width, 852.0)), 300), width, "level $number")
+            for (width in listOf(320.0, 393.0, 600.0, 800.0, 1280.0)) assertFair(course(level(number, FieldSize(width, 852.0)), 300), width, "level $number")
             val bars = course(level(number), 300)
             val here = bars.filter { it.kind == BarKind.SAW }.map { it.courseIndex!! }
             assertTrue("level $number", here.isNotEmpty() && here.all { it >= 5 && it < LevelMap.level(number).goalBars - 1 })
