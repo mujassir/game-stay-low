@@ -1,7 +1,7 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { certificateSpki } from "../src/accounts";
+import { certificateSpki, maskEmail } from "../src/accounts";
 import { concat, toBase64Url, utf8 } from "../src/bytes";
 import type { Env } from "../src/env";
 import { cleanEmail, MAX_CODE_TRIES } from "../src/links";
@@ -55,7 +55,7 @@ let gameCenter: Signer;
 let gameCenterCert: Uint8Array;
 /** Calls to Apple's token and revoke addresses. */
 let appleCalls: { url: string; fields: URLSearchParams }[] = [];
-let mail: { to: string; from: string; subject: string; text: string }[] = [];
+let mail: { to: string; from: string; subject: string; text: string; html?: string }[] = [];
 let mailWorks = true;
 
 const outside = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -190,6 +190,22 @@ describe("linking an account", () => {
     expect(await a.linked()).toEqual(["google"]);
   });
 
+  it("says which account each link is: a masked address or its name there", async () => {
+    const a = await phone();
+    await a.google(unique("google"), { email: "Someone.Else@Gmail.com" });
+    const player = unique("T:_gc");
+    await a.link("gamecenter", await gameCenterProof(player, { name: "  Low\nRoller  " }));
+    const labels = async () => Object.fromEntries((await a.call("GET", "/v1/links")).body.links.map((l: { provider: string; label: string | null }) => [l.provider, l.label]));
+    expect(await labels()).toEqual({ google: "so•••e@gmail.com", gamecenter: "Low Roller" });
+    // Linked again under a new name there: the label follows.
+    await a.link("gamecenter", await gameCenterProof(player, { name: "High Roller" }));
+    expect((await labels()).gamecenter).toBe("High Roller");
+    // No name given: none shown.
+    const b = await phone();
+    await b.google(unique("google"));
+    expect((await b.call("GET", "/v1/links")).body.links).toMatchObject([{ provider: "google", label: null }]);
+  });
+
   it("keeps only a keyed hash of the account", async () => {
     const a = await phone();
     const account = unique("google");
@@ -263,21 +279,36 @@ describe("linking an account", () => {
 describe("email codes", () => {
   const codeIn = (message: { text: string }) => /\b(\d{6})\b/.exec(message.text)![1];
 
-  it("links an address with the code sent to it, and keeps neither", async () => {
+  it("links an address with the code sent to it, and keeps only a masked form of it", async () => {
     const a = await phone();
-    const address = `${unique("me")}@example.com`;
+    const name = unique("me");
+    const address = `${name}@example.com`;
     expect((await a.call("POST", "/v1/links/email/code", { email: `  ${address.toUpperCase()} ` })).status).toBe(200);
     expect(mail).toHaveLength(1);
     expect(mail[0]).toMatchObject({ to: address, from: "Stay Low <codes@staylow.test>" });
     const code = codeIn(mail[0]);
+    // Where mail apps look for a code to copy or fill in: whole, and next to "verification code".
+    expect(mail[0].subject).toBe(`${code} is your Stay Low verification code`);
+    expect(mail[0].text.startsWith(`Your Stay Low verification code is ${code}`)).toBe(true);
+    expect(mail[0].html).toContain(`>${code}</span>`);
+    expect(mail[0].html).toContain(`Your Stay Low verification code is ${code}`);
     const wrong = code === "000000" ? "000001" : "000000";
     expect((await a.link("email", { code: wrong })).status).toBe(401);
-    expect((await a.link("email", { code })).body).toMatchObject({ linked: true, links: [{ provider: "email" }] });
+    const label = `${name.slice(0, 2)}•••${name.slice(-1)}@example.com`;
+    expect((await a.link("email", { code })).body).toMatchObject({ linked: true, links: [{ provider: "email", label }] });
     // Once only.
     expect((await a.link("email", { code })).status).toBe(401);
     const kept = JSON.stringify((await relayEnv.DB.prepare("SELECT * FROM links WHERE profile = ?").bind(a.id).all()).results);
-    expect(kept).not.toContain("example.com");
+    expect(kept).not.toContain(address);
+    expect(kept).not.toContain(name);
     expect(kept).not.toContain(code);
+  });
+
+  it("masks an address down to what tells it from another", () => {
+    expect(maskEmail("mujassir@gmail.com")).toBe("mu•••r@gmail.com");
+    expect(maskEmail("anna@example.com")).toBe("a•••a@example.com");
+    expect(maskEmail("jo@example.com")).toBe("j•••@example.com");
+    expect(maskEmail("x@example.com")).toBe("x•••@example.com");
   });
 
   it("stops after a few wrong codes, and after ten minutes", async () => {

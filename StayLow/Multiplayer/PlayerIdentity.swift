@@ -102,7 +102,8 @@ final class PlayerIdentity {
         return result
     }
 
-    private func fetchChallenge() async throws -> String {
+    /// A fresh challenge from the relay: for App Attest here, and for a sign-in to link (`AccountLinks`).
+    func fetchChallenge() async throws -> String {
         struct Reply: Decodable { let challenge: String }
         let reply: Reply = try await request(URLRequest(url: RelayConfig.baseURL.appending(path: "v1/challenge")))
         return reply.challenge

@@ -82,7 +82,6 @@ class Avatar(val id: String, val name: String, @DrawableRes val art: Int, val co
             // Boys
             Avatar("toyhero", "Hero", R.drawable.toyhero),
             Avatar("toycapboy", "Cap boy", R.drawable.toycapboy),
-            Avatar("toycasualboy", "Casual boy", R.drawable.toycasualboy),
             Avatar("toytieboy", "Boy with a tie", R.drawable.toytieboy),
             // Girls
             Avatar("toygamergirl", "Gamer girl", R.drawable.toygamergirl),
@@ -119,6 +118,7 @@ class Avatar(val id: String, val name: String, @DrawableRes val art: Int, val co
 
         /** Out of the picker, still drawn for players who have them. */
         private val retired = listOf(
+            Avatar("toycasualboy", "Casual boy", R.drawable.toycasualboy),
             Avatar("toywarrior", "Warrior girl", R.drawable.toywarrior),
             Avatar("toydemon", "Demon boss", R.drawable.toydemon),
         )

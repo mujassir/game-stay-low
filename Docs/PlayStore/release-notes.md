@@ -2,6 +2,16 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
+## 1.0.2 (6): not uploaded yet
+
+**For testers (Google Play text)**
+
+> One avatar less to pick: "Casual boy" is out of the 3D avatars. If you already use it, you keep it.
+
+**Improvements**
+
+- **One avatar less to pick.** "Casual boy" is out of the 3D avatars, as on iPhone. Players who already use it keep it.
+
 ## 1.0.1 (5): not uploaded yet
 
 **For testers (Google Play text)**

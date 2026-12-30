@@ -552,15 +552,14 @@ struct NearbyView: View {
             TextField(
                 "",
                 text: $match.playerName,
-                prompt: Text(match.displayName).foregroundStyle(theme.mutedText)
+                prompt: Text(match.displayName).foregroundStyle(FieldWell.hint)
             )
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(theme.controlLabel)
             .textInputAutocapitalization(.words)
             .autocorrectionDisabled()
             .submitLabel(.done)
             .focused($nameFocused)
-            .tint(theme.cursor)
+            .fieldWell()
             .onSubmit { match.refreshAdvertisement() }
             .onChange(of: nameFocused) { _, focused in
                 guard !focused else { return }
