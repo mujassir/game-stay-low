@@ -134,7 +134,10 @@ private struct LessonArtist {
 
     private func draw(_ bar: LessonRun.Bar, _ index: Int, _ context: GraphicsContext) {
         var layer = context
-        if !bar.isSolid { layer.opacity = 0.2 }
+        if bar.hurdle == .blinking {
+            // Faint, bright as the ball goes through, then nearly gone.
+            layer.opacity = bar.touchedAt.map { run.seconds - $0 < 0.22 ? 1 : 0.15 } ?? 0.45
+        }
         let shake: CGFloat = bar.crumbleLeft != nil ? CGFloat(sin(run.seconds * 70)) * 1.6 : 0
         let rect = CGRect(x: bar.left + shake, y: bar.y, width: bar.width, height: LessonRun.barHeight)
         box(rect, fill: Self.fill(bar), layer)

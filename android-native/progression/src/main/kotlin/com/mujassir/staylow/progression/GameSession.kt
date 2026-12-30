@@ -35,7 +35,7 @@ interface MatchRun {
 
     /** Tag Team: down. True when a partner can still come to the rescue. */
     fun onDown(result: MatchRunResult): Boolean
-    fun onEnded(result: MatchRunResult, bars: Int)
+    fun onEnded(result: MatchRunResult)
     fun onBurst()
     fun onAssist(assist: MatchAssist, seconds: Double)
 }
@@ -317,9 +317,9 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         return matchRun?.onDown(result) ?: false
     }
 
-    override fun onMatchRunEnded(result: MatchRunResult, bars: Int) {
+    override fun onMatchRunEnded(result: MatchRunResult) {
         bankRings()
-        matchRun?.onEnded(result, bars)
+        matchRun?.onEnded(result)
     }
 
     override fun onMatchBurst() {

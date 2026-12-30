@@ -212,15 +212,12 @@ class MatchCenterTest {
         until(200.0, "rescue or both down") { ana.state.teamRescues == 1 || ana.state.phase == MatchPhase.RESULTS }
         if (ana.state.teamRescues == 1) {
             seconds(0.2)
-            assertEquals(1, bo.gems)
             assertEquals(1, bo.state.teamRescues)
             assertTrue(bo.engine.teamBonus)
             assertTrue(ana.engine.state == RunState.COUNTDOWN || ana.engine.state == RunState.PLAY)
         }
         until(600.0, "end") { ana.state.phase == MatchPhase.RESULTS && bo.state.phase == MatchPhase.RESULTS }
         assertEquals(MatchOutcome.DRAW, ana.outcome())
-        assertEquals(ana.state.teamGemsWon, bo.state.teamGemsWon)
-        assertEquals(bo.gems, bo.state.gemsWon)
     }
 
     @Test

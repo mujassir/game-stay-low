@@ -14,7 +14,6 @@ final class MatchLab {
         var invited: [(id: String, code: String)] = []
         var takenBack: [String] = []
         var shared: [String] = []
-        var gems = 0
         var ladderMatches: [LadderMatch] = []
         /// Safe landings on special bars, as the last match recorded them.
         var landings: [BarKind: Int] = [:]
@@ -124,7 +123,6 @@ final class MatchLab {
         services.takeBackInvite = { phone.takenBack.append($0) }
         services.share = { phone.shared.append($0) }
         services.seed = { [weak self] in self?.courseSeed ?? 1 }
-        services.giveGems = { phone.gems += $0 }
         services.recordMatch = { match, landings in
             phone.ladderMatches.append(match)
             phone.landings = landings
@@ -307,8 +305,8 @@ final class MatchLab {
 
     /// This phone's run ends, as the game scene reports it. The last one in then ends too, as the
     /// scene does on `endMatchLastStanding`.
-    func end(_ phone: Phone, score: Int, at elapsed: Double, bars: Int = 20, progress: Int = 0, finished: Bool = false) {
-        phone.match.localRunEnded(.init(score: score, elapsed: elapsed, atBottom: true, progress: progress, finished: finished), bars: bars)
+    func end(_ phone: Phone, score: Int, at elapsed: Double, progress: Int = 0, finished: Bool = false) {
+        phone.match.localRunEnded(.init(score: score, elapsed: elapsed, atBottom: true, progress: progress, finished: finished))
         settle()
     }
 

@@ -116,8 +116,10 @@ struct LessonRun {
         let canSweep: Bool
         var isCleared = false
         var isGone = false
-        /// Blinking: solid only while shown.
+        /// Ghost bars are not: the ball falls through.
         var isSolid = true
+        /// Ghost: when the ball went through.
+        var touchedAt: Double?
         var crumbleLeft: CGFloat?
 
         var left: CGFloat { x - width / 2 }
@@ -318,9 +320,12 @@ struct LessonRun {
                 for b in balls.indices where balls[b].bar == i { balls[b].x += x - bars[i].x }
                 bars[i].x = x
             case .blinking?:
-                // As in a run: solid for 1.6 s, then gone for 0.8 s.
-                bars[i].isSolid = seconds.truncatingRemainder(dividingBy: 2.4) < 1.6
-                if !bars[i].isSolid { drop(from: i) }
+                bars[i].isSolid = false
+                if bars[i].touchedAt == nil, balls.contains(where: {
+                    $0.bar == nil && $0.x > bars[i].left && $0.x < bars[i].right && $0.y + Self.ballRadius >= bars[i].y && $0.y < bars[i].y + 10
+                }) {
+                    bars[i].touchedAt = Double(seconds)
+                }
             case .crumbling?:
                 guard let left = bars[i].crumbleLeft else { break }
                 bars[i].crumbleLeft = left - dt
@@ -433,7 +438,7 @@ struct LessonRun {
         }
         balls[i].bar = b
         balls[i].fall = 0
-        if bars[b].hurdle == .crumbling { bars[b].crumbleLeft = 0.6 }
+        if bars[b].hurdle == .crumbling { bars[b].crumbleLeft = CGFloat(Handling.standard.crumbleTime(at: 0)) }
         guard i == 0 else { return }
         let place = CGPoint(x: balls[i].x, y: bars[b].y - 42)
         if bars[b].isFinish {
@@ -737,7 +742,7 @@ extension LessonClip {
         case .crumbling?:
             return LessonClip(
                 height: 170, bars: [Bar(x: 85, y: 44, width: 120), Bar(x: 205, y: 92, width: 120, hurdle: .crumbling), Bar(x: 215, y: 146, width: 170)],
-                players: [Player(bar: 0, x: 60)], cues: [Cue(0.4, .go(200))], seconds: 3.8, still: 1.9, shows: .quiet
+                players: [Player(bar: 0, x: 60)], cues: [Cue(0.4, .go(200))], seconds: 3.8, still: 1.6, shows: .quiet
             )
         case .sticky?:
             // The same thumb on a plain bar, to compare.
@@ -748,8 +753,8 @@ extension LessonClip {
             )
         case .blinking?:
             return LessonClip(
-                height: 150, bars: [Bar(x: 85, y: 50, width: 130), Bar(x: 225, y: 114, width: 140, hurdle: .blinking)],
-                players: [Player(bar: 0, x: 80)], cues: [Cue(1.9, .go(230))], seconds: 3.95, still: 3.4, shows: .quiet
+                height: 170, bars: [Bar(x: 85, y: 44, width: 120), Bar(x: 205, y: 92, width: 120, hurdle: .blinking), Bar(x: 215, y: 146, width: 170)],
+                players: [Player(bar: 0, x: 60)], cues: [Cue(0.4, .go(200))], seconds: 3.4, still: 1.45, shows: .quiet
             )
         case .conveyor?:
             return LessonClip(

@@ -195,7 +195,6 @@ class Together(private val game: GameModel, private val context: Context, parts:
     }
 
     override fun leaveMatch() = game.leaveMatch()
-    override fun earnGems(count: Int) = game.profile.earn(gems = count)
 
     override fun matchDecided(mode: MatchMode, seconds: Int, won: Boolean, online: Boolean, opponents: List<String>) {
         game.profile.recordLadderMatch(
@@ -220,7 +219,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     override fun onStep() = center.localStep()
     override fun onDown(result: MatchRunResult): Boolean = center.localDown()
-    override fun onEnded(result: MatchRunResult, bars: Int) = center.localRunEnded(result, bars)
+    override fun onEnded(result: MatchRunResult) = center.localRunEnded(result)
     override fun onBurst() = center.localBurst()
     override fun onAssist(assist: MatchAssist, seconds: Double) = center.localAssist(assist, seconds)
 

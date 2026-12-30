@@ -24,7 +24,7 @@ class MatchSessionTest {
         var ended: MatchRunResult? = null
         override fun onStep() { steps++ }
         override fun onDown(result: MatchRunResult) = false
-        override fun onEnded(result: MatchRunResult, bars: Int) { ended = result }
+        override fun onEnded(result: MatchRunResult) { ended = result }
         override fun onBurst() {}
         override fun onAssist(assist: MatchAssist, seconds: Double) {}
     }

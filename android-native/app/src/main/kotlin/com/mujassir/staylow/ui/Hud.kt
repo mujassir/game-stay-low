@@ -179,7 +179,8 @@ private fun halo(style: TextStyle) = style.copy(shadow = Shadow(Ink.field, Offse
 private fun Counts(game: GameModel, modifier: Modifier = Modifier) {
     val gems = if (game.hud.isPractice) game.hud.practiceGems else game.progress.gems
     val both: @Composable () -> Unit = {
-        Count(Token.GEM, gems, Ink.gem, "Gems")
+        // Matches have no gems.
+        if (game.hud.match == null) Count(Token.GEM, gems, Ink.gem, "Gems")
         Count(Token.RING, game.hud.rings, Ink.gold, "Rings")
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { both() }

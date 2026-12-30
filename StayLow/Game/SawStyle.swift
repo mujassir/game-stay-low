@@ -27,8 +27,8 @@ enum SawStyle {
     }
 
     // Saw bars: a small copy of the saw, its blades standing half out of a rounded bar.
-    static let barBladeSide: CGFloat = 24
-    static let barBladeSpacing: CGFloat = 16
+    static let barBladeSide: CGFloat = 16
+    static let barBladeSpacing: CGFloat = 12
 
     static func barTexture(width: CGFloat, height: CGFloat) -> SKTexture {
         SKTexture(image: image(size: CGSize(width: width, height: height)) { drawBar(in: $0, size: $1) })

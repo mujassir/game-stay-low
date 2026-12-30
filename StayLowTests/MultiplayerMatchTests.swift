@@ -161,17 +161,6 @@ final class MultiplayerMatchTests: XCTestCase {
         }
     }
 
-    func testF3_GemsNeedAWinAndFifteenBars() {
-        for (bars, gems) in [(14, 0), (15, 3)] {
-            lab = MatchLab()
-            let team = playing(["Ana", "Bo"])
-            lab.end(team[1], score: 5, at: 5)
-            lab.end(team[0], score: 50, at: 20, bars: bars, finished: true)
-            XCTAssertEqual(team.map(\.gems), [gems, 0])
-            XCTAssertEqual(team[0].match.winGemsMissed, gems == 0)
-        }
-    }
-
     func testF4_WatchingAndTheLobbyDontStopTheMatch() {
         let team = playing(["Ana", "Bo", "Cy"])
         lab.end(team[1], score: 5, at: 5)
@@ -238,7 +227,6 @@ final class MultiplayerMatchTests: XCTestCase {
             XCTAssertTrue(phone.match.captainLeft)
             lab.end(phone, score: 5, at: 5)
             XCTAssertNil(phone.match.outcome, "no one wins")
-            XCTAssertEqual(phone.gems, 0)
             phone.match.openLobby()
             XCTAssertEqual(phone.match.listRequested, 1)
             XCTAssertTrue(phone.match.leftOnline, "Arcade, not the players nearby")
@@ -292,8 +280,6 @@ final class MultiplayerMatchTests: XCTestCase {
             XCTAssertNil(team[1].match.partner?.rescue)
             XCTAssertEqual(team.map(\.match.teamRescues), [nth + 1, nth + 1])
         }
-        XCTAssertEqual(team[1].match.rescueGemsWon, 1 + 2 + 5 + 5 + 5)
-        XCTAssertEqual(team[0].gems, 0)
     }
 
     func testT2_BothDownEndsTheTeamsRun() {
@@ -306,7 +292,6 @@ final class MultiplayerMatchTests: XCTestCase {
         lab.end(team[0], score: 2_000, at: 7)
         XCTAssertEqual(team.map(\.match.phase), [.results, .results])
         XCTAssertEqual(outcomes(team), [.draw, .draw], "one team: nobody to beat")
-        XCTAssertEqual(team.map(\.match.teamGemsWon), [2, 2], "11,000 together")
     }
 
     func testT3_BothDownAtTheSameMoment() {
@@ -814,5 +799,21 @@ final class MultiplayerMatchTests: XCTestCase {
         XCTAssertFalse(play { scene.startMatch(seed: 1, mode: .survive, countdown: 0.5) })
         scene.doubleSpeedSingleTap()
         XCTAssertEqual(scene.debugDoubleSpeedMode, .off)
+    }
+
+    /// The same check in Arcade, so it would notice gems.
+    func testF3_NoGemsOnTheBarsInAMatch() {
+        func gems(_ start: (GameScene, UInt64) -> Void) -> Int {
+            (1...60).reduce(0) { found, seed in
+                let scene = GameScene(size: CGSize(width: 402, height: 874))
+                let session = GameSession()
+                scene.session = session
+                scene.matchEngine = MatchLab().phone("Ana").match
+                start(scene, UInt64(seed))
+                return found + scene.debugGemsOnBars
+            }
+        }
+        XCTAssertEqual(gems { $0.startMatch(seed: $1, mode: .survive, countdown: 0.5) }, 0)
+        XCTAssertGreaterThan(gems { scene, _ in scene.startPlay() }, 0)
     }
 }

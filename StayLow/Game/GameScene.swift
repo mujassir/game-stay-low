@@ -119,6 +119,8 @@ final class GameScene: SKScene {
     private var livesLost = 0
     /// Seconds until the ball is back after losing a life. The bars keep rising.
     private var awayLeft: TimeInterval = 0
+    /// The next ball dropping in: how long it has been falling, and from how far above its bar. Only drawn.
+    private var drop: (time: TimeInterval, height: CGFloat)?
     /// Seconds of Shield left. The first hit ends it.
     private var shieldRemaining: TimeInterval = 0
     private let bubbleNode = SKSpriteNode(texture: ShieldStyle.bubbleTexture)
@@ -174,6 +176,7 @@ final class GameScene: SKScene {
     private var courseBarIndex = 0
     /// Gap roll of the last bar made, for the space to the next one.
     private var lastGapRoll: Double = 0.5
+    private static let gravity: CGFloat = 1600
 
     /// A Play Nearby match run (#50): seeded course, no pause, resume or Shop boosts.
     private struct MatchRun {
@@ -311,12 +314,34 @@ final class GameScene: SKScene {
     #endif
     /// Asked as a single Arcade run starts; replaced in tests.
     var arcadeSkills: () -> RunSkills = { ProgressStore.shared.beginArcadeRun() }
+    /// The course of a run that isn't a match or a map level; replaced in tests.
+    var newCourseSeed: () -> UInt64 = { Course.newSeed() }
     /// Skills for the next practice run only (Try it, Practice on a bar).
     var nextPracticeSkills: RunSkills?
+    /// Bars and handling for the bars picked on the Practice page.
+    var practiceSkills: (Set<BarKind>) -> RunSkills = { ProgressStore.shared.practiceSkills(picked: $0) }
     /// Safe landings on each hurdle this run, toward bar mastery.
     private var runLandings: [BarKind: Int] = [:]
     /// The hurdle the ball last touched, and when; a death soon after is put down to it.
     private var lastHurdleTouch: (bar: BarKind, at: TimeInterval)?
+    /// Seconds the ball still slides after an ice bar, and is still slow after a sticky one.
+    private var iceLeft: TimeInterval = 0
+    private var stickyLeft: TimeInterval = 0
+    /// Off a hot bar in time: the ball is faster for a while.
+    private var boostLeft: TimeInterval = 0
+    private var boostTime: TimeInterval { Handling.hotBoostTime(at: rampShare(.hot)) }
+    /// How long they last at this level.
+    private var iceTime: TimeInterval { effectTime(from: .ice) }
+    private var stickyTime: TimeInterval { effectTime(from: .sticky) }
+    /// While a bouncy bar's throw lasts: its speeds against the bars, and the bars' own speed last frame.
+    private var jellyFlight: (up: CGFloat, side: CGFloat, rise: CGFloat)?
+    private let heatNode = BallHeatNode(ballRadius: Constants.ballRadius)
+    /// How hot the ball looks: 1 is when a hot bar burns it.
+    private var ballHeat: CGFloat = 0
+    private weak var flamesNode: SKNode?
+    private let iceNode = BallEffectNode(.ice, ballRadius: Constants.ballRadius)
+    private let stickyNode = BallEffectNode(.sticky, ballRadius: Constants.ballRadius)
+    private let fireNode = BallEffectNode(.fire, ballRadius: Constants.ballRadius)
     /// The hurdle that ended the run.
     private var deathBar: BarKind?
     /// The level when the run's first Resume was used; nil before one.
@@ -327,6 +352,19 @@ final class GameScene: SKScene {
     private var hotBurned = false
     /// The ability lent for this run, if any.
     var currentTaste: Ability? { runSkills.taste }
+    private var crumbleTime: TimeInterval {
+        match == nil ? runSkills.handling.crumbleTime(at: rampShare(.crumbling)) : Handling.matchCrumbleTime
+    }
+    private var hotTime: TimeInterval {
+        match == nil ? runSkills.handling.hotTime(at: rampShare(.hot)) : Handling.matchHotTime
+    }
+    private func effectTime(from kind: BarKind) -> TimeInterval { runSkills.handling.effectTime(at: rampShare(kind)) }
+
+    /// How far along `kind` is from its gentlest (0) to its hardest (1).
+    private func rampShare(_ kind: BarKind) -> Double {
+        if let mapLevel, let hurdle = kind.hurdle { return BarRamp.share(mapLevel: mapLevel.number, hurdle: hurdle) }
+        return BarRamp.share(level: level, from: kind.fromLevel)
+    }
     private var usesArcadeHurdles: Bool { mapLevel == nil && !runSkills.plan.allowed.isEmpty }
     private static let hotColor = SKColor(red: 0.95, green: 0.31, blue: 0.32, alpha: 1)
     private static let sawBarColor = SKColor(red: 0.84, green: 0.14, blue: 0.18, alpha: 1)
@@ -378,8 +416,15 @@ final class GameScene: SKScene {
         var direction: CGFloat = 1
         /// Crumbling: seconds left once the ball has landed.
         var crumbleLeft: TimeInterval? = nil
-        /// Blinking: false while faded out; the ball falls through.
+        /// Blinking: false while faded out; the ball falls through. A ghost bar never is.
         var solid = true
+        /// Instead of a blinking bar everywhere but in matches: nothing to stand on, the ball goes straight through.
+        var isGhost = false
+        /// The ball has been through it.
+        var ghostIsSpent = false
+        /// Bouncy: how it throws the ball, and to which side (-1 left, 1 right).
+        var jelly = JellyThrow.up
+        var jellySide: CGFloat = 0
         /// Arcade: the bar's type; `plain` in map levels, which use `hurdle` alone.
         var kind = BarKind.plain
         /// Hot: seconds left while the ball stays on it; nil when the ball is off.
@@ -413,6 +458,12 @@ final class GameScene: SKScene {
         bubbleNode.zPosition = 9.5
         bubbleNode.isHidden = true
         worldNode.addChild(bubbleNode)
+        heatNode.zPosition = 10.35
+        worldNode.addChild(heatNode)
+        for node in [iceNode, stickyNode, fireNode] {
+            node.zPosition = 10.2
+            worldNode.addChild(node)
+        }
 
         dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
         dangerLine.strokeColor = .clear
@@ -598,6 +649,8 @@ final class GameScene: SKScene {
     }
 
     private func shouldSpawnGem(roll: Double) -> Bool {
+        // None in matches.
+        guard match == nil else { return false }
         guard !bars.contains(where: { $0.hasGem }) else { return false }
         if let mapLevel, !mapLevel.gems { return false }
         let chance = playground?.gemsOften == true ? PlaygroundOptions.oftenChance : Constants.gemSpawnChance
@@ -752,6 +805,14 @@ final class GameScene: SKScene {
         if kind == .saw {
             addBlades(to: bar)
         }
+        // Matches keep the blinking bar: Android and older versions play the same course.
+        if hurdle == .blinking, match == nil {
+            bar.isGhost = true
+            bar.solid = false
+        }
+        if HurdleStyle.draws(hurdle) || bar.kind == .hot || bar.isGhost {
+            addHurdleLook(to: bar)
+        }
         if mapLevel != nil {
             levelRingsAppeared += bar.rings.count
         }
@@ -798,10 +859,313 @@ final class GameScene: SKScene {
             bar.moveAmp = max(0, min(64, (size.width - bar.w - 2 * margin) / 2))
             bar.baseX = min(max(bar.x, margin + bar.moveAmp), size.width - bar.w - margin - bar.moveAmp)
             bar.x = bar.baseX + bar.moveAmp * sin(bar.phase)
-        case .conveyor?:
-            addBarLabel(bar.direction < 0 ? "‹ ‹ ‹" : "› › ›", to: bar, size: 11, y: -4)
+        case .bouncy? where match == nil:
+            let stage = mapLevel.map { JellyThrow.stage(mapLevel: $0.number) } ?? JellyThrow.stage(level: level)
+            aimJelly(&bar, JellyThrow.pick(stage: stage, roll: rolls.side))
         default:
             break
+        }
+    }
+
+    /// Which side a bouncy bar throws to, by the bar right above it. Straight up when there is no good side.
+    private func aimJelly(_ bar: inout BarData, _ wanted: JellyThrow) {
+        guard wanted != .up, let above = bars.filter({ $0.y < bar.y }).max(by: { $0.y < $1.y }), !above.isFinish else { return }
+        // A moving bar by the middle of its swing.
+        let aboveX = above.moveAmp > 0 ? above.baseX : above.x
+        let middle = bar.x + bar.w / 2
+        if wanted == .onto, above.solid, above.kind != .saw {
+            let up = CGFloat(Handling.standard.bounceSpeed * JellyThrow.ontoLift)
+            let gap = bar.y - above.y
+            // Where the ball is when it comes down to the bar above.
+            let time = (up + max(0, up * up - 2 * Self.gravity * gap).squareRoot()) / Self.gravity
+            let reach = up * CGFloat(JellyThrow.slope) * time
+            let lands = [CGFloat(-1), 1].first { middle + $0 * reach > aboveX && middle + $0 * reach < aboveX + above.w }
+            bar.jelly = .onto
+            bar.jellySide = lands ?? (aboveX + above.w / 2 < middle ? -1 : 1)
+            return
+        }
+        // Room for the ball between the bar and the wall, and nothing over it.
+        let room = 3 * Constants.ballRadius
+        let sides = [(CGFloat(-1), bar.x, bar.x - room), (1, size.width - bar.x - bar.w, bar.x + bar.w + room)].filter { _, free, x in
+            free >= room && !(x > aboveX && x < aboveX + above.w)
+        }
+        guard let side = sides.max(by: { $0.1 < $1.1 }) else { return }
+        bar.jelly = .aside
+        bar.jellySide = side.0
+    }
+
+    /// The bouncy bar throws the ball, always as high above the bar, however fast the bars rise.
+    private func throwOff(_ bar: BarData) {
+        var kind = bar.jelly
+        var up = CGFloat(runSkills.handling.bounceSpeed)
+        // The most that keeps the ball off the top line.
+        let free = ballY - Constants.ballRadius - Constants.topDeathLine - 12
+        let most = max(100, (2 * Self.gravity * max(0, free)).squareRoot() - riseSpeed)
+        if kind == .onto { up *= CGFloat(JellyThrow.ontoLift) }
+        if up > most {
+            // No room for a throw to the side.
+            kind = .up
+            up = min(CGFloat(runSkills.handling.bounceSpeed), most)
+        }
+        jellyFlight = (up, kind == .up ? 0 : bar.jellySide * up * CGFloat(JellyThrow.slope), riseSpeed)
+        ballVY = -up - riseSpeed
+    }
+
+    /// A throw ends when the ball is back at the height it was thrown from, or on something.
+    private func updateJellyFlight(dt: CGFloat) {
+        guard let flight = jellyFlight else { return }
+        guard onBar == nil, !onVirtualFloor, ballVY + flight.rise < flight.up else {
+            jellyFlight = nil
+            return
+        }
+        // The bars changed speed (2x, Slowdown): the throw keeps its height above them.
+        ballVY -= riseSpeed - flight.rise
+        jellyFlight?.rise = riseSpeed
+        ballX += flight.side * dt
+        // The thumb steers from there.
+        slideTargetX = min(max(slideTargetX + flight.side * dt, ballMinX), ballMaxX)
+    }
+
+    private static let ghostName = "ghost", ghostLitName = "ghostLit"
+    private static let warmName = "warm", glowName = "glow"
+    private static let cracksName = "cracks", jellyName = "jelly"
+    private static let trailNames = ["trail0", "trail1"], leftArrowsName = "arrowsLeft", rightArrowsName = "arrowsRight"
+
+    /// The conveyor's belt, the cracked rock or the jelly, over the bar's own shape.
+    private func addHurdleLook(to bar: BarData) {
+        let moves = !UIAccessibility.isReduceMotionEnabled
+        let top = bar.h / 2
+        @discardableResult
+        func add(_ image: UIImage, y: CGFloat, z: CGFloat) -> SKSpriteNode {
+            let node = SKSpriteNode(texture: HurdleStyle.texture(image), size: image.size)
+            node.position = CGPoint(x: 0, y: y)
+            node.zPosition = z
+            bar.node.addChild(node)
+            return node
+        }
+        if bar.isGhost {
+            let y = top - HurdleStyle.plainHeight / 2
+            let sheet = add(HurdleStyle.ghost(width: bar.w, isLit: false), y: y, z: 0.4)
+            sheet.name = Self.ghostName
+            if moves {
+                let away = SKAction.group([.fadeAlpha(to: 0.6, duration: 0.9), .moveTo(y: y - 1.5, duration: 0.9)])
+                let back = SKAction.group([.fadeAlpha(to: 1, duration: 0.9), .moveTo(y: y + 1.5, duration: 0.9)])
+                away.timingMode = .easeInEaseOut
+                back.timingMode = .easeInEaseOut
+                sheet.run(.repeatForever(.sequence([away, back])))
+            }
+            let lit = add(HurdleStyle.ghost(width: bar.w, isLit: true), y: y, z: 0.5)
+            lit.name = Self.ghostLitName
+            lit.alpha = 0
+            return
+        }
+        if bar.kind == .hot {
+            let y = top - HurdleStyle.lavaHeight / 2
+            add(HurdleStyle.lavaRock(width: bar.w), y: y, z: 0.4)
+            let warm = add(HurdleStyle.lavaCracks(width: bar.w, isHot: false), y: y, z: 0.5)
+            warm.name = Self.warmName
+            let glow = add(HurdleStyle.lavaCracks(width: bar.w, isHot: true), y: y, z: 0.6)
+            glow.name = Self.glowName
+            showHeat(0, of: bar)
+            return
+        }
+        switch bar.hurdle {
+        case .moving?:
+            add(HurdleStyle.movingBody(width: bar.w), y: 0, z: 0.4)
+            let trail = HurdleStyle.trail(width: bar.w)
+            for (index, name) in Self.trailNames.enumerated() where moves {
+                let piece = add(trail, y: 0, z: 0.3 - 0.1 * CGFloat(index))
+                piece.name = name
+                piece.alpha = 0
+            }
+            let x = bar.w / 2 - HurdleStyle.arrowsInset - HurdleStyle.arrowsSize.width / 2
+            for (name, side) in [(Self.leftArrowsName, -1), (Self.rightArrowsName, 1)] as [(String, CGFloat)] {
+                let arrows = add(HurdleStyle.arrows(pointingRight: side > 0), y: 0, z: 0.5)
+                arrows.position.x = side * x
+                arrows.name = name
+            }
+        case .icy?:
+            add(HurdleStyle.iceBody(width: bar.w), y: 0, z: 0.4)
+            guard moves else { break }
+            let shine = SKSpriteNode(texture: HurdleStyle.shineTexture, size: HurdleStyle.shineSize)
+            // Stays inside the round ends, so nothing has to cut it off.
+            let reach = max(0, bar.w / 2 - 16)
+            shine.position = CGPoint(x: -reach, y: 0)
+            shine.zPosition = 0.5
+            shine.alpha = 0
+            let run = SKAction.moveTo(x: reach, duration: 1.1)
+            run.timingMode = .easeInEaseOut
+            shine.run(.repeatForever(.sequence([
+                .moveTo(x: -reach, duration: 0),
+                .group([run, .sequence([.fadeIn(withDuration: 0.2), .wait(forDuration: 0.7), .fadeOut(withDuration: 0.2)])]),
+                .wait(forDuration: 0.9)
+            ])))
+            bar.node.addChild(shine)
+        case .conveyor?:
+            let middle = top - HurdleStyle.conveyorHeight / 2
+            add(HurdleStyle.conveyorBody(width: bar.w), y: middle, z: 0.4)
+            let run = HurdleStyle.beltRun(width: bar.w)
+            let edge = HurdleStyle.conveyorHeight / 2 - HurdleStyle.beltInset - HurdleStyle.cleatHeight / 2
+            // The top runs the way it pushes, and the bottom comes back.
+            for (strip, height, y, way) in [
+                (HurdleStyle.Strip.cleats, HurdleStyle.cleatHeight, edge, bar.direction),
+                (.cleats, HurdleStyle.cleatHeight, -edge, -bar.direction),
+                (.arrows, HurdleStyle.arrowHeight, 0, bar.direction)
+            ] {
+                let turn = HurdleStyle.beltFrames(strip, run: run)
+                let node = SKSpriteNode(texture: turn[0], size: CGSize(width: run, height: height))
+                node.position = CGPoint(x: 0, y: middle + y)
+                node.zPosition = 0.5
+                // The arrows are drawn pointing right.
+                let mirrored = strip == .arrows && way < 0
+                if mirrored { node.xScale = -1 }
+                if moves {
+                    let frames = way > 0 || mirrored ? turn : turn.reversed()
+                    node.run(.repeatForever(.animate(with: frames, timePerFrame: 1 / HurdleStyle.beltSpeed)))
+                }
+                bar.node.addChild(node)
+            }
+            for side in [-1, 1] as [CGFloat] {
+                let roller = SKSpriteNode(texture: HurdleStyle.rollerTexture, size: CGSize(width: HurdleStyle.rollerSide, height: HurdleStyle.rollerSide))
+                roller.position = CGPoint(x: side * (bar.w - HurdleStyle.conveyorHeight) / 2, y: middle)
+                roller.zPosition = 0.6
+                if moves { roller.run(.repeatForever(.rotate(byAngle: -2 * .pi * bar.direction, duration: 0.8))) }
+                bar.node.addChild(roller)
+            }
+        case .crumbling?:
+            let y = top - HurdleStyle.rockHeight / 2
+            add(HurdleStyle.rockBar(width: bar.w, broken: false), y: y, z: 0.4)
+            let cracks = add(HurdleStyle.rockBar(width: bar.w, broken: true), y: y, z: 0.5)
+            cracks.name = Self.cracksName
+            cracks.alpha = 0
+        case .bouncy?:
+            add(HurdleStyle.tray(width: bar.w), y: top - HurdleStyle.bouncyHeight + HurdleStyle.trayHeight / 2, z: 0.5)
+            let jelly = add(HurdleStyle.jelly(width: bar.w), y: top - HurdleStyle.jellyHeight, z: 0.4)
+            jelly.anchorPoint = CGPoint(x: 0.5, y: 0)
+            jelly.name = Self.jellyName
+            if match == nil {
+                let isHard = bar.jelly == .onto
+                let arrow = SKSpriteNode(texture: HurdleStyle.texture(HurdleStyle.jellyArrow(isHard: isHard)), size: HurdleStyle.jellyArrowSize)
+                arrow.position = CGPoint(x: 0, y: HurdleStyle.jellyHeight / 2)
+                arrow.zPosition = 0.05
+                arrow.zRotation = .pi / 2 - bar.jellySide * .pi / 4
+                jelly.addChild(arrow)
+            }
+        case .sticky?:
+            add(HurdleStyle.goo(width: bar.w), y: top - HurdleStyle.gooHeight / 2, z: 0.5)
+            for (index, place) in HurdleStyle.dripPlaces(width: bar.w).enumerated() {
+                let drip = SKSpriteNode(texture: HurdleStyle.dripTexture, size: HurdleStyle.dripSize)
+                drip.anchorPoint = CGPoint(x: 0.5, y: 1)
+                drip.position = CGPoint(x: place.x - bar.w / 2, y: top - HurdleStyle.gooHeight + HurdleStyle.dripOverlap)
+                drip.zPosition = 0.6
+                drip.yScale = place.scale
+                if moves {
+                    // Each stretches and draws back in its own time.
+                    let long = SKAction.scaleY(to: place.scale * 1.35, duration: 0.9 + 0.2 * Double(index % 3))
+                    let short = SKAction.scaleY(to: place.scale * 0.8, duration: 0.7)
+                    long.timingMode = .easeInEaseOut
+                    short.timingMode = .easeInEaseOut
+                    drip.run(.repeatForever(.sequence([long, short])))
+                }
+                bar.node.addChild(drip)
+            }
+        default:
+            break
+        }
+    }
+
+    /// The ball went through a ghost bar: it lights up, then all but disappears.
+    private func spendGhost(at index: Int) {
+        bars[index].ghostIsSpent = true
+        let bar = bars[index]
+        // It counts like a landing: on the bar's page, and for a level's goal.
+        if bar.kind != .plain {
+            runLandings[bar.kind, default: 0] += 1
+            lastHurdleTouch = (bar.kind, elapsed)
+        }
+        if mapLevel != nil { levelFeats.landings[.blinking, default: 0] += 1 }
+        Haptics.leaveBar()
+        let sheet = bar.node.childNode(withName: Self.ghostName)
+        sheet?.removeAllActions()
+        sheet?.run(.fadeAlpha(to: 0.22, duration: 0.45))
+        bar.node.childNode(withName: Self.ghostLitName)?.run(.sequence([
+            .fadeIn(withDuration: 0.05), .wait(forDuration: 0.14), .fadeOut(withDuration: 0.35)
+        ]))
+    }
+
+    /// A hot bar's cracks: orange by half the time, white-hot when it burns.
+    private func showHeat(_ heat: CGFloat, of bar: BarData) {
+        bar.node.childNode(withName: Self.warmName)?.alpha = min(1, 0.35 + 1.3 * heat)
+        bar.node.childNode(withName: Self.glowName)?.alpha = max(0, min(1, (heat - 0.4) / 0.5))
+    }
+
+    /// A moving bar's trail and arrows, from its speed: `share` is -1 at full speed left, 1 at full speed right.
+    private func showMotion(of bar: BarData, share: CGFloat) {
+        for (name, reach) in zip(Self.trailNames, HurdleStyle.trailReach) {
+            guard let piece = bar.node.childNode(withName: name) else { continue }
+            piece.position.x = -share * reach
+            piece.alpha = abs(share) * (reach == HurdleStyle.trailReach[0] ? 0.45 : 0.25)
+        }
+        // The way it is going is bright; at each turn they change over.
+        bar.node.childNode(withName: Self.leftArrowsName)?.alpha = 0.65 - 0.35 * share
+        bar.node.childNode(withName: Self.rightArrowsName)?.alpha = 0.65 + 0.35 * share
+    }
+
+    /// The bouncy bar's jelly gives under the ball, then wobbles until it is still.
+    private func wobbleJelly(of bar: BarData) {
+        guard !UIAccessibility.isReduceMotionEnabled, let jelly = bar.node.childNode(withName: Self.jellyName) else { return }
+        // Wider as it gets lower.
+        let steps: [(CGFloat, CGFloat, TimeInterval)] = [(1.04, 0.6, 0.06), (0.97, 1.3, 0.11), (1.025, 0.8, 0.10), (0.985, 1.14, 0.10), (1.01, 0.93, 0.09), (1, 1, 0.09)]
+        jelly.run(.sequence(steps.map { width, height, time in
+            let action = SKAction.scaleX(to: width, y: height, duration: time)
+            action.timingMode = .easeInEaseOut
+            return action
+        }), withKey: "bounce")
+    }
+
+    /// Stones off a crumbling bar: thrown a little, then falling. Few while it cracks, many when it breaks.
+    private func dropRocks(from bar: BarData, count: Int, breaking: Bool) {
+        let y = size.height - bar.y - bar.h / 2
+        for index in 0..<count {
+            let side = breaking ? CGFloat.random(in: 8...19) : CGFloat.random(in: 4...7)
+            let rock = SKSpriteNode(texture: HurdleStyle.rockTextures.randomElement(), size: CGSize(width: side, height: side))
+            let share = breaking ? (CGFloat(index) + CGFloat.random(in: 0.2...0.8)) / CGFloat(count) : CGFloat.random(in: 0.08...0.92)
+            let start = CGPoint(x: bar.x + bar.w * share, y: breaking ? y + CGFloat.random(in: -4...4) : y - 8)
+            rock.position = start
+            rock.zRotation = CGFloat.random(in: 0...(2 * .pi))
+            rock.zPosition = breaking ? 20 : 1.5
+            worldNode.addChild(rock)
+            let vx = breaking ? (share - 0.5) * 150 + CGFloat.random(in: -45...45) : CGFloat.random(in: -14...14)
+            let vy = breaking ? CGFloat.random(in: 20...170) : 0
+            let life = breaking ? TimeInterval.random(in: 0.65...0.95) : 0.5
+            let fall = SKAction.customAction(withDuration: life) { node, t in
+                node.position = CGPoint(x: start.x + vx * t, y: start.y + vy * t - 450 * t * t)
+            }
+            rock.run(.sequence([
+                .group([
+                    fall,
+                    .rotate(byAngle: CGFloat.random(in: -7...7), duration: life),
+                    .sequence([.wait(forDuration: life * 0.6), .fadeOut(withDuration: life * 0.4)])
+                ]),
+                .removeFromParent()
+            ]))
+        }
+        guard breaking else { return }
+        for _ in 0..<max(4, Int(bar.w / 28)) {
+            let dust = SKShapeNode(circleOfRadius: CGFloat.random(in: 5...9))
+            dust.fillColor = SKColor(red: 0.76, green: 0.63, blue: 0.48, alpha: 0.5)
+            dust.strokeColor = .clear
+            dust.position = CGPoint(x: bar.x + CGFloat.random(in: 0...bar.w), y: y)
+            dust.zPosition = 19
+            worldNode.addChild(dust)
+            dust.run(.sequence([
+                .group([
+                    .moveBy(x: CGFloat.random(in: -18...18), y: CGFloat.random(in: -6...16), duration: 0.5),
+                    .scale(to: 2.2, duration: 0.5),
+                    .fadeOut(withDuration: 0.5)
+                ]),
+                .removeFromParent()
+            ]))
         }
     }
 
@@ -936,10 +1300,13 @@ final class GameScene: SKScene {
             }
             return
         }
-        bar.node.fillColor = fill
-        bar.node.strokeColor = Self.mapBarEdge
+        // Bars with their own drawing need nothing under it.
+        let drawn = HurdleStyle.draws(bar.hurdle) || bar.kind == .hot || bar.isGhost
+        bar.node.fillColor = drawn ? .clear : fill
+        bar.node.strokeColor = drawn ? .clear : Self.mapBarEdge
         bar.node.lineWidth = 2.5
-        bar.shadow.fillColor = SKColor.black.withAlphaComponent(bar.isFinish ? 0.3 : 0.25)
+        // Under a see-through bar it would show as a grey block.
+        bar.shadow.fillColor = bar.hurdle == .bouncy || bar.isGhost ? .clear : SKColor.black.withAlphaComponent(bar.isFinish ? 0.3 : 0.25)
     }
 
     private static func hurdleColor(_ bar: BarData) -> SKColor? {
@@ -1100,10 +1467,35 @@ final class GameScene: SKScene {
     }
 
     private func syncBallNode() {
-        let skY = size.height - ballY
+        let lift = drop.map { Lives.dropHeight(at: $0.time, from: $0.height) } ?? 0
+        let skY = size.height - ballY + lift
         ballNode.position = CGPoint(x: ballX, y: skY)
         ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture : BallStyle.texture(ballFillColor())
         syncBubble()
+        syncBallEffects()
+    }
+
+    /// The coat and half circle for ice, goo and fire. The newest one gives the coat; the half circles sit one over the other.
+    private func syncBallEffects() {
+        let shown = !ballNode.isHidden && awayLeft <= 0
+        // Outside the Shield's bubble when there is one.
+        var radius = shieldRemaining > 0 ? Lives.bubbleSize / 2 + 3 : Constants.ballRadius + 6.4
+        heatNode.position = ballNode.position
+        // The last ball falls burning; one with lives left is gone at once, and the flames stay where it was.
+        if gameState == .dead, shown {
+            flamesNode?.position = CGPoint(x: ballNode.position.x, y: ballNode.position.y - Constants.ballRadius)
+        }
+        heatNode.show(heat: shown ? ballHeat : 0)
+        // On the hot bar itself the ball shows its heat.
+        let boost = ridingBar?.kind == .hot ? 0 : boostLeft
+        let effects = [(iceNode, iceLeft / iceTime), (stickyNode, stickyLeft / stickyTime), (fireNode, boost / boostTime)]
+        let newest = effects.max { $0.1 < $1.1 }?.0
+        for (node, share) in effects {
+            node.position = ballNode.position
+            node.show(share: shown ? CGFloat(share) : 0, radius: radius, showsCoat: node === newest)
+            if shown, share > 0 { radius += 5 }
+        }
+        fireNode.blow(ballVX / (Constants.moveSpeed * CGFloat(Handling.hotBoost)))
     }
 
     /// The Shield around the ball. It blinks when it is about to run out; without motion it only turns fainter.
@@ -1140,7 +1532,9 @@ final class GameScene: SKScene {
         let sawHere = mapLevel?.hasSaw(at: index) ?? false
         // Plain above and below a saw bar.
         let plain = mapLevel.map { sawHere || $0.hasSaw(at: index - 1) || $0.hasSaw(at: index + 1) } ?? true
-        let hurdle = plain ? nil : mapLevel.flatMap { LevelMap.pick($0.hurdles, roll: rolls.hurdle) }
+        // Under a ghost bar comes a plain one that catches the ball.
+        let ghost = bars.max { $0.y < $1.y }.flatMap { $0.isGhost ? $0 : nil }
+        let hurdle = plain || ghost != nil ? nil : mapLevel.flatMap { LevelMap.pick($0.hurdles, roll: rolls.hurdle) }
         if hurdle == .side {
             // Stuck to a wall, leaving one open lane.
             let w = lerp(size.width * 0.52, size.width * 0.66, rolls.width)
@@ -1160,13 +1554,21 @@ final class GameScene: SKScene {
             if !life, let saw = addSawBar(y: y, rolls: rolls, index: index) { return saw }
             kind = .plain
         }
+        // Matches keep one size: Android and older versions play the same course.
+        let narrow = NarrowBars.widths(at: match == nil ? rampShare(.narrow) : 0)
         var w = kind == .narrow
-            ? lerp(56, 80, rolls.width)
+            ? lerp(CGFloat(narrow.lowerBound), CGFloat(narrow.upperBound), rolls.width)
             : lerp(minW ?? mapLevel?.minBarWidth ?? 100, maxW ?? mapLevel?.maxBarWidth ?? 190, rolls.width)
         let margin = Self.barMargin
         let maxX = max(margin + 1, size.width - w - margin)
         var barX = lerp(margin, maxX, rolls.x)
         if kind == .plain { (barX, w) = underSaw(barX, width: w) }
+        if let ghost {
+            // Under all of it, but for what a ball can steer on the way down.
+            let steer = CGFloat(SawBars.steer)
+            w = max(w, ghost.w - 2 * steer)
+            barX = min(max(barX, ghost.x + ghost.w - steer - w), ghost.x + steer)
+        }
         return addBar(x: barX, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle ?? kind.hurdle, kind: kind)
     }
 
@@ -1556,9 +1958,13 @@ final class GameScene: SKScene {
     }
 
     private func updateGhosts() {
+        guard !ghosts.isEmpty else { return }
         let now = matchEngine.services.now()
+        let course = bars.filter { $0.solid && !$0.passed && $0.kind != .saw }.map {
+            GhostTrack.Bar(left: $0.x, right: $0.x + $0.w, top: $0.y + courseScroll, height: $0.h, ballRadius: Constants.ballRadius)
+        }
         for ghost in ghosts.values {
-            guard match != nil, let place = ghost.track.place(at: now) else {
+            guard match != nil, let place = ghost.track.place(at: now, bars: course, across: ballMinX...max(ballMinX, ballMaxX)) else {
                 ghost.node.isHidden = true
                 ghost.last = nil
                 continue
@@ -1739,9 +2145,9 @@ final class GameScene: SKScene {
     }
 
     /// Tag Team: our rings brought the partner back.
-    func notePartnerRescued(gems: Int) {
+    func notePartnerRescued() {
         guard match != nil, gameState == .play else { return }
-        spawnComboPopup("Partner rescued! +\(gems) \(gems == 1 ? "gem" : "gems")", fontSize: 22, fill: playfield.green, at: CGPoint(x: size.width / 2, y: size.height * 0.62))
+        spawnComboPopup("Partner rescued!", fontSize: 22, fill: playfield.green, at: CGPoint(x: size.width / 2, y: size.height * 0.62))
         Haptics.ui()
     }
 
@@ -1770,7 +2176,7 @@ final class GameScene: SKScene {
             if ringsToBank > 0 {
                 LocalLeaderboard.shared.recordRings(ringsToBank)
             }
-            matchEngine.localRunEnded(result, bars: self.barsCleared)
+            matchEngine.localRunEnded(result)
             self.publishSession()
         }
     }
@@ -1918,6 +2324,10 @@ final class GameScene: SKScene {
 
         ballX = size.width * 0.5
         ballY = rescueY - Constants.ballRadius
+        iceLeft = 0
+        ballHeat = 0
+        stickyLeft = 0
+        boostLeft = 0
         ballVX = 0
         ballVY = 0
         onBar = rescue
@@ -1948,7 +2358,7 @@ final class GameScene: SKScene {
         runLandingStyle = shop.landingStyle
         runBarStyle = shop.barStyle
         clearBars()
-        courseSeed = match?.seed ?? mapLevel?.seed ?? Course.newSeed()
+        courseSeed = match?.seed ?? mapLevel?.seed ?? newCourseSeed()
         if let match {
             // Everyone has the same bars and the same handling: no abilities, the Standard ball.
             runSkills = RunSkills(plan: .match(level: match.bars, mode: match.mode))
@@ -1963,14 +2373,18 @@ final class GameScene: SKScene {
             #endif
         } else if mapLevel != nil {
             runSkills = .none
-        } else if isPlayground {
-            runSkills = nextPracticeSkills ?? .none
+        } else if let playground {
+            runSkills = nextPracticeSkills ?? practiceSkills(playground.bars)
         } else {
             runSkills = arcadeSkills()
         }
         nextPracticeSkills = nil
         runLandings = [:]
         lastHurdleTouch = nil
+        iceLeft = 0
+        ballHeat = 0
+        stickyLeft = 0
+        boostLeft = 0
         deathBar = nil
         levelAtFirstResume = nil
         announcedBars = []
@@ -2251,7 +2665,16 @@ final class GameScene: SKScene {
             updateHurdles(dt: dt)
             if hotBurned {
                 hotBurned = false
+                let burnedAt = CGPoint(x: ballX, y: size.height - ballY - Constants.ballRadius)
                 kill(atBottom: false)
+                // Not when an Auto Burst saved it.
+                if gameState != .play || awayLeft > 0 {
+                    let flames = BallHeatNode.flames(ballRadius: Constants.ballRadius)
+                    flames.position = burnedAt
+                    flames.zPosition = 30
+                    worldNode.addChild(flames)
+                    flamesNode = flames
+                }
                 return
             }
         }
@@ -2262,8 +2685,18 @@ final class GameScene: SKScene {
 
         // Constant horizontal speed while held — acceleration felt "stuck" then suddenly fast.
         var moveSpeed = Constants.moveSpeed * CGFloat(runSkills.handling.speedFactor)
-        if riding?.hurdle == .sticky {
+        // Everyone in a match has the same handling, whichever app they play on: there it ends with the bar.
+        let lasts = match == nil
+        iceLeft = riding?.hurdle == .icy ? (lasts ? iceTime : 0) : max(0, iceLeft - TimeInterval(dt))
+        stickyLeft = riding?.hurdle == .sticky ? (lasts ? stickyTime : 0) : max(0, stickyLeft - TimeInterval(dt))
+        if riding?.hurdle == .sticky || stickyLeft > 0 {
             moveSpeed *= 0.5
+        }
+        // It starts as the ball leaves the bar.
+        let isOnHot = riding?.kind == .hot
+        boostLeft = isOnHot ? (lasts ? boostTime : 0) : max(0, boostLeft - TimeInterval(dt))
+        if boostLeft > 0, !isOnHot {
+            moveSpeed *= CGFloat(Handling.hotBoost)
         }
         let targetVX: CGFloat
         switch moveInput {
@@ -2278,7 +2711,7 @@ final class GameScene: SKScene {
         case .none:
             targetVX = 0
         }
-        if riding?.hurdle == .icy {
+        if riding?.hurdle == .icy || iceLeft > 0 {
             // Ice: slow to start and stop; with no thumb the ball keeps sliding.
             if moveInput == .none {
                 ballVX *= max(0, 1 - CGFloat(runSkills.handling.iceFriction) * dt)
@@ -2293,6 +2726,7 @@ final class GameScene: SKScene {
         if riding?.hurdle == .conveyor, let riding {
             ballX += riding.direction * CGFloat(runSkills.handling.conveyorPush) * dt
         }
+        updateJellyFlight(dt: dt)
 
         let minX = ballMinX
         let maxX = ballMaxX
@@ -2334,7 +2768,7 @@ final class GameScene: SKScene {
             }
         } else {
             let prevBottom = ballY + Constants.ballRadius
-            ballVY += 1600 * dt
+            ballVY += Self.gravity * dt
             if ballVY > 780 { ballVY = 780 }
             ballY += ballVY * dt
             let currBottom = ballY + Constants.ballRadius
@@ -2372,6 +2806,7 @@ final class GameScene: SKScene {
             slowdownSpawnWait = max(0, slowdownSpawnWait - TimeInterval(dt))
         }
         shieldRemaining = max(0, shieldRemaining - TimeInterval(dt))
+        updateDrop(dt: TimeInterval(dt))
 
         // Bars that rise fully above the ball without being used count as skips.
         scoreBarsPassedAbove()
@@ -2424,6 +2859,8 @@ final class GameScene: SKScene {
 
     /// Map levels: moving, blinking and crumbling bars.
     private func updateHurdles(dt: CGFloat) {
+        // Off the hot bar the ball cools in a moment. Only its look: the bar's own time starts again at once.
+        ballHeat = max(0, ballHeat - dt / 0.35)
         var broken: [Int] = []
         for i in bars.indices {
             let isRidden = onBar.map { $0.node === bars[i].node } ?? false
@@ -2431,30 +2868,33 @@ final class GameScene: SKScene {
             if kind != .plain, !announcedBars.contains(kind), bars[i].y < playHeight {
                 // On screen for the first time ever: its card shows once.
                 announcedBars.insert(kind)
-                if ProgressStore.shared.meet(kind) {
+                // A match has the blinking bar, not the ghost the card tells of.
+                if !(kind == .blinking && match != nil), ProgressStore.shared.meet(kind) {
                     session?.newBar = kind
                 }
             }
             if kind == .hot {
-                let limit = runSkills.handling.hotTime
+                let limit = hotTime
                 if isRidden {
                     let left = (bars[i].hotLeft ?? limit) - TimeInterval(dt)
                     bars[i].hotLeft = left
                     let heat = CGFloat(max(0, min(1, 1 - left / limit)))
-                    bars[i].node.fillColor = SKColor(red: 0.95 + 0.05 * heat, green: 0.31 + 0.6 * heat, blue: 0.32 - 0.12 * heat, alpha: 1)
+                    showHeat(heat, of: bars[i])
+                    ballHeat = heat
                     if left <= 0 {
                         if shieldRemaining > 0 {
                             // The Shield takes the burn, and the bar starts heating again.
                             breakShield()
                             bars[i].hotLeft = nil
-                            bars[i].node.fillColor = Self.hotColor
+                            showHeat(0, of: bars[i])
+                            ballHeat = 0
                         } else {
                             hotBurned = true
                         }
                     }
                 } else if bars[i].hotLeft != nil {
                     bars[i].hotLeft = nil
-                    bars[i].node.fillColor = Self.hotColor
+                    showHeat(0, of: bars[i])
                 }
             }
             switch bars[i].hurdle {
@@ -2467,9 +2907,17 @@ final class GameScene: SKScene {
                 let dx = x - bars[i].x
                 bars[i].x = x
                 positionBar(&bars[i])
+                let fastest = bars[i].moveAmp * 1.6 * dt
+                showMotion(of: bars[i], share: fastest > 0 ? max(-1, min(1, dx / fastest)) : 0)
                 if isRidden {
                     ballX += dx
                     slideTargetX += dx
+                }
+            case .blinking? where bars[i].isGhost:
+                if !bars[i].ghostIsSpent, onBar == nil,
+                   ballX > bars[i].x - 2, ballX < bars[i].x + bars[i].w + 2,
+                   ballY + Constants.ballRadius >= bars[i].y, ballY - Constants.ballRadius <= bars[i].y + bars[i].h {
+                    spendGhost(at: i)
                 }
             case .blinking?:
                 // 2.4 s a beat: solid for 1.6 s, then gone for 0.8 s.
@@ -2493,6 +2941,13 @@ final class GameScene: SKScene {
                 guard let left = bars[i].crumbleLeft else { break }
                 let next = left - TimeInterval(dt)
                 bars[i].crumbleLeft = next
+                let limit = crumbleTime
+                let cracked = CGFloat(max(0, min(1, 1 - next / limit)))
+                // Half cracked at the first touch, so it is seen at once.
+                bars[i].node.childNode(withName: Self.cracksName)?.alpha = 0.5 + 0.5 * cracked
+                if !UIAccessibility.isReduceMotionEnabled, CGFloat.random(in: 0..<1) < 14 * dt {
+                    dropRocks(from: bars[i], count: 1, breaking: false)
+                }
                 if next <= 0 {
                     broken.append(i)
                 }
@@ -2508,8 +2963,8 @@ final class GameScene: SKScene {
                 Haptics.leaveBar()
             }
             if !UIAccessibility.isReduceMotionEnabled {
-                let center = CGPoint(x: bar.x + bar.w / 2, y: size.height - bar.y - bar.h / 2)
-                shatter(bar, center: center, away: CGPoint(x: center.x, y: center.y + 40), delay: 0, colors: nil)
+                dropRocks(from: bar, count: max(8, Int(bar.w / 9)), breaking: true)
+                scatterRings(of: bar, delay: 0)
             }
             removeNodes(of: bar)
             bars.remove(at: i)
@@ -2822,11 +3277,13 @@ final class GameScene: SKScene {
         lives = 0
         livesLost = 0
         awayLeft = 0
+        drop = nil
         shieldRemaining = 0
     }
 
     private func breakShield() {
         shieldRemaining = 0
+        drop = nil
         Haptics.blast()
         let popping = SKSpriteNode(texture: ShieldStyle.bubbleTexture)
         popping.size = bubbleNode.size
@@ -2888,6 +3345,7 @@ final class GameScene: SKScene {
         spawnBurst(at: hit, count: 24)
         ballNode.isHidden = true
         syncBubble()
+        syncBallEffects()
         spawnComboPopup(
             lives == 1 ? "Last life" : "\(lives) lives left", fontSize: 28, fill: playfield.danger,
             at: CGPoint(x: size.width / 2, y: playHeight * 0.42)
@@ -2901,7 +3359,25 @@ final class GameScene: SKScene {
         shieldRemaining = Lives.returnShield
         ballNode.isHidden = false
         placeBallAfterContinue()
-        Haptics.start()
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            Haptics.start()
+            return
+        }
+        // From just above the top edge, the bubble included.
+        drop = (0, ballY + Lives.bubbleSize)
+        syncBallNode()
+    }
+
+    /// The next ball's fall onto its bar, with the landing felt when it is seen.
+    private func updateDrop(dt: TimeInterval) {
+        guard let last = drop else { return }
+        let time = last.time + dt
+        drop = time < Lives.dropFall + Lives.dropHop ? (time, last.height) : nil
+        // Steered off its bar on the way down, it has nothing to land on.
+        if last.time < Lives.dropFall, time >= Lives.dropFall, onBar != nil {
+            Haptics.land()
+            spawnLandingEffect(at: CGPoint(x: ballX, y: size.height - ballY - Constants.ballRadius))
+        }
     }
 
     private func collectNearbyGems() {
@@ -2954,6 +3430,7 @@ final class GameScene: SKScene {
             guard lesson?.progress.step == .burst, lesson?.progress.phase == .doing else { return }
             lesson?.hasBurst = true
         }
+        drop = nil
         blastCharge = 0
         blastUses = min(blastUses + 1, Constants.blastCapacities.count - 1)
         if playground?.burstAlwaysFull == true {
@@ -3124,7 +3601,7 @@ final class GameScene: SKScene {
     /// Pieces stand in for the bar until `delay`, then fly off and tumble.
     /// `colors`: piece colors in turn; nil keeps the bar's own color.
     private func shatter(_ bar: BarData, center: CGPoint, away origin: CGPoint, delay: TimeInterval, colors: [SKColor]?) {
-        let barColor = bar.node.fillColor
+        let barColor = bar.hurdle?.color ?? bar.node.fillColor
         let count = max(3, Int(bar.w / 24))
         let pieceW = bar.w / CGFloat(count)
         for index in 0..<count {
@@ -3158,7 +3635,11 @@ final class GameScene: SKScene {
             ]))
         }
 
-        // Uncollected rings on the bar scatter as sparkles; they are not banked.
+        scatterRings(of: bar, delay: delay)
+    }
+
+    /// Uncollected rings on the bar scatter as sparkles; they are not banked.
+    private func scatterRings(of bar: BarData, delay: TimeInterval) {
         for ring in bar.rings {
             let spark = SKSpriteNode(texture: RingStyle.gameTexture(), size: CGSize(width: 14, height: 14))
             spark.position = ring.node.position
@@ -3307,7 +3788,8 @@ final class GameScene: SKScene {
 
     @discardableResult
     private func tryLand(dt: CGFloat, prevBottom: CGFloat) -> UUID? {
-        if ballVY < 0 { return nil }
+        // After a bouncy bar's throw the ball can come down on a bar that rises faster than it does.
+        if ballVY < 0, jellyFlight.map({ ballVY + $0.rise < 0 }) ?? true { return nil }
         for i in bars.indices {
             let bar = bars[i]
             let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
@@ -3325,9 +3807,14 @@ final class GameScene: SKScene {
                ballY + Constants.ballRadius >= top,
                ballY + Constants.ballRadius <= top + 24 {
                 ballY = top - Constants.ballRadius
+                if bar.hurdle == .bouncy { wobbleJelly(of: bar) }
                 if bar.hurdle == .bouncy, runSkills.handling.bounces(steering: moveInput != .none) {
                     // Thrown back up instead of riding it.
-                    ballVY = -CGFloat(runSkills.handling.bounceSpeed)
+                    if match == nil {
+                        throwOff(bar)
+                    } else {
+                        ballVY = -CGFloat(runSkills.handling.bounceSpeed)
+                    }
                     if bar.kind != .plain { lastHurdleTouch = (bar.kind, elapsed) }
                     dropStartedLow = isInBonusZone
                     Haptics.land()
@@ -3336,7 +3823,7 @@ final class GameScene: SKScene {
                 }
                 ballVY = 0
                 if bar.hurdle == .crumbling, bars[i].crumbleLeft == nil {
-                    bars[i].crumbleLeft = runSkills.handling.crumbleTime
+                    bars[i].crumbleLeft = crumbleTime
                 }
                 onBar = bars[i]
                 Haptics.land()
@@ -4245,9 +4732,40 @@ extension GameScene {
         kill(atBottom: atBottom)
     }
     var debugLives: Int { lives }
+    func debugSetLevel(_ level: Int) { barsCleared = (level - 1) * Constants.barsPerLevel }
+    var debugRiseSpeed: CGFloat { riseSpeed }
+    func debugSetSpeed(_ speed: CGFloat) { headStartSpeed = speed - 70 }
+    /// A bouncy bar in the middle with a plain one above, and the ball about to land on it.
+    func debugPutJelly(_ jelly: JellyThrow, aboveX: CGFloat, y: CGFloat) -> (jelly: UUID, above: UUID) {
+        clearBars()
+        jellyFlight = nil
+        let above = addBar(x: aboveX, y: y - Constants.barGap, w: 130, scored: true, ringCount: 0, courseIndex: 0)
+        var rolls = BarRolls.none
+        rolls.side = jelly == .up ? 0.1 : jelly == .aside ? 0.5 : 0.9
+        let bar = addBar(
+            x: size.width / 2 - 65, y: y, w: 130, scored: true, ringCount: 0, rolls: rolls, courseIndex: 1, hurdle: .bouncy, kind: .bouncy
+        )
+        nextBarY = size.height + 400
+        onBar = nil
+        ballX = size.width / 2
+        ballVX = 0
+        ballY = y - Constants.ballRadius - 12
+        ballVY = 200
+        return (bar.id, above.id)
+    }
+    var debugJellies: [(index: Int, jelly: JellyThrow, side: CGFloat)] {
+        bars.filter { $0.hurdle == .bouncy }.map { ($0.courseIndex ?? -1, $0.jelly, $0.jellySide) }
+    }
+    var debugOnBar: UUID? { onBar?.id }
     func debugSetLives(_ count: Int) { lives = count }
     var debugLivesLost: Int { livesLost }
     var debugIsAway: Bool { awayLeft > 0 }
+    /// Where the ball is drawn (y down), which is above its real place while it drops in.
+    var debugDrawnBallY: CGFloat { size.height - ballNode.position.y }
+    var debugGhosts: [(id: UUID, isSpent: Bool)] { bars.filter(\.isGhost).map { ($0.id, $0.ghostIsSpent) } }
+    var debugBallHeat: CGFloat { heatNode.isHidden ? 0 : ballHeat }
+    var debugIsBoosted: Bool { !fireNode.isHidden }
+    var debugBallEffects: (ice: Bool, sticky: Bool) { (!iceNode.isHidden, !stickyNode.isHidden) }
     var debugShield: TimeInterval { shieldRemaining }
     func debugGiveShield(_ seconds: TimeInterval) { shieldRemaining = seconds }
     /// A Life or a Shield where the ball rests on a lone bar.
@@ -4265,6 +4783,7 @@ extension GameScene {
     }
     var debugRunRings: Int { ringsEarned }
     var debugPlaygroundGems: Int { playgroundGems }
+    var debugGemsOnBars: Int { bars.filter(\.hasGem).count }
     var debugState: GameState { gameState }
     var debugDoubleSpeedMode: DoubleSpeedMode { doubleSpeedMode }
     /// The next resume costs nothing, so a test never spends the bank.

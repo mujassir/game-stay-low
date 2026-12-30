@@ -100,13 +100,6 @@ final class MatchRulesTests: XCTestCase {
         }
     }
 
-    func testWinGemsNeedFifteenBars() {
-        XCTAssertEqual(MatchRules.winnerGems(bars: 0), 0)
-        XCTAssertEqual(MatchRules.winnerGems(bars: 14), 0)
-        XCTAssertEqual(MatchRules.winnerGems(bars: 15), MatchRules.winnerGems)
-        XCTAssertEqual(MatchRules.winnerGems(bars: 40), MatchRules.winnerGems)
-    }
-
     func testNobodyWinsOnZeroPoints() {
         // 0 to 0: a draw, whoever lasted longer.
         XCTAssertEqual(MatchRules.outcome(mode: .survive, me: result(0, 30), them: result(0, 9)), .draw)
@@ -123,9 +116,6 @@ final class MatchRulesTests: XCTestCase {
         // Two players: one team.
         XCTAssertEqual((0..<2).map { MatchRules.team(ofIndex: $0, mode: .tagDuo) }, [0, 0])
         XCTAssertEqual([0, 1, 2, 3, 4, 9].map(MatchRules.rescueCost(after:)), [10, 50, 100, 200, 200, 200])
-        // The rescuer: 1 gem, then 2, then 5 for every later revive.
-        XCTAssertEqual([1, 2, 3, 4, 10].map(MatchRules.rescueGems(forRescue:)), [1, 2, 5, 5, 5])
-        XCTAssertEqual([0, 4_999, 5_000, 12_000, 99_000].map(MatchRules.teamGems(teamScore:)), [0, 0, 1, 2, 5])
         // The team whose last player lasted longer wins, whatever the scores.
         XCTAssertEqual(MatchRules.teamOutcome(us: [result(10, 20), result(10, 61)], them: [result(9_000, 60), result(9_000, 59)]), .win)
         // Same time: team score.

@@ -83,11 +83,8 @@ class MatchRulesTest {
     }
 
     @Test
-    fun gems() {
-        assertEquals(listOf(0, 0, 3, 3), listOf(0, 14, 15, 40).map(MatchRules::winnerGems))
+    fun rescueCosts() {
         assertEquals(listOf(10, 50, 100, 200, 200, 200), listOf(0, 1, 2, 3, 4, 9).map(MatchRules::rescueCost))
-        assertEquals(listOf(1, 2, 5, 5, 5), listOf(1, 2, 3, 4, 10).map(MatchRules::rescueGems))
-        assertEquals(listOf(0, 0, 1, 2, 5), listOf(0, 4_999, 5_000, 12_000, 99_000).map(MatchRules::teamGems))
     }
 
     @Test
@@ -150,7 +147,7 @@ class MatchRunTest {
         override fun effect(effect: Effect) { if (effect is Effect.Popup) popups += effect.text }
         override fun onMatchStep() { steps++ }
         override fun onMatchDown(result: MatchRunResult) = down
-        override fun onMatchRunEnded(result: MatchRunResult, bars: Int) { ended += result }
+        override fun onMatchRunEnded(result: MatchRunResult) { ended += result }
         override fun onMatchBurst() { bursts++ }
         override fun onMatchAssist(assist: MatchAssist, seconds: Double) { assists += assist }
     }
@@ -186,6 +183,16 @@ class MatchRunTest {
         assertEquals(0, host.deaths)
         assertEquals(0, host.autoBursts)
         assertFalse(engine.resumeAfterDeath())
+    }
+
+    /** The same check in Arcade, so it would notice gems. */
+    @Test
+    fun noGemsOnTheBarsInAMatch() {
+        fun gems(start: (Int) -> RunMode) = (1..60).sumOf { seed ->
+            GameEngine(Host()).also { it.start(start(seed), phone) }.bars.count { it.hasGem }
+        }
+        assertEquals(0, gems { RunMode.Match(it.toULong(), MatchMode.SURVIVE, 3.0) })
+        assertTrue(gems { RunMode.Arcade() } > 0)
     }
 
     /** Two phones of different sizes get the same bars, at the same place in the course and time. */

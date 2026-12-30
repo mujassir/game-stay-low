@@ -5,9 +5,11 @@ import SpriteKit
 /// Arcade hurdles, abilities and ball weights in the game itself (#31).
 @MainActor
 final class ArcadeHurdlesTests: XCTestCase {
+    /// One known course, the same as in ArcadeHurdlesTest.kt: a random one can go levels without a bar by chance.
     private func scene(_ skills: RunSkills = RunSkills(plan: .arcade)) -> GameScene {
         let scene = GameScene(size: CGSize(width: 402, height: 874))
         scene.arcadeSkills = { skills }
+        scene.newCourseSeed = { 11 }
         scene.startPlay()
         return scene
     }
@@ -97,6 +99,142 @@ final class ArcadeHurdlesTests: XCTestCase {
         scene.returnToTitle()
         scene.startPlay(playground: PlaygroundOptions())
         XCTAssertEqual(scene.debugRunSkills, .none)
+    }
+
+    func testStickyBarsAreInArcadeButNeverInAMatch() {
+        XCTAssertFalse(HurdlePlan.arcade.kinds(at: 14).contains(.sticky))
+        XCTAssertTrue(HurdlePlan.arcade.kinds(at: 15).contains(.sticky))
+        for mode in MatchMode.allCases {
+            XCTAssertFalse(HurdlePlan.match(level: MatchBars.maxLevel, mode: mode).allowed.contains(.sticky))
+        }
+        XCTAssertEqual(BarKind.allCases.firstIndex(of: .saw), 9, "saved runs keep a bar by its place")
+        XCTAssertEqual(BarKind.hurdles, [.moving, .crumbling, .conveyor, .ice, .sticky, .bouncy, .narrow, .hot, .blinking, .saw])
+
+        // Half speed on it.
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.startPlay(playground: PlaygroundOptions())
+        func walked(on kind: BarKind) -> CGFloat {
+            scene.debugPut(kind)
+            let from = scene.debugBallX
+            scene.setMove(left: false, right: true)
+            scene.debugStep(0.1)
+            scene.setMove(left: false, right: false)
+            return scene.debugBallX - from
+        }
+        let plain = walked(on: .plain)
+        XCTAssertEqual(walked(on: .sticky), plain / 2, accuracy: 0.5)
+    }
+
+    func testIceAndStickyStayAfterTheBarAndLongerAtHigherLevels() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        func start() {
+            scene.returnToTitle()
+            scene.startPlay(playground: PlaygroundOptions())
+        }
+        /// How far the ball rolls on a plain bar in 0.1 s, `wait` seconds after `kind`.
+        func rolled(after kind: BarKind, wait: Int, level: Int = 1) -> CGFloat {
+            start()
+            scene.debugSetLevel(level)
+            scene.debugPut(kind)
+            scene.debugStep(0.05)
+            for _ in 0..<(wait * 2) {
+                scene.debugPut(.plain)
+                scene.debugStep(0.5)
+            }
+            scene.debugPut(.plain)
+            let from = scene.debugBallX
+            scene.setMove(left: false, right: true)
+            scene.debugStep(0.1)
+            scene.setMove(left: false, right: false)
+            return scene.debugBallX - from
+        }
+        let normal = rolled(after: .plain, wait: 0)
+        XCTAssertEqual(rolled(after: .sticky, wait: 2), normal / 2, accuracy: 0.5)
+        XCTAssertEqual(rolled(after: .sticky, wait: 3), normal, accuracy: 0.5)
+        XCTAssertLessThan(rolled(after: .ice, wait: 2), normal / 2)
+        XCTAssertEqual(rolled(after: .ice, wait: 3), normal, accuracy: 0.5)
+        // 20 levels on: 6 seconds.
+        XCTAssertEqual(rolled(after: .sticky, wait: 5, level: 35), normal / 2, accuracy: 0.5)
+        XCTAssertEqual(rolled(after: .sticky, wait: 6, level: 35), normal, accuracy: 0.5)
+
+        // The ball shows it for as long as it lasts, and both when it has both.
+        _ = rolled(after: .ice, wait: 2)
+        XCTAssertTrue(scene.debugBallEffects == (true, false))
+        scene.debugPut(.sticky)
+        scene.debugStep(0.05)
+        XCTAssertTrue(scene.debugBallEffects == (true, true))
+        _ = rolled(after: .ice, wait: 3)
+        XCTAssertTrue(scene.debugBallEffects == (false, false))
+
+        // A new run starts clean.
+        scene.debugPut(.sticky)
+        scene.debugStep(0.05)
+        XCTAssertEqual(rolled(after: .plain, wait: 0), normal, accuracy: 0.5)
+        XCTAssertTrue(scene.debugBallEffects == (false, false))
+    }
+
+    func testTheBallIsFasterAfterAHotBarItGotOffInTime() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        /// How far the ball rolls in 0.1 s, `wait` seconds after the bar; nil while still on it.
+        func rolled(after kind: BarKind, wait: Int?, level: Int) -> CGFloat {
+            scene.returnToTitle()
+            scene.startPlay(playground: PlaygroundOptions())
+            scene.debugSetLevel(level)
+            scene.debugPut(kind)
+            scene.debugStep(0.5)
+            if let wait {
+                for _ in 0..<(wait * 2) {
+                    scene.debugPut(.plain)
+                    scene.debugStep(0.5)
+                }
+                scene.debugPut(.plain)
+            }
+            let from = scene.debugBallX
+            scene.setMove(left: false, right: true)
+            scene.debugStep(0.1)
+            scene.setMove(left: false, right: false)
+            return scene.debugBallX - from
+        }
+        let normal = rolled(after: .plain, wait: 0, level: 25)
+        XCTAssertEqual(rolled(after: .hot, wait: nil, level: 25), normal, accuracy: 0.5, "not on the bar yet")
+        XCTAssertFalse(scene.debugIsBoosted)
+        XCTAssertEqual(rolled(after: .hot, wait: 0, level: 25), normal * 1.4, accuracy: 0.5)
+        XCTAssertTrue(scene.debugIsBoosted)
+        XCTAssertEqual(rolled(after: .hot, wait: 2, level: 25), normal * 1.4, accuracy: 0.5)
+        XCTAssertEqual(rolled(after: .hot, wait: 3, level: 25), normal, accuracy: 0.5)
+        XCTAssertFalse(scene.debugIsBoosted)
+        XCTAssertEqual(rolled(after: .hot, wait: 5, level: 45), normal * 1.4, accuracy: 0.5)
+        XCTAssertEqual(rolled(after: .hot, wait: 6, level: 45), normal, accuracy: 0.5)
+    }
+
+    func testCrumblingBarsStillBreakAndBouncyBarsStillThrow() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.nextPracticeSkills = RunSkills(plan: HurdlePlan(allowed: [.crumbling, .bouncy], startLevel: [.crumbling: 1, .bouncy: 1], fixedShare: 0.6))
+        scene.startPlay(playground: PlaygroundOptions())
+        let rock = scene.debugPut(.crumbling, falling: true)
+        scene.debugStep(1.5)
+        XCTAssertNil(scene.debugBar(rock))
+        // The ball fell out of the first run: a new one.
+        scene.returnToTitle()
+        scene.nextPracticeSkills = RunSkills(plan: HurdlePlan(allowed: [.bouncy], startLevel: [.bouncy: 1], fixedShare: 0.6))
+        scene.startPlay(playground: PlaygroundOptions())
+        scene.debugPut(.bouncy, falling: true)
+        var fastestUp: CGFloat = 0
+        for _ in 0..<20 {
+            scene.debugStep(1.0 / 60)
+            fastestUp = min(fastestUp, scene.debugBallVY)
+        }
+        XCTAssertLessThan(fastestUp, -100, "thrown up")
+    }
+
+    func testPracticeHasTheBarsPickedOnItsPage() {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.practiceSkills = { bars in
+            RunSkills(plan: HurdlePlan(allowed: bars, startLevel: Dictionary(uniqueKeysWithValues: bars.map { ($0, 1) }), fixedShare: 0.6))
+        }
+        scene.startPlay(playground: PlaygroundOptions(bars: [.moving, .ice]))
+        let bars = course(scene, bars: 80)
+        XCTAssertEqual(Set(bars.values.map(\.kind)), [.plain, .moving, .ice])
     }
 
     // MARK: Saw bars
@@ -257,8 +395,9 @@ final class ArcadeHurdlesTests: XCTestCase {
     }
 
     func testCrumblingBarBreaksAndLightFeetHoldsIt() {
-        func rideTime(_ run: RunSkills) -> TimeInterval {
+        func rideTime(_ run: RunSkills, level: Int = 1) -> TimeInterval {
             let scene = scene(run)
+            scene.debugSetLevel(level)
             scene.debugPut(.crumbling, falling: true)
             var time = 0.0
             var landed = false
@@ -269,23 +408,180 @@ final class ArcadeHurdlesTests: XCTestCase {
             XCTAssertTrue(landed)
             return time
         }
-        XCTAssertEqual(rideTime(skills()), 0.6, accuracy: 0.08)
-        XCTAssertEqual(rideTime(skills([.lightFeet])), 1.1, accuracy: 0.08)
-        XCTAssertEqual(rideTime(RunSkills(plan: .arcade, handling: Handling(levels: [.lightFeet: 4]))), 0.8, accuracy: 0.08)
+        XCTAssertEqual(rideTime(skills()), 0.5, accuracy: 0.05)
+        XCTAssertEqual(rideTime(skills(), level: 28), 0.25, accuracy: 0.05)
+        XCTAssertEqual(rideTime(skills([.lightFeet]), level: 28), 0.5, accuracy: 0.05)
+        XCTAssertEqual(rideTime(RunSkills(plan: .arcade, handling: Handling(levels: [.lightFeet: 4]))), 0.6, accuracy: 0.05)
     }
 
-    func testHotBarBurnsAndLightFeetGivesLonger() {
-        func survives(_ run: RunSkills, seconds: TimeInterval) -> Bool {
+    func testTheBallFallsThroughAGhostBar() {
+        let scene = scene(skills())
+        let ghost = scene.debugPut(.blinking, falling: true)
+        XCTAssertEqual(scene.debugGhosts.map(\.isSpent), [false])
+        let top = scene.debugBar(ghost)!.y
+        scene.debugStep(0.7)
+        XCTAssertEqual(scene.debugGhosts.map(\.isSpent), [true])
+        XCTAssertFalse(scene.debugIsOnBar)
+        XCTAssertGreaterThan(scene.debugBallY, top + 20)
+        XCTAssertEqual(scene.debugLandings[.blinking], 1)
+        XCTAssertTrue(HurdlePlan.match(level: MatchBars.maxLevel, mode: .survive).allowed.contains(.blinking))
+        XCTAssertTrue(MatchBars.summary(level: MatchBars.maxLevel, mode: .survive)?.contains("Blinking") == true, "matches keep the blinking bar")
+    }
+
+    func testAPlainBarCatchesTheBallUnderEveryGhostBar() {
+        let steer = CGFloat(SawBars.steer) + 0.5
+        var checked = 0
+        func check(_ bars: [CourseBar], _ name: String) {
+            for (ghost, under) in zip(bars, bars.dropFirst()) where ghost.hurdle == .blinking && under.index == ghost.index + 1 {
+                if under.frame.width >= 400 { continue }
+                XCTAssertNil(under.hurdle, name)
+                XCTAssertLessThanOrEqual(under.frame.minX, ghost.frame.minX + steer, "\(name) bar \(ghost.index)")
+                XCTAssertGreaterThanOrEqual(under.frame.maxX, ghost.frame.maxX - steer, "\(name) bar \(ghost.index)")
+                checked += 1
+            }
+        }
+        for width in [320, 402] as [CGFloat] {
+            for level in [84, 89, 90, 97, 100, 113] { check(layout(levelScene(level, width: width), bars: 60), "level \(level) at \(width)") }
+            let practice = GameScene(size: CGSize(width: width, height: 874))
+            practice.nextPracticeSkills = RunSkills(plan: HurdlePlan(allowed: [.blinking], startLevel: [.blinking: 1], fixedShare: 0.5))
+            practice.startPlay(playground: PlaygroundOptions())
+            check(layout(practice, bars: 80), "practice at \(width)")
+        }
+        XCTAssertGreaterThan(checked, 60)
+    }
+
+    func testTheBallHeatsUpOnAHotBarAndCoolsOffIt() {
+        let scene = scene(skills())
+        scene.debugPut(.hot)
+        scene.debugStep(1)
+        XCTAssertEqual(scene.debugBallHeat, 0.4, accuracy: 0.03, "1 of the 2.5 seconds")
+        scene.debugStep(1.25)
+        XCTAssertEqual(scene.debugBallHeat, 0.9, accuracy: 0.03)
+        scene.debugPut(.plain)
+        scene.debugStep(0.4)
+        XCTAssertEqual(scene.debugBallHeat, 0)
+    }
+
+    func testHotBarBurnsSoonerWithTheLevelAndLightFeetGivesLonger() {
+        func survives(_ run: RunSkills, level: Int, seconds: TimeInterval) -> Bool {
             let scene = scene(run)
+            scene.debugSetLevel(level)
             scene.debugPut(.hot)
             scene.debugStep(seconds)
-            if scene.debugState == .dead { XCTAssertEqual(scene.debugDeathBar, .hot) }
-            return scene.debugState == .play
+            return scene.debugState == .play && !scene.debugIsAway
         }
-        XCTAssertTrue(survives(skills(), seconds: 1.7))
-        XCTAssertFalse(survives(skills(), seconds: 2.2))
-        XCTAssertTrue(survives(skills([.lightFeet]), seconds: 3.2))
-        XCTAssertFalse(survives(skills([.lightFeet]), seconds: 3.7))
+        XCTAssertTrue(survives(skills(), level: 25, seconds: 2.4))
+        XCTAssertFalse(survives(skills(), level: 25, seconds: 2.6))
+        XCTAssertTrue(survives(skills(), level: 45, seconds: 1.1))
+        XCTAssertFalse(survives(skills(), level: 45, seconds: 1.3))
+        XCTAssertTrue(survives(skills([.lightFeet]), level: 45, seconds: 2.6))
+        XCTAssertFalse(survives(skills([.lightFeet]), level: 45, seconds: 2.8))
+    }
+
+    func testNarrowBarsShrinkWithTheLevel() {
+        func widths(_ level: Int) -> [CGFloat] {
+            let scene = GameScene(size: CGSize(width: 402, height: 874))
+            scene.nextPracticeSkills = RunSkills(plan: HurdlePlan(allowed: [.narrow], startLevel: [.narrow: 1], fixedShare: 0.5))
+            var options = PlaygroundOptions()
+            options.startLevel = level
+            scene.startPlay(playground: options)
+            var seen: [Int: CGFloat] = [:]
+            scene.debugScrollCourse(bars: 60) { bars in
+                // The first ten are laid before the start level counts: an easy opening.
+                for bar in bars where bar.kind == .narrow && bar.index >= 10 { seen[bar.index] = bar.width }
+            }
+            return Array(seen.values)
+        }
+        for (level, range) in [(18, 56...80), (28, 47...67), (38, 38...54), (60, 38...54)] as [(Int, ClosedRange<CGFloat>)] {
+            let found = widths(level)
+            XCTAssertGreaterThan(found.count, 10, "level \(level)")
+            // The scroll itself can pass a level or two.
+            XCTAssertTrue(found.allSatisfy { $0 >= range.lowerBound - 3 && $0 <= range.upperBound + 0.01 }, "level \(level): \(found.sorted())")
+        }
+    }
+
+    func testBarsGetHarderOverTwentyLevels() {
+        XCTAssertEqual(BarRamp.share(level: 1, from: 8), 0)
+        XCTAssertEqual(BarRamp.share(level: 18, from: 8), 0.5)
+        XCTAssertEqual(BarRamp.share(level: 60, from: 8), 1)
+        XCTAssertEqual(BarRamp.firstMapLevel(.crumbling), 61)
+        XCTAssertEqual(BarRamp.share(mapLevel: 61, hurdle: .crumbling), 0)
+        XCTAssertEqual(BarRamp.share(mapLevel: 100, hurdle: .crumbling), 1)
+        XCTAssertEqual(BarRamp.share(mapLevel: 110, hurdle: .icy), 1)
+        XCTAssertEqual([18, 22, 23, 27, 28, 60].map { JellyThrow.stage(level: $0) }, [1, 1, 2, 2, 3, 3])
+        XCTAssertEqual([41, 50, 51, 60, 61, 100].map { JellyThrow.stage(mapLevel: $0) }, [1, 1, 2, 2, 3, 3])
+    }
+
+    /// The highest the ball gets above the jelly, how far to the side, and the bar it comes down on.
+    private func thrown(_ jelly: JellyThrow, aboveX: CGFloat, speed: CGFloat, y: CGFloat = 600, _ run: RunSkills? = nil)
+        -> (height: CGFloat, side: CGFloat, onAbove: Bool) {
+        let scene = scene(run ?? skills())
+        scene.debugSetLevel(40)
+        scene.debugSetSpeed(speed)
+        let ids = scene.debugPutJelly(jelly, aboveX: aboveX, y: y)
+        var height: CGFloat = 0, side: CGFloat = 0
+        for _ in 0..<50 {
+            scene.debugStep(1.0 / 60)
+            guard let bar = scene.debugBar(ids.jelly) else { break }
+            height = max(height, bar.y - scene.debugBallY - GameScene.debugBallRadius)
+            if abs(scene.debugBallX - 201) > abs(side) { side = scene.debugBallX - 201 }
+            if let on = scene.debugOnBar { return (height, side, on == ids.above) }
+        }
+        return (height, side, false)
+    }
+
+    func testJellyThrowsAsHighAtEverySpeed() {
+        for speed in [70, 150, 250, 330] as [CGFloat] {
+            let up = thrown(.up, aboveX: 20, speed: speed)
+            XCTAssertEqual(up.height, 66, accuracy: 7, "at \(speed)")
+            XCTAssertEqual(up.side, 0, accuracy: 0.01)
+            let aside = thrown(.aside, aboveX: 20, speed: speed)
+            XCTAssertEqual(aside.height, 66, accuracy: 7, "at \(speed)")
+            XCTAssertGreaterThan(aside.side, 90, "away from the bar above")
+            XCTAssertLessThan(aside.side, 150, "a throw ends")
+            XCTAssertFalse(aside.onAbove)
+        }
+        XCTAssertLessThan(thrown(.aside, aboveX: 250, speed: 150).side, -90)
+    }
+
+    func testJellyThrowsOntoTheBarAboveOnlyWhenItLiesOnTheWay() {
+        for speed in [70, 150, 250, 330] as [CGFloat] {
+            let right = thrown(.onto, aboveX: 265, speed: speed)
+            XCTAssertTrue(right.onAbove, "at \(speed)")
+            XCTAssertGreaterThan(right.side, 0)
+            XCTAssertTrue(thrown(.onto, aboveX: 10, speed: speed).onAbove, "at \(speed)")
+            // Right over the jelly: thrown to that side at the same angle, past it.
+            let past = thrown(.onto, aboveX: 140, speed: speed)
+            XCTAssertFalse(past.onAbove)
+            XCTAssertEqual(abs(past.side), abs(right.side), accuracy: 60)
+        }
+        XCTAssertLessThan(thrown(.onto, aboveX: 265, speed: 150, skills(weight: .heavy)).height, 90, "Heavy is thrown lower")
+    }
+
+    func testEveryJellyOfAMapLevelThrowsByItsStage() {
+        func throws_(_ level: Int) -> [JellyThrow] {
+            let scene = levelScene(level, width: 402)
+            var seen: [Int: JellyThrow] = [:]
+            scene.debugScrollCourse(bars: 60) { _ in
+                for jelly in scene.debugJellies {
+                    seen[jelly.index] = jelly.jelly
+                    XCTAssertEqual(jelly.jelly == .up, jelly.side == 0)
+                }
+            }
+            return Array(seen.values)
+        }
+        XCTAssertGreaterThan(throws_(48).count, 5)
+        XCTAssertTrue(throws_(48).allSatisfy { $0 == .up })
+        let second = (51...59).flatMap(throws_)
+        XCTAssertTrue(second.contains(.aside))
+        XCTAssertFalse(second.contains(.onto))
+        XCTAssertTrue((61...69).flatMap(throws_).contains(.onto))
+    }
+
+    func testJellyNearTheTopThrowsStraightAndLow() {
+        let near = thrown(.onto, aboveX: 265, speed: 150, y: 170)
+        XCTAssertEqual(near.side, 0, accuracy: 0.01)
+        XCTAssertLessThan(near.height, 66)
     }
 
     func testLeavingAHotBarCoolsIt() {

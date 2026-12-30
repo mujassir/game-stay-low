@@ -510,7 +510,6 @@ class RunShots : Shots() {
                         opponents = runs.indices.drop(1).map { Opponent("$it", names[it], it, MatchRules.team(it, mode), runs[it].score, result = runs[it]) },
                         outcome = if (mode == MatchMode.TAG_DUO) MatchOutcome.DRAW else outcome,
                         place = MatchRules.place(mode, runs[0], runs.drop(1)), teamRescues = if (mode.isTeam) 3 else 0,
-                        gemsWon = if (outcome == MatchOutcome.WIN) 3 else 0,
                     )
                     Panel(Modifier.width(361.dp), padding = PaddingValues(horizontal = 18.dp, vertical = 28.dp), scrolls = true) { Results(game, match, mode, match.outcome!!) }
                 }

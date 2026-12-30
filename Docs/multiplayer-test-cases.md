@@ -97,7 +97,7 @@ Server rules are tested in `Server/relay/test`.
 |---|---|
 | F1 | Everyone agrees in every mode and number of players |
 | F2 | A race ends for everyone when one gets there |
-| F3 | Gems need a win and fifteen bars |
+| F3 | No gems on the bars in a match |
 | F4 | Watching and the lobby dont stop the match |
 
 **Leaving a match**
@@ -170,6 +170,11 @@ Server rules are tested in `Server/relay/test`.
 | S6 | Late news rolls up to a speed limit then hides |
 | S7 | Without news, a ball in the air falls on for a moment |
 | S8 | A ball leaves over the edge when the other phone's bar is narrower |
+| S9 | A ball thrown up by a bouncy bar or the Shield stays in sight |
+| S10 | A jump up with no throw between still hides |
+| S11 | Late news of the next bar: it rolls off and falls there in sight (iPhone) |
+| S12 | Four bars down: drawn with a clear drop, out of sight with bars in the way (iPhone) |
+| S13 | Without news it lands on the next bar and waits there (iPhone) |
 
 **Work on the phone**
 

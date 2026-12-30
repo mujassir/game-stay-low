@@ -14,6 +14,22 @@ enum Lives {
     static let awaySeconds: TimeInterval = 1
     static let returnShield: TimeInterval = 2
 
+    /// The next ball drops in from above the screen onto its bar, with one small hop.
+    /// Only drawn: the ball is already on its bar in the rules, and can be steered.
+    static let dropFall: TimeInterval = 0.42
+    static let dropHop: TimeInterval = 0.2
+    static let dropHopHeight: CGFloat = 16
+
+    /// How far above its real place the ball is drawn, `time` after coming back; 0 when the drop is over.
+    static func dropHeight(at time: TimeInterval, from height: CGFloat) -> CGFloat {
+        if time < dropFall {
+            let t = CGFloat(max(0, time) / dropFall)
+            return height * (1 - t * t)
+        }
+        let t = CGFloat((time - dropFall) / dropHop)
+        return t < 1 ? dropHopHeight * 4 * t * (1 - t) : 0
+    }
+
     /// A Shield lasts this long, or until its first hit.
     static let shieldSeconds: TimeInterval = 20
     /// The bubble blinks for its last seconds.

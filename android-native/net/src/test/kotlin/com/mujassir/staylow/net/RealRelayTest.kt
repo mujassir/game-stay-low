@@ -256,7 +256,6 @@ private class RealPhone(private val scope: CoroutineScope, rooms: Rooms, private
             RunMode.Match(seed, mode, countdown, bars), FieldSize(393.0, 852.0),
         )
     override fun leaveMatch() = engine.returnToTitle()
-    override fun earnGems(count: Int) {}
     override fun buzz() {}
     override fun shareInvite(text: String) {}
     override fun showTeam(online: Boolean) {}
@@ -265,7 +264,7 @@ private class RealPhone(private val scope: CoroutineScope, rooms: Rooms, private
     override fun useAutoBurst(): String? = null
     override fun onMatchStep() = center.localStep()
     override fun onMatchDown(result: MatchRunResult) = center.localDown()
-    override fun onMatchRunEnded(result: MatchRunResult, bars: Int) = center.localRunEnded(result, bars)
+    override fun onMatchRunEnded(result: MatchRunResult) = center.localRunEnded(result)
     override fun start(code: String, member: String) {}
     override fun roomClosed() {}
     override fun peersChanged(peers: List<VoicePeer>) {}

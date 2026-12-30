@@ -180,11 +180,6 @@ object MatchRules {
     /** Deaths closer than this count as at the same time; then the score decides. */
     const val SAME_TIME = 0.5
     private const val SAME_FINISH = 0.05
-    const val WINNER_GEMS = 3
-
-    /** Bars the winner must clear in their own run to earn the win gems. */
-    const val WIN_GEM_MIN_BARS = 15
-
     /** Away from the game or silent for longer than this: that player loses. */
     const val FORFEIT_AFTER = 5.0
     const val RECONNECTING_AFTER = 2.0
@@ -195,16 +190,7 @@ object MatchRules {
 
     /** Tag Team: points count this much more while both partners are in. */
     const val BOTH_IN_BONUS = 1.2
-    private const val TEAM_GEM_STEP = 5_000
-    private const val TEAM_GEM_CAP = 5
     private val rescueCosts = listOf(10, 50, 100, 200)
-    private val rescueGems = listOf(1, 2, 5)
-
-    fun winnerGems(bars: Int): Int = if (bars >= WIN_GEM_MIN_BARS) WINNER_GEMS else 0
-    fun teamGems(teamScore: Int): Int = min(TEAM_GEM_CAP, max(0, teamScore) / TEAM_GEM_STEP)
-
-    /** Gems for a rescuer's [nth] revive, 1 for the first. */
-    fun rescueGems(nth: Int): Int = rescueGems[nth.coerceIn(1, rescueGems.size) - 1]
 
     /** Rings the partner needs to bring back a player already rescued [rescues] times. */
     fun rescueCost(rescues: Int): Int = rescueCosts[min(rescues, rescueCosts.lastIndex)]

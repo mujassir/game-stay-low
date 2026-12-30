@@ -16,6 +16,8 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Fair:** never two in a row, plain bars above and below, and the open side can always be reached from the bar two above, side bars and moving bars included, and a resume never puts one right under the ball. Burst clears them, and Practice on them starts from the Abilities page.
   - **Checked:** the tests ride every kind of bar two above one, side bars included, and get past the open side: every Boss Rush level at top speed, and Arcade, on small phones to wide tablets. Pictures of the screens too. Not played on a phone yet.
 - **Fixed: falling through a bar at high speed.** From about 240 points a second, a bar could pass the ball between two frames, and the ball missed it.
+- **No gems in matches.** There are none on the bars, and none for winning, rescues or the team's score. The gem count is hidden during a match. Rings, scores and career points are as before. As on iPhone.
+- **Fixed: the other player's ball flickered when thrown up.** In matches it now stays in sight when a bouncy bar or the Shield throws it up. It may also catch up a little faster after late messages (395 points a second across, 1,075 down) before it goes out of sight. As on iPhone.
 
 ## 1.0.1 (5): not uploaded yet
 
