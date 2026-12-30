@@ -352,6 +352,11 @@ struct ChallengeProgress: Codable, Equatable {
         return true
     }
 
+    /// Marks every finished mission claimed, in every tab, and returns them.
+    mutating func claimAll(now: Date) -> [Challenge] {
+        Challenge.all.filter { claim($0, now: now) }
+    }
+
     static func longestRun(_ days: [String]) -> Int {
         let sorted = Array(Set(days)).sorted()
         var best = 0
