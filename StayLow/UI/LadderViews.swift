@@ -484,7 +484,7 @@ struct BarSwatch: View {
         Group {
             if kind == .saw {
                 // As in a run, blades and all.
-                Image(uiImage: SawStyle.barImage(width: width))
+                Image(uiImage: SawStyle.barImage(width: width, height: 12))
             } else {
                 Capsule()
                     .fill(kind.color)

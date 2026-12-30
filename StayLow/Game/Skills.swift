@@ -114,13 +114,16 @@ enum BarKind: String, CaseIterable, Codable {
     }
 }
 
-/// Saw bars: blades on top, so the ball must drop past them. In Arcade from level 32, and in Boss Rush.
+/// Saw bars: blades on top, from one wall, so the ball must drop past their one open side. In Arcade from level 32, and in Boss Rush.
 enum SawBars {
-    static let widths: ClosedRange<Double> = 84...112
     /// How far the bar above sticks out past the blades: more than the ball's width.
     static let clearance = 28.0
     /// Room beside the bar above that makes a side good enough to choose by chance.
     static let sideRoom = 80.0
+    /// How far a ball dropping off the bar two above can steer to the bar between, even at top speed.
+    static let steer = 24.0
+    /// Resume: a saw bar this many gaps under the rescue bar, or nearer, was placed for other bars.
+    static let rescueGaps = 2.5
     /// The bar below reaches from just inside the open edge to this far past it.
     static let landingInside = 10.0
     static let landingReach = 48.0

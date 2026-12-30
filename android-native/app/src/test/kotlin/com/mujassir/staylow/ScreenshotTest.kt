@@ -156,17 +156,23 @@ abstract class Shots {
         shot(name)
     }
 
-    protected fun sawBarDeath(name: String, level: Int) {
-        val game = testGame { passLevels(100) }
+    protected fun sawBarDeath(name: String) {
+        val game = testGame { passLevels(115) }
         show(game, 100)
-        // On this level the bot falls on one, sooner or later; it resumes when something else ends the run.
-        game.startLevel(level)
+        game.startLevel(110)
         pass(700)
-        repeat(40) {
-            if (game.runState == RunState.DEAD && game.engine.deathBar != BarKind.SAW) game.engine.resumeAfterDeath()
-            game.autoplay(90.0) { runState == RunState.DEAD || runState == RunState.CLEARED }
+        val engine = game.engine
+        fun sawUnderBall() = engine.bars.filter { it.y > engine.ballY + 20 }.minByOrNull { it.y }?.takeIf { it.kind == BarKind.SAW }
+        for (attempt in 1..40) {
+            game.autoplay(60.0) { runState != RunState.PLAY || sawUnderBall() != null }
+            // Off the shut side of the bar above, onto the blades.
+            sawUnderBall()?.let { engine.setMove(if (it.x == 0.0) MoveInput.LEFT else MoveInput.RIGHT) }
+            repeat(120) { if (game.runState == RunState.PLAY) game.advance(1.0 / 60) }
+            if (game.runState != RunState.DEAD || engine.deathBar == BarKind.SAW) break
+            engine.resumeAfterDeath()
         }
-        assertEquals(BarKind.SAW, game.session.engine.deathBar)
+        assertEquals(RunState.DEAD, game.runState)
+        assertEquals(BarKind.SAW, engine.deathBar)
         pass(3_000)
         shot(name)
     }
@@ -511,7 +517,7 @@ class RunShots : Shots() {
 
     @Test fun sawBars() = sawBarRun("run-saw-bars")
     @Test fun sawBarCard() = sawBarCard("level-card-saw-bars")
-    @Test fun sawBarDeath() = sawBarDeath("level-death-saw-bar", 102)
+    @Test fun sawBarDeath() = sawBarDeath("level-death-saw-bar")
 
     private fun GameModel.advanceUntilDead() {
         repeat(60 * 60) { if (runState != RunState.DEAD) advance(1.0 / 60) }
@@ -575,7 +581,7 @@ class TabletShots : Shots() {
     @Test fun arcadeRun() { run("tablet-run-arcade", 8.0) { startArcade() } }
     @Test fun sawBars() = sawBarRun("tablet-run-saw-bars")
     @Test fun sawBarCard() = sawBarCard("tablet-level-card-saw-bars")
-    @Test fun sawBarDeath() = sawBarDeath("tablet-level-death-saw-bar", 115)
+    @Test fun sawBarDeath() = sawBarDeath("tablet-level-death-saw-bar")
 }
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")

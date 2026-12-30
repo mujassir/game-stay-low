@@ -146,12 +146,15 @@ object Sprites {
         }
     }
 
-    private val barBases = HashMap<Int, Bitmap>()
+    /** The last few: saw bars come in any width. */
+    private val barBases = object : LinkedHashMap<Int, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<Int, Bitmap>) = size > 12
+    }
 
     /** A saw bar's striped body, [width] points wide. */
     fun sawBarBase(width: Float): Bitmap = barBases.getOrPut(width.roundToInt()) {
         val scale = 3f
-        val height = SawBars.BODY_HEIGHT.toFloat()
+        val height = Tuning.BAR_HEIGHT.toFloat()
         createBitmap(max(1, (width * scale).roundToInt()), (height * scale).roundToInt()).also {
             Canvas(it).apply {
                 scale(scale, scale)
@@ -385,22 +388,20 @@ class SpriteBrush {
         canvas.drawBitmap(base, matrix, paint)
     }
 
-    /** A saw bar where a plain bar's top would be at [top]: whole blades, their teeth out above and below a thin body. */
+    /** A saw bar: a small copy of the saw, its body's top at [top] and the blades standing half out of it. */
     fun sawBar(canvas: Canvas, left: Float, top: Float, width: Float, seconds: Double, spins: Boolean) {
         val side = SawBars.BLADE_SIDE.toFloat()
         val run = max(0f, width - side)
         val gaps = max(1, (run / SawBars.BLADE_SPACING.toFloat()).roundToInt())
-        val middle = top + Tuning.BAR_HEIGHT.toFloat() / 2
         for (i in 0..gaps) {
             val facing = if (i % 2 == 0) 1f else -1f
             val angle = if (spins) (seconds / 5 * 360 % 360).toFloat() * facing else 0f
-            draw(canvas, Sprites.blade, left + side / 2 + run / gaps * i, middle, side, angle, mirrored = facing < 0)
+            draw(canvas, Sprites.blade, left + side / 2 + run / gaps * i, top, side, angle, mirrored = facing < 0)
         }
         paint.alpha = 255
         val base = Sprites.sawBarBase(width)
-        val height = SawBars.BODY_HEIGHT.toFloat()
-        matrix.setScale(width / base.width, height / base.height)
-        matrix.postTranslate(left, middle - height / 2)
+        matrix.setScale(width / base.width, Tuning.BAR_HEIGHT.toFloat() / base.height)
+        matrix.postTranslate(left, top)
         canvas.drawBitmap(base, matrix, paint)
     }
 }

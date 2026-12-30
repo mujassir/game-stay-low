@@ -131,7 +131,7 @@ Touches come from a full-screen pad. Fingers are kept in order; the **newest fin
   - `bar.x − 2 < ballX < bar.x + w + 2`
   - the bar is solid (blinking bars)
   - `bar.y < sawTop` (a bar behind the saw can't save the ball)
-  - `prevBottom ≤ bar.y + 4`
+  - `prevBottom ≤ bar.y + rise × dt + 4`, so above where the bar was a step ago: without the rise, a ball fell through some bars from about 240 a second. Only `bar.y + 4` when the ball is more than 1 past an end
   - `bar.y ≤ ballY + radius ≤ bar.y + 24`
 - Leaving or bouncing off a bar records `dropStartedLow = ballY > playHeight × 0.5`.
 
@@ -268,11 +268,12 @@ A bar with saw blades on top. The ball can't land on it: it has to drop past.
 - **Hit:** while falling, the ball's centre between the bar's ends, `prevBottom ≤ bar.y + 12` and `ballY + radius ≥ bar.y − 6`. Checked before landing. The run ends as at the bottom saw (Auto Burst and Resume work), with "You hit a saw bar". The sides and the underside are harmless.
 - **Where, Arcade:** one of the hurdles of the plan, at odd places only. It is in no match: its title is Legend, above every match level.
 - **Where, map:** Boss Rush only. The bar at an odd `index ≥ 5`, before the last goal bar, is one when its `pick` roll < 2 × `sawShare`; `sawShare = 0.08 + 0.07 × i / 15` for level `101 + i`. The bars right above and below lose their hurdle.
-- **Place:** from the plain bar above. The open side is picked by `side` (right if ≥ 0.5) when both sides have 80 of room, else it is the roomier one. The saw bar is lerp(84, 112, width roll) wide and ends 28 inside the open end of the bar above, so dropping straight off that end always clears it. It stays 10 from the walls and gets narrower if it must.
-- **The bar below** is moved, if needed, to reach from 10 inside the open end to 48 past it.
+- **Place:** from one wall to 28 inside the far end of the plain bar above. That end is the only way down: dropping straight off it always clears the blades, and the other end is over them. The open side is picked by `side` (right if ≥ 0.5) when both sides of the bar above have 80 of room, else it is the roomier one.
+- **With the bar two above** (a side bar, for one): when the ball can leave it only more than 24 short of the bar between, the open side is the one nearer to where the ball drops. A moving bar counts from the middle of its swing.
+- **The bar below** is moved, if needed, to reach from 10 inside the open end to 48 past it. When the ball can't get from the bar two above to the bar between (more than 24 short), it is also widened to within 48 of where that ball drops.
 - **Nothing on it:** no rings, gifts or level-up magnet. Passing it pays as any skipped bar.
-- **Resume:** one within 1.5 gaps under the rescue bar comes back as a plain bar without rings.
-- **Look:** double-sided. Whole blades 30 across, 26 apart, on the middle line of a plain bar, with a striped red body 8 high over them, so teeth show above and below. The teeth below are only a picture: the underside stays harmless.
+- **Resume:** one within 2.5 gaps under the rescue bar comes back as a plain bar without rings.
+- **Look:** the bottom saw, small: a striped red bar (12 high) with blades 24 across, 16 apart, centred on its top edge.
 
 ### Finish and bosses
 

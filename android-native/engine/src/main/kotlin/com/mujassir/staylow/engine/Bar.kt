@@ -61,6 +61,9 @@ class Bar internal constructor(
 
     /** Saw: the end of the bar above that sticks out past the blades, and which side it is on. */
     internal var openEdge = 0.0
+
+    /** Saw bars: where a ball that missed the bar above comes down, on the open side; [openEdge] when none can. */
+    internal var fallsFrom = 0.0
     internal var opensRight = true
 
     /** Crumbling: seconds left once the ball has landed; null before. */
@@ -100,16 +103,19 @@ class Bar internal constructor(
     }
 }
 
-/** Saw bars: blades on top, so the ball must drop past them. In Arcade from level 32, and in Boss Rush. */
+/** Saw bars: blades on top, from one wall, so the ball must drop past their one open side. In Arcade from level 32, and in Boss Rush. */
 object SawBars {
-    const val MIN_WIDTH = 84.0
-    const val MAX_WIDTH = 112.0
-
     /** How far the bar above sticks out past the blades: more than the ball's width. */
     const val CLEARANCE = 28.0
 
     /** Room beside the bar above that makes a side good enough to choose by chance. */
     const val SIDE_ROOM = 80.0
+
+    /** How far a ball dropping off the bar two above can steer to the bar between, even at top speed. */
+    const val STEER = 24.0
+
+    /** Resume: a saw bar this many gaps under the rescue bar, or nearer, was placed for other bars. */
+    const val RESCUE_GAPS = 2.5
 
     /** The bar below reaches from just inside the open edge to this far past it. */
     const val LANDING_INSIDE = 10.0
@@ -117,11 +123,8 @@ object SawBars {
 
     /** The teeth cut this far above the bar; they are drawn a little taller. */
     const val TEETH = 6.0
-    const val BLADE_SIDE = 30.0
-    const val BLADE_SPACING = 26.0
-
-    /** The body between the teeth above and below: thinner than a plain bar, on the same middle line. */
-    const val BODY_HEIGHT = 8.0
+    const val BLADE_SIDE = 24.0
+    const val BLADE_SPACING = 16.0
 
     /** Boss Rush: the first place in the course that can have one. */
     const val FIRST_INDEX = 5

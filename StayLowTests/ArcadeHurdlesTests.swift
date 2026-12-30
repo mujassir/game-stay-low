@@ -138,6 +138,28 @@ final class ArcadeHurdlesTests: XCTestCase {
             let clear = saw.opensRight ? drop - saw.frame.maxX : saw.frame.minX - drop
             XCTAssertGreaterThan(clear, GameScene.debugBallRadius * 2, "\(at) clears the blades")
             XCTAssertTrue(drop > GameScene.debugBallRadius && drop < width - GameScene.debugBallRadius, "\(at) has room")
+            // The other way is shut: the blades go to the wall, under that end of the bar above.
+            XCTAssertEqual(saw.opensRight ? saw.frame.minX : saw.frame.maxX, saw.opensRight ? 0 : width, accuracy: 0.001, at)
+            let shut = saw.opensRight ? above.minX - 1 : above.maxX + 1
+            XCTAssertTrue(shut > saw.frame.minX && shut < saw.frame.maxX, "\(at) shuts the other side")
+            if i >= 2, bars[i - 2].kind != .saw {
+                // From the bar two above, a side bar for one, the ball reaches the bar above or the open side.
+                let before = bars[i - 2].frame
+                let ends = [before.minX - 1, before.maxX + 1].filter { $0 > 16.1 && $0 < width - 16.1 }
+                let steer: CGFloat = bars[i - 2].hurdle == .moving ? 88 : 24.1
+                XCTAssertTrue(
+                    ends.isEmpty || ends.contains { saw.opensRight ? $0 >= above.minX - steer : $0 <= above.maxX + steer },
+                    "\(at) can be reached"
+                )
+                // A ball that can't get to the bar above falls past it, and the bar below is there for it.
+                if bars[i - 2].hurdle != .moving, !ends.contains(where: { $0 >= above.minX - 24 && $0 <= above.maxX + 24 }) {
+                    let past = ends.filter { saw.opensRight ? $0 > above.maxX : $0 < above.minX }
+                    XCTAssertTrue(
+                        past.isEmpty || past.contains { $0 > below.minX - 48.1 && $0 < below.maxX + 48.1 },
+                        "\(at) has a bar under a ball that missed the one above"
+                    )
+                }
+            }
             XCTAssertTrue(drop > below.minX && drop < below.maxX, "\(at) has a bar to land on")
         }
         return saws
