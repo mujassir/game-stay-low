@@ -5,4 +5,7 @@
 -->
 <resources>
     <string name="play_integrity_project" translatable="false">1007122174808</string>
+
+    <!-- "Stay Low Web" in the Google console, as in GOOGLE_CLIENT_IDS in Server/relay/wrangler.jsonc: linking a Google account asks for tokens made for it. -->
+    <string name="google_web_client" translatable="false">381802756791-rjskoeirahve631g16daqh5t0njc4kss.apps.googleusercontent.com</string>
 </resources>

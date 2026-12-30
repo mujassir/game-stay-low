@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,12 +52,15 @@ import com.mujassir.staylow.ProfileDraft
 import com.mujassir.staylow.R
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
+import com.mujassir.staylow.device.GoogleAccount
 import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.net.AccountLinks
 import com.mujassir.staylow.net.LinkConflict
 import com.mujassir.staylow.net.LinkOutcome
 import com.mujassir.staylow.net.LinkState
+import com.mujassir.staylow.net.MyProfile
 import com.mujassir.staylow.net.PlayerName
+import com.mujassir.staylow.net.PlayerProfile
 import com.mujassir.staylow.net.RelayFailure
 import com.mujassir.staylow.progression.PhoneProfile
 import kotlinx.coroutines.launch
@@ -245,7 +249,7 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
         val isMine = other.id == players.list.playing && other.playerId != null
         if (made == null && isMine) {
             LinkCardFor(other.name, other.avatar, "Only one profile on a phone can go without an account. Link ${other.name}, and ${name.trim()} can start right away.") {
-                LinkByEmail(together.links, together, enabled = !busy) { linked ->
+                LinkMine(together.links, together, enabled = !busy) { linked ->
                     players.setLinked(linked)
                     if (linked) work { start(linked = false) }
                 }
@@ -273,38 +277,44 @@ private fun LinkCardFor(name: String, avatar: String?, text: String, content: @C
 
 @Composable
 private fun DraftLink(players: PhonePlayers, draft: ProfileDraft, enabled: Boolean, onLinked: () -> Unit) =
-    EmailLink(draft.links, enabled, isHere = { players.list.playerNamed(it, otherThan = "")?.name }, use = { draft.profile.moved(draft.links.useFound(it)) }) { if (it) onLinked() }
+    LinkForm(draft.links, players.game.together.google, enabled, isHere = { players.list.playerNamed(it, otherThan = "")?.name }, move = { draft.profile.moved(it) }) { if (it) onLinked() }
 
 // MARK: - Linked accounts
 
 /** For the one playing. [onChange] says whether an account is linked now. */
 @Composable
-private fun LinkByEmail(links: AccountLinks, together: Together, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+private fun LinkMine(links: AccountLinks, together: Together, enabled: Boolean = true, known: LinkState? = null, onChange: (Boolean) -> Unit) {
     val players = LocalGame.current.players
-    EmailLink(
-        links, enabled, isHere = { id -> players?.list?.let { it.playerNamed(id, otherThan = it.playing) }?.name },
-        use = { together.profile.moved(links.useFound(it)) }, onChange,
+    LinkForm(
+        links, together.google, enabled, isHere = { id -> players?.list?.let { it.playerNamed(id, otherThan = it.playing) }?.name },
+        move = { together.profile.moved(it) }, known, onChange,
     )
 }
 
-/** An address, then the code sent there, then maybe a choice when it already belongs to another profile. */
+/** Google, or an address and the code sent there; then maybe a choice when the account already belongs to another profile. */
 @Composable
-private fun EmailLink(
+private fun LinkForm(
     links: AccountLinks,
+    google: GoogleAccount?,
     enabled: Boolean,
     /** The name of the profile on this phone that already is this player. */
     isHere: (playerId: String) -> String?,
-    use: suspend (LinkConflict) -> Unit,
+    /** They are this player from now on. */
+    move: suspend (MyProfile) -> Unit,
+    /** Null: asked when it opens. */
+    known: LinkState? = null,
     onChange: (Boolean) -> Unit,
 ) {
-    var state by remember { mutableStateOf<LinkState?>(null) }
+    var state by remember { mutableStateOf(known) }
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
     var taken by remember { mutableStateOf<LinkConflict?>(null) }
+    var joining by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val activity = LocalActivity.current
     fun work(what: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -319,57 +329,72 @@ private fun EmailLink(
             }
         }
     }
-    LaunchedEffect(links) { work { state = links.load() } }
+    LaunchedEffect(links) { if (known == null) work { state = links.load() } }
 
     fun send() = work {
         links.sendCode(email)
         code = ""
         sent = true
     }
-    fun check() = work {
-        when (val outcome = links.linkEmail(code)) {
-            is LinkOutcome.Linked -> onChange(true)
-            is LinkOutcome.Taken -> {
-                val name = isHere(outcome.conflict.found.id)
-                if (name == null) taken = outcome.conflict else {
-                    sent = false
-                    problem = "$name on this phone already uses this email address. Use another one."
-                }
+    fun take(outcome: LinkOutcome) = when (outcome) {
+        is LinkOutcome.Linked -> onChange(true)
+        is LinkOutcome.Taken -> {
+            val name = isHere(outcome.conflict.found.id)
+            if (name == null) taken = outcome.conflict else {
+                sent = false
+                problem = "$name on this phone already uses this ${outcome.conflict.account}. Use another one."
             }
         }
+    }
+    fun settle(choice: suspend () -> MyProfile) = work {
+        move(choice())
+        onChange(true)
     }
 
     val free = enabled && !busy
     val conflict = taken
+    val withGoogle = google.takeIf { state?.offers(LinkState.GOOGLE) == true }
+    val withEmail = state?.offers(LinkState.EMAIL) == true
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
+            conflict != null && joining -> {
+                Label("Which name and ID stay? Friends of both are kept. The other player ID is gone for good.", Type.text(15))
+                for (card in listOf(conflict.found, conflict.mine)) {
+                    val id = PlayerProfile.formatted(card.id)
+                    SmallKey("${card.name} · $id", { settle { links.join(conflict, keepsFound = card === conflict.found) } }, Modifier.fillMaxWidth(), enabled = free, label = "Keep ${card.name}, $id")
+                }
+                TextLink("Back", { if (free) joining = false })
+            }
             conflict != null -> {
                 AvatarView(conflict.found.avatar, conflict.found.name, 64)
                 Label(
-                    "This email address already has a profile: ${conflict.found.name}, with ${count(conflict.found.friends, "friend")}." +
+                    "This ${conflict.account} already has a profile: ${conflict.found.name}, with ${count(conflict.found.friends, "friend")}." +
                         if (conflict.mine.goes) " Using it here deletes the player ID and friends of ${conflict.mine.name}. Levels, rings and gems on this phone stay." else "",
                     Type.text(15),
                 )
-                MenuButton("Use ${conflict.found.name}", {
-                    work {
-                        use(conflict)
-                        onChange(true)
+                MenuButton("Use ${conflict.found.name}", { settle { links.useFound(conflict) } }, primary = true, enabled = free)
+                MenuButton("Join Both Into One", { joining = true }, enabled = free)
+                TextLink("Use another account", {
+                    if (free) {
+                        taken = null
+                        sent = false
                     }
-                }, primary = true, enabled = free)
-                MenuButton("Use Another Email", {
-                    taken = null
-                    sent = false
-                }, enabled = free)
+                })
             }
-            state?.canLink == false -> Label("Linking accounts isn’t available yet.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
+            state != null && withGoogle == null && !withEmail -> if (state?.isLinked == false) Label("Linking accounts isn’t available yet.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
             !sent -> {
+                if (withGoogle != null && activity != null) {
+                    MenuButton("Link Google", { work { links.linkGoogle { withGoogle.token(activity, it) }?.let(::take) } }, enabled = free)
+                    if (withEmail) Label("or", Type.text(14, FontWeight.SemiBold), color = ink.softText)
+                }
+                if (!withEmail && state != null) return@Column
                 BoxedField(email, { email = it.take(254) }, "Email address", "Email address", KeyboardCapitalization.None)
                 MenuButton(if (busy) "One moment…" else "Send Code", ::send, primary = true, enabled = free && state != null && AccountLinks.looksLikeEmail(email))
             }
             else -> {
                 Label("We sent a 6-digit code to ${email.trim()}.", Type.text(15), color = ink.softText)
                 BoxedField(code, { text -> code = text.filter(Char::isDigit).take(6) }, "Code", "6-digit code", KeyboardCapitalization.None)
-                MenuButton(if (busy) "One moment…" else "Link", ::check, primary = true, enabled = free && code.length == 6)
+                MenuButton(if (busy) "One moment…" else "Link", { work { take(links.linkEmail(code)) } }, primary = true, enabled = free && code.length == 6)
                 TextLink("Use another email", { if (free) sent = false })
             }
         }
@@ -377,6 +402,8 @@ private fun EmailLink(
         if (state == null && !busy) TextLink("Try Again", { work { state = links.load() } })
     }
 }
+
+private val LinkConflict.account get() = if (provider == LinkState.GOOGLE) "Google account" else "email address"
 
 /** What gets the player ID, name and friends back on a new phone. */
 @Composable
@@ -402,10 +429,8 @@ internal fun AccountSheet(together: Together, close: () -> Unit) {
     }
     LaunchedEffect(Unit) { work { together.links.load() } }
     Dialog("Linked Account", close, "Link an account to get your player ID, name and friends back on a new phone. Levels, rings and gems aren’t part of it.") {
-        val links = state?.links
-        if (links.isNullOrEmpty()) {
-            if (state != null) LinkByEmail(together.links, together) { work { together.links.load() } }
-        } else for (link in links) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val links = state?.links.orEmpty()
+        for (link in links) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Label(link.title, Type.label(16), align = TextAlign.Start)
                 link.label?.takeIf { it.isNotBlank() }?.let { Label(it, Type.text(14), color = ink.softText, align = TextAlign.Start, lines = 1, shrinkTo = 0.7f) }
@@ -417,6 +442,8 @@ internal fun AccountSheet(together: Together, close: () -> Unit) {
                 } else work { together.links.remove(link.provider) }
             }, enabled = !busy, label = "Remove ${link.title}")
         }
+        // What else there is to link.
+        state?.let { known -> key(known) { LinkMine(together.links, together, known = known) { work { together.links.load() } } } }
         problem?.let { Label(it, Type.text(14, FontWeight.SemiBold), color = ink.gameOver) }
         MenuButton("Done", close)
     }

@@ -113,6 +113,9 @@ class Together(private val game: GameModel, private val context: Context, parts:
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
     val profile = PlayerProfile(identity, InviteLine(parts.api, identity), parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
     val links = AccountLinks(identity)
+
+    /** Null: not on this phone. */
+    val google = parts.google
     val notifications = Notifications(game, context, scope, profile, parts.push)
     private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)

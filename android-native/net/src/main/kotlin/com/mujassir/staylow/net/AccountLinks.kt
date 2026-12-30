@@ -26,11 +26,12 @@ data class AccountLink(
 data class LinkState(val links: List<AccountLink> = emptyList(), val methods: List<String> = emptyList()) {
     val isLinked: Boolean get() = links.isNotEmpty()
 
-    /** Email is what this phone can link. */
-    val canLink: Boolean get() = EMAIL in methods
+    /** Of each kind, one can be linked. */
+    fun offers(provider: String): Boolean = provider in methods && links.none { it.provider == provider }
 
     companion object {
         const val EMAIL = "email"
+        const val GOOGLE = "google"
     }
 }
 
@@ -46,7 +47,7 @@ data class LinkCard(
 )
 
 /** The account belongs to another profile. */
-data class LinkConflict(val found: LinkCard, val mine: LinkCard, val ticket: String)
+data class LinkConflict(val provider: String, val found: LinkCard, val mine: LinkCard, val ticket: String)
 
 sealed interface LinkOutcome {
     data class Linked(val state: LinkState) : LinkOutcome
@@ -88,17 +89,32 @@ class AccountLinks(private val identity: PlayerIdentity) {
     }
 
     /** The code from the email. */
-    suspend fun linkEmail(code: String): LinkOutcome {
-        val reply = identity.call("POST", "v1/links/email", Reply.serializer(), body("code" to code))
+    suspend fun linkEmail(code: String): LinkOutcome = link(LinkState.EMAIL, "code" to code)
+
+    /** [ask] shows Google's sheet and gives its token with the nonce in it; null when the player closed it, and so is the answer. */
+    suspend fun linkGoogle(ask: suspend (nonce: String) -> String?): LinkOutcome? {
+        val challenge = identity.challenge()
+        val token = ask(challenge) ?: return null
+        return link(LinkState.GOOGLE, "idToken" to token, "challenge" to challenge)
+    }
+
+    private suspend fun link(provider: String, vararg proof: Pair<String, String>): LinkOutcome {
+        val reply = identity.call("POST", "v1/links/$provider", Reply.serializer(), body(*proof))
         if (reply.linked == true) return LinkOutcome.Linked(reply.state)
         return LinkOutcome.Taken(
-            LinkConflict(reply.found ?: throw RelayFailure.Server(), reply.mine ?: throw RelayFailure.Server(), reply.ticket ?: throw RelayFailure.Server()),
+            LinkConflict(provider, reply.found ?: throw RelayFailure.Server(), reply.mine ?: throw RelayFailure.Server(), reply.ticket ?: throw RelayFailure.Server()),
         )
     }
 
     /** This phone's player becomes the found profile. Give it to [PlayerProfile.moved]. */
-    suspend fun useFound(conflict: LinkConflict): MyProfile =
-        identity.call("POST", "v1/links/resolve", Reply.serializer(), body("ticket" to conflict.ticket, "action" to "switch")).profile ?: throw RelayFailure.Server()
+    suspend fun useFound(conflict: LinkConflict): MyProfile = resolve("ticket" to conflict.ticket, "action" to "switch")
+
+    /** The two become one, with the friends of both, and the ID, name and avatar of the found one or ours. Give it to [PlayerProfile.moved]. */
+    suspend fun join(conflict: LinkConflict, keepsFound: Boolean): MyProfile =
+        resolve("ticket" to conflict.ticket, "action" to "merge", "keep" to if (keepsFound) "found" else "mine")
+
+    private suspend fun resolve(vararg choice: Pair<String, String>): MyProfile =
+        identity.call("POST", "v1/links/resolve", Reply.serializer(), body(*choice)).profile ?: throw RelayFailure.Server()
 
     suspend fun remove(provider: String): LinkState = identity.call("DELETE", "v1/links/$provider", Reply.serializer()).state
 

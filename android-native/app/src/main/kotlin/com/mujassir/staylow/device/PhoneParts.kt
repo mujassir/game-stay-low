@@ -59,6 +59,8 @@ class PhoneParts(
     val push: PushAddress? = null,
     /** Seconds; only ever goes forward. */
     val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
+    /** Null: no linking with Google. */
+    val google: GoogleAccount? = null,
     /** Given what to tell about its connection. */
     val voice: (onEvent: (VoiceEngine.Event) -> Unit) -> PhoneVoice,
 )
@@ -82,6 +84,7 @@ fun phoneParts(context: Context, own: String? = null): PhoneParts {
         // One more player comes back by their linked account.
         secrets = if (own == null) BlockStoreSecrets(app, vault) else VaultSecrets(vault),
         push = FirebasePush.takeIf { it.start(app) },
+        google = GoogleSheet,
         voice = { onEvent -> WebRtcVoice(app, main, onEvent) },
     )
 }

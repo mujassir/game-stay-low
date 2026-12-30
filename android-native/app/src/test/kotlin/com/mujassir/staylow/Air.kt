@@ -2,6 +2,7 @@ package com.mujassir.staylow
 
 import android.os.Handler
 import android.os.Looper
+import com.mujassir.staylow.device.GoogleAccount
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PhoneVoice
 import com.mujassir.staylow.device.PushAddress
@@ -164,7 +165,7 @@ class QuietVoice : PhoneVoice {
 }
 
 /** A phone's parts without the phone. Nothing answers at [relay] unless the test runs a [FakeRelay]. */
-fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice(), push: PushAddress? = null): PhoneParts {
+fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice(), push: PushAddress? = null, google: GoogleAccount? = null): PhoneParts {
     val saved = HashMap<String, String>()
     val vault = object : Vault {
         override fun read(key: String) = saved[key]
@@ -181,6 +182,7 @@ fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: Pho
         air.rooms,
         push,
         { air.seconds },
+        google,
     ) { voice }
 }
 
@@ -234,12 +236,16 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
             Regex("\"avatar\":\"([^\"]+)\"").find(body)?.let { profile = profile.replace(Regex("\"avatar\":\"[^\"]+\""), "\"avatar\":\"${it.groupValues[1]}\"") }
             profile
         }
+        path == "/v1/challenge" -> """{"challenge":"c1.test"}"""
         path == "/v1/links/email/code" -> "{}"
-        path == "/v1/links/resolve" -> """{"linked":true,"profile":{"id":"FOUND234","name":"Old Me","findable":true},"links":[{"provider":"email"}],"methods":["email"]}"""
+        path == "/v1/links/resolve" -> {
+            links = """{"provider":"google","since":1}"""
+            """{"linked":true,"profile":{"id":"FOUND234","name":"Old Me","findable":true},"links":[$links],"methods":["email","google"]}"""
+        }
         path.startsWith("/v1/links") -> {
             val refused = taken
             if (method == "DELETE") links = ""
-            if (method == "POST" && refused == null) links = """{"provider":"email","since":1,"label":"a•••a@mail.com"}"""
+            if (method == "POST" && refused == null) links = listOf(links, """{"provider":"${path.substringAfterLast('/')}","since":1,"label":"a•••a@mail.com"}""").filter { it.isNotEmpty() }.joinToString()
             if (method == "POST" && refused != null) refused
             else """{${if (method == "POST") "\"linked\":true," else ""}"links":[$links],"methods":["email","google"]}"""
         }

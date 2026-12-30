@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTextInput
+import com.mujassir.staylow.device.GoogleSheet
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.progression.PhoneProfile
 import com.mujassir.staylow.progression.PhoneProfiles
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** Several players on one phone, each with their own relay identity. */
 class ProfilesTest : Shots() {
@@ -30,6 +32,9 @@ class ProfilesTest : Shots() {
     private val storages = HashMap<String, MemoryStorage>()
     private val forgotten = ArrayList<String>()
 
+    /** What Google's sheet gives; null: the player closed it. */
+    private var googleToken: String? = "token"
+
     private val places = object : PlayerPlaces {
         override val list: Storage = MemoryStorage()
         private val own = HashMap<String, PhoneParts>()
@@ -37,7 +42,7 @@ class ProfilesTest : Shots() {
         override fun parts(id: String) = own.getOrPut(id) {
             val relay = if (relays.isEmpty()) FakeRelay() else FakeRelay("NEWPLA${relays.size + 1}Y", "Player")
             relays += relay
-            testParts(air, relay.url)
+            testParts(air, relay.url, google = { _, nonce -> googleToken?.let { "$it for $nonce" } })
         }
 
         override fun forget(id: String) {
@@ -268,6 +273,94 @@ class ProfilesTest : Shots() {
         tap("Use Old Me")
         wait("moved") { players.game.together.player.me?.id == "FOUND234" || players.game.together.typedName == "Old Me" }
         assertEquals(gems, players.game.progress.gems)
+    }
+
+    @Test
+    fun googleIsLinkedBesideEmail() {
+        val players = start()
+        googleToken = null
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Google") && showing("Send Code") }
+        shot("profiles-account-choices")
+        tap("Link Google")
+        play(600)
+        assertTrue("closed: nothing happens", relays[0].links.isEmpty() && showing("Send Code"))
+        googleToken = "token"
+        tap("Link Google")
+        wait("linked") { players.list.current.linked }
+        assertTrue("with the relay's own challenge", synchronized(relays[0].calls) { relays[0].calls.any { it.startsWith("POST /v1/links/google") && "token for c1.test" in it && "\"challenge\":\"c1.test\"" in it } })
+        wait("email is still to have") { showing("Send Code") && !showing("Link Google") }
+        linkByEmail()
+        wait("both") { !showing("Send Code") && rule.onAllNodes(hasContentDescription("Remove Email")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodes(hasContentDescription("Remove Google")).fetchSemanticsNodes().isNotEmpty())
+        assertFalse(showing("One moment"))
+        shot("profiles-account-both")
+    }
+
+    @Test
+    fun aNewProfileLinkedWithGoogle() {
+        val players = start()
+        players.game.together.sheet = Sheet.NewProfile
+        play(300)
+        tap("Create")
+        wait("asked to link") { showing("instead") }
+        tap("Link Player", part = true)
+        wait("the choices") { showing("needs one") && showing("Link Google") }
+        tap("Link Google")
+        wait("the new one plays") { players.list.playing != PhoneProfile.FIRST }
+        assertEquals(listOf(false, true), players.list.all.map { it.linked })
+    }
+
+    @Test
+    fun joiningBothKeepsTheOneChosen() {
+        val players = start()
+        relays[0].taken = """{"linked":false,"found":{"id":"FOUND234","name":"Old Me","avatar":"toyking","friends":3},"mine":{"id":"7KQ4M2XP","name":"Ana","friends":2,"goes":true},"ticket":"t"}"""
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Google") }
+        tap("Link Google")
+        wait("the choice") { showing("This Google account already has a profile: Old Me") }
+        tap("Join Both Into One")
+        shot("profiles-join")
+        tap("Keep Old Me", part = true)
+        wait("joined") { players.game.together.typedName == "Old Me" }
+        assertTrue(synchronized(relays[0].calls) { relays[0].calls.any { "\"action\":\"merge\"" in it && "\"keep\":\"found\"" in it } })
+        wait("linked") { players.list.current.linked }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun smallPhone() = everyPage("small")
+
+    @Test @Config(qualifiers = "+night")
+    fun dark() = everyPage("night")
+
+    /** Every button can be reached there. */
+    private fun everyPage(look: String) {
+        val players = start()
+        openCards(players)
+        shot("profiles-$look-cards")
+        tap("Show Add a profile")
+        play(600)
+        shot("profiles-$look-add")
+        tap("Add a profile")
+        shot("profiles-$look-new")
+        tap("Create")
+        wait("the choices") { showing("instead") && showing("Link Google") }
+        play(300)
+        shot("profiles-$look-link")
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Google") }
+        shot("profiles-$look-account")
+    }
+
+    @Test
+    fun googleRefusalsAreNotTakenForClosing() {
+        assertTrue(GoogleSheet.isRefusal("[16] Account reauth failed."))
+        assertFalse(GoogleSheet.isRefusal("[16] Cancelled by user."))
+        assertFalse(GoogleSheet.isRefusal("activity is cancelled by the user."))
+        assertFalse(GoogleSheet.isRefusal(null))
     }
 
     @Test
