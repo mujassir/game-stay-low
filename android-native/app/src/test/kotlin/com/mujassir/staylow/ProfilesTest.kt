@@ -35,6 +35,9 @@ class ProfilesTest : Shots() {
     /** What Google's sheet gives; null: the player closed it. */
     private var googleToken: String? = "token"
 
+    /** How often Google's sheet was opened. */
+    @Volatile private var googleAsked = 0
+
     private val places = object : PlayerPlaces {
         override val list: Storage = MemoryStorage()
         private val own = HashMap<String, PhoneParts>()
@@ -42,7 +45,10 @@ class ProfilesTest : Shots() {
         override fun parts(id: String) = own.getOrPut(id) {
             val relay = if (relays.isEmpty()) FakeRelay() else FakeRelay("NEWPLA${relays.size + 1}Y", "Player")
             relays += relay
-            testParts(air, relay.url, google = { _, nonce -> googleToken?.let { "$it for $nonce" } })
+            testParts(air, relay.url, google = { _, nonce ->
+                googleAsked++
+                googleToken?.let { "$it for $nonce" }
+            })
         }
 
         override fun forget(id: String) {
@@ -284,8 +290,8 @@ class ProfilesTest : Shots() {
         wait("the choices") { showing("Link Google") && showing("Send Code") }
         shot("profiles-account-choices")
         tap("Link Google")
-        play(600)
-        assertTrue("closed: nothing happens", relays[0].links.isEmpty() && showing("Send Code"))
+        wait("the sheet closed") { googleAsked == 1 && showing("Send Code") }
+        assertFalse("closed: nothing happens", synchronized(relays[0].calls) { relays[0].calls.any { it.startsWith("POST /v1/links/google") } })
         googleToken = "token"
         tap("Link Google")
         wait("linked") { players.list.current.linked }

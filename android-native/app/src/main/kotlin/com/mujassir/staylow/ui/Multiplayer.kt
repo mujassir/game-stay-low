@@ -47,6 +47,7 @@ import com.mujassir.staylow.net.MatchProblem
 import com.mujassir.staylow.net.MatchState
 import com.mujassir.staylow.net.NearbyPlayer
 import com.mujassir.staylow.net.PlayerName
+import com.mujassir.staylow.net.Person
 import com.mujassir.staylow.net.Relation
 import com.mujassir.staylow.net.andList
 
@@ -343,12 +344,14 @@ fun safetyChoices(together: Together, person: SafetyPerson, isOnline: Boolean = 
 private fun reportChoice(together: Together, person: SafetyPerson) = Choice("Report", R.drawable.ic_feedback) { together.sheet = Sheet.Report(person) }
 private fun blockChoice(together: Together, person: SafetyPerson) = Choice("Block", R.drawable.ic_back_hand, isDanger = true) { together.sheet = Sheet.Block(person) }
 
-/** "…": what can be done with a player. On a friend, [first] and then Report and Block. */
+/** "…": what can be done with a player. On a friend, [first] and then Report and Block. [profile] can be opened from here too. */
 @Composable
-fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true, isOnline: Boolean = true, first: List<Choice>? = null) = IconTap(
+fun SafetyMenu(together: Together, person: SafetyPerson, enabled: Boolean = true, isOnline: Boolean = true, profile: Person? = null, first: List<Choice>? = null) = IconTap(
     R.drawable.ic_more_horiz, "More for ${person.name}", {
         together.sheet = Sheet.Menu(
-            person.name, if (first == null) safetyChoices(together, person, isOnline) else first + reportChoice(together, person) + blockChoice(together, person),
+            person.name,
+            listOfNotNull(profile?.let { Choice("View Profile", R.drawable.ic_person) { together.sheet = Sheet.Player(it) } }) +
+                if (first == null) safetyChoices(together, person, isOnline) else first + reportChoice(together, person) + blockChoice(together, person),
         )
     },
     enabled = enabled,

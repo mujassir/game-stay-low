@@ -23,6 +23,7 @@ struct ArcadeView: View {
     @State private var adding: SafetyPerson?
     @State private var reporting: SafetyPerson?
     @State private var blocking: SafetyPerson?
+    @State private var viewing: SafetyPerson?
     @State private var pickingGame = false
     /// Asked first, as it leaves the game.
     @State private var askingToLeave = false
@@ -97,6 +98,9 @@ struct ArcadeView: View {
         // Who's a friend already, for the menus: again when someone joins.
         .task(id: match.profileIDs) {
             if !match.profileIDs.isEmpty { await profile.loadFriends() }
+        }
+        .playerSheet($viewing) { friend in
+            online { OnlineMatchmaker.shared.invite([friend.invitee]) }
         }
         .sheet(isPresented: $pickingGame) {
             GamePickerSheet(match: match).environment(\.appTheme, theme)
@@ -447,24 +451,28 @@ struct ArcadeView: View {
     /// + asks them into the game, as with a friend; "…" has Add Friend, Report and Block.
     private func recentRow(_ player: PlayerProfile.Recent) -> some View {
         HStack(spacing: 10) {
-            AvatarView(avatar: player.avatar, name: player.name, size: 40, isOnline: player.online == true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(player.name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(theme.controlLabel)
-                Text(player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.mutedText)
+            ProfileTap(isOnline: player.online == true) {
+                viewing = SafetyPerson(id: player.id, name: player.name)
+            } label: {
+                HStack(spacing: 10) {
+                    AvatarView(avatar: player.avatar, name: player.name, size: 40, isOnline: player.online == true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(player.name)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(theme.controlLabel)
+                        Text(player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.mutedText)
+                    }
+                    .lineLimit(1)
+                }
             }
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(player.online == true ? "Online" : "")
-            Spacer(minLength: 4)
             addButton(player.invitee, team: player.team)
             PlayerSafetyMenu(
                 person: SafetyPerson(id: player.id, name: player.name),
                 relation: profile.friendsLoaded ? profile.relation(with: player.id) : player.relation,
                 isOnline: true,
+                onView: { viewing = $0 },
                 onAdd: { adding = $0 },
                 onReport: { reporting = $0 },
                 onBlock: { blocking = $0 }
@@ -490,13 +498,17 @@ struct ArcadeView: View {
 
     private func friendRow(_ friend: PlayerProfile.Friend) -> some View {
         HStack(spacing: 10) {
-            AvatarView(avatar: friend.avatar, name: friend.shownName, size: 40, isOnline: friend.online == true)
-            Text(friend.shownName)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(theme.controlLabel)
-                .lineLimit(1)
-                .accessibilityValue(friend.online == true ? "Online" : "")
-            Spacer(minLength: 4)
+            ProfileTap(isOnline: friend.online == true) {
+                viewing = SafetyPerson(id: friend.id, name: friend.shownName)
+            } label: {
+                HStack(spacing: 10) {
+                    AvatarView(avatar: friend.avatar, name: friend.shownName, size: 40, isOnline: friend.online == true)
+                    Text(friend.shownName)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(theme.controlLabel)
+                        .lineLimit(1)
+                }
+            }
             addButton(friend.invitee, team: friend.team)
         }
         .frame(minHeight: 52)

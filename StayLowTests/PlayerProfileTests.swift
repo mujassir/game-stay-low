@@ -31,6 +31,12 @@ final class PlayerProfileTests: XCTestCase {
         XCTAssertNil(waiting.asks)
     }
 
+    func testAProfileSaysWhatTheyAreDoing() {
+        XCTAssertEqual([nil, false, true].map { PlayerProfile.status(online: $0, team: nil) }, [nil, "Offline", "Online"])
+        XCTAssertEqual([.open, .playing, .full].map { PlayerProfile.status(online: true, team: $0) }, ["In a team", "In a match", "In a team"])
+        XCTAssertEqual(PlayerProfile.status(online: false, team: .open), "Offline")
+    }
+
     func testOnlinePlayersComeFirstAndTheRestKeepTheirOrder() {
         let players: [(String, Bool?)] = [("Ann", false), ("Bo", true), ("Cy", nil), ("Dee", true)]
         XCTAssertEqual(PlayerProfile.onlineFirst(players) { $0.1 == true }.map(\.0), ["Bo", "Dee", "Ann", "Cy"])

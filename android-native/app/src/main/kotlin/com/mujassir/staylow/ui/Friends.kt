@@ -91,9 +91,9 @@ fun FriendsPage(safe: SafeArea) {
             FriendsPart.FRIENDS -> {
                 FriendsList(together) { part = FriendsPart.FIND }
                 val recent = player.recentStrangers
-                if (recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, ink.gold, recent, { ago(it.played) }) {
+                if (recent.isNotEmpty()) People("Recently played", R.drawable.ic_schedule, ink.gold, recent, { ago(it.played) }, onOpen = { together.sheet = Sheet.Player(it) }) {
                     RelationButton(together, it)
-                    SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy)
+                    SafetyMenu(together, SafetyPerson(it.id, it.name), it.id !in together.busy, profile = it)
                 }
             }
             FriendsPart.FIND -> Search(together)
@@ -130,10 +130,10 @@ private fun PartsMenu(together: Together, waiting: Int, open: (FriendsPart) -> U
 private fun FriendsList(together: Together, onFind: () -> Unit) {
     val player = together.player
     if (player.friends.isNotEmpty()) {
-        People("Your friends", R.drawable.ic_group, ink.accentInk, player.friends, { friend -> friend.name.takeIf { friend.nickname != null } }) { friend ->
+        People("Your friends", R.drawable.ic_group, ink.accentInk, player.friends, { friend -> friend.name.takeIf { friend.nickname != null } }, onOpen = { together.sheet = Sheet.Player(it) }) { friend ->
             if (friend.pinned) Glyph(R.drawable.ic_keep, 18, ink.mutedText, label = "Pinned")
             SafetyMenu(
-                together, SafetyPerson(friend.id, friend.shownName), friend.id !in together.busy,
+                together, SafetyPerson(friend.id, friend.shownName), friend.id !in together.busy, profile = friend,
                 first = listOf(
                     Choice("Play Together", R.drawable.ic_play_arrow) { together.playWith(friend) },
                     Choice(if (friend.pinned) "Unpin" else "Pin to Top", if (friend.pinned) R.drawable.ic_keep_off else R.drawable.ic_keep) {
@@ -212,7 +212,7 @@ private fun Search(together: Together) {
         if (shown.isEmpty()) CardText("No players found. Names can hide from search; a player ID always works.")
         for (player in shown) key(player.id) {
             Rule()
-            PersonRow(player, null) { RelationButton(together, player) }
+            PersonRow(player, null, null) { RelationButton(together, player) }
         }
     }
 }
@@ -235,7 +235,7 @@ private fun Act(together: Together, text: String, id: String, primary: Boolean =
     Pill(text, { together.act(id, work) }, primary, enabled = id !in together.busy)
 
 @Composable
-private fun <P : Person> People(title: String, icon: Int, color: Color, people: List<P>, detail: (P) -> String?, below: @Composable (P) -> Unit = {}, trailing: @Composable RowScope.(P) -> Unit) =
+private fun <P : Person> People(title: String, icon: Int, color: Color, people: List<P>, detail: (P) -> String?, onOpen: ((P) -> Unit)? = null, below: @Composable (P) -> Unit = {}, trailing: @Composable RowScope.(P) -> Unit) =
     TintedCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, 20, color)
@@ -244,7 +244,7 @@ private fun <P : Person> People(title: String, icon: Int, color: Color, people: 
         people.forEachIndexed { i, person ->
             key(person.id) {
                 if (i > 0) Rule()
-                PersonRow(person, detail(person)) { trailing(person) }
+                PersonRow(person, detail(person), onOpen?.let { { it(person) } }) { trailing(person) }
                 below(person)
             }
         }
@@ -254,15 +254,20 @@ private fun <P : Person> People(title: String, icon: Int, color: Color, people: 
 private fun TintedCard(content: @Composable () -> Unit) =
     GameCard(padding = PaddingValues(start = 16.dp, top = 14.dp, end = 12.dp, bottom = 10.dp), spacing = 8) { content() }
 
+/** [onOpen]: a tap on the picture or the name shows their profile. */
 @Composable
-private fun PersonRow(person: Person, detail: String?, trailing: @Composable RowScope.() -> Unit) = Row(
+private fun PersonRow(person: Person, detail: String?, onOpen: (() -> Unit)?, trailing: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     val isOnline = person.online == true
-    AvatarView(person.avatar, person.shownName, 36, isOnline = isOnline)
-    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}.online(isOnline)) {
-        Label(person.shownName, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
-        Label(listOfNotNull(detail, PlayerProfile.formatted(person.id)).joinToString(" · "), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
+    Row(
+        Modifier.weight(1f).heightIn(min = 48.dp).opensProfile(onOpen).online(isOnline), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarView(person.avatar, person.shownName, 36, isOnline = isOnline)
+        Column {
+            Label(person.shownName, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
+            Label(listOfNotNull(detail, PlayerProfile.formatted(person.id)).joinToString(" · "), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
+        }
     }
     trailing()
 }

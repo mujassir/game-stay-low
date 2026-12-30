@@ -6,9 +6,11 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **For testers (Google Play text)**
 
-> Up to three profiles on one phone, each with their own levels, rings, gems and friends. Tap your picture on Home, then the yellow button at the top right.
+> Up to three profiles on one phone. Tap your picture on Home, then the yellow button.
 >
 > Link your Google account or email to get your player ID, name and friends back on a new phone.
+>
+> Tap a friend or recent player to see their profile.
 >
 > Saw bars in Arcade from level 32 and in Boss Rush: only one side is open, so drop there.
 >
@@ -24,6 +26,8 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
   - **Delete Profile** with others on the phone removes that one completely, then asks who plays. Alone, it works as before.
 - **Linked accounts: Google and email.** Edit Player has a Linked Account button: Google's own sheet, or a 6-digit code to an address. Either gets the player ID, name and friends back on a new phone. Levels, rings and gems aren't part of it. When the account already has a profile, use that one or join both into one, as on iPhone. It needs linking to be on at the server.
   - **Checked:** tests of adding, switching, linking either one, backing out, joining, deleting and no internet, with pictures of each page, small phone and dark look too, and email linking against our own server code. Google's own sheet and a game on a phone are not tried yet.
+- **Players have a profile to look at.** A tap on the picture or name of a friend or a recent player, on Friends and on Play with Friends, opens it; "…" has View Profile too. It shows their picture, name (and your nickname for them), player ID, whether they are online, in a team or in a match, and when you last played together in the last 30 days. From there: Play Together, Nickname, Pin and Remove for a friend, Add Friend, Accept or Cancel Request for others, and Report and Block. As on iPhone. Nothing new is sent to or kept on the server.
+- **Fixed: a recent player you removed as a friend** no longer still counts as one in their "…" menu.
 - **Saw bars, in Arcade from level 32 and in Boss Rush:** a bar with saw blades on top, from one wall across. Landing on it costs a life in Arcade and ends a Boss Rush run; a Shield throws the ball back up. Only one side is open, so look for it and drop there; a bar to land on is always below it. No rings on it, and passing it pays as a skipped bar.
   - **In Boss Rush** about 1 bar in 12 at level 101, up to 1 in 7 at level 116. The level card says so. Levels 1 to 100 are as before, and matches have none.
   - **Fair:** never two in a row, plain bars above and below, and the open side can always be reached from the bar two above, side bars and moving bars included, and a resume never puts one right under the ball. Burst clears them, and Practice on them starts from the Abilities page.

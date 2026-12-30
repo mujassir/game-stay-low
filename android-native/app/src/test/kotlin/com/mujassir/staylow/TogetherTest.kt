@@ -40,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** Whole games playing together in one process: one on the screen, the others by hand. */
 class TogetherTest : Shots() {
@@ -930,6 +931,60 @@ class TogetherTest : Shots() {
         tap("Play Together")
         assertEquals(Screen.ARCADE, ana.screen)
         wait("the invite") { called("POST /v1/invites/BBBBBBB2") }
+    }
+
+    /** A tap on a friend or a recent player opens their profile, on both pages that list them. */
+    @Test
+    fun playersHaveAProfile() {
+        val ana = friendly()
+        tap("Recently Played")
+        tap("Chidi")
+        shot("player-asked-us")
+        tap("Accept Friend Request")
+        wait("friends") { called("POST /v1/friends/CCCCCCC2") && ana.together.sheet is Sheet.Added }
+        tap("OK")
+        tap("Farid")
+        assertTrue(ana.together.sheet is Sheet.Player)
+        assertTrue(showing("FFFF-FFF2") && showing("Last played together") && showing("2 hr ago") && showing("Online"))
+        shot("player-recent")
+        tap("Add Friend")
+        wait("the request") { called("POST /v1/friends/FFFFFFF2") && ana.together.sheet is Sheet.Added }
+        tap("OK")
+
+        ana.open(Screen.FRIENDS)
+        play(200)
+        tap("Bo")
+        assertTrue(showing("Bo Lindqvist") && showing("BBBB-BBB2") && showing("Play Together"))
+        assertFalse("never met online in the last 30 days", showing("Last played together"))
+        shot("player-friend")
+        tap("Unpin")
+        wait("unpinned") { called("PATCH /v1/friends/BBBBBBB2") }
+        assertTrue("still open", ana.together.sheet is Sheet.Player)
+        tap("Nickname")
+        assertTrue(ana.together.sheet is Sheet.Nickname)
+        tap("Cancel")
+
+        // Also from the menu.
+        tap("More for Dee")
+        tap("View Profile")
+        shot("player-friend-offline")
+        tap("Block")
+        assertTrue(ana.together.sheet is Sheet.Block)
+        tap("Cancel")
+        tap("Bo")
+        tap("Play Together")
+        assertEquals(Screen.ARCADE, ana.screen)
+        assertNull(ana.together.sheet)
+        wait("the invite") { called("POST /v1/invites/BBBBBBB2") }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun aProfileFitsASmallPhone() {
+        val ana = friendly()
+        ana.profile.changeSettings { copy(menuTheme = MenuTheme.DARK) }
+        tap("Bo")
+        shot("night-player-friend-small")
     }
 
     @Test

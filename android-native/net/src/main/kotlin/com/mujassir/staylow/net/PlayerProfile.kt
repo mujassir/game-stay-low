@@ -83,6 +83,16 @@ enum class TeamState(val wire: String) { OPEN("open"), PLAYING("playing"), FULL(
 /** Null: in no online team, as far as we know. */
 val Person.team: TeamState? get() = TeamState.entries.firstOrNull { it.wire == game }
 
+/** What they're doing now, on their profile. Null when the relay doesn't say. */
+val Person.status: String?
+    get() = when {
+        online == null -> null
+        online == false -> "Offline"
+        team == TeamState.PLAYING -> "In a match"
+        team != null -> "In a team"
+        else -> "Online"
+    }
+
 /** Someone asks to join our team. */
 @Serializable
 data class JoinAsk(
@@ -241,8 +251,16 @@ data class ProfileState(
             relation != Relation.FRIENDS
         }.onlineFirst()
 
+    /** Once loaded, the friends list knows better than the older answer in [recent]. */
     fun relation(id: String): Relation =
-        people.firstOrNull { it.id == id }?.state ?: recent.firstOrNull { it.id == id }?.relation ?: Relation.NONE
+        people.firstOrNull { it.id == id }?.state ?: recent.firstOrNull { it.id == id }?.relation?.takeIf { !friendsLoaded } ?: Relation.NONE
+
+    /** The newest we know of [person]. Of others than friends, only [recent] says who's online. */
+    fun latest(person: Person): Person =
+        friends.firstOrNull { it.id == person.id } ?: recent.firstOrNull { it.id == person.id } ?: person
+
+    /** When we last played online with them, in milliseconds since 1970. Null: not in the last 30 days. */
+    fun played(id: String): Double? = recent.firstOrNull { it.id == id }?.played
 }
 
 /** Settings of the profile kept on the phone, outside any backup. */

@@ -126,6 +126,7 @@ fun Sheets(together: Together, safe: SafeArea) {
                 }, primary = true)
                 MenuButton("Cancel", ::close)
             }
+            is Sheet.Player -> PlayerSheet(together, sheet.person, ::close)
             is Sheet.Added -> Dialog("Add Friend", ::close, sheet.text) { MenuButton("OK", ::close, primary = true) }
             is Sheet.DidntWork -> Dialog("That didn’t work", ::close, sheet.text) { MenuButton("OK", ::close, primary = true) }
         }
