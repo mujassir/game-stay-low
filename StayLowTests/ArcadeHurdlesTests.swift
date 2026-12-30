@@ -189,9 +189,42 @@ final class ArcadeHurdlesTests: XCTestCase {
 
     func testLandingOnASawBarEndsTheRun() {
         let scene = scene()
+        scene.debugSetLives(1)
         scene.debugPut(.saw, falling: true)
         scene.debugStep(0.5)
+        XCTAssertEqual(scene.debugState, .dead)
         XCTAssertEqual(scene.debugDeathBar, .saw)
+    }
+
+    func testLandingOnASawBarCostsOneLife() {
+        let scene = scene()
+        scene.debugPut(.saw, falling: true)
+        scene.debugStep(0.5)
+        XCTAssertTrue(scene.debugIsAway)
+        XCTAssertEqual(scene.debugLives, 2)
+    }
+
+    func testAShieldThrowsTheBallBackUpOffASawBar() {
+        let scene = scene()
+        scene.debugPut(.saw, falling: true)
+        scene.debugGiveShield(Lives.shieldSeconds)
+        for _ in 0..<30 where scene.debugShield > 0 { scene.debugStep(1.0 / 60) }
+        XCTAssertEqual(scene.debugShield, 0)
+        XCTAssertLessThan(scene.debugBallVY, 0)
+        XCTAssertEqual(scene.debugLives, 3)
+    }
+
+    func testABarWithALifeIsNeverASawBar() {
+        let scene = scene()
+        var lives = 0
+        scene.debugScrollCourse(bars: 1200) { _ in
+            let saws = Set(scene.debugCourseBars.filter { $0.kind == .saw }.map(\.index))
+            for saving in scene.debugSavings {
+                XCTAssertFalse(saws.contains(saving.index))
+                if saving.pickup == .life { lives += 1 }
+            }
+        }
+        XCTAssertGreaterThan(lives, 0)
     }
 
     func testFallingPastASawBarIsSafe() throws {

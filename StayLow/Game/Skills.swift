@@ -124,6 +124,8 @@ enum SawBars {
     static let steer = 24.0
     /// Resume: a saw bar this many gaps under the rescue bar, or nearer, was placed for other bars.
     static let rescueGaps = 2.5
+    /// The same when a Shield breaks at the top line and drops the ball through its bar.
+    static let dropGaps = 1.7
     /// The bar below reaches from just inside the open edge to this far past it.
     static let landingInside = 10.0
     static let landingReach = 48.0

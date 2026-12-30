@@ -128,7 +128,7 @@ fun Label(
 fun Glyph(@DrawableRes icon: Int, size: Int, tint: Color, modifier: Modifier = Modifier, label: String? = null) =
     Image(painterResource(icon), label, modifier.size(size.dp), colorFilter = ColorFilter.tint(tint))
 
-enum class Token { RING, GEM, MAGNET, SLOWDOWN, BALL }
+enum class Token { RING, GEM, MAGNET, SLOWDOWN, SHIELD, BALL }
 
 /** A picture from the playfield, such as the ring or the gem. */
 @Composable
@@ -139,6 +139,7 @@ fun Picture(token: Token, size: Int, modifier: Modifier = Modifier) {
             Token.GEM -> Sprites.gem
             Token.MAGNET -> Sprites.magnet
             Token.SLOWDOWN -> Sprites.slowdown
+            Token.SHIELD -> Sprites.shield
             Token.BALL -> Sprites.ball
         }.asImageBitmap()
     }

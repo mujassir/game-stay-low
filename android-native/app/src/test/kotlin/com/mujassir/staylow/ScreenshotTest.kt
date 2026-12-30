@@ -429,6 +429,44 @@ class RunShots : Shots() {
         shot("pause")
     }
 
+    /** The third ball is out, then back on a wide bar in its bubble; later a Life and a Shield wait on bars. */
+    @Test
+    fun arcadeLives() {
+        val game = testGame { experienced() }
+        show(game, 100)
+        game.startArcade()
+        repeat(60 * 60) { if (!game.engine.isAway) game.advance(1.0 / 60) }
+        pass(50)
+        assertEquals(2, game.hud.lives)
+        shot("life-lost")
+        repeat(60 * 5) { if (game.engine.isAway) game.advance(1.0 / 60) }
+        pass(50)
+        assertEquals(2, game.hud.shieldSeconds)
+        shot("life-back")
+        for (life in listOf(true, false)) {
+            fun waits() = game.engine.bars.any { (if (life) it.hasLife else it.hasShield) && it.y in 100.0..game.engine.field.playHeight * 0.8 }
+            for (run in 1..40) {
+                if (waits()) break
+                game.startArcade()
+                game.autoplay(150.0) { waits() || runState == RunState.DEAD }
+            }
+            assertTrue(waits())
+            pass(50)
+            shot(if (life) "pickup-life" else "pickup-shield")
+        }
+    }
+
+    @Test
+    fun practiceShield() {
+        val game = testGame { experienced() }
+        show(game, 100)
+        game.startPractice(game.device.practice.copy(shieldOften = true))
+        game.autoplay(120.0) { engine.shieldRemaining in 1.0..14.0 }
+        pass(50)
+        assertTrue(game.hud.shieldSeconds > 0)
+        shot("shield-on")
+    }
+
     @Test
     fun arcadeOver() {
         val game = testGame { experienced() }

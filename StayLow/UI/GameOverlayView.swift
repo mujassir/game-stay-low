@@ -511,6 +511,8 @@ struct GameOverlayView: View {
             }
             if session.state == .play, let skillNote {
                 RunSkillNote(kind: skillNote)
+                    // Under the row of lives.
+                    .padding(.top, session.lives > 0 ? 32 : 0)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .modifier(HUDScale(scale: session.hudScale))
                     .allowsHitTesting(false)
@@ -950,6 +952,10 @@ struct GameOverlayView: View {
                         Color.clear.frame(width: 1, height: 44)
                     }
 
+                    if session.lives > 0 {
+                        LivesRow(lives: session.lives)
+                    }
+
                     if session.magnetActive {
                         MagnetTimerBadge(
                             remaining: session.magnetRemaining,
@@ -968,6 +974,12 @@ struct GameOverlayView: View {
                         .transition(.scale.combined(with: .opacity))
                     }
 
+                    if session.shieldActive {
+                        ShieldTimerBadge(remaining: session.shieldRemaining)
+                            .padding(.leading, 2)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+
                     doublerBadges
                         .padding(.leading, 2)
                 }
@@ -975,6 +987,7 @@ struct GameOverlayView: View {
                 .padding(.leading, 8)
                 .animation(.easeOut(duration: 0.2), value: session.magnetActive)
                 .animation(.easeOut(duration: 0.2), value: session.slowdownActive)
+                .animation(.easeOut(duration: 0.2), value: session.shieldActive)
             }
     }
 
@@ -2571,6 +2584,7 @@ struct GameOverlayView: View {
                         PracticeTile(title: "Gems often", icon: "home-gem", isOn: $playgroundOptions.gemsOften)
                         PracticeTile(title: "Magnet often", icon: "magnet", isOn: $playgroundOptions.magnetOften)
                         PracticeTile(title: "Slowdown often", icon: "slow", isOn: $playgroundOptions.slowdownOften)
+                        PracticeTile(title: "Shield often", icon: "shield", isOn: $playgroundOptions.shieldOften)
                         PracticeTile(title: "Burst always full", icon: "burst", isOn: $playgroundOptions.burstAlwaysFull)
                         PracticeTile(title: "Auto Burst", icon: "burst", badge: "Auto", isOn: $playgroundOptions.autoBurst)
                     }
@@ -3135,6 +3149,53 @@ private struct MagnetTimerBadge: View {
         }
         .frame(width: 44, height: 44)
         .accessibilityLabel("Magnet \(Int(ceil(remaining))) seconds")
+    }
+}
+
+/// One ball for each life, the one in play included. Lost ones leave a faint ball, up to the three a run starts with.
+private struct LivesRow: View {
+    let lives: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<max(lives, Lives.start), id: \.self) { i in
+                Image(uiImage: BallStyle.image(BallStyle.orange))
+                    .resizable()
+                    .frame(width: 13, height: 13)
+                    .opacity(i < lives ? 1 : 0.2)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.9), in: Capsule())
+        .padding(.leading, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lives == 1 ? "1 life" : "\(lives) lives")
+    }
+}
+
+private struct ShieldTimerBadge: View {
+    let remaining: TimeInterval
+
+    private var ringColor: Color { Color(red: 0.07, green: 0.52, blue: 0.22) }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(ringColor.opacity(0.22), lineWidth: 3)
+                .frame(width: 36, height: 36)
+
+            Circle()
+                .trim(from: 0, to: CGFloat(max(0, min(1, remaining / Lives.shieldSeconds))))
+                .stroke(ringColor, style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+                .frame(width: 36, height: 36)
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.05), value: remaining)
+
+            ShieldStyle.Icon(size: 22)
+        }
+        .frame(width: 44, height: 44)
+        .accessibilityLabel("Shield \(Int(ceil(remaining))) seconds")
     }
 }
 

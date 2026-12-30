@@ -76,6 +76,7 @@ I={
 I['lock'] = K('M15 23v-8a9 9 0 0 1 18 0v8', 'silver', 5.5) + E(rr(8, 21, 32, 23, 7), 'gold') + f'<path d="{ci(24, 31, 3.6)}" fill="#7A4B00"/><path d="M24 32v5" fill="none" stroke="#7A4B00" stroke-width="3.4" stroke-linecap="round"/>' + H('M14 26h10', 2.2)
 I['magnet'] = E('M7 7h11v18a6 6 0 0 0 12 0V7h11v18a17 17 0 0 1-34 0z', 'red') + E('M7 7h11v8H7z', 'white', 0) + E('M30 7h11v8H30z', 'white', 0) + H('M12 20v6a12 12 0 0 0 3 7')
 I['slow'] = K('M19 3h10', 'silver', 5, 1) + E(ci(24, 25, 18), 'blue') + f'<path d="{ci(24, 25, 12.5)}" fill="#F6F9FF"/>' + K('M24 17v8l6 4', 'red', 3.6, 1)
+I['shield'] = E('M24 4L41 10V23C41 33.500 33.500 41 24 44.500C14.500 41 7 33.500 7 23V10Z', 'green') + K('M16 24.500L22 30.500L33 18.500', 'white', 5, 0)
 I['pencil'] = E('M8 40l3-12L31 8l9 9-20 20z', 'gold') + E('M31 8l3-3a4 4 0 0 1 6 0l3 3a4 4 0 0 1 0 6l-3 3z', 'pink', 1.5) + E('M8 40l3-12 9 9z', 'white', 0) + '<path d="M8 40l1.300-5 3.700 3.700z" fill="#1B1440"/>'
 
 HEART = 'M24 42C9 31 4 24.5 4 16 4 9.500 9 5.500 14.500 5.500c4 0 7.500 2 9.500 6 2-4 5.500-6 9.500-6C39 5.500 44 9.500 44 16 44 24.500 39 31 24 42z'
@@ -92,7 +93,7 @@ I['starlost'] = I['staroff'] + '<path d="M9 40L39 8" stroke="#E8343B" stroke-wid
 HOME = 'missions inventory ranks practice help map arcade friends settings shop gem ring'.split()
 MENU = dict(ball='ball', bars='bars', burst='burst', check='checkg', crown='crown', effects='effects', flame='flame', gift='gift',
             head='flag', landing='landing', lock='lock', magnet='magnet', pencil='pencil', slow='slow', speed='speed', star='star')
-MENU.update({'star-off': 'staroff', 'star-lost': 'starlost', 'heart': 'heart', 'combo': 'combo', 'heart-off': 'heartoff', 'replay': 'replay', 'no-resume': 'noresume'})
+MENU.update({'star-off': 'staroff', 'star-lost': 'starlost', 'heart': 'heart', 'combo': 'combo', 'heart-off': 'heartoff', 'replay': 'replay', 'shield': 'shield', 'no-resume': 'noresume'})
 
 
 def points(d):

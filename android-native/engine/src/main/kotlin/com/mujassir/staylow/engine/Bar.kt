@@ -45,7 +45,19 @@ class Bar internal constructor(
         internal set
     var gemLocalX = w / 2
         internal set
+    var hasLife = false
+        internal set
+    var hasShield = false
+        internal set
+
+    /** Where the Life or the Shield is; a bar has one of them at most. */
+    var savingLocalX = w / 2
+        internal set
     var scored = false
+        internal set
+
+    /** The ball dropped through it when its Shield broke at the top line: it can't be landed on again. */
+    var passed = false
         internal set
 
     /** Moving bars: the middle of the swing and how far it goes. */
@@ -116,6 +128,9 @@ object SawBars {
 
     /** Resume: a saw bar this many gaps under the rescue bar, or nearer, was placed for other bars. */
     const val RESCUE_GAPS = 2.5
+
+    /** The same when a Shield breaks at the top line and drops the ball through its bar. */
+    const val DROP_GAPS = 1.7
 
     /** The bar below reaches from just inside the open edge to this far past it. */
     const val LANDING_INSIDE = 10.0

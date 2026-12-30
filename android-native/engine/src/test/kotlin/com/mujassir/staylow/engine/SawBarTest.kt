@@ -194,6 +194,70 @@ class SawBarTest {
         assertEquals(listOf(BarKind.SAW), host.seen)
     }
 
+    private fun withLives(seed: ULong = 11uL) = GameEngine(Host()).also {
+        it.start(RunMode.Arcade(skills = RunSkills(HurdlePlan.arcade), lives = Lives.START), field, seed)
+    }
+
+    @Test
+    fun landingOnItCostsOneLife() {
+        val engine = withLives()
+        engine.testPut(BarKind.SAW, falling = true)
+        repeat(30) { engine.step(FRAME) }
+        assertTrue(engine.isAway)
+        assertEquals(2, engine.lives)
+        repeat(60) { engine.step(FRAME) }
+        assertTrue(engine.testOnBar)
+        assertEquals(2, engine.lives)
+    }
+
+    @Test
+    fun aShieldThrowsTheBallBackUpOffIt() {
+        val engine = withLives()
+        val saw = engine.testPut(BarKind.SAW, falling = true)
+        engine.testShield(Lives.SHIELD_SECONDS)
+        for (i in 1..30) if (engine.shieldRemaining > 0) engine.step(FRAME)
+        assertEquals(0.0, engine.shieldRemaining, 0.0)
+        assertTrue(engine.testBallVY < 0)
+        assertTrue(engine.ballY < saw.y)
+        assertEquals(3, engine.lives)
+        repeat(90) { if (!engine.isAway) engine.step(FRAME) }
+        assertEquals("the second hit costs a life", 2, engine.lives)
+    }
+
+    @Test
+    fun aShieldBrokenAtTheTopNeverDropsTheBallOntoOne() {
+        for (seed in 1uL..30uL) {
+            val engine = GameEngine(Host())
+            engine.start(RunMode.Practice(PracticeOptions(), sawsOnly), field, seed)
+            val saw = course(engine, 40).first { it.kind == BarKind.SAW }.courseIndex!!
+            engine.start(RunMode.Practice(PracticeOptions(), sawsOnly), field, seed)
+            engine.testScrollTo(saw - 1)
+            engine.testRide(saw - 1, 60.0)
+            engine.testShield(1_000.0)
+            // Never moves: the bar right above the saw bar takes the ball to the top line.
+            for (i in 1..60 * 30) if (engine.shieldRemaining > 0) engine.step(FRAME)
+            assertEquals(0.0, engine.shieldRemaining, 0.0)
+            assertEquals(RunState.PLAY, engine.state)
+            repeat(20) { engine.step(FRAME) }
+            assertEquals("seed $seed", RunState.PLAY, engine.state)
+        }
+    }
+
+    @Test
+    fun aLifeIsNeverLostToOne() {
+        val saws = HurdlePlan(setOf(BarKind.SAW), mapOf(BarKind.SAW to 1), fixedShare = 1.0)
+        for (seed in 1uL..5uL) {
+            val engine = GameEngine(Host())
+            engine.start(RunMode.Arcade(skills = RunSkills(saws), lives = Lives.START), field, seed)
+            val bars = course(engine, 900)
+            assertFair(bars, field.width, "seed $seed")
+            for (bar in bars) {
+                if (Lives.hasLife(seed, bar.courseIndex!!)) assertTrue("seed $seed bar ${bar.courseIndex}", bar.hasLife && bar.kind == BarKind.PLAIN)
+                if (bar.kind == BarKind.SAW) assertFalse(bar.hasLife || bar.hasShield)
+            }
+        }
+    }
+
     @Test
     fun fallingPastItIsSafe() {
         val engine = arcade()

@@ -78,6 +78,7 @@ import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.engine.StarRating
 import com.mujassir.staylow.game.burstStar
@@ -127,12 +128,13 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
             }
             // The players' names and numbers are here (MatchHud).
             if (game.hud.match != null) Spacer(Modifier.height(44.dp))
+            if (game.hud.lives > 0) LivesRow(game.hud.lives)
             if (!watching) Timers(game)
         }
         if (game.hud.match != null) MatchHud(game, playing = !watching)
         if (game.hud.mapLevel != null) LevelHud(game, Modifier.padding(start = 62.dp, top = 8.dp, end = 12.dp)) else Score(game, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 14.dp))
         if (game.hud.mapLevel == null && !watching) PowerButtons(game, safe, stripHeight)
-        if (game.hud.match == null && game.hud.mapLevel == null) RunNotes(game, Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 16.dp, end = 16.dp))
+        if (game.hud.match == null && game.hud.mapLevel == null) RunNotes(game, Modifier.align(Alignment.TopCenter).padding(top = if (game.hud.lives > 0) 96.dp else 64.dp, start = 16.dp, end = 16.dp))
     }
 }
 
@@ -203,18 +205,29 @@ private fun Score(game: GameModel, modifier: Modifier) =
         )
     }
 
+/** One ball for each life, the one in play included. Lost ones leave a faint ball, up to the three a run starts with. */
+@Composable
+private fun LivesRow(lives: Int) = Row(
+    Modifier.padding(start = 6.dp).background(Ink.key.copy(alpha = 0.9f), CircleShape).padding(horizontal = 9.dp, vertical = 6.dp)
+        .clearAndSetSemantics { contentDescription = if (lives == 1) "1 life" else "$lives lives" },
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    for (i in 0 until maxOf(lives, Lives.START)) Picture(Token.BALL, 13, Modifier.graphicsLayer { alpha = if (i < lives) 1f else 0.2f })
+}
+
 @Composable
 private fun Timers(game: GameModel) {
     val hud = game.hud
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Timer(hud.magnetSeconds > 0, Token.MAGNET, Ink.magnetTimer, "Magnet ${hud.magnetSeconds} seconds") { hud.magnetShare.toFloat() }
         Timer(hud.slowdownSeconds > 0, Token.SLOWDOWN, Ink.slowdownTimer, "Slowdown ${hud.slowdownSeconds} seconds") { hud.slowdownShare.toFloat() }
+        Timer(hud.shieldSeconds > 0, Token.SHIELD, Ink.shieldTimer, "Shield ${hud.shieldSeconds} seconds", 22) { hud.shieldShare.toFloat() }
         if (!hud.isPractice) DoublerBadges(game)
     }
 }
 
 @Composable
-private fun Timer(shown: Boolean, token: Token, color: Color, label: String, share: () -> Float) = AnimatedVisibility(
+private fun Timer(shown: Boolean, token: Token, color: Color, label: String, icon: Int = 18, share: () -> Float) = AnimatedVisibility(
     shown, enter = fadeIn(tween(200)) + scaleIn(tween(200)), exit = fadeOut(tween(200)) + scaleOut(tween(200)),
 ) {
     Box(
@@ -227,7 +240,7 @@ private fun Timer(shown: Boolean, token: Token, color: Color, label: String, sha
             drawArc(color, -90f, 360 * share(), false, Offset(inset, inset), box, style = line)
         },
         contentAlignment = Alignment.Center,
-    ) { Picture(token, 18) }
+    ) { Picture(token, icon) }
 }
 
 /** The time now, read again every [everyMs]. */

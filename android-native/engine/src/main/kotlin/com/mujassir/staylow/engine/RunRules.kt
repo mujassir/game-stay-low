@@ -139,6 +139,7 @@ data class PracticeOptions(
     val gemsOften: Boolean = false,
     val magnetOften: Boolean = false,
     val slowdownOften: Boolean = false,
+    val shieldOften: Boolean = false,
     val burstAlwaysFull: Boolean = false,
     /** A full Burst fires by itself instead of a death. Free; Shop saves are never used. */
     val autoBurst: Boolean = false,

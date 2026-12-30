@@ -59,7 +59,7 @@ class GameEngine(private val host: RunHost) {
     var deathBar: BarKind? = null
         private set
 
-    /** The level when the run's first Resume was used; the level now before one. */
+    /** The level when the first life was lost or the first Resume used; the level now before that. */
     val levelBeforeResume: Int get() = levelAtFirstResume ?: level
     private var levelAtFirstResume: Int? = null
     private var lastHurdle: BarKind? = null
@@ -131,6 +131,24 @@ class GameEngine(private val host: RunHost) {
     private var slowdownWait = 0.0
     var doubleSpeed = DoubleSpeedMode.OFF
         private set
+
+    /** Lives left, the one being played included; 0 in runs without them. */
+    var lives = 0
+        private set
+
+    /** Lives lost so far in this run. */
+    var livesLost = 0
+        private set
+
+    /** Seconds until the ball is back after losing a life. The bars keep rising. */
+    private var awayLeft = 0.0
+    val isAway: Boolean get() = awayLeft > 0
+
+    /** Seconds of Shield left. The first hit ends it. */
+    var shieldRemaining = 0.0
+        private set
+    val hasLives: Boolean get() = ((mode as? RunMode.Arcade)?.lives ?: 1) > 1
+    private val hasShields: Boolean get() = hasLives || (isPractice && teaching == null)
 
     /** Bars skipped in the current drop, and their points until a safe landing banks them. */
     var skipStreak = 0
@@ -240,7 +258,7 @@ class GameEngine(private val host: RunHost) {
 
     /** The ball is close to the top line. */
     val inDanger: Boolean
-        get() = state == RunState.PLAY && ballY - Tuning.BALL_RADIUS < playHeight * 0.28 && teaching?.flows != false
+        get() = state == RunState.PLAY && !isAway && ballY - Tuning.BALL_RADIUS < playHeight * 0.28 && teaching?.flows != false
 
     private fun points(base: Int): Int {
         val doubled = if (doubleSpeedActive) base * 2 else base
@@ -303,6 +321,10 @@ class GameEngine(private val host: RunHost) {
         magnetRemaining = 0.0
         slowdownRemaining = 0.0
         slowdownWait = 0.0
+        lives = if (hasLives) (mode as RunMode.Arcade).lives else 0
+        livesLost = 0
+        awayLeft = 0.0
+        shieldRemaining = 0.0
         doubleSpeed = DoubleSpeedMode.OFF
         discardPendingSkips()
         dropStartedLow = false
@@ -397,6 +419,8 @@ class GameEngine(private val host: RunHost) {
         if (state != RunState.DEAD || match != null) return false
         if (mapLevel != null) levelUsedResume = true
         if (levelAtFirstResume == null) levelAtFirstResume = level
+        // A Resume buys one more life, not a new set.
+        if (hasLives) lives = 1
         host.haptic(HapticCue.START)
         placeOnRescueBar()
         doubleSpeed = DoubleSpeedMode.OFF
@@ -467,16 +491,16 @@ class GameEngine(private val host: RunHost) {
         )
         placeBall(field.width / 2, rescueY - Tuning.BALL_RADIUS)
         onBar = rescue
-        clearSawUnderRescue(rescueY)
+        clearSawUnder(rescueY, SawBars.RESCUE_GAPS)
         // A finish bar taken away above must come back below the ball. The iPhone game (1.5.3) puts it
         // one gap under its old place, which can be above the ball, and the level can't be finished.
         nextBarY = max(nextBarY, barList.maxOf { it.y } + Tuning.BAR_GAP)
         ensureBars()
     }
 
-    /** A saw bar under the rescue bar was placed for another bar: it comes back as a plain one. */
-    private fun clearSawUnderRescue(rescueY: Double) {
-        val saw = barList.firstOrNull { it.kind == BarKind.SAW && it.y > rescueY && it.y < rescueY + Tuning.BAR_GAP * SawBars.RESCUE_GAPS } ?: return
+    /** A saw bar this near under the ball can't be steered past in time: it comes back as a plain one. */
+    private fun clearSawUnder(y: Double, gaps: Double) {
+        val saw = barList.firstOrNull { it.kind == BarKind.SAW && it.y > y && it.y < y + Tuning.BAR_GAP * gaps } ?: return
         barList.remove(saw)
         // Without rings, as the saw bar was.
         addBar(saw.x, saw.y, saw.w, rolls = BarRolls.NONE.copy(rings = 0.0), courseIndex = saw.courseIndex)
@@ -526,7 +550,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Single tap: off → manual (needs the lower 75%); manual or auto → off. */
     fun tapDoubleSpeed() {
-        if (state != RunState.PLAY || mapLevel != null || match != null) return
+        if (state != RunState.PLAY || isAway || mapLevel != null || match != null) return
         if (doubleSpeed != DoubleSpeedMode.OFF || !inDoubleSpeedZone) {
             doubleSpeed = DoubleSpeedMode.OFF
             host.haptic(HapticCue.UI)
@@ -538,7 +562,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Double tap or long press: arms auto, or turns it off. */
     fun armDoubleSpeed() {
-        if (state != RunState.PLAY || mapLevel != null || match != null) return
+        if (state != RunState.PLAY || isAway || mapLevel != null || match != null) return
         if (doubleSpeed == DoubleSpeedMode.AUTO) {
             doubleSpeed = DoubleSpeedMode.OFF
             host.haptic(HapticCue.UI)
@@ -604,6 +628,12 @@ class GameEngine(private val host: RunHost) {
         for (bar in barList) bar.y -= riseSpeed * dt
         nextBarY -= riseSpeed * dt
         courseScroll += riseSpeed * dt
+        if (isAway) {
+            awayLeft = max(0.0, awayLeft - dt)
+            ensureBars()
+            if (!isAway) comeBack()
+            return
+        }
         if (mapLevel != null || usesHurdles) {
             updateHurdles(dt)
             if (state != RunState.PLAY) return
@@ -612,12 +642,14 @@ class GameEngine(private val host: RunHost) {
 
         moveSideways(dt)
         moveVertically(dt)
-        if (state != RunState.PLAY) return
+        // A saw bar can end the run or take a life.
+        if (state != RunState.PLAY || isAway) return
 
         // Pickup timers tick in real time: 2× doesn't speed them up.
         magnetRemaining = max(0.0, magnetRemaining - dt)
         slowdownRemaining = max(0.0, slowdownRemaining - dt)
         slowdownWait = max(0.0, slowdownWait - dt)
+        shieldRemaining = max(0.0, shieldRemaining - dt)
 
         scoreBarsPassedAbove()
         // Safe on a bar: lock in any pending skip points.
@@ -627,16 +659,25 @@ class GameEngine(private val host: RunHost) {
         if (magnetRemaining > 0) pullRingsAboveBall()
         collectSlowdowns()
         collectGems()
+        collectLivesAndShields()
 
         if (teaching != null) updateLesson(dt)
 
         if (ballY + Tuning.BALL_RADIUS >= sawTop) {
-            die(atBottom = true)
-            return
+            if (shieldRemaining > 0) {
+                bounceOffSaw()
+            } else {
+                die(atBottom = true)
+                return
+            }
         }
         if (ballY - Tuning.BALL_RADIUS <= Tuning.TOP_DEATH_LINE) {
-            die(atBottom = false)
-            return
+            if (shieldRemaining > 0) {
+                dropThroughTop()
+            } else {
+                die(atBottom = false)
+                return
+            }
         }
         ensureBars()
         if (match != null) host.onMatchStep()
@@ -722,6 +763,12 @@ class GameEngine(private val host: RunHost) {
                 prevBottom <= it.y + Tuning.BAR_HEIGHT && bottom >= it.y - SawBars.TEETH
         } ?: return false
         ballY = saw.y - SawBars.TEETH - Tuning.BALL_RADIUS
+        if (shieldRemaining > 0) {
+            // As off the saw below: thrown back up, to come down on the bar above or past the open side.
+            breakShield()
+            ballVY = -Lives.SHIELD_BOUNCE
+            return true
+        }
         touched(BarKind.SAW)
         die(atBottom = false)
         return true
@@ -746,7 +793,7 @@ class GameEngine(private val host: RunHost) {
         val bottom = ballY + Tuning.BALL_RADIUS
         val bar = barList.firstOrNull {
             ballX > it.x - 2 && ballX < it.x + it.w + 2 &&
-                it.solid && it.kind != BarKind.SAW &&
+                it.solid && !it.passed && it.kind != BarKind.SAW &&
                 // A bar already behind the saw can't save the ball.
                 it.y < sawTop &&
                 prevBottom <= it.y + reach(it) && bottom >= it.y && bottom <= it.y + 24
@@ -784,7 +831,15 @@ class GameEngine(private val host: RunHost) {
                 if (bar === onBar) {
                     val left = (bar.hotLeft ?: skills.handling.hotTime) - dt
                     bar.hotLeft = left
-                    if (left <= 0) burned = true
+                    if (left <= 0) {
+                        if (shieldRemaining > 0) {
+                            // The Shield takes the burn, and the bar starts heating again.
+                            breakShield()
+                            bar.hotLeft = null
+                        } else {
+                            burned = true
+                        }
+                    }
                 } else {
                     bar.hotLeft = null
                 }
@@ -956,7 +1011,10 @@ class GameEngine(private val host: RunHost) {
         val bar = barList.filter { it.kind != BarKind.SAW }.maxByOrNull { it.y } ?: return
         for (other in barList) other.hasMagnet = false
         bar.hasMagnet = true
-        bar.magnetLocalX = giftSlot(bar.w, bar.rings, avoid = if (bar.hasGem) bar.gemLocalX else null)
+        bar.magnetLocalX = giftSlot(
+            bar.w, bar.rings,
+            avoid = if (bar.hasGem) bar.gemLocalX else if (bar.hasLife || bar.hasShield) bar.savingLocalX else null,
+        )
         dropCoveredRings(bar, bar.magnetLocalX)
         bar.sweepable = bar.rings.size >= Tuning.SWEEP_MIN_RINGS
     }
@@ -1058,6 +1116,90 @@ class GameEngine(private val host: RunHost) {
         }
     }
 
+    private fun collectLivesAndShields() {
+        for (bar in barList) {
+            if (!bar.hasLife && !bar.hasShield) continue
+            val x = bar.x + bar.savingLocalX
+            val y = bar.y - Tuning.RING_HOVER
+            if (!touches(x, y, if (bar.hasLife) LIFE_REACH else SHIELD_REACH)) continue
+            if (bar.hasLife) {
+                bar.hasLife = false
+                if (lives < Lives.MOST) {
+                    lives += 1
+                    popup("+1 life", 22, PopupTone.GREEN, ballX, y)
+                } else {
+                    score += Lives.FULL_POINTS
+                    popup("+${Lives.FULL_POINTS}", 22, PopupTone.GREEN, ballX, y)
+                }
+                picked(PickupKind.LIFE, x, y)
+            } else {
+                bar.hasShield = false
+                shieldRemaining = Lives.SHIELD_SECONDS
+                popup("Shield!", 22, PopupTone.GREEN, ballX, y)
+                picked(PickupKind.SHIELD, x, y)
+            }
+        }
+    }
+
+    // MARK: - Shield and lives
+
+    private fun breakShield() {
+        shieldRemaining = 0.0
+        host.haptic(HapticCue.BURST)
+        host.effect(Effect.ShieldBroke(ballX, ballY))
+    }
+
+    /** The saw would have ended it: the ball is thrown up instead, to land on a bar. */
+    private fun bounceOffSaw() {
+        breakShield()
+        leaveBar()
+        ballY = sawTop - Tuning.BALL_RADIUS - 1
+        ballVY = -Lives.SHIELD_BOUNCE
+    }
+
+    /** The top line would have ended it: the ball falls through its bar, and any right under it. */
+    private fun dropThroughTop() {
+        breakShield()
+        leaveBar()
+        ballY = Tuning.TOP_DEATH_LINE + Tuning.BALL_RADIUS + 1
+        ballVY = Tuning.LEAVE_SPEED
+        for (bar in barList) {
+            if (bar.y >= ballY + Tuning.BALL_RADIUS + Tuning.BAR_GAP * 0.75) continue
+            bar.passed = true
+            // Not a skip: no points for it.
+            bar.scored = true
+        }
+        // There is no time to steer past a saw bar right under them.
+        clearSawUnder(ballY, SawBars.DROP_GAPS)
+    }
+
+    private fun loseLife() {
+        lives -= 1
+        livesLost += 1
+        // From here on the run isn't on one life: the One Life board and the career's levels with no Resume stop here.
+        stats.noteDeath(score)
+        if (levelAtFirstResume == null) levelAtFirstResume = level
+        awayLeft = Lives.AWAY_SECONDS
+        onBar = null
+        ballVX = 0.0
+        ballVY = 0.0
+        // The thumb still steers: it may be down the whole time.
+        discardPendingSkips()
+        magnetRemaining = 0.0
+        slowdownRemaining = 0.0
+        doubleSpeed = DoubleSpeedMode.OFF
+        host.haptic(HapticCue.DEATH)
+        host.sound(SoundCue.LIFE_LOST)
+        host.effect(Effect.Death(ballX, ballY))
+        popup(if (lives == 1) "Last life" else "$lives lives left", 28, PopupTone.DANGER, field.width / 2, playHeight * 0.42)
+    }
+
+    private fun comeBack() {
+        placeOnRescueBar()
+        shieldRemaining = Lives.RETURN_SHIELD
+        host.haptic(HapticCue.START)
+    }
+
     private fun picked(kind: PickupKind, x: Double, y: Double) {
         host.sound(SoundCue.PICKUP)
         host.haptic(HapticCue.START)
@@ -1068,7 +1210,7 @@ class GameEngine(private val host: RunHost) {
 
     private fun fireBurst(note: String?): Boolean {
         // Map levels have no Burst.
-        if (state != RunState.PLAY || mapLevel != null || !burstReady) return false
+        if (state != RunState.PLAY || isAway || mapLevel != null || !burstReady) return false
         teaching?.let {
             if (it.progress.step != LessonStep.BURST || it.progress.phase != LessonPhase.DOING) return false
             it.hasBurst = true
@@ -1130,7 +1272,8 @@ class GameEngine(private val host: RunHost) {
             BarKind.PLAIN
         }
         if (kind == BarKind.SAW || map?.hasSaw(index) == true) {
-            addSawBar(y, rolls, index)?.let { return it }
+            // A bar with a Life on it is one to land on.
+            if (!hasLives || !Lives.hasLife(courseSeed, index)) addSawBar(y, rolls, index)?.let { return it }
         } else if (kind != BarKind.PLAIN) {
             val w = if (kind == BarKind.NARROW) lerp(Tuning.NARROW_MIN, Tuning.NARROW_MAX, rolls.width) else lerp(minW, maxW, rolls.width)
             val margin = Tuning.BAR_MARGIN
@@ -1253,9 +1396,19 @@ class GameEngine(private val host: RunHost) {
         }
     }
 
-    /** At most one of magnet, slowdown and gem, checked in that order. */
+    /** At most one of Life, Shield, magnet, slowdown and gem, checked in that order. */
     private fun addGift(bar: Bar, rolls: BarRolls) {
         when {
+            hasLives && bar.courseIndex?.let { Lives.hasLife(courseSeed, it) } == true -> {
+                bar.hasLife = true
+                bar.savingLocalX = giftSlot(bar.w, bar.rings)
+                dropCoveredRings(bar, bar.savingLocalX)
+            }
+            shieldComes(bar, rolls.pick) -> {
+                bar.hasShield = true
+                bar.savingLocalX = giftSlot(bar.w, bar.rings)
+                dropCoveredRings(bar, bar.savingLocalX)
+            }
             magnetComes(rolls.magnet) -> {
                 bar.hasMagnet = true
                 bar.magnetLocalX = giftSlot(bar.w, bar.rings)
@@ -1272,6 +1425,15 @@ class GameEngine(private val host: RunHost) {
                 dropCoveredRings(bar, bar.gemLocalX)
             }
         }
+    }
+
+    private fun shieldComes(bar: Bar, roll: Double): Boolean {
+        val index = bar.courseIndex ?: return false
+        if (!hasShields) return false
+        if (practice?.shieldOften == true) {
+            return index % 2 == 0 && shieldRemaining <= 0 && barList.none { it.hasShield } && roll < PracticeOptions.OFTEN_CHANCE
+        }
+        return Lives.hasShield(courseSeed, index)
     }
 
     private fun magnetComes(roll: Double): Boolean {
@@ -1365,6 +1527,16 @@ class GameEngine(private val host: RunHost) {
         return bar
     }
 
+    internal fun testShield(seconds: Double) { shieldRemaining = seconds }
+    internal fun testCharge() { burstCharge = burstCost }
+
+    /** Tests: a Life or a Shield where the ball rests on this bar. */
+    internal fun Bar.testGive(life: Boolean) {
+        hasLife = life
+        hasShield = !life
+        savingLocalX = w / 2
+    }
+
     internal val testOnBar: Boolean get() = onBar != null
     internal val testBallVY: Double get() = ballVY
 
@@ -1410,6 +1582,14 @@ class GameEngine(private val host: RunHost) {
                 fireBurst(note)
                 return
             }
+        }
+        if (lives > 1) {
+            loseLife()
+            return
+        }
+        if (hasLives) {
+            lives = 0
+            livesLost += 1
         }
         diedAtBottom = atBottom
         deathBar = lastHurdle?.takeIf { elapsed - lastHurdleAt < Tuning.HURDLE_BLAME_SECONDS }
@@ -1906,6 +2086,8 @@ class GameEngine(private val host: RunHost) {
         private val NO_RINGS = BarRolls.NONE.copy(rings = 0.0)
         private const val RING_REACH = Tuning.BALL_RADIUS + Tuning.RING_SIZE * 0.5 + 4
         private const val MAGNET_REACH = Tuning.BALL_RADIUS + Tuning.MAGNET_SIZE * 0.5 + 4
+        private const val LIFE_REACH = Tuning.BALL_RADIUS + Lives.LIFE_SIZE * 0.5 + 4
+        private const val SHIELD_REACH = Tuning.BALL_RADIUS + Lives.SHIELD_SIZE * 0.5 + 4
         private const val GEM_REACH = Tuning.BALL_RADIUS + Tuning.GEM_SIZE * 0.5 + 4
         private const val SLOWDOWN_REACH = Tuning.BALL_RADIUS + Tuning.SLOWDOWN_SIZE + 14
 
