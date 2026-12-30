@@ -225,6 +225,17 @@ final class GameNotifications: NSObject, ObservableObject {
             .range(of: #"<key>aps-environment</key>\s*<string>development</string>"#, options: .regularExpression) != nil
     }
 
+    /// Someone else plays on this phone: its notifications are theirs now. `before`: who it was, unless
+    /// their profile is gone.
+    func playerChanged(from before: PlayerIdentity?) {
+        opened = nil
+        defaults.removeObject(forKey: Keys.sent)
+        if let before {
+            Task { let _: Empty? = try? await before.call("DELETE", "v1/push") }
+        }
+        changed()
+    }
+
     // MARK: - Hearts
 
     private static let heartsID = "hearts.full"

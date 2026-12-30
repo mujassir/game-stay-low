@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
-import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.PlayerName
 import com.mujassir.staylow.net.RelayFailure
@@ -61,6 +58,9 @@ fun Sheets(together: Together, safe: SafeArea) {
         when (sheet) {
             is Sheet.MakeProfile -> MakeProfile(together, sheet, safe)
             Sheet.EditPlayer -> EditPlayer(together, safe)
+            Sheet.Profiles -> LocalGame.current.players?.let { ProfilesPage(it, safe) }
+            Sheet.NewProfile -> LocalGame.current.players?.let { NewProfile(it, safe) }
+            Sheet.Account -> AccountSheet(together) { together.sheet = Sheet.EditPlayer }
             Sheet.EnterCode -> EnterCode(together, ::close)
             Sheet.PickGame -> PickGame(together, ::close)
             is Sheet.Leave -> {
@@ -140,7 +140,7 @@ private fun blockNote(together: Together, id: String): String {
 }
 
 @Composable
-private fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null, content: @Composable ColumnScope.() -> Unit) = Box(
+internal fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null, content: @Composable ColumnScope.() -> Unit) = Box(
     Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
 ) {
     BackHandler { onClose?.invoke() }
@@ -157,14 +157,17 @@ private fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null, 
 
 /** A page of its own, scrolling, with its buttons always in reach. */
 @Composable
-private fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, problem: String?, buttons: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+internal fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, problem: String?, buttons: @Composable () -> Unit, corner: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
     Box(Modifier.fillMaxSize().blockTaps(), contentAlignment = Alignment.TopCenter) {
         MenuPlace()
         BackHandler { onClose?.invoke() }
         Column(
             Modifier.fillMaxSize().imePadding().padding(top = safe.top.dp, bottom = safe.bottom.dp).widthIn(max = 460.dp).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            GameTitle(title, size = 30, tint = TitleTint.ORANGE)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                GameTitle(title, if (corner == null) Modifier else Modifier.padding(horizontal = 54.dp), size = if (corner == null) 30 else 26, tint = TitleTint.ORANGE)
+                if (corner != null) Box(Modifier.align(Alignment.CenterEnd)) { corner() }
+            }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
             if (problem != null) Label(problem, Type.text(14, FontWeight.SemiBold), color = ink.gameOver)
             buttons()
@@ -213,11 +216,7 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             Fact(R.drawable.ic_mic, "Voice chat is live and never recorded.")
             Fact(R.drawable.ic_delete, "Delete your profile any time in Settings.")
         }
-        Label("By making a profile you agree to the Terms of Use: no offensive names, abuse or cheating. See also the Privacy Policy.", Type.text(13), Modifier.fillMaxWidth(), ink.softText)
-        if (activity != null) Row(Modifier.align(Alignment.CenterHorizontally)) {
-            TextLink("Terms of Use", { PlayStore.open(activity, "https://staylow.io/terms/") }, color = ink.sky)
-            TextLink("Privacy Policy", { PlayStore.open(activity, "https://staylow.io/privacy/") }, color = ink.sky)
-        }
+        if (activity != null) TermsNote(activity)
     }
 }
 
@@ -246,13 +245,22 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
     fun close() {
         if (!saving) together.sheet = null
     }
-    fun save() {
+    val players = LocalGame.current.players
+    val others = players?.list?.all.orEmpty().size - 1
+
+    /** Where the player wants to go, with changes not saved yet. */
+    var leavingTo by remember { mutableStateOf<Sheet?>(null) }
+    fun asking(next: Sheet) {
+        if (saving) return
+        if (name.trim() == me.name && avatar == me.avatar && findable == me.findable) together.sheet = next else leavingTo = next
+    }
+    fun save(next: Sheet? = null) {
         saving = true
         problem = null
         together.scope.launch {
             try {
                 together.profile.saveCard(name.trim(), avatar, findable)
-                together.sheet = null
+                together.sheet = next
                 together.center.nameChanged()
             } catch (e: RelayFailure) {
                 problem = e.message
@@ -269,13 +277,22 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             together.profile.delete()
             saving = false
             val now = together.profile.state.value
-            if (now.isDeleted) together.sheet = null else problem = now.problem
+            when {
+                !now.isDeleted -> problem = now.problem
+                others > 0 -> players?.removeCurrent()
+                else -> {
+                    players?.setLinked(false)
+                    together.sheet = null
+                }
+            }
         }
     }
-    FormPage("Edit Player", safe, ::close, problem, buttons = {
+    FormPage("Edit Player", safe, ::close, problem, corner = if (players == null) null else ({
+        RaisedKey({ asking(Sheet.Profiles) }, Modifier.size(48.dp), ink.accent, ink.accentEdge, radius = 15, depth = 4, label = "Profiles") { Glyph(R.drawable.ic_group, 26, ink.onAccent) }
+    }), buttons = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MenuButton("Cancel", ::close, Modifier.weight(1f), enabled = !saving)
-            MenuButton(if (saving) "Saving…" else "Save", ::save, Modifier.weight(1f), primary = true, enabled = !saving && name.isNotBlank())
+            MenuButton(if (saving) "Saving…" else "Save", { save() }, Modifier.weight(1f), primary = true, enabled = !saving && name.isNotBlank())
         }
     }) {
         AvatarView(avatar, name, 88, Modifier.align(Alignment.CenterHorizontally))
@@ -284,30 +301,23 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             Label("Other players see this name.", Type.text(13), color = ink.mutedText)
             FindMeByName(findable) { findable = it }
         }
-        GameCard(spacing = 12) {
-            Tag("Avatar")
-            for (group in Avatar.groups) {
-                Label(group.title, Type.label(16), Modifier.padding(top = 4.dp).semantics { heading() })
-                for (row in group.avatars.chunked(4)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    for (choice in row) {
-                        val source = remember { MutableInteractionSource() }
-                        val chosen = choice.id == avatar
-                        Box(
-                            // Again clears it, back to the name's first letter.
-                            Modifier.size(64.dp).press(source) { avatar = if (chosen) null else choice.id }
-                                .semantics { contentDescription = choice.name; selected = chosen }
-                                .then(if (chosen) Modifier.border(3.dp, ink.accentEdge, CircleShape) else Modifier),
-                            contentAlignment = Alignment.Center,
-                        ) { AvatarView(choice.id, "", 52) }
-                    }
-                }
-            }
-        }
+        SmallKey("Linked Account", { asking(Sheet.Account) }, Modifier.fillMaxWidth(), R.drawable.ic_mail, enabled = !saving)
+        AvatarCard(avatar) { avatar = it }
         TextLink("Delete Profile", { if (!saving) deleting = true }, Modifier.align(Alignment.CenterHorizontally), blockedRed)
+    }
+    leavingTo?.let { next ->
+        Dialog("Save your changes?", { leavingTo = null }) {
+            MenuButton("Save", {
+                leavingTo = null
+                save(next)
+            }, primary = true, enabled = name.isNotBlank())
+            MenuButton("Don’t Save", { together.sheet = next })
+        }
     }
     if (deleting) Dialog(
         "Delete your profile?", { deleting = false },
-        "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
+        if (others > 0) "This removes ${me.name} from this phone for good: player ID, friends, levels, rings and gems. The other profiles stay."
+        else "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
     ) {
         MenuButton("Delete", ::delete, primary = true)
         MenuButton("Cancel", { deleting = false })

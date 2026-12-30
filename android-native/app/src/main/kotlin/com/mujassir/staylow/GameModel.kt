@@ -144,13 +144,17 @@ class GameModel(
     val haptics: Haptics = Haptics(context),
     val sounds: Sounds? = Sounds(context),
     parts: PhoneParts = phoneParts(context),
+    /** Everyone who plays on this phone; null in tests of one player. */
+    val players: PhonePlayers? = null,
+    /** Only the phone's first player has the Play Games account: scores, achievements and the cloud save. */
+    usesPlayGames: Boolean = true,
 ) {
     val profile = Profile(storage, clock)
     var progress by mutableStateOf(profile.progress)
         private set
     var device by mutableStateOf(profile.device)
         private set
-    val playGames = PlayGamesLink(context, profile)
+    val playGames = PlayGamesLink(context, profile, usesPlayGames)
     val store = PlayStore(context)
 
     val fieldText = FieldText(ResourcesCompat.getFont(context, R.font.archivo_display)!!)
@@ -619,6 +623,15 @@ class GameModel(
         sounds?.setForeground(false)
         together.enterBackground()
         playGames.saveNow()
+        (storage as? FileStorage)?.flush()
+    }
+
+    /** Another player takes over: nothing of this one goes on. */
+    fun close() {
+        if (runState != RunState.TITLE) leaveRun(Screen.HOME)
+        playGames.close()
+        together.close()
+        profile.close()
         (storage as? FileStorage)?.flush()
     }
 

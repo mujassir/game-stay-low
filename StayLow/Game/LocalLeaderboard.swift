@@ -91,7 +91,8 @@ extension LeaderboardSnapshot {
 
 @MainActor
 final class LocalLeaderboard: ObservableObject {
-    static let shared = LocalLeaderboard()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = LocalLeaderboard()
 
     @Published private(set) var entries: [LeaderboardEntry] = []
     /// Lifetime rings collected across all runs.
@@ -112,6 +113,7 @@ final class LocalLeaderboard: ObservableObject {
     static let welcomeBonusRings = 500
     static let welcomeBonusGems = 10
 
+    private let defaults = UserDefaults.player
     private let storageKey = "leaderboard.local.v1"
     private let ringsKey = "leaderboard.totalRings.v1"
     private let hotForgeDayKey = "forge.lastHotDay.v1"
@@ -132,7 +134,7 @@ final class LocalLeaderboard: ObservableObject {
     private var ledgers: [String: WalletLedger] = [:]
     private var deviceID: String { CloudSync.shared.deviceID }
 
-    private init() {
+    init() {
         load()
         skipWelcomeBackOnFirstInstall()
         refreshDailyBonusAvailability()
@@ -148,7 +150,6 @@ final class LocalLeaderboard: ObservableObject {
     /// The welcome bonus counts as streak day 1, so tomorrow is day 2.
     /// Existing players always have a claim day, a score, or rings, so they're unaffected.
     private func skipWelcomeBackOnFirstInstall() {
-        let defaults = UserDefaults.standard
         guard defaults.string(forKey: dailyClaimKey) == nil,
               entries.isEmpty,
               totalRings == 0 else { return }
@@ -159,13 +160,12 @@ final class LocalLeaderboard: ObservableObject {
     }
 
     private var streak: DailyStreak {
-        let defaults = UserDefaults.standard
         return DailyStreak(day: defaults.integer(forKey: streakDayKey))
     }
 
     /// Calendar days since the last claim, or nil if there has never been one.
     private var daysSinceLastClaim: Int? {
-        guard let key = UserDefaults.standard.string(forKey: dailyClaimKey),
+        guard let key = defaults.string(forKey: dailyClaimKey),
               let last = dayFormatter.date(from: key) else { return nil }
         let calendar = Calendar.current
         return calendar.dateComponents(
@@ -210,7 +210,6 @@ final class LocalLeaderboard: ObservableObject {
         }
         var updated = streak
         updated.apply(claim)
-        let defaults = UserDefaults.standard
         defaults.set(todayKey, forKey: dailyClaimKey)
         defaults.set(updated.day, forKey: streakDayKey)
         // The free missed day is gone; kept only so older saves still read.
@@ -223,13 +222,13 @@ final class LocalLeaderboard: ObservableObject {
 
     /// One-time rings and gems for finishing the first-run tutorial.
     var welcomeBonusAvailable: Bool {
-        !UserDefaults.standard.bool(forKey: welcomeBonusKey)
+        !defaults.bool(forKey: welcomeBonusKey)
     }
 
     @discardableResult
     func claimWelcomeBonus() -> Int {
         guard welcomeBonusAvailable else { return 0 }
-        UserDefaults.standard.set(true, forKey: welcomeBonusKey)
+        defaults.set(true, forKey: welcomeBonusKey)
         recordRings(Self.welcomeBonusRings)
         recordGems(Self.welcomeBonusGems)
         syncWithCloud()
@@ -292,7 +291,6 @@ final class LocalLeaderboard: ObservableObject {
 
     private func saveLedgers() {
         applyLedgerTotals()
-        let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(ledgers) {
             defaults.set(data, forKey: ledgersKey)
         }
@@ -305,7 +303,7 @@ final class LocalLeaderboard: ObservableObject {
 
     func refreshForge() {
         // Moving the clock back doesn't reheat it.
-        let last = UserDefaults.standard.string(forKey: hotForgeDayKey) ?? ""
+        let last = defaults.string(forKey: hotForgeDayKey) ?? ""
         isForgeHot = ChallengeProgress.dayKey(Date()) > last
     }
 
@@ -315,7 +313,7 @@ final class LocalLeaderboard: ObservableObject {
         guard times > 0, spendRings(RingEconomy.forgeCost(times: times)) else { return nil }
         let earned = RingEconomy.forgeGems(times: times, isHot: isForgeHot)
         if isForgeHot {
-            UserDefaults.standard.set(ChallengeProgress.dayKey(Date()), forKey: hotForgeDayKey)
+            defaults.set(ChallengeProgress.dayKey(Date()), forKey: hotForgeDayKey)
             isForgeHot = false
         }
         // recordGems syncs the forge day with the gems.
@@ -340,11 +338,11 @@ final class LocalLeaderboard: ObservableObject {
     func payResume(_ price: RingEconomy.ResumePrice) -> Bool {
         guard canAfford(price) else { return false }
         resumesEver += 1
-        UserDefaults.standard.set(resumesEver, forKey: resumesEverKey)
+        defaults.set(resumesEver, forKey: resumesEverKey)
         let paid = price.usesRings ? spendRings(price.cost) : spendGems(price.cost)
         guard paid else {
             resumesEver -= 1
-            UserDefaults.standard.set(resumesEver, forKey: resumesEverKey)
+            defaults.set(resumesEver, forKey: resumesEverKey)
             return false
         }
         return true
@@ -365,7 +363,7 @@ final class LocalLeaderboard: ObservableObject {
 
     private func setGamesPlayed(_ count: Int) {
         gamesPlayed = count
-        UserDefaults.standard.set(count, forKey: gamesPlayedKey)
+        defaults.set(count, forKey: gamesPlayedKey)
         syncWithCloud()
     }
 
@@ -374,7 +372,6 @@ final class LocalLeaderboard: ObservableObject {
     }
 
     private func load() {
-        let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: ledgersKey),
            let saved = try? JSONDecoder().decode([String: WalletLedger].self, from: data) {
             ledgers = saved
@@ -392,7 +389,7 @@ final class LocalLeaderboard: ObservableObject {
         resumesEver = defaults.integer(forKey: resumesEverKey)
         gamesPlayed = defaults.integer(forKey: gamesPlayedKey)
 
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else {
+        guard let data = defaults.data(forKey: storageKey) else {
             entries = []
             return
         }
@@ -406,7 +403,7 @@ final class LocalLeaderboard: ObservableObject {
     private func save() {
         do {
             let data = try JSONEncoder().encode(entries)
-            UserDefaults.standard.set(data, forKey: storageKey)
+            defaults.set(data, forKey: storageKey)
         } catch {
             // Ignore persistence failures.
         }
@@ -415,7 +412,6 @@ final class LocalLeaderboard: ObservableObject {
     // MARK: - iCloud
 
     private var snapshot: LeaderboardSnapshot {
-        let defaults = UserDefaults.standard
         let placeholder = defaults.bool(forKey: placeholderClaimKey)
         return LeaderboardSnapshot(
             ledgers: ledgers,
@@ -435,7 +431,6 @@ final class LocalLeaderboard: ObservableObject {
         let local = snapshot
         let merged = CloudSync.shared.sync(local, forKey: cloudKey)
         guard merged != local else { return }
-        let defaults = UserDefaults.standard
 
         if merged.ledgers != ledgers {
             ledgers = merged.ledgers

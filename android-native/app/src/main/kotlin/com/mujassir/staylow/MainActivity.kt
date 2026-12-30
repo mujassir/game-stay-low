@@ -9,6 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -17,7 +18,8 @@ import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.ui.GameRoot
 
 class MainActivity : ComponentActivity() {
-    private val game by lazy { (application as StayLowApp).game }
+    private val players by lazy { (application as StayLowApp).players }
+    private val game get() = players.game
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +30,9 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         if (savedInstanceState == null) openLink(intent)
         setContent {
-            GameRoot(game)
+            val game = players.game
+            // Nothing on screen carries over to another player.
+            key(game) { GameRoot(game) }
             // Two thumbs held still, or a long ride without a touch, must not let the screen sleep.
             // Nor may it in a team: the captain could start any moment.
             val phase = game.together.match.phase
@@ -60,12 +64,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         game.playGames.attach(this)
+        players.onSwitch = { _, new -> new.playGames.attach(this) }
         game.enterForeground()
     }
 
     override fun onStop() {
         game.enterBackground()
         game.playGames.detach(this)
+        players.onSwitch = { _, _ -> }
         super.onStop()
     }
 

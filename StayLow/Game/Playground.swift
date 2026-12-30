@@ -59,7 +59,7 @@ struct PlaygroundOptions: Codable, Equatable {
 
     private static let key = "playground.options.v1"
 
-    static func load(_ defaults: UserDefaults = .standard) -> PlaygroundOptions {
+    static func load(_ defaults: UserDefaults = .player) -> PlaygroundOptions {
         guard let data = defaults.data(forKey: key),
               let options = try? JSONDecoder().decode(PlaygroundOptions.self, from: data) else {
             return PlaygroundOptions()
@@ -67,7 +67,7 @@ struct PlaygroundOptions: Codable, Equatable {
         return options
     }
 
-    func save(_ defaults: UserDefaults = .standard) {
+    func save(_ defaults: UserDefaults = .player) {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.key)
         }

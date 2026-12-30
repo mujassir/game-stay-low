@@ -75,9 +75,9 @@ final class AccountLinksTests: XCTestCase {
     }
 
     func testAvatarGroupsStartClosedButTheFirstAndTheOneInUse() throws {
-        XCTAssertEqual(EditPlayerView.groupsOpenAtFirst(avatar: nil), ["3D"])
+        XCTAssertEqual(AvatarCard.groupsOpenAtFirst(avatar: nil), ["3D"])
         let flat = try XCTUnwrap(PlayerAvatar.groups.first { $0.title == "2D" }?.avatars.first)
-        XCTAssertEqual(EditPlayerView.groupsOpenAtFirst(avatar: flat.id), ["3D", "2D"])
+        XCTAssertEqual(AvatarCard.groupsOpenAtFirst(avatar: flat.id), ["3D", "2D"])
     }
 
     func testALinkSaysWhichAccountItIs() throws {

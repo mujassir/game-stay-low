@@ -18,6 +18,7 @@ import com.mujassir.staylow.engine.MatchBars
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
+import com.mujassir.staylow.net.AccountLinks
 import com.mujassir.staylow.net.Friend
 import com.mujassir.staylow.net.GameInvites
 import com.mujassir.staylow.net.GameInvite
@@ -50,6 +51,7 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -64,6 +66,13 @@ sealed interface Sheet {
     /** [next]: what the player wanted to do that needs a profile. */
     class MakeProfile(val next: (() -> Unit)? = null) : Sheet
     data object EditPlayer : Sheet
+
+    /** Everyone who plays on this phone. */
+    data object Profiles : Sheet
+    data object NewProfile : Sheet
+
+    /** What is linked to the player's profile. */
+    data object Account : Sheet
     data object EnterCode : Sheet
 
     /** The captain's list of games. */
@@ -103,6 +112,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     private val identity = PlayerIdentity(parts.api, parts.signIn, parts.vault, scope)
     val profile = PlayerProfile(identity, InviteLine(parts.api, identity), parts.secrets, this, { saved.name.trim() }, { name -> change { copy(name = name) } })
+    val links = AccountLinks(identity)
     val notifications = Notifications(game, context, scope, profile, parts.push)
     private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)
@@ -490,6 +500,15 @@ class Together(private val game: GameModel, private val context: Context, parts:
         center.enterBackground()
         if (phoneVoice.isInitialized()) phoneVoice.value.setInBackground(true)
         voice.enterBackground()
+    }
+
+    /** Another player takes over this phone. */
+    fun close() {
+        sheet = null
+        center.exitToHome()
+        center.setPresence(false)
+        notifications.close()
+        scope.cancel()
     }
 
     private companion object {

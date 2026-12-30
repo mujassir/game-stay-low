@@ -4,16 +4,18 @@ import Combine
 /// Saves challenge progress on device and pays out rewards.
 @MainActor
 final class ChallengeStore: ObservableObject {
-    static let shared = ChallengeStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = ChallengeStore()
 
     @Published private(set) var progress: ChallengeProgress
 
+    private let defaults = UserDefaults.player
     private let key = "challenges.progress.v1"
     private let cloudKey = "challenges.sync.v1"
 
-    private init() {
+    init() {
         let now = Date()
-        if let data = UserDefaults.standard.data(forKey: key),
+        if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(ChallengeProgress.self, from: data) {
             progress = saved
             progress.roll(now: now)
@@ -131,7 +133,7 @@ final class ChallengeStore: ObservableObject {
 
     private func saveLocally() {
         guard let data = try? JSONEncoder().encode(progress) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
     }
 }
 

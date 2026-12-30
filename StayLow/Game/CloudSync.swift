@@ -11,15 +11,22 @@ protocol CloudMergeable: Codable, Equatable {
 /// Signed out of iCloud, the store stays local and the game works as before.
 @MainActor
 final class CloudSync {
-    static let shared = CloudSync()
+    /// For the phone's own settings, whoever plays.
+    static let phone = CloudSync(usesCloud: true)
+    /// For the one playing. iCloud holds one player's progress, the first one's; the others' stays on the phone.
+    static var shared = forPlayer()
 
-    private let store = NSUbiquitousKeyValueStore.default
+    static func forPlayer() -> CloudSync { PlayerPlace.isFirst ? phone : CloudSync(usesCloud: false) }
+
+    /// Nil: nothing goes to iCloud or comes from there.
+    private let store: NSUbiquitousKeyValueStore?
     private var handlers: [String: () -> Void] = [:]
 
     /// Identifies this install in the ring and gem ledger. A reinstall gets a new one.
     let deviceID: String
 
-    private init() {
+    private init(usesCloud: Bool) {
+        store = usesCloud ? .default : nil
         let key = "cloud.deviceID.v1"
         if let saved = UserDefaults.standard.string(forKey: key) {
             deviceID = saved
@@ -28,6 +35,7 @@ final class CloudSync {
             UserDefaults.standard.set(deviceID, forKey: key)
         }
 
+        guard let store else { return }
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: store,
@@ -48,6 +56,7 @@ final class CloudSync {
 
     /// Combines `local` with what iCloud holds, saves the result there if it changed, and returns it.
     func sync<T: CloudMergeable>(_ local: T, forKey key: String) -> T {
+        guard let store else { return local }
         let remote = store.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
         let merged = remote.map { local.merged(with: $0) } ?? local
         if merged != remote, let data = try? JSONEncoder().encode(merged) {
@@ -58,7 +67,7 @@ final class CloudSync {
 
     /// What iCloud holds for `key`, without changing it.
     func stored<T: CloudMergeable>(_ type: T.Type, forKey key: String) -> T? {
-        store.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        store?.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
     private func deliver(_ keys: [String]?) {

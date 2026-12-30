@@ -54,7 +54,8 @@ struct Notice: Codable, Equatable, Identifiable {
 /// The notices on this phone, newest first. They aren't synced.
 @MainActor
 final class Notices: ObservableObject {
-    static let shared = Notices()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = Notices(defaults: .player)
 
     static let most = 50
     static let keptFor: TimeInterval = 30 * 24 * 60 * 60

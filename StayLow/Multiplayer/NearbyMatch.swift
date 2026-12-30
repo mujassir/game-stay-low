@@ -13,7 +13,8 @@ import UIKit
 /// a ghost jitter but never decides a result.
 @MainActor
 final class NearbyMatch: ObservableObject {
-    static let shared = NearbyMatch()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = NearbyMatch()
 
     /// Everything outside the match it touches. Tests put stand-ins here and run several phones
     /// in one process (StayLowTests/MatchLab.swift).
@@ -39,7 +40,7 @@ final class NearbyMatch: ObservableObject {
         var ladder: @MainActor () -> MatchBars.Player? = {
             MatchBars.Player(career: ProgressStore.shared.rank.title.rawValue, season: ProgressStore.shared.season.tier.rawValue)
         }
-        var defaults = UserDefaults.standard
+        var defaults = UserDefaults.player
         var usesVoice = true
         /// Bonjour, for players nearby.
         var searchesNearby = true
@@ -232,7 +233,7 @@ final class NearbyMatch: ObservableObject {
 
     weak var session: GameSession?
 
-    private static let nameKey = "nearby.playerName"
+    static let nameKey = "nearby.playerName"
     /// Opened Play Nearby before, so Local Network was already asked about.
     private static let usedKey = "nearby.used"
     private static let startDelay: TimeInterval = 3
@@ -1065,6 +1066,13 @@ final class NearbyMatch: ObservableObject {
     var canStartNewGame: Bool {
         guard isInMatch, isHost, phase == .playing else { return true }
         return opponents.count < 2 || playersStillIn.isEmpty
+    }
+
+    /// Someone else plays on this phone from here on: out of everything, and not listed nearby.
+    func close() {
+        if phase != .idle { leave() }
+        closeAll()
+        session = nil
     }
 
     /// Leave the game or match, back to the games nearby.

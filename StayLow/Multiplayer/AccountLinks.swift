@@ -10,7 +10,36 @@ import UIKit
 /// aren't part of it: iCloud keeps those.
 @MainActor
 final class AccountLinks: ObservableObject {
-    static let shared = AccountLinks()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = forPlayer()
+
+    static func forPlayer() -> AccountLinks {
+        let identity = PlayerIdentity.shared, profile = PlayerProfile.shared
+        return AccountLinks(
+            identity: identity,
+            onChange: { PhonePlayers.shared.setLinked($0, of: identity.owner) },
+            onMoved: { await profile.moved(to: $0) }
+        )
+    }
+
+    private let identity: PlayerIdentity
+    private let defaults: UserDefaults
+    /// Whether anything is linked, each time the relay says.
+    private let onChange: (Bool) -> Void
+    /// Another profile is this player's from now on.
+    private let onMoved: (PlayerProfile.Me) async -> Void
+
+    init(identity: PlayerIdentity, onChange: @escaping (Bool) -> Void = { _ in }, onMoved: @escaping (PlayerProfile.Me) async -> Void) {
+        self.identity = identity
+        defaults = PlayerPlace.defaults(of: identity.owner)
+        self.onChange = onChange
+        self.onMoved = onMoved
+    }
+
+    /// Whose accounts these are, on this phone.
+    var owner: String { identity.owner }
+    /// Game Center belongs to the first player: the others don't link it here.
+    private var hasGameCenter: Bool { owner == PhoneProfile.first }
 
     enum Provider: String, CaseIterable, Identifiable {
         case gamecenter, apple, email, google, playgames
@@ -165,8 +194,9 @@ final class AccountLinks: ObservableObject {
 
     private func take(_ reply: Reply) {
         if let links = reply.links { self.links = links }
-        if let methods = reply.methods { self.methods = methods }
+        if let methods = reply.methods { self.methods = methods.filter { hasGameCenter || $0 != Provider.gamecenter.rawValue } }
         isLoaded = true
+        if demo == nil { onChange(!links.isEmpty) }
     }
 
     private func finish(_ reply: Reply, for provider: Provider) throws -> Outcome {
@@ -181,7 +211,7 @@ final class AccountLinks: ObservableObject {
     func load() async throws {
         if demo != nil { return loadDemo() }
         do {
-            take(try await PlayerIdentity.shared.call("GET", "v1/links"))
+            take(try await identity.call("GET", "v1/links"))
         } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
             take(Reply(links: [], methods: []))
         }
@@ -193,13 +223,13 @@ final class AccountLinks: ObservableObject {
         let reply: Reply
         switch provider {
         case .gamecenter:
-            reply = try await PlayerIdentity.shared.call("POST", "v1/links/gamecenter", body: try await gameCenterProof())
+            reply = try await identity.call("POST", "v1/links/gamecenter", body: try await gameCenterProof())
             // By hand: quiet linking may try again after a later Remove.
-            UserDefaults.standard.set(false, forKey: Self.quietOffKey)
+            defaults.set(false, forKey: Self.quietOffKey)
         case .apple:
-            reply = try await PlayerIdentity.shared.call("POST", "v1/links/apple", body: try await appleProof())
+            reply = try await identity.call("POST", "v1/links/apple", body: try await appleProof())
         case .google:
-            reply = try await PlayerIdentity.shared.call("POST", "v1/links/google", body: try await googleProof())
+            reply = try await identity.call("POST", "v1/links/google", body: try await googleProof())
         case .email, .playgames:
             throw PlayerIdentity.Failure.refused("That can't be linked on this phone.")
         }
@@ -209,20 +239,20 @@ final class AccountLinks: ObservableObject {
     /// Sends a 6-digit code to the address.
     func sendCode(to email: String) async throws {
         if demo != nil { return }
-        let _: Reply = try await PlayerIdentity.shared.call("POST", "v1/links/email/code", body: ["email": email])
+        let _: Reply = try await identity.call("POST", "v1/links/email/code", body: ["email": email])
     }
 
     /// The code from the email.
     func linkEmail(code: String) async throws -> Outcome {
         if demo != nil { return demoConflict(.email) }
-        return try finish(try await PlayerIdentity.shared.call("POST", "v1/links/email", body: ["code": code]), for: .email)
+        return try finish(try await identity.call("POST", "v1/links/email", body: ["code": code]), for: .email)
     }
 
     func remove(_ provider: Provider) async throws {
         if demo != nil { return links.removeAll { $0.provider == provider.rawValue } }
-        take(try await PlayerIdentity.shared.call("DELETE", "v1/links/\(provider.rawValue)"))
+        take(try await identity.call("DELETE", "v1/links/\(provider.rawValue)"))
         // Their choice: don't link it again behind their back.
-        if provider == .gamecenter { UserDefaults.standard.set(true, forKey: Self.quietOffKey) }
+        if provider == .gamecenter { defaults.set(true, forKey: Self.quietOffKey) }
     }
 
     private struct Settle: Encodable {
@@ -240,11 +270,12 @@ final class AccountLinks: ObservableObject {
         case .useFound: body = Settle(ticket: conflict.ticket, action: "switch")
         case let .join(keep): body = Settle(ticket: conflict.ticket, action: "merge", keep: keep.rawValue)
         }
-        let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/links/resolve", body: body)
+        let reply: Reply = try await identity.call("POST", "v1/links/resolve", body: body)
         guard let me = reply.profile else { throw PlayerIdentity.Failure.server }
+        // First who they are now, then that an account is linked: a new profile starts on that.
+        await onMoved(me)
         take(reply)
         if found == conflict { found = nil }
-        await PlayerProfile.shared.moved(to: me)
         return (me, reply.leftOut ?? 0)
     }
 
@@ -259,25 +290,27 @@ final class AccountLinks: ObservableObject {
     /// phone finds the profile by itself. Quiet: a problem is no news. If the account already has
     /// another profile, `found` is set for Home to ask, unless the player said Not Now to that one.
     func linkGameCenterQuietly() async {
-        guard demo == nil, !triedQuietly, GKLocalPlayer.local.isAuthenticated,
+        guard demo == nil, hasGameCenter, !triedQuietly, GKLocalPlayer.local.isAuthenticated,
               PlayerProfile.shared.me != nil, !PlayerProfile.shared.needsProfile else { return }
         if !isLoaded { try? await load() }
         guard isLoaded, Self.mayLinkQuietly(
             tried: triedQuietly, signedIn: GKLocalPlayer.local.isAuthenticated, methods: methods, links: links.map(\.provider),
-            turnedOff: UserDefaults.standard.bool(forKey: Self.quietOffKey)
+            turnedOff: defaults.bool(forKey: Self.quietOffKey)
         ) else { return }
         triedQuietly = true
         guard let proof = try? await gameCenterProof(),
-              let reply: Reply = try? await PlayerIdentity.shared.call("POST", "v1/links/gamecenter", body: proof),
+              let reply: Reply = try? await identity.call("POST", "v1/links/gamecenter", body: proof),
               case let .conflict(conflict) = try? finish(reply, for: .gamecenter),
-              conflict.found.id != UserDefaults.standard.string(forKey: Self.notNowKey) else { return }
+              conflict.found.id != defaults.string(forKey: Self.notNowKey),
+              // Theirs is another profile of this phone.
+              PhonePlayers.shared.list.player(conflict.found.id, besides: owner) == nil else { return }
         found = conflict
     }
 
     /// Not Now on Home's question: that profile isn't asked about again. The Account page still links it.
     func notNow(_ conflict: Conflict) {
         guard found == conflict else { return }
-        UserDefaults.standard.set(conflict.found.id, forKey: Self.notNowKey)
+        defaults.set(conflict.found.id, forKey: Self.notNowKey)
         found = nil
     }
 
@@ -319,7 +352,7 @@ final class AccountLinks: ObservableObject {
 
     /// The Sign in with Apple sheet. No name or email is asked for.
     private func appleProof() async throws -> AppleProof {
-        let challenge = try await PlayerIdentity.shared.fetchChallenge()
+        let challenge = try await identity.fetchChallenge()
         let request = ASAuthorizationAppleIDProvider().createRequest()
         // Only to show which Apple Account is linked: the relay keeps a masked form, or "Hidden email".
         request.requestedScopes = [.email]
@@ -342,7 +375,7 @@ final class AccountLinks: ObservableObject {
 
     /// Google's sign-in page in the system's web sheet, then its token for the relay.
     private func googleProof() async throws -> GoogleProof {
-        let challenge = try await PlayerIdentity.shared.fetchChallenge()
+        let challenge = try await identity.fetchChallenge()
         let ask = GoogleSignIn.Ask(nonce: challenge)
         let back = try await GoogleSheet().run(ask.url, scheme: GoogleSignIn.scheme)
         let failed = PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again.")

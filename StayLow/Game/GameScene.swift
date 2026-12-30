@@ -4185,7 +4185,7 @@ final class GameScene: SKScene {
         var saved = runResult.savedFields
         saved["level"] = level
         saved.merge(ladderFields) { $1 }
-        UserDefaults.standard.set(saved, forKey: Self.savedRunKey)
+        UserDefaults.player.set(saved, forKey: Self.savedRunKey)
     }
 
     /// The run so far, for Game Center; Games Played is added when it is recorded.
@@ -4224,7 +4224,7 @@ final class GameScene: SKScene {
 
     /// Records a run left behind when the app was closed on Pause or Game Over.
     private func recoverSavedRun() {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.player
         guard let saved = defaults.dictionary(forKey: Self.savedRunKey) as? [String: Int],
               saved["score"] != nil else { return }
         defaults.removeObject(forKey: Self.savedRunKey)
@@ -4246,7 +4246,7 @@ final class GameScene: SKScene {
         guard runNeedsFinalize else { return }
         runNeedsFinalize = false
         bankUnbankedRings()
-        UserDefaults.standard.removeObject(forKey: Self.savedRunKey)
+        UserDefaults.player.removeObject(forKey: Self.savedRunKey)
 
         // Matches and map levels bank rings and count for missions, but no leaderboard scores.
         guard match == nil, mapLevel == nil else { return }

@@ -19,6 +19,7 @@ import com.mujassir.staylow.progression.NotifyKind
 import com.mujassir.staylow.progression.NotifyState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -170,6 +171,21 @@ class Notifications(
             }
         } catch (_: RelayFailure) {
             // Next time.
+        }
+    }
+
+    /** Another player takes over: the phone hears of theirs only, and gets this one's back when they play again. */
+    fun close() {
+        HeartsAlarm.set(context, null)
+        if (saved.sent == null) return
+        change { copy(sent = null) }
+        // Outlives this player's own work.
+        MainScope().launch {
+            try {
+                profile.setPush(null)
+            } catch (_: RelayFailure) {
+                // The relay moves the phone's address to whoever plays next anyway.
+            }
         }
     }
 

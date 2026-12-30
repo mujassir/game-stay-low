@@ -87,16 +87,18 @@ struct Hearts: Codable, Equatable {
 /// would hand out extra ones.
 @MainActor
 final class HeartsStore: ObservableObject {
-    static let shared = HeartsStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = HeartsStore()
 
     @Published private(set) var hearts: Hearts
     /// The level whose current try has a heart riding on it; refunded on a pass.
     private(set) var chargedLevel: Int?
 
+    private let defaults = UserDefaults.player
     private let key = "hearts.v1"
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
+    init() {
+        if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(Hearts.self, from: data) {
             hearts = saved.settled(now: .now)
         } else {
@@ -147,7 +149,7 @@ final class HeartsStore: ObservableObject {
 
     private func save() {
         if let data = try? JSONEncoder().encode(hearts) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
         GameNotifications.shared.planHearts()
     }

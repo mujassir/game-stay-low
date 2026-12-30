@@ -70,6 +70,13 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         recoverUnfinishedRun()
     }
 
+    /** Another player plays now: whatever still arrives late for this one is dropped. */
+    fun close() {
+        isClosed = true
+    }
+
+    private var isClosed = false
+
     private inline fun <reified T> load(name: String): T? {
         val text = storage.read(name) ?: return null
         return runCatching { json.decodeFromString<T>(text) }.getOrElse {
@@ -82,6 +89,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     private fun saveProgress() = storage.write(PROGRESS_FILE, encoded())
 
     private fun update(change: SavedProgress.() -> SavedProgress) {
+        if (isClosed) return
         val next = progress.change()
         if (next == progress) return
         progress = next
@@ -90,6 +98,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     }
 
     private fun updateDevice(change: DeviceState.() -> DeviceState) {
+        if (isClosed) return
         val next = device.change()
         if (next == device) return
         device = next
@@ -545,6 +554,11 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     fun changeSettings(change: Settings.() -> Settings) = update {
         val next = settings.change()
         if (next == settings) this else copy(settings = next.copy(updatedAt = nowMs, updatedBy = install))
+    }
+
+    /** Sound, controls and look belong to the phone: whoever plays next has them as they were left. */
+    fun takeSettings(phone: Settings) = changeSettings {
+        if (phone.copy(updatedAt = updatedAt, updatedBy = updatedBy) == this) this else phone
     }
 
     /** What Home's Play starts: the mode played last, else the map once a level is passed. */
