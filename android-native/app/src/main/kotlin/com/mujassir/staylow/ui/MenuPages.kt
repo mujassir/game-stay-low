@@ -81,6 +81,7 @@ fun PracticePage(safe: SafeArea) {
             PracticeTile("Gems often", R.drawable.ic_home_gem, options.gemsOften) { set { copy(gemsOften = it) } },
             PracticeTile("Magnet often", R.drawable.ic_menu_magnet, options.magnetOften) { set { copy(magnetOften = it) } },
             PracticeTile("Slowdown often", R.drawable.ic_menu_slow, options.slowdownOften) { set { copy(slowdownOften = it) } },
+            PracticeTile("Shield often", R.drawable.ic_menu_shield, options.shieldOften) { set { copy(shieldOften = it) } },
             PracticeTile("Burst always full", R.drawable.ic_menu_burst, options.burstAlwaysFull) { set { copy(burstAlwaysFull = it) } },
             PracticeTile("Auto Burst", R.drawable.ic_menu_burst, options.autoBurst, "AUTO") { set { copy(autoBurst = it) } },
         )

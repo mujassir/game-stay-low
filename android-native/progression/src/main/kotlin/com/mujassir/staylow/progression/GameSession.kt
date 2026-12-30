@@ -10,6 +10,7 @@ import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.MatchAssist
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRunResult
@@ -118,7 +119,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         chargedLevel = null
         profile.setPlayMode(PlayMode.ARCADE)
         val gentle = NewPlayerHelp.isGentle(profile.progress.missions.overall.rounds)
-        begin(RunMode.Arcade(gentle, profile.takeHeadStart()?.level, profile.beginArcadeRun()), field, seed)
+        begin(RunMode.Arcade(gentle, profile.takeHeadStart()?.level, profile.beginArcadeRun(), Lives.START), field, seed)
     }
 
     /** False, starting nothing, when the level costs a heart and none are left. */
@@ -279,7 +280,9 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
                 engine.level, engine.result.seconds, engine.levelBeforeResume, engine.landings, engine.deathBar,
             )
         }
-        freeResume = profile.noteDeath(engine.elapsed)
+        // A quick death is about how long one life lasts. After a Resume it's the whole run's time, as before.
+        val lives = if (engine.livesLost == Lives.START) Lives.START else 1
+        freeResume = profile.noteDeath(engine.elapsed / lives)
         helpTip = if (freeResume) NewPlayerHelp.tip(engine.diedAtBottom).text else null
         keepUnfinished()
         // Now, so they can pay for a resume.

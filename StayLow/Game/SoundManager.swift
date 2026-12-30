@@ -158,6 +158,13 @@ final class SoundManager {
         if let burstPlayer { restart(burstPlayer) }
     }
 
+    /// A life lost: the death sound, softer, while the run and its music go on.
+    func playLifeLost() {
+        guard AppSettings.shared.musicEnabled else { return }
+        prepare()
+        if let topDeathPlayer { restart(topDeathPlayer, volume: 0.7 * Float(AppSettings.shared.musicVolume)) }
+    }
+
     func setBGMEnabled(_ enabled: Bool) {
         if enabled {
             startCurrent()

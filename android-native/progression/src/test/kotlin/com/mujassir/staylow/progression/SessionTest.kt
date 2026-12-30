@@ -134,6 +134,19 @@ class SessionTest {
         assertTrue(profile.device.pendingScores.isEmpty())
     }
 
+    @Test
+    fun arcadeStartsWithThreeLivesAndIsRecordedAfterTheLast() {
+        session.startArcade(field, 5uL)
+        assertEquals(3, engine.lives)
+        while (engine.livesLost < 2) engine.step(DT)
+        assertFalse(session.canResume && engine.state == RunState.DEAD)
+        assertNull("no Game Over yet", session.ladderReward)
+        die()
+        assertNotNull(session.ladderReward)
+        assertTrue(session.startLevel(1, field))
+        assertEquals("map levels use hearts", 0, engine.lives)
+    }
+
     // MARK: - Resume
 
     @Test

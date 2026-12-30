@@ -40,6 +40,8 @@ object FieldColors {
     val green = rgb(0.18, 0.62, 0.32)
     val danger = rgb(0.78, 0.18, 0.18)
     val gold = rgb(1.0, 0.84, 0.18)
+    val shield = rgb(0.18, 0.77, 0.35)
+    val shieldEdge = rgb(0.07, 0.44, 0.18)
     val orange = rgb(1.0, 0.56, 0.06)
     val ball = rgb(1.0, 0.55, 0.12)
 
@@ -121,6 +123,9 @@ object Sprites {
     val slowdown by lazy { picture(PIXELS) { drawSlowdown(it) } }
     val ball by lazy { picture(PIXELS) { drawBall(it, FieldColors.ball) } }
     val magnetBall by lazy { picture(PIXELS) { drawMagnetBall(it) } }
+    val life by lazy { picture(PIXELS) { drawLife(it) } }
+    val shield by lazy { picture(PIXELS) { drawShield(it) } }
+    val bubble by lazy { picture(PIXELS) { drawBubble(it) } }
     val blade by lazy { picture(PIXELS) { drawBlade(it) } }
     private val bases = HashMap<Int, Bitmap>()
 
@@ -283,6 +288,40 @@ object Sprites {
         for (x in floatArrayOf(0.14f, 0.085f)) {
             drawPath(Path().apply { moveTo(x + 0.07f, 0.38f); lineTo(x, 0.48f); lineTo(x + 0.07f, 0.58f) }, p)
         }
+    }
+
+    /** The player's own ball with a plus: one more of it. */
+    private fun Canvas.drawLife(p: Paint) {
+        drawBall(p, FieldColors.ball)
+        for ((color, width) in listOf(rgb(0.45, 0.20, 0.0) to 0.27f, FieldColors.WHITE to 0.16f)) {
+            p.stroke(color, width, round = true)
+            drawLine(0.5f, 0.28f, 0.5f, 0.72f, p)
+            drawLine(0.28f, 0.5f, 0.72f, 0.5f, p)
+        }
+    }
+
+    /** A shield badge inside the bubble it puts around the ball. */
+    private fun Canvas.drawShield(p: Paint) {
+        drawBubble(p)
+        val badge = Path().apply {
+            moveTo(0.5f, 0.19f)
+            lineTo(0.75f, 0.28f)
+            lineTo(0.75f, 0.47f)
+            cubicTo(0.75f, 0.64f, 0.64f, 0.75f, 0.5f, 0.81f)
+            cubicTo(0.36f, 0.75f, 0.25f, 0.64f, 0.25f, 0.47f)
+            lineTo(0.25f, 0.28f)
+            close()
+        }
+        drawPath(badge, p.fill(FieldColors.shield))
+        drawPath(badge, p.stroke(FieldColors.shieldEdge, 0.06f))
+        p.stroke(FieldColors.WHITE, 0.08f, round = true)
+        drawPath(Path().apply { moveTo(0.38f, 0.49f); lineTo(0.47f, 0.58f); lineTo(0.63f, 0.40f) }, p)
+    }
+
+    private fun Canvas.drawBubble(p: Paint) {
+        drawCircle(0.5f, 0.5f, 0.47f, p.fill(rgb(0.27, 0.88, 0.48, 0.25)))
+        drawCircle(0.5f, 0.5f, 0.465f, p.stroke(rgb(0.12, 0.66, 0.29), 0.055f))
+        drawArc(0.13f, 0.13f, 0.87f, 0.87f, 195f, 60f, false, p.stroke(FieldColors.WHITE.withAlpha(0.9), 0.05f, round = true))
     }
 
     private fun Canvas.drawBlade(p: Paint) {

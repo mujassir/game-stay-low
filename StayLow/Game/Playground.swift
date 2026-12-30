@@ -13,6 +13,7 @@ struct PlaygroundOptions: Codable, Equatable {
     var gemsOften = false
     var magnetOften = false
     var slowdownOften = false
+    var shieldOften = false
     var burstAlwaysFull = false
     /// A full Burst fires by itself instead of a death. Free; Shop saves are never used.
     var autoBurst = false
@@ -23,6 +24,7 @@ struct PlaygroundOptions: Codable, Equatable {
         gemsOften: Bool = false,
         magnetOften: Bool = false,
         slowdownOften: Bool = false,
+        shieldOften: Bool = false,
         burstAlwaysFull: Bool = false,
         autoBurst: Bool = false
     ) {
@@ -31,6 +33,7 @@ struct PlaygroundOptions: Codable, Equatable {
         self.gemsOften = gemsOften
         self.magnetOften = magnetOften
         self.slowdownOften = slowdownOften
+        self.shieldOften = shieldOften
         self.burstAlwaysFull = burstAlwaysFull
         self.autoBurst = autoBurst
     }
@@ -43,6 +46,7 @@ struct PlaygroundOptions: Codable, Equatable {
         gemsOften = try c.decodeIfPresent(Bool.self, forKey: .gemsOften) ?? false
         magnetOften = try c.decodeIfPresent(Bool.self, forKey: .magnetOften) ?? false
         slowdownOften = try c.decodeIfPresent(Bool.self, forKey: .slowdownOften) ?? false
+        shieldOften = try c.decodeIfPresent(Bool.self, forKey: .shieldOften) ?? false
         burstAlwaysFull = try c.decodeIfPresent(Bool.self, forKey: .burstAlwaysFull) ?? false
         autoBurst = try c.decodeIfPresent(Bool.self, forKey: .autoBurst) ?? false
     }

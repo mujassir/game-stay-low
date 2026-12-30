@@ -43,6 +43,9 @@ final class GameSession: ObservableObject {
     @Published var magnetDuration: TimeInterval = 10
     @Published var slowdownRemaining: TimeInterval = 0
     @Published var slowdownDuration: TimeInterval = 10
+    @Published var shieldRemaining: TimeInterval = 0
+    /// Lives left, the one in play included; 0 in runs without them.
+    @Published var lives = 0
     @Published var dangerHot: Bool = false
     @Published var showControlsHint: Bool = false
     @Published var countdownRemaining: TimeInterval = 0
@@ -101,6 +104,7 @@ final class GameSession: ObservableObject {
 
     var magnetActive: Bool { magnetRemaining > 0 }
     var slowdownActive: Bool { slowdownRemaining > 0 }
+    var shieldActive: Bool { shieldRemaining > 0 }
     var doubleSpeedEnabled: Bool { doubleSpeedMode != .off }
 
     weak var scene: GameScene?

@@ -45,7 +45,19 @@ class Bar internal constructor(
         internal set
     var gemLocalX = w / 2
         internal set
+    var hasLife = false
+        internal set
+    var hasShield = false
+        internal set
+
+    /** Where the Life or the Shield is; a bar has one of them at most. */
+    var savingLocalX = w / 2
+        internal set
     var scored = false
+        internal set
+
+    /** The ball dropped through it when its Shield broke at the top line: it can't be landed on again. */
+    var passed = false
         internal set
 
     /** Moving bars: the middle of the swing and how far it goes. */

@@ -17,9 +17,9 @@ enum class MoveInput { NONE, LEFT, RIGHT, SLIDE }
 
 enum class HapticCue { UI, START, LAND, LEAVE_BAR, RING, BURST, DEATH, CELEBRATE, STAR_1, STAR_2, STAR_3 }
 
-enum class SoundCue { PICKUP, BURST, DEATH_TOP, DEATH_BOTTOM, STAR_1, STAR_2, STAR_3, WIN }
+enum class SoundCue { PICKUP, BURST, DEATH_TOP, DEATH_BOTTOM, LIFE_LOST, STAR_1, STAR_2, STAR_3, WIN }
 
-enum class PickupKind { GEM, MAGNET, SLOWDOWN }
+enum class PickupKind { GEM, MAGNET, SLOWDOWN, LIFE, SHIELD }
 
 /** Which of the playfield's colours a pop-up uses. */
 enum class PopupTone { INK, GREEN, DANGER }
@@ -37,6 +37,9 @@ sealed interface Effect {
     /** [bars] were just removed; [note] says what paid for an Auto Burst. */
     data class Burst(val x: Double, val y: Double, val bars: List<Bar>, val points: Int, val note: String?) : Effect
     data class Death(val x: Double, val y: Double) : Effect
+
+    /** The Shield took a hit and is gone. */
+    data class ShieldBroke(val x: Double, val y: Double) : Effect
     data class BarBroke(val bar: Bar) : Effect
     data class Cleared(val x: Double, val y: Double) : Effect
 }
@@ -89,7 +92,13 @@ data class FieldSize(
 /** What kind of run to start. */
 sealed interface RunMode {
     /** [headStartLevel] comes from the Shop and replaces the gentle start. */
-    data class Arcade(val gentle: Boolean = false, val headStartLevel: Int? = null, val skills: RunSkills = RunSkills.NONE) : RunMode
+    data class Arcade(
+        val gentle: Boolean = false,
+        val headStartLevel: Int? = null,
+        val skills: RunSkills = RunSkills.NONE,
+        /** [Lives.START] in the game. 1 is a run that ends at the first fall, with no Life or Shield on the bars. */
+        val lives: Int = 1,
+    ) : RunMode
 
     /** [skills]: practice on one kind of bar, with an ability lent or not. */
     data class Practice(val options: PracticeOptions, val skills: RunSkills = RunSkills.NONE) : RunMode

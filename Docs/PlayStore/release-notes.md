@@ -43,6 +43,15 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
     - **Not checked on phones:** tests cover the rules, the start message and the bars in the game. No real match between two phones was played with these bars yet.
   - **Not in yet:** a month board with friends, and wins checked by the server. Sharing sends a line of text, not a picture. Phones report their own title and tier, so until the server holds the ladders a changed app could ask for easier bars.
   - **Checked:** 64 new tests pass (rules, saving, the bars in the game, levels and gems). On an emulator: the Home row, all three tabs, practice on conveyor bars, the free ability note, Game Over, the new title and month-end pop-ups, and levelling up two abilities with Ability points. Not checked by hand: a real multiplayer match, bars from level 4 up in a real run, and buying a level with gems or a reset on Android (both are covered by tests).
+- **Lives in Arcade alone.** A run starts with 3 lives and can hold 5. The same rules and numbers as the iPhone app.
+  - **Losing one:** the ball is out for a second while the bars keep rising, then comes back low on a wide bar with a 2-second Shield. Score, rings and the Burst charge stay. Game Over, and its Resume, come after the last life. A Resume gives one life.
+  - **Shown as** small balls under the ring count. Hearts stay for map tries.
+  - **Life pickup:** a ball with a plus. +1 life, or +500 points with 5 already. One in every 200 bars, from bar 100.
+  - **Shield pickup:** a shield badge in a bubble. A bubble goes around the ball for 20 seconds or until its first hit: the saw throws the ball back up, the top line lets it drop through its bar, and a hot bar starts heating again. One in every 100 bars, from bar 60. It goes before Auto Burst and before a life.
+  - **Boards and ranks:** One Life, and the career's levels without a Resume, stop at the first life lost. High scores will be higher than before, as a run now lasts longer.
+  - **Practice** has a "Shield often" choice.
+  - **Not in yet:** lives in matches (always 3, nobody picks), How to Play cards, and tuning after test play.
+  - **Checked:** new tests for the rules and pickups pass, and pictures of the play screen were looked at. Not played on a phone yet.
 - **A notification bell on Home.** It stands beside Settings and shows a red count of what waits for an answer and what is new.
   - **Waiting for you:** game invites, players who ask to join your team and friend requests, each with its buttons.
   - **Earlier:** new friends, invites you missed, season medals and new career titles, kept on the phone for 30 days. New friends and missed invites have **Invite** and **Invite Back**.

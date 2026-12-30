@@ -280,6 +280,26 @@ Resume puts the ball on a new 200-wide centred bar near `playHeight × 0.72`: it
 
 **If the app is killed** on Pause or Game Over, the saved result (`run.unfinished.v1`) is recorded on next launch. Practice, matches and map levels aren't saved this way.
 
+### Lives, and the Life and Shield pickups
+
+Arcade alone starts with **3 lives**, 5 at most. Map levels have hearts, Practice deaths are free, and matches don't have lives yet. All numbers are first guesses (`Lives.kt`, `Lives.swift`).
+
+**What saves the ball, in this order:** Shield, a full Auto Burst, a life, then Game Over with its Resume. A Resume gives 1 life.
+
+**Losing a life:** the ball is away for 1 s while the bars keep rising, then sits on a rescue bar (as after a Resume) with a 2 s Shield and no countdown. Score, rings, Burst charge and elapsed time stay; pending skips, Magnet, Slowdown and 2× go. One Life and the career's levels without a Resume stop at the first life lost. For the new player help, a run that ends with its third life counts as elapsed ÷ 3.
+
+**Shield:** 20 s in play time, or until the first hit. Another one starts the 20 s again. It blinks for the last 3 s.
+
+| Hit | What happens |
+|---|---|
+| Saw | The ball goes up at 700, about two bars |
+| Top line | The ball drops through its bar, which can't be landed on again and pays no skip |
+| Hot bar burning out | The bar starts heating again |
+
+**Life:** +1, or +500 points with 5 already.
+
+**Where they are:** by the course's seed. One Life in every 200 bars from bar 100, on an odd bar. One Shield in every 100 bars from bar 60, on an even bar, which is always plain. They come before magnet, slowdown and gem, take the same slot rule and cover rings the same way. Practice has Shields but no Lives; "Shield often" uses the 30% chance on even bars.
+
 ## 11. What each mode counts
 
 | | Arcade | Map level | Practice | Match |
@@ -294,7 +314,7 @@ Resume puts the ball on a new 200-wide centred bar near `playHeight × 0.72`: it
 | Resume | Paid | Paid; rules out ★★★ | Free | No (team rescue instead) |
 | Pause | Yes | Yes | Yes | No |
 
-Practice options: start level 1, 3, 5, 10, 15 or 20; many rings (4 per bar, 3 if under 120 wide); gems, magnet, slowdown often; Burst always full; Auto Burst.
+Practice options: start level 1, 3, 5, 10, 15 or 20; many rings (4 per bar, 3 if under 120 wide); gems, magnet, slowdown, shield often; Burst always full; Auto Burst.
 
 ### Per-run stats for the global boards
 
