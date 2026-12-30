@@ -16,6 +16,7 @@ struct ChallengesView: View {
     @State private var flights: [RewardFlight] = []
     @State private var ringPill: CGPoint = .zero
     @State private var gemPill: CGPoint = .zero
+    @State private var claimAllCenter: CGPoint = .zero
     @State private var ringsBump = 0
     @State private var gemsBump = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -102,6 +103,8 @@ struct ChallengesView: View {
             }
             .id("\(period.rawValue)-\(overallCategory.rawValue)")
             .frame(maxHeight: .infinity, alignment: .top)
+
+            claimAllButton
         }
         .padding(.vertical, 8)
         .coordinateSpace(name: Self.space)
@@ -121,6 +124,22 @@ struct ChallengesView: View {
             .accessibilityHidden(true)
         }
         .onAppear { store.refresh() }
+    }
+
+    /// Every finished mission, in the other tabs too.
+    private var claimAllButton: some View {
+        let count = store.claimableCount
+        return MenuButton(title: count > 0 ? "Claim all · \(count)" : "Claim all", style: .primary, isEnabled: count > 0, greysOut: true) {
+            let paid = store.claimAll()
+            Haptics.blast()
+            if paid.rings > 0 { launch(.rings(paid.rings), from: claimAllCenter) }
+            if paid.gems > 0 { launch(.gems(paid.gems), from: claimAllCenter) }
+        }
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            let frame = proxy.frame(in: .named(Self.space))
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { claimAllCenter = $0 }
+        .accessibilityIdentifier("missions-claim-all")
     }
 
     /// Sends the claimed reward flying from the button to its pill.

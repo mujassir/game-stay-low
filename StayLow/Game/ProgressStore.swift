@@ -428,9 +428,35 @@ final class ProgressStore: ObservableObject {
 
     /// Practice on one bar, with one ability lent at a middle level: the "Try it" and "Practice" buttons.
     func practiceSkills(bar: BarKind, lend ability: Ability? = nil) -> RunSkills {
+        practiceSkills(on: [bar], lend: ability)
+    }
+
+    /// Practice on the bars picked on the Practice page, without those still locked.
+    func practiceSkills(picked bars: Set<BarKind>) -> RunSkills {
+        let open = bars.filter { practiceAccess(to: $0).isOpen }
+        return open.isEmpty ? .none : practiceSkills(on: open)
+    }
+
+    /// How `bar` stands on the Practice page.
+    func practiceAccess(to bar: BarKind) -> PracticeBars.Access {
+        PracticeBars.access(to: bar, title: rank.title, bought: snapshot.book.practiceBars)
+    }
+
+    /// Opens `bar` on the Practice page for gems, for good. Only bars of the next two titles have a price.
+    @discardableResult
+    func buyPracticeBar(_ bar: BarKind) -> Bool {
+        guard case .price(let price) = practiceAccess(to: bar), spendGems(price) else { return false }
+        snapshot.book.practiceBars.insert(bar.rawValue)
+        save()
+        return true
+    }
+
+    private func practiceSkills(on bars: Set<BarKind>, lend ability: Ability? = nil) -> RunSkills {
         var levels = snapshot.book.levels
         if let ability { levels[ability] = max(levels[ability] ?? 0, Ability.tryLevel) }
-        let plan = HurdlePlan(allowed: [bar], startLevel: [bar: 1], fixedShare: 0.6)
+        let plan = HurdlePlan(
+            allowed: bars, startLevel: Dictionary(uniqueKeysWithValues: bars.map { ($0, 1) }), fixedShare: 0.6
+        )
         return RunSkills(plan: plan, handling: Handling(weight: weight, levels: levels), taste: ability)
     }
 

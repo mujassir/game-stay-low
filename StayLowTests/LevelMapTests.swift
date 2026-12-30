@@ -296,6 +296,7 @@ final class LevelMapTests: XCTestCase {
         XCTAssertEqual(StarGoal.landOn(.icy, 5).chip(f), "Icy 4/5")
         XCTAssertTrue(StarGoal.landOn(nil, 7).isMet(f))
         XCTAssertEqual(StarGoal.landOn(.icy, 5).text, "landing on 5 icy bars")
+        XCTAssertEqual(StarGoal.landOn(.blinking, 7).text, "falling through 7 ghost bars")
         XCTAssertEqual(
             StarRating.missedReason(level: 39, ringShare: 0.8, usedResume: false, usedBurst: false, goal: .landOn(.icy, 5), feats: f),
             "★★★ needs landing on 5 icy bars: you landed on 4"

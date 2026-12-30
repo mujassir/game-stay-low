@@ -87,24 +87,41 @@ final class ChallengeStore: ObservableObject {
     func claim(_ challenge: Challenge) -> Bool {
         guard progress.claim(challenge, now: Date()) else { return false }
         save()
-        switch challenge.reward {
-        case .rings(let count): LocalLeaderboard.shared.recordRings(count)
-        case .gems(let count): LocalLeaderboard.shared.recordGems(count)
+        pay([challenge])
+        return true
+    }
+
+    /// Claims every finished mission in every tab at once; returns what they paid.
+    func claimAll() -> (rings: Int, gems: Int) {
+        let claimed = progress.claimAll(now: Date())
+        guard !claimed.isEmpty else { return (0, 0) }
+        save()
+        return pay(claimed)
+    }
+
+    @discardableResult
+    private func pay(_ claimed: [Challenge]) -> (rings: Int, gems: Int) {
+        var rings = 0, gems = 0
+        for challenge in claimed {
+            switch challenge.reward {
+            case .rings(let count): rings += count
+            case .gems(let count): gems += count
+            }
         }
+        if rings > 0 { LocalLeaderboard.shared.recordRings(rings) }
+        if gems > 0 { LocalLeaderboard.shared.recordGems(gems) }
         // Season points: the day's missions done, and each weekly mission.
-        switch challenge.period {
-        case .daily:
+        if claimed.contains(where: { $0.period == .daily }) {
             // "Beat your max level" can't be done every day, so it isn't asked for.
             let needed = Challenge.all.filter { $0.period == .daily && $0.metric != .nextMaxLevel }
             if needed.allSatisfy({ progress.isClaimed($0) }) {
                 ProgressStore.shared.recordDailyMissionsDone()
             }
-        case .weekly:
-            ProgressStore.shared.recordWeeklyMissionClaimed()
-        case .overall:
-            break
         }
-        return true
+        for challenge in claimed where challenge.period == .weekly {
+            ProgressStore.shared.recordWeeklyMissionClaimed()
+        }
+        return (rings, gems)
     }
 
     private func save() {

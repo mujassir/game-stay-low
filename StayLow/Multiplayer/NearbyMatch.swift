@@ -33,7 +33,6 @@ final class NearbyMatch: ObservableObject {
         var seed: () -> UInt64 = { Course.newSeed() }
         /// Instead of the share sheet.
         var share: (@MainActor (_ code: String) -> Void)?
-        var giveGems: @MainActor (Int) -> Void = { LocalLeaderboard.shared.recordGems($0) }
         /// A finished match, for the career and the season.
         var recordMatch: @MainActor (LadderMatch, [BarKind: Int]) -> Void = { ProgressStore.shared.recordMatch($0, landings: $1) }
         /// This player's career title and season tier, for the match's bars.
@@ -203,21 +202,10 @@ final class NearbyMatch: ObservableObject {
     private var rescuesUsed = 0
     /// Tag Team: rescues on this player's team this match (either partner brought back).
     @Published private(set) var teamRescues = 0
-    /// Tag Team: gems for the team score (in `gemsWon` too).
-    @Published private(set) var teamGemsWon = 0
-    /// Tag Team: revives this player made as the rescuer, and the gems they earned
-    /// (given right away; in `gemsWon` too).
-    private var rescuesMade = 0
-    @Published private(set) var rescueGemsWon = 0
     /// This player's rings (Tag Team) or race progress, from the last ball report.
     @Published private(set) var myProgress = 0
     @Published private(set) var outcome: MatchOutcome?
     @Published private(set) var place = 1
-    @Published private(set) var gemsWon = 0
-    /// Bars this player cleared in the run (win gems need `MatchRules.winGemMinBars`).
-    private var myBars = 0
-    /// Won, but cleared too few bars for the win gems.
-    @Published private(set) var winGemsMissed = false
     @Published private(set) var meWantsRematch = false
     /// The host left a game of three or more: it can't be finished.
     @Published private(set) var cancelled = false
@@ -1192,15 +1180,9 @@ final class NearbyMatch: ObservableObject {
         rescuesUsed = 0
         askedCaptain = []
         teamRescues = 0
-        teamGemsWon = 0
-        rescuesMade = 0
-        rescueGemsWon = 0
         myProgress = 0
         outcome = nil
         place = 1
-        gemsWon = 0
-        myBars = 0
-        winGemsMissed = false
         meWantsRematch = false
         cancelled = false
         watching = false
@@ -1317,9 +1299,8 @@ final class NearbyMatch: ObservableObject {
     }
 
     /// This phone's run is over: died, Sprint time up, or forfeit.
-    func localRunEnded(_ result: MatchRunResult, bars: Int) {
+    func localRunEnded(_ result: MatchRunResult) {
         guard phase == .playing, myResult == nil else { return }
-        myBars = bars
         myRescue = nil
         rescueTimer?.invalidate()
         rescueTimer = nil
@@ -1340,7 +1321,6 @@ final class NearbyMatch: ObservableObject {
             // Two players together: no other team to beat, just how long you lasted.
             result = mode == .tagDuo ? .draw : MatchRules.teamOutcome(us: mine, them: theirs)
             place = result == .lose ? 2 : 1
-            teamGemsWon = MatchRules.teamGems(teamScore: mine.map(\.score).reduce(0, +))
         } else {
             result = MatchRules.outcome(mode: mode, me: me, others: others)
             place = result == .lose ? max(2, MatchRules.place(mode: mode, of: me, among: others)) : 1
@@ -1352,14 +1332,6 @@ final class NearbyMatch: ObservableObject {
             mode: mode.rawValue, group: "\(mode.group)", seconds: Int(me.elapsed), won: result == .win,
             online: isOnlineGame, versus: mode != .tagDuo, opponents: rivals
         ), session?.scene?.matchLandings ?? [:])
-        let winGems = result == .win ? MatchRules.winnerGems(bars: myBars) : 0
-        winGemsMissed = result == .win && winGems == 0
-        let earned = winGems + teamGemsWon
-        if earned > 0 {
-            services.giveGems(earned)
-        }
-        // Rescue gems were given as they came.
-        gemsWon = earned + rescueGemsWon
         phase = .results
         // The results come up, unless they're looking at the lobby.
         watching = false
@@ -1594,13 +1566,9 @@ final class NearbyMatch: ObservableObject {
             if from == partner?.id {
                 // Our partner is back: a rescue for the team, made with our rings.
                 teamRescues += 1
-                rescuesMade += 1
-                let gems = MatchRules.rescueGems(forRescue: rescuesMade)
-                rescueGemsWon += gems
-                services.giveGems(gems)
                 refreshTeamBonus()
                 if myResult == nil, myRescue == nil {
-                    session?.scene?.notePartnerRescued(gems: gems)
+                    session?.scene?.notePartnerRescued()
                 }
             }
         case let .assist(from, to, assist, seconds):

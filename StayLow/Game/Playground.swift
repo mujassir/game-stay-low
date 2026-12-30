@@ -17,6 +17,8 @@ struct PlaygroundOptions: Codable, Equatable {
     var burstAlwaysFull = false
     /// A full Burst fires by itself instead of a death. Free; Shop saves are never used.
     var autoBurst = false
+    /// Special bars to meet from the start. Only those the career title has opened are used.
+    var bars: Set<BarKind> = []
 
     init(
         startLevel: Int = 1,
@@ -26,7 +28,8 @@ struct PlaygroundOptions: Codable, Equatable {
         slowdownOften: Bool = false,
         shieldOften: Bool = false,
         burstAlwaysFull: Bool = false,
-        autoBurst: Bool = false
+        autoBurst: Bool = false,
+        bars: Set<BarKind> = []
     ) {
         self.startLevel = startLevel
         self.manyRings = manyRings
@@ -36,6 +39,7 @@ struct PlaygroundOptions: Codable, Equatable {
         self.shieldOften = shieldOften
         self.burstAlwaysFull = burstAlwaysFull
         self.autoBurst = autoBurst
+        self.bars = bars
     }
 
     /// Choices saved before an option existed keep their values; the new one starts off.
@@ -49,6 +53,8 @@ struct PlaygroundOptions: Codable, Equatable {
         shieldOften = try c.decodeIfPresent(Bool.self, forKey: .shieldOften) ?? false
         burstAlwaysFull = try c.decodeIfPresent(Bool.self, forKey: .burstAlwaysFull) ?? false
         autoBurst = try c.decodeIfPresent(Bool.self, forKey: .autoBurst) ?? false
+        // By name, so a bar this version doesn't know is left out instead of losing every choice.
+        bars = Set((try c.decodeIfPresent([String].self, forKey: .bars) ?? []).compactMap(BarKind.init))
     }
 
     private static let key = "playground.options.v1"

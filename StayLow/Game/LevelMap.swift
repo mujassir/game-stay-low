@@ -30,7 +30,7 @@ enum Hurdle: String, CaseIterable, Codable, Identifiable {
         case .moving: return "Moving bars"
         case .crumbling: return "Crumbling bars"
         case .sticky: return "Sticky bars"
-        case .blinking: return "Blinking bars"
+        case .blinking: return "Ghost bars"
         case .conveyor: return "Conveyor bars"
         }
     }
@@ -43,7 +43,7 @@ enum Hurdle: String, CaseIterable, Codable, Identifiable {
         case .moving: return "They slide side to side. The ball rides along."
         case .crumbling: return "They break a moment after you land. Keep dropping."
         case .sticky: return "The ball moves at half speed while on them."
-        case .blinking: return "Solid only while shown. Time your drop."
+        case .blinking: return "The ball falls right through. A plain bar is always under them."
         case .conveyor: return "They push the ball to one side."
         }
     }
@@ -554,6 +554,7 @@ enum StarGoal: Equatable {
         case .fullBars(let count):
             return "every ring on \(count) bars"
         case .landOn(let hurdle, let count):
+            if hurdle == .blinking { return "falling through \(count) ghost bars" }
             return "landing on \(count) \(hurdle.map { $0.title.lowercased() } ?? "special bars")"
         case .stayLow:
             return "staying out of the top quarter"
@@ -572,6 +573,7 @@ enum StarGoal: Equatable {
         case .fullBars(let count):
             return "all rings on \(count) bars"
         case .landOn(let hurdle, let count):
+            if hurdle == .blinking { return "fall through \(count) ghost bars" }
             return "land on \(count) \(hurdle.map { $0.title.lowercased() } ?? "special bars")"
         case .stayLow:
             return "keep out of the top"
@@ -609,7 +611,7 @@ enum StarGoal: Equatable {
         case .fullBars:
             return "you cleared \(f.fullBars)"
         case .landOn(let hurdle, _):
-            return "you landed on \(landed(on: hurdle, f))"
+            return "you \(hurdle == .blinking ? "fell through" : "landed on") \(landed(on: hurdle, f))"
         case .stayLow:
             return "you went too high"
         }

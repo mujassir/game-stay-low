@@ -281,8 +281,132 @@ final class MultiplayerPerformanceTests: XCTestCase {
         XCTAssertTrue(fell)
     }
 
+    /// Thrown up by a bouncy bar (470) or the Shield (700): in sight all the way up and down.
+    func testS9_ABallThrownUpStaysInSight() {
+        for speed: CGFloat in [470, 700] {
+            // The throw on a message (as sitting on the bar), and between two.
+            for late in [0, 0.03] {
+                var track = GhostTrack()
+                let thrown = 4.0 / 15 + late, back = thrown + 2 * Double(speed) / 1_600
+                var news: [GhostTrack.Sample] = (0..<30).map { i in
+                    let time = Double(i) / 15, t = CGFloat(time - thrown)
+                    if time >= back { return .init(time: time, x: 200, y: 300, bar: 100...300) }
+                    if t < -0.001 { return .init(time: time, x: 200, y: 300 + 300 * t, bar: nil) }
+                    let y = 300 - speed * t + 800 * t * t
+                    return .init(time: time, x: 200, y: y, bar: 300 - y < 1 ? 100...300 : nil)
+                }
+                var top: CGFloat = 300, end: CGFloat = 0
+                for frame in 0..<120 {
+                    let now = Double(frame) / 60
+                    while let next = news.first, next.time <= now { track.add(next, at: now); news.removeFirst() }
+                    guard let place = track.place(at: now) else {
+                        if now > 0.2 { XCTFail("out of sight at \(now), thrown at \(speed)") }
+                        continue
+                    }
+                    // Played a tenth of a second behind; it came from higher up.
+                    if now > thrown + 0.1 { top = min(top, place.y) }
+                    end = place.y
+                }
+                XCTAssertEqual(top, 300 - speed * speed / 3_200, accuracy: 4)
+                XCTAssertEqual(end, 300)
+            }
+        }
+    }
+
+    /// Higher up all at once, with no throw between: not flown to.
+    func testS10_AJumpUpTooFastStillHides() {
+        var track = GhostTrack()
+        var hidden = false
+        for i in 0..<60 {
+            let now = Double(i) / 60
+            if i % 4 == 0 { track.add(.init(time: now, x: 200, y: now < 0.5 ? 300 : 100, bar: nil), at: now) }
+            if track.place(at: now) == nil, now > 0.4 { hidden = true }
+        }
+        XCTAssertTrue(hidden)
+    }
+
+    // MARK: A made-up way when theirs isn't known in time
+
+    /// Bars at these rows, 78 points apart from 100 down; a ball sits at `rest(row)`.
+    private func course(_ ends: [ClosedRange<CGFloat>]) -> [GhostTrack.Bar] {
+        ends.enumerated().map {
+            .init(left: $1.lowerBound, right: $1.upperBound, top: 100 + 78 * CGFloat($0), height: 12, ballRadius: GameScene.debugBallRadius)
+        }
+    }
+
+    /// The ball sits at `from` on the first bar for half a second, then nothing is heard for 0.3 s,
+    /// then it's at `to` on bar `row`. Frame by frame after the news: where it's drawn.
+    private func lateNews(_ bars: [GhostTrack.Bar], from: CGFloat, to: CGFloat, row: Int) -> [CGPoint?] {
+        var track = GhostTrack()
+        var news: [(at: TimeInterval, sample: GhostTrack.Sample)] = []
+        for i in 0..<45 {
+            let sent = Double(i) / 15
+            let bar = bars[sent < 0.5 ? 0 : row]
+            let sample = GhostTrack.Sample(time: sent, x: sent < 0.5 ? from : to, y: bar.rest, bar: bar.left...bar.right)
+            news.append((sent < 0.5 ? sent : max(sent, 0.8), sample))
+        }
+        return (0..<150).compactMap { frame in
+            let now = Double(frame) / 60
+            while let next = news.first, next.at <= now { track.add(next.sample, at: next.at); news.removeFirst() }
+            let place = track.place(at: now, bars: bars, across: 10...390)
+            return now < 0.5 ? nil : .some(place)
+        }
+    }
+
+    private func checkMoves(_ places: [CGPoint?], bars: [GhostTrack.Bar], line: UInt = #line) {
+        for case let (a?, b?) in zip(places, places.dropFirst()) {
+            XCTAssertLessThanOrEqual(abs(b.x - a.x) * 60, GhostTrack.mostAcross + 1, line: line)
+            XCTAssertLessThanOrEqual((b.y - a.y) * 60, GhostTrack.mostFall + 121, line: line)
+            XCTAssertGreaterThanOrEqual(b.y, a.y - 2, line: line)
+            for bar in bars where a.y <= bar.rest && b.y > bar.rest + 0.5 {
+                XCTAssertFalse(bar.holds(a.x) && bar.holds(b.x), "through a bar", line: line)
+            }
+        }
+    }
+
+    func testS11_LateNewsOfTheNextBarIsRolledAndFallenTo() {
+        let bars = course([100...250, 150...330])
+        let places = lateNews(bars, from: 200, to: 280, row: 1)
+        XCTAssertFalse(places.contains { $0 == nil }, "in sight all the way")
+        XCTAssertTrue(places.contains { ($0?.x ?? 0) > 250 && ($0?.y ?? 0) < bars[1].rest - 1 }, "over the right end")
+        checkMoves(places, bars: bars)
+        XCTAssertEqual(places.last??.x ?? 0, 280, accuracy: 1)
+        XCTAssertEqual(places.last??.y ?? 0, bars[1].rest, accuracy: 0.5)
+    }
+
+    func testS12_FourBarsDownIsDrawnOnlyWithAClearDrop() {
+        let clear = course([100...250, 20...200, 20...200, 20...200, 220...380])
+        let drop = lateNews(clear, from: 230, to: 270, row: 4)
+        XCTAssertFalse(drop.contains { $0 == nil }, "a clear drop is short enough")
+        checkMoves(drop, bars: clear)
+        XCTAssertEqual(drop.last??.y ?? 0, clear[4].rest, accuracy: 0.5)
+        // Every bar in the way: far more than 0.8 s, so it goes out of sight at once.
+        let stairs = course([100...250, 150...330, 80...240, 150...330, 80...240])
+        let long = lateNews(stairs, from: 200, to: 150, row: 4)
+        XCTAssertTrue(long.contains { $0 == nil })
+        XCTAssertLessThanOrEqual(long.filter { $0 == nil }.count, 6, "and is soon back")
+        XCTAssertFalse(long.contains { $0.map { $0.y > stairs[0].rest + 1 && $0.y < stairs[4].rest - 1 } ?? false }, "never on the way")
+        XCTAssertEqual(long.last??.y ?? 0, stairs[4].rest, accuracy: 0.5)
+    }
+
+    func testS13_WithoutNewsItLandsOnTheNextBarAndWaits() {
+        let bars = course([100...200, 150...330])
+        var track = GhostTrack()
+        // Off the first bar's right end, then nothing more.
+        for i in 0...2 {
+            let t = CGFloat(i) / 15
+            track.add(.init(time: Double(i) / 15, x: 205, y: bars[0].rest + 40 * t + 800 * t * t, bar: nil), at: Double(i) / 15)
+        }
+        var places: [CGPoint?] = []
+        for frame in 0..<120 { places.append(track.place(at: Double(frame) / 60, bars: bars, across: 10...390)) }
+        XCTAssertEqual(places[60]?.y ?? 0, bars[1].rest, accuracy: 0.5)
+        XCTAssertFalse(places[8...90].contains { $0 == nil })
+        checkMoves(places, bars: bars)
+        XCTAssertNil(places[110], "1.5 s without news")
+    }
+
     func testS6_LateNewsRollsUpToASpeedLimitThenHides() {
-        let limit = GhostTrack.topSpeed * GhostTrack.hurry + 1
+        let limit = GhostTrack.mostAcross + 1
         let short = roll(gap: 0.2), long = roll(gap: 0.9)
         XCTAssertEqual(short.hidden, 0, "catches up in sight")
         XCTAssertGreaterThan(long.hidden, 0, "too far: out of sight, then there")

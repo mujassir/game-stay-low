@@ -58,8 +58,8 @@ final class MultiplayerNearbyTests: XCTestCase {
         await wait("started") { bo.match.phase == .playing }
         lab.ball(ana, score: 70)
         await wait("ball") { bo.match.opponents[0].score == 70 }
-        bo.match.localRunEnded(.init(score: 5, elapsed: 5, atBottom: true), bars: 20)
-        ana.match.localRunEnded(.init(score: 70, elapsed: 9, atBottom: true, finished: true), bars: 20)
+        bo.match.localRunEnded(.init(score: 5, elapsed: 5, atBottom: true))
+        ana.match.localRunEnded(.init(score: 70, elapsed: 9, atBottom: true, finished: true))
         await wait("results") { [ana, bo].allSatisfy { $0.match.phase == .results } }
         XCTAssertEqual([ana, bo].map(\.match.outcome), [.win, .lose])
         ana.match.requestRematch()

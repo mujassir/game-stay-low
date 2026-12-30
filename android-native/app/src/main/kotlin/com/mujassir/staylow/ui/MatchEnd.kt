@@ -68,7 +68,6 @@ import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchMeasure
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchOutcome
-import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MatchVerdict
 import com.mujassir.staylow.engine.ModeGroup
 import com.mujassir.staylow.engine.measure
@@ -471,21 +470,6 @@ internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcom
     }
     Table(game.together, match, mode, ranked(match, mode, runs, verdict))
     if (mode.isTeam) Label("Your team made ${count(match.teamRescues, "rescue")}.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
-    if (match.gemsWon > 0) {
-        val reasons = buildList {
-            if (match.gemsWon > match.teamGemsWon + match.rescueGemsWon) add("the win")
-            if (match.rescueGemsWon > 0) add("rescues")
-            if (match.teamGemsWon > 0) add("a team score of ${number(runs.filter { it.team == runs[0].team }.sumOf { it.result.score })}")
-        }
-        Row(
-            Modifier.background(ink.well, CircleShape).padding(horizontal = 16.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Picture(Token.GEM, 20)
-            Label("+${count(match.gemsWon, "gem")} for ${andList(reasons)}", Type.text(15, FontWeight.Bold), Modifier.weight(1f, fill = false))
-        }
-    }
-    if (match.winGemsMissed) Label("Clear ${MatchRules.WIN_GEM_MIN_BARS} bars to earn gems for a win.", Type.text(14, FontWeight.SemiBold), color = ink.mutedText)
     rematchNote(match)?.let { Label(it, Type.text(14, FontWeight.SemiBold), color = if (match.canRematch) ink.accentInk else ink.mutedText) }
     TouchGuard {
         MenuButton(

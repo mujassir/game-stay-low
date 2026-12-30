@@ -316,7 +316,7 @@ final class LaddersTests: XCTestCase {
         XCTAssertEqual(plan.kinds(at: 3), [])
         XCTAssertEqual(plan.kinds(at: 4), [.moving])
         XCTAssertEqual(plan.kinds(at: 12), [.moving, .crumbling, .conveyor, .ice])
-        XCTAssertEqual(plan.kinds(at: 25).count, 8)
+        XCTAssertEqual(plan.kinds(at: 25).count, 9)
         XCTAssertFalse(plan.kinds(at: 31).contains(.saw))
         XCTAssertTrue(plan.kinds(at: 32).contains(.saw))
         XCTAssertEqual(plan.share(at: 3), 0)
@@ -505,7 +505,8 @@ final class LaddersTests: XCTestCase {
         let plain = Handling.standard
         XCTAssertEqual(plain.speedFactor, 1)
         XCTAssertEqual(plain.movingRideFactor, 1)
-        XCTAssertEqual(plain.crumbleTime, 0.6)
+        XCTAssertEqual(plain.crumbleTime(at: 0), 0.5)
+        XCTAssertEqual(plain.crumbleTime(at: 1), 0.25)
         XCTAssertEqual(plain.conveyorPush, 85)
         XCTAssertEqual(plain.iceFriction, 0.6)
         XCTAssertEqual(plain.iceAnswer, 520)
@@ -517,8 +518,8 @@ final class LaddersTests: XCTestCase {
     func testEachAbilityChangesItsOwnBar() {
         let plain = Handling.standard
         XCTAssertLessThan(Handling(abilities: [.brake]).movingRideFactor, 1)
-        XCTAssertGreaterThan(Handling(abilities: [.lightFeet]).crumbleTime, plain.crumbleTime)
-        XCTAssertGreaterThan(Handling(abilities: [.lightFeet]).hotTime, plain.hotTime)
+        XCTAssertGreaterThan(Handling(abilities: [.lightFeet]).crumbleTime(at: 1), plain.crumbleTime(at: 1))
+        XCTAssertGreaterThan(Handling(abilities: [.lightFeet]).hotTime(at: 1), plain.hotTime(at: 1))
         let grip = Handling(abilities: [.grip])
         XCTAssertLessThan(grip.conveyorPush, plain.conveyorPush)
         XCTAssertGreaterThan(grip.iceFriction, plain.iceFriction)
@@ -531,8 +532,9 @@ final class LaddersTests: XCTestCase {
         func at(_ ability: Ability, _ level: Int) -> Handling { Handling(levels: [ability: level]) }
         for level in 1...10 {
             XCTAssertLessThan(at(.brake, level).movingRideFactor, at(.brake, level - 1).movingRideFactor)
-            XCTAssertGreaterThan(at(.lightFeet, level).crumbleTime, at(.lightFeet, level - 1).crumbleTime)
-            XCTAssertGreaterThan(at(.lightFeet, level).hotTime, at(.lightFeet, level - 1).hotTime)
+            XCTAssertGreaterThan(at(.lightFeet, level).crumbleTime(at: 1), at(.lightFeet, level - 1).crumbleTime(at: 1))
+            XCTAssertGreaterThan(at(.lightFeet, level).hotTime(at: 1), at(.lightFeet, level - 1).hotTime(at: 1))
+            XCTAssertLessThan(at(.grip, level).effectTime(at: 1), at(.grip, level - 1).effectTime(at: 1))
             XCTAssertLessThan(at(.grip, level).conveyorPush, at(.grip, level - 1).conveyorPush)
             XCTAssertGreaterThan(at(.grip, level).iceFriction, at(.grip, level - 1).iceFriction)
             XCTAssertLessThan(at(.softLanding, level).bounceSpeed, at(.softLanding, level - 1).bounceSpeed)
@@ -540,8 +542,9 @@ final class LaddersTests: XCTestCase {
         }
         // The top level of each, as the plan says.
         XCTAssertEqual(at(.brake, 10).movingRideFactor, 0.4, accuracy: 0.001)
-        XCTAssertEqual(at(.lightFeet, 10).crumbleTime, 1.1, accuracy: 0.001)
-        XCTAssertEqual(at(.lightFeet, 10).hotTime, 3.5, accuracy: 0.001)
+        XCTAssertEqual(at(.lightFeet, 10).crumbleTime(at: 1), 0.5, accuracy: 0.001)
+        XCTAssertEqual(at(.lightFeet, 10).hotTime(at: 1), 2.7, accuracy: 0.001)
+        XCTAssertEqual(at(.grip, 10).effectTime(at: 1), 3, accuracy: 0.001)
         XCTAssertEqual(at(.grip, 10).conveyorPush, 85 * 0.4, accuracy: 0.001)
         XCTAssertEqual(at(.fastBurst, 10).burstCost, 0.7, accuracy: 0.001)
         XCTAssertTrue(at(.softLanding, 9).bounces(steering: false), "no bounce only at the top")
@@ -569,6 +572,7 @@ final class LaddersTests: XCTestCase {
         XCTAssertNil(Ability.helping(.blinking), "timing only")
         XCTAssertNil(Ability.helping(.narrow), "aim only")
         XCTAssertNil(Ability.helping(.saw), "aim only")
+        XCTAssertEqual(Ability.helping(.sticky), .grip)
         XCTAssertEqual(Ability.helping(.conveyor), .grip)
     }
 

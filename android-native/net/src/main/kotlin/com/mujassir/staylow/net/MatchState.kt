@@ -148,15 +148,9 @@ data class MatchState(
     val myRescue: Rescue? = null,
     /** Tag Team: rescues on this player's team this match. */
     val teamRescues: Int = 0,
-    val teamGemsWon: Int = 0,
-    val rescueGemsWon: Int = 0,
     val myProgress: Int = 0,
     val outcome: MatchOutcome? = null,
     val place: Int = 1,
-    /** Everything this match gave. */
-    val gemsWon: Int = 0,
-    /** Won, but cleared too few bars for the win gems. */
-    val winGemsMissed: Boolean = false,
     val meWantsRematch: Boolean = false,
     /** The captain left a game of three or more: it can't be finished. */
     val cancelled: Boolean = false,

@@ -1451,8 +1451,9 @@ class GameEngine(private val host: RunHost) {
             roll < if (often) PracticeOptions.OFTEN_CHANCE else Tuning.SLOWDOWN_CHANCE
     }
 
+    /** None in matches. */
     private fun gemComes(roll: Double): Boolean =
-        mapLevel?.gems != false && barList.none { it.hasGem } &&
+        match == null && mapLevel?.gems != false && barList.none { it.hasGem } &&
             roll < if (practice?.gemsOften == true) PracticeOptions.OFTEN_CHANCE else Tuning.GEM_CHANCE
 
     private fun dropCoveredRings(bar: Bar, x: Double) {
@@ -2034,7 +2035,7 @@ class GameEngine(private val host: RunHost) {
         if (matchRunOver) return
         matchRunOver = true
         if (spectateClock == null) spectateClock = elapsed
-        host.onMatchRunEnded(matchResult(forfeit, finished), barsCleared)
+        host.onMatchRunEnded(matchResult(forfeit, finished))
     }
 
     /** Tag Team: nobody is left to rescue this player. */

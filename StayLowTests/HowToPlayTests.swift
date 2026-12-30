@@ -59,13 +59,17 @@ final class HowToPlayTests: XCTestCase {
         XCTAssertGreaterThan(icy.balls[0].x, 150)
         XCTAssertNotNil(icy.balls[0].bar)
         XCTAssertNil(LessonRun.at(3, of: .bar(.bouncy)).balls[0].bar)
+        // Its still picture shows it breaking under the ball.
+        XCTAssertNotNil(LessonRun.at(LessonClip.bar(.crumbling).still, of: .bar(.crumbling)).bars[1].crumbleLeft)
+        XCTAssertFalse(LessonRun.at(LessonClip.bar(.crumbling).still, of: .bar(.crumbling)).bars[1].isGone)
         let crumbled = LessonRun.at(LessonClip.bar(.crumbling).seconds, of: .bar(.crumbling))
         XCTAssertTrue(crumbled.bars[1].isGone)
         XCTAssertEqual(crumbled.balls[0].bar, 2)
         let sticky = LessonRun.at(1.8, of: .bar(.sticky))
         XCTAssertGreaterThan(sticky.balls[0].x, sticky.balls[1].x + 40)
         XCTAssertGreaterThan(LessonRun.at(2, of: .bar(.conveyor)).balls[0].x, 200)
-        XCTAssertEqual(LessonRun.at(3.7, of: .bar(.blinking)).balls[0].bar, 1)
+        XCTAssertNotNil(LessonRun.at(LessonClip.bar(.blinking).still, of: .bar(.blinking)).bars[1].touchedAt, "the still shows the ball in the ghost")
+        XCTAssertEqual(LessonRun.at(3.2, of: .bar(.blinking)).balls[0].bar, 2)
         XCTAssertEqual(LessonRun.at(2.5, of: .bar(.side)).balls[0].bar, 1)
     }
 

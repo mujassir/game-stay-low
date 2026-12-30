@@ -252,7 +252,6 @@ class World(val test: TestScope) {
 class Phone(private val world: World, name: String, val id: String, private val field: FieldSize) : MatchStage, RunHost, MatchVoice, GameInvites {
     override val engine = GameEngine(this)
     override var playerName = name
-    var gems = 0
     var starts = 0
     var leaves = 0
     val teamShown = ArrayList<Boolean>()
@@ -319,7 +318,6 @@ class Phone(private val world: World, name: String, val id: String, private val 
         center.enterBackground()
     }
 
-    override fun earnGems(count: Int) { gems += count }
     override fun buzz() {}
     override fun shareInvite(text: String) { shared += text }
     override val profileId get() = world.playerIds[id]
@@ -339,9 +337,9 @@ class Phone(private val world: World, name: String, val id: String, private val 
     override fun effect(effect: Effect) { if (effect is Effect.Popup) popups += effect.text }
     override fun onMatchStep() = center.localStep()
     override fun onMatchDown(result: MatchRunResult) = center.localDown()
-    override fun onMatchRunEnded(result: MatchRunResult, bars: Int) {
+    override fun onMatchRunEnded(result: MatchRunResult) {
         ended = result
-        center.localRunEnded(result, bars)
+        center.localRunEnded(result)
     }
     override fun onMatchBurst() = center.localBurst()
     override fun onMatchAssist(assist: MatchAssist, seconds: Double) = center.localAssist(assist, seconds)

@@ -68,7 +68,7 @@ interface RunHost {
 
     /** Tag Team: this player died. True when they are down and can still be rescued. */
     fun onMatchDown(result: MatchRunResult): Boolean = false
-    fun onMatchRunEnded(result: MatchRunResult, bars: Int) {}
+    fun onMatchRunEnded(result: MatchRunResult) {}
     fun onMatchBurst() {}
 
     /** Tag Team: a pickup the partner gets a share of. */

@@ -267,6 +267,51 @@ class OtherBallTest {
         assertTrue(fell)
     }
 
+    /** Thrown up by a bouncy bar (470) or the Shield (700): in sight all the way up and down. */
+    @Test
+    fun s9ABallThrownUpStaysInSight() {
+        for (speed in listOf(470.0, 700.0)) {
+            // The throw on a message (as sitting on the bar), and between two.
+            for (late in listOf(0.0, 0.03)) {
+                val track = GhostTrack()
+                val thrown = 4 / 15.0 + late
+                val back = thrown + 2 * speed / 1_600
+                var sent = 0
+                var top = 300.0
+                for (frame in 0 until 120) {
+                    val now = frame / 60.0
+                    while (sent < 30 && sent / 15.0 <= now) {
+                        val time = sent++ / 15.0
+                        val t = time - thrown
+                        val y = if (time >= back) 300.0 else if (t < -0.001) 300 + 300 * t else 300 - speed * t + 800 * t * t
+                        if (time >= back || t >= -0.001 && 300 - y < 1) track.add(time, 200.0, y, now, 100.0, 300.0) else track.add(time, 200.0, y, now)
+                    }
+                    if (!track.update(now)) {
+                        assertTrue("out of sight at $now, thrown at $speed", now <= 0.2)
+                        continue
+                    }
+                    // Played a tenth of a second behind; it came from higher up.
+                    if (now > thrown + 0.1) top = minOf(top, track.y)
+                }
+                assertEquals(300 - speed * speed / 3_200, top, 4.0)
+                assertEquals(300.0, track.y, 0.0)
+            }
+        }
+    }
+
+    /** Higher up all at once, with no throw between: not flown to. */
+    @Test
+    fun s10AJumpUpTooFastStillHides() {
+        val track = GhostTrack()
+        var hidden = false
+        for (i in 0 until 60) {
+            val now = i / 60.0
+            if (i % 4 == 0) track.add(now, 200.0, if (now < 0.5) 300.0 else 100.0, now)
+            if (!track.update(now) && now > 0.4) hidden = true
+        }
+        assertTrue(hidden)
+    }
+
     @Test
     fun s6LateNewsRollsUpToASpeedLimitThenHides() {
         val short = roll(0.2)
@@ -275,7 +320,7 @@ class OtherBallTest {
         assertEquals("catches up in sight", 0, short.hidden)
         assertTrue("too far: out of sight, then there: ${long.hidden}", long.hidden in 1..12)
         for (run in listOf(short, long)) {
-            assertTrue("${run.fastest}", run.fastest <= GhostTrack.TOP_SPEED * GhostTrack.HURRY + 1)
+            assertTrue("${run.fastest}", run.fastest <= GhostTrack.MOST_ACROSS + 1)
             assertEquals(520.0, run.end, 1.0)
         }
     }

@@ -253,14 +253,6 @@ enum InviteStatus: String {
 enum MatchRules {
     /// Deaths closer than this count as at the same time; then the score decides.
     static let sameTimeWindow: Double = 0.5
-    /// Gems for winning a match.
-    static let winnerGems = 3
-    /// Bars the winner must clear in their own run to earn the win gems.
-    static let winGemMinBars = 15
-
-    static func winnerGems(bars: Int) -> Int {
-        bars >= winGemMinBars ? winnerGems : 0
-    }
     /// Away from the game (backgrounded or no messages) for longer than this: that player loses.
     static let forfeitAfter: TimeInterval = 5
     /// Messages this late: show "Reconnecting…".
@@ -279,22 +271,6 @@ enum MatchRules {
 
     /// Tag Team: points count this much more while both partners are in the run.
     static let bothInBonus: Double = 1.2
-    /// Tag Team: a gem for each partner at every this many team points, up to the cap.
-    static let teamGemStep = 5_000
-    static let teamGemCap = 5
-
-    static func teamGems(teamScore: Int) -> Int {
-        min(teamGemCap, max(0, teamScore) / teamGemStep)
-    }
-
-    /// Tag Team: gems for the rescuer on their 1st, 2nd, then every later revive.
-    static let rescueGems = [1, 2, 5]
-
-    /// Gems for a rescuer's `nth` revive (1 for the first).
-    static func rescueGems(forRescue nth: Int) -> Int {
-        rescueGems[min(max(nth, 1), rescueGems.count) - 1]
-    }
-
     static func rescueCost(after rescues: Int) -> Int {
         rescueCosts[min(rescues, rescueCosts.count - 1)]
     }

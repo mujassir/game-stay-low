@@ -230,19 +230,20 @@ class TogetherTest : Shots() {
         go(ana)
         play(3_300)
         val pilots = listOf(Bot(ana.engine)) + others.map { Bot(it.engine) }
-        play(6_000) { pilots.forEach(Bot::steer) }
+        val steer = { pilots.forEach(Bot::steer) }
+        play(6_000, steer)
         for (name in listOf("You", "Bo", "Chidi", "Dana")) {
             val spoken = rule.onAllNodes(hasContentDescription("$name, ", substring = true)).fetchSemanticsNodes().single()
                 .config[SemanticsProperties.ContentDescription].single()
             assertTrue(spoken, spoken.matches(Regex("$name, \\d+/100(, out)?")))
         }
         shot("match-four-rings")
-        touch("Hide other players’ balls")
-        play(300) { pilots.forEach(Bot::steer) }
+        touch("Hide other players’ balls", steer)
+        play(300, steer)
         assertFalse(ana.progress.settings.showsOthers)
         shot("match-four-hidden")
-        touch("Show other players’ balls")
-        play(300) { pilots.forEach(Bot::steer) }
+        touch("Show other players’ balls", steer)
+        play(300, steer)
         assertTrue(ana.progress.settings.showsOthers)
     }
 
@@ -270,8 +271,11 @@ class TogetherTest : Shots() {
         assertTrue(others.all { it.together.match.cancelled })
     }
 
-    /** A finger always moves a little, unlike a test's click: buttons must still work (the lobby once ignored every tap). */
-    private fun touch(name: String) {
+    /**
+     * A finger always moves a little, unlike a test's click: buttons must still work (the lobby once ignored every tap).
+     * In play, [each] keeps the balls steered: left alone, one rolls on the way it last went, off its bar and out.
+     */
+    private fun touch(name: String, each: () -> Unit = {}) {
         rule.onAllNodes(hasClickAction() and (hasText(name) or hasContentDescription(name))).onFirst().performTouchInput {
             down(center)
             advanceEventTime(30)
@@ -279,7 +283,7 @@ class TogetherTest : Shots() {
             advanceEventTime(30)
             up()
         }
-        play(300)
+        play(300, each)
     }
 
     @Test

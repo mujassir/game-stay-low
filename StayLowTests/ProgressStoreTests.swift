@@ -52,6 +52,58 @@ final class ProgressStoreTests: XCTestCase {
         LadderMatch(mode: mode.rawValue, group: "\(mode.group)", seconds: 90, won: true, online: true, versus: true, opponents: [rival])
     }
 
+    // MARK: Practice
+
+    func testTheCareerTitleOpensPracticeBars() {
+        let store = store()
+        XCTAssertTrue(BarKind.hurdles.allSatisfy { !store.practiceAccess(to: $0).isOpen }, "a Novice has plain bars")
+        XCTAssertEqual(store.practiceSkills(picked: [.moving, .saw]), .none)
+        store.debugSet {
+            $0.facts = CareerFacts(
+                points: 12_520, mapLevelsPassed: 34, mapStars: 82, arcadeBestLevel: 12, arcadeBestSeconds: 140,
+                arcadeBestLevelNoResume: 9, matches: 24, wins: 7, bestWinStreak: 2, groupsWon: ["survive", "sprint"],
+                modesWon: ["survive", "sprint60"]
+            )
+        }
+        XCTAssertEqual(store.rank.title, .striker)
+        XCTAssertEqual(BarKind.hurdles.filter { store.practiceAccess(to: $0).isOpen }, [.moving, .crumbling])
+        XCTAssertEqual(store.practiceSkills(picked: [.moving, .saw]).plan.allowed, [.moving], "a locked bar is left out")
+        XCTAssertEqual(store.practiceSkills(picked: []), .none)
+        XCTAssertEqual(store.practiceSkills(bar: .saw).plan.allowed, [.saw], "Game Over and Abilities practice stay open")
+    }
+
+    func testGemsOpenThePracticeBarsOfTheNextTwoTitles() {
+        let store = store()
+        XCTAssertEqual(store.practiceAccess(to: .moving), .price(20), "Rookie, one title ahead")
+        XCTAssertEqual(store.practiceAccess(to: .crumbling), .price(40), "Striker, two ahead")
+        XCTAssertEqual(store.practiceAccess(to: .conveyor), .locked, "Veteran, three ahead")
+
+        gems = 39
+        XCTAssertFalse(store.buyPracticeBar(.crumbling), "too few gems")
+        XCTAssertFalse(store.buyPracticeBar(.conveyor), "not for sale")
+        XCTAssertEqual(gems, 39)
+        gems = 50
+        XCTAssertTrue(store.buyPracticeBar(.crumbling))
+        XCTAssertFalse(store.buyPracticeBar(.crumbling), "never paid twice")
+        XCTAssertEqual(gems, 10)
+        XCTAssertEqual(store.practiceAccess(to: .crumbling), .gems)
+        XCTAssertEqual(store.practiceSkills(picked: [.moving, .crumbling]).plan.allowed, [.crumbling])
+        XCTAssertEqual(self.store().practiceAccess(to: .crumbling), .gems, "kept after a restart")
+
+        var other = SkillBook()
+        other.practiceBars = ["moving"]
+        XCTAssertEqual(store.book.merged(with: other).practiceBars, ["moving", "crumbling"], "both phones' bars are kept")
+    }
+
+    func testPracticeChoicesKeepTheirBars() throws {
+        PlaygroundOptions(bars: [.ice, .hot]).save(defaults)
+        XCTAssertEqual(PlaygroundOptions.load(defaults).bars, [.ice, .hot])
+        let old = try JSONDecoder().decode(PlaygroundOptions.self, from: Data(#"{"startLevel":5}"#.utf8))
+        XCTAssertEqual(old, PlaygroundOptions(startLevel: 5))
+        let newer = try JSONDecoder().decode(PlaygroundOptions.self, from: Data(#"{"manyRings":true,"bars":["ice","lava"]}"#.utf8))
+        XCTAssertEqual(newer, PlaygroundOptions(manyRings: true, bars: [.ice]))
+    }
+
     // MARK: Career
 
     func testANewPlayerStartsAsNoviceInBronze() {
@@ -508,5 +560,22 @@ private extension LadderSnapshot {
         var copy = self
         copy.book.weight = weight
         return copy
+    }
+}
+
+/// Claim all on the Missions screen.
+final class ClaimAllMissionsTests: XCTestCase {
+    func testClaimAllTakesEveryFinishedMissionOnceAndNoOther() {
+        let now = Date()
+        var progress = ChallengeProgress(now: now)
+        progress.daily.seconds = 60
+        progress.overall.seconds = 60
+        let ready = Set(Challenge.all.filter { progress.canClaim($0, now: now) }.map(\.id))
+        XCTAssertTrue(ready.contains("d.play1m"))
+        XCTAssertLessThan(ready.count, Challenge.all.count)
+
+        XCTAssertEqual(Set(progress.claimAll(now: now).map(\.id)), ready)
+        XCTAssertEqual(Set(Challenge.all.filter { progress.isClaimed($0) }.map(\.id)), ready)
+        XCTAssertTrue(progress.claimAll(now: now).isEmpty)
     }
 }

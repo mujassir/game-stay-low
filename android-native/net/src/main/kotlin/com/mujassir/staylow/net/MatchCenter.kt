@@ -38,7 +38,6 @@ interface MatchStage {
 
     /** Out of the match, back to the menus. */
     fun leaveMatch()
-    fun earnGems(count: Int)
 
     /** The match is decided, for the career and the season. [opponents] are the other side's player IDs. */
     fun matchDecided(mode: MatchMode, seconds: Int, won: Boolean, online: Boolean, opponents: List<String>) {}
@@ -160,9 +159,7 @@ class MatchCenter(
     private var isBrowsing = false
 
     private var lastBallSent = 0.0
-    private var myBars = 0
     private var rescuesUsed = 0
-    private var rescuesMade = 0
 
     /** Changes the state, then what follows from it. */
     private fun set(change: (MatchState) -> MatchState) {
@@ -547,8 +544,6 @@ class MatchCenter(
 
     private fun startMatch(seed: ULong, players: List<MatchPlayer>, countdown: Double, bars: Int) {
         rescuesUsed = 0
-        rescuesMade = 0
-        myBars = 0
         lastBallSent = 0.0
         nextLobby = null
         afterMatch = false
@@ -559,8 +554,8 @@ class MatchCenter(
                     if (player.id == myId) null else Opponent(player.id, player.name, index, MatchRules.team(index, s.mode))
                 },
                 phase = MatchPhase.PLAYING, readyIds = emptySet(), myResult = null, myRescue = null, askedCaptain = emptySet(),
-                teamRescues = 0, teamGemsWon = 0, rescueGemsWon = 0, myProgress = 0, outcome = null, place = 1, gemsWon = 0,
-                winGemsMissed = false, meWantsRematch = false, cancelled = false, watching = false, lobbyOpen = false, problem = null,
+                teamRescues = 0, myProgress = 0, outcome = null, place = 1,
+                meWantsRematch = false, cancelled = false, watching = false, lobbyOpen = false, problem = null,
                 nudge = null, nudged = emptySet(),
             )
         }
@@ -647,9 +642,8 @@ class MatchCenter(
     }
 
     /** This phone's run is over: died, time up, or forfeit. */
-    fun localRunEnded(result: MatchRunResult, bars: Int) {
+    fun localRunEnded(result: MatchRunResult) {
         if (!inRun) return
-        myBars = bars
         set { it.copy(myRescue = null, myResult = result) }
         broadcast(NetMsg.Died(myId, result))
         decideIfDone()
@@ -663,14 +657,12 @@ class MatchCenter(
         val others = s.opponents.map { it.result ?: return }
         val outcome: MatchOutcome
         val place: Int
-        var teamGems = 0
         if (s.mode.isTeam) {
             val mine = s.opponents.filter { it.team == s.myTeam }.mapNotNull { it.result } + me
             val theirs = s.opponents.filter { it.team != s.myTeam }.mapNotNull { it.result }
             // Two players together: no other team to beat, just how long you lasted.
             outcome = if (s.mode == MatchMode.TAG_DUO) MatchOutcome.DRAW else MatchRules.teamOutcome(mine, theirs)
             place = if (outcome == MatchOutcome.LOSE) 2 else 1
-            teamGems = MatchRules.teamGems(mine.sumOf { it.score })
         } else {
             outcome = MatchRules.outcome(s.mode, me, others)
             place = if (outcome == MatchOutcome.LOSE) max(2, MatchRules.place(s.mode, me, others)) else 1
@@ -678,18 +670,7 @@ class MatchCenter(
         // Only the other side counts as opponents.
         val rivals = s.opponents.filter { !s.mode.isTeam || it.team != s.myTeam }.mapNotNull { s.profileId(it.id) }
         stage.matchDecided(s.mode, me.elapsed.toInt(), outcome == MatchOutcome.WIN, s.isOnlineGame, rivals)
-        val winGems = if (outcome == MatchOutcome.WIN) MatchRules.winnerGems(myBars) else 0
-        val earned = winGems + teamGems
-        if (earned > 0) stage.earnGems(earned)
-        set {
-            it.copy(
-                phase = MatchPhase.RESULTS, outcome = outcome, place = place, teamGemsWon = teamGems,
-                // Rescue gems were given as they came.
-                gemsWon = earned + it.rescueGemsWon,
-                winGemsMissed = outcome == MatchOutcome.WIN && winGems == 0,
-                watching = false,
-            )
-        }
+        set { it.copy(phase = MatchPhase.RESULTS, outcome = outcome, place = place, watching = false) }
         engine.stopSpectating()
         stage.buzz()
         regroup()
@@ -916,13 +897,10 @@ class MatchCenter(
 
     /** Our partner is back, with the rings we collected. */
     private fun partnerRevived() {
-        rescuesMade++
-        val gems = MatchRules.rescueGems(rescuesMade)
-        stage.earnGems(gems)
-        set { it.copy(teamRescues = it.teamRescues + 1, rescueGemsWon = it.rescueGemsWon + gems) }
+        set { it.copy(teamRescues = it.teamRescues + 1) }
         refreshTeamBonus()
         if (now.myResult == null && now.myRescue == null) {
-            engine.noteInMatch("Partner rescued! +$gems ${if (gems == 1) "gem" else "gems"}", PopupTone.GREEN)
+            engine.noteInMatch("Partner rescued!", PopupTone.GREEN)
         }
     }
 

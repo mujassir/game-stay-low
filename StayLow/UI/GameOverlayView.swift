@@ -93,6 +93,8 @@ struct GameOverlayView: View {
     @State private var whatsNewRelease: WhatsNew.Release?
     /// Playground setup choices; saved when practice starts.
     @State private var playgroundOptions = PlaygroundOptions.load()
+    /// The Practice bar whose gem price is being asked about.
+    @State private var practiceBarAsk: BarKind?
     @State private var showTutorial = false
     @State private var tutorialStartsGame = false
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
@@ -1212,10 +1214,10 @@ struct GameOverlayView: View {
         .accessibilityLabel("Gems \(gems)")
     }
 
-    /// Top-left counts: the gem bank, then this run's rings.
+    /// Top-left counts: the gem bank (matches have no gems), then this run's rings.
     private var bankHeader: some View {
         HStack(spacing: 10) {
-            gemHeader
+            if session.matchMode == nil { gemHeader }
             ringHeader
         }
     }
@@ -2588,6 +2590,21 @@ struct GameOverlayView: View {
                     .padding(.vertical, 8)
                     .background { GameCard() }
 
+                    practiceHeading("Bars")
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 12) {
+                        ForEach(BarKind.hurdles, id: \.self) { bar in
+                            PracticeTile(
+                                title: bar.name,
+                                bar: bar,
+                                access: ladders.practiceAccess(to: bar),
+                                onBuy: { practiceBarAsk = bar },
+                                isOn: practiceBar(bar)
+                            )
+                            .accessibilityIdentifier("practice-bar-\(bar.rawValue)")
+                        }
+                    }
+
+                    practiceHeading("Extras")
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 12) {
                         PracticeTile(title: "Many rings", icon: "home-ring", isOn: $playgroundOptions.manyRings)
                         PracticeTile(title: "Gems often", icon: "home-gem", isOn: $playgroundOptions.gemsOften)
@@ -2611,6 +2628,50 @@ struct GameOverlayView: View {
             }
         }
         .padding(.vertical, 16)
+        .gamePrompt($practiceBarAsk) { bar in practiceBarPrompt(bar) }
+    }
+
+    private func practiceBarPrompt(_ bar: BarKind) -> GamePrompt {
+        guard case .price(let price) = ladders.practiceAccess(to: bar) else {
+            return .note(bar.name, "This bar is already open.")
+        }
+        guard leaderboard.totalGems >= price else {
+            return .note(
+                "Not enough gems",
+                "\(bar.name) bars cost \(price) gems and you have \(leaderboard.totalGems). They open for free at \(bar.title.name).",
+                art: .gem
+            )
+        }
+        return GamePrompt(
+            art: .gem, title: "Unlock \(bar.name) bars?",
+            message: "Practice them now and for good. They open for free at \(bar.title.name).",
+            balance: (leaderboard.totalGems, price),
+            choices: [
+                .init("Cancel"),
+                .init("Unlock", role: .main, gems: price) {
+                    guard ladders.buyPracticeBar(bar) else { return }
+                    playgroundOptions.bars.insert(bar)
+                    Haptics.celebrate()
+                }
+            ]
+        )
+    }
+
+    private func practiceHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.gameLabel(18))
+            .foregroundStyle(game.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func practiceBar(_ bar: BarKind) -> Binding<Bool> {
+        Binding(
+            get: { playgroundOptions.bars.contains(bar) },
+            set: { isOn in
+                if isOn { playgroundOptions.bars.insert(bar) } else { playgroundOptions.bars.remove(bar) }
+            }
+        )
     }
 
     // MARK: - Shared chrome
@@ -2993,20 +3054,27 @@ private struct PracticeTile: View {
     @Environment(\.appTheme) private var theme
 
     let title: String
-    let icon: String
+    var icon = ""
+    /// A bar, drawn as in a run, in place of the icon.
+    var bar: BarKind?
+    /// How the bar stands: open, for sale or locked.
+    var access = PracticeBars.Access.title
+    var onBuy: () -> Void = {}
     var badge: String?
     @Binding var isOn: Bool
 
+    private var isLocked: Bool { !access.isOpen }
+    private var showsOn: Bool { isOn && !isLocked }
     private var isNight: Bool { !theme.isLight }
 
     var body: some View {
         Button {
-            isOn.toggle()
+            if isLocked { onBuy() } else { isOn.toggle() }
             Haptics.ui()
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    MenuIcon(icon, size: 38)
+                    picture
                         .overlay(alignment: .bottomTrailing) {
                             if let badge {
                                 Text(badge)
@@ -3022,27 +3090,84 @@ private struct PracticeTile: View {
                             }
                         }
                     Spacer(minLength: 0)
-                    BallSwitch(isOn: isOn)
+                    switch access {
+                    case .title, .gems:
+                        BallSwitch(isOn: isOn)
+                    case .price(let price):
+                        HStack(spacing: 3) {
+                            MenuIcon("home-gem", size: 18)
+                            Text("\(price)")
+                                .font(.gameLabel(15))
+                                .foregroundStyle(theme.game.onAccent)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background { Capsule().fill(theme.game.accent) }
+                    case .locked:
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(theme.mutedText)
+                            .padding(.trailing, 4)
+                    }
                 }
                 Text(title)
                     .font(.gameLabel(15))
-                    .foregroundStyle(theme.primaryText)
+                    .foregroundStyle(access == .locked ? theme.mutedText : theme.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                if let status {
+                    HStack(spacing: 4) {
+                        if access.isOpen {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: isNight ? 0x7DDC6E : 0x23853A))
+                        }
+                        Text(status).foregroundStyle(theme.mutedText)
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                }
             }
             .padding(.leading, 12)
             .padding(.trailing, 10)
             .padding(.vertical, 11)
         }
         .buttonStyle(GameKeyStyle(
-            fill: isOn ? Color(hex: isNight ? 0x2F5FA8 : 0xD9F3FF) : theme.game.card ?? theme.game.key,
-            edge: isOn ? Color(hex: isNight ? 0x4F8AD8 : 0x86CDEE) : theme.game.cardEdge ?? theme.game.keyEdge,
+            fill: showsOn ? Color(hex: isNight ? 0x2F5FA8 : 0xD9F3FF) : theme.game.card ?? theme.game.key,
+            edge: showsOn ? Color(hex: isNight ? 0x4F8AD8 : 0x86CDEE) : theme.game.cardEdge ?? theme.game.keyEdge,
             depth: 6
         ))
+        .disabled(access == .locked)
         .accessibilityElement()
         .accessibilityLabel(title)
-        .accessibilityValue(isOn ? "On" : "Off")
-        .accessibilityAddTraits([.isButton, .isToggle])
+        .accessibilityValue(spoken)
+        .accessibilityAddTraits(isLocked ? .isButton : [.isButton, .isToggle])
+    }
+
+    /// Under a bar's name: what opened it, or what will.
+    private var status: String? {
+        guard let bar else { return nil }
+        switch access {
+        case .title: return "Unlocked · \(bar.title.name)"
+        case .gems: return "Unlocked with gems"
+        case .price: return "Or free at \(bar.title.name)"
+        case .locked: return "Opens at \(bar.title.name)"
+        }
+    }
+
+    private var spoken: String {
+        if case .price(let price) = access { return "Locked. Unlock for \(price) gems. \(status ?? "")" }
+        if isLocked { return "Locked. \(status ?? "")" }
+        return [isOn ? "On" : "Off", status].compactMap { $0 }.joined(separator: ". ")
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let bar {
+            BarSwatch(kind: bar)
+                .frame(height: 38)
+                .opacity(access == .locked ? 0.45 : 1)
+        } else {
+            MenuIcon(icon, size: 38)
+        }
     }
 }
 

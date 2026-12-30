@@ -7,10 +7,14 @@ import Foundation
 enum BarKind: String, CaseIterable, Codable {
     case plain, moving, crumbling, conveyor, ice, bouncy, narrow, hot, blinking
     /// Blades on top: touching them ends the run. Single player only: no match level reaches Legend.
-    /// Last, as saved runs keep a bar by its place here.
     case saw
+    /// Slow to walk on. Single player only: other versions don't have it, and a match needs the same bars on every phone.
+    /// New bars go last, as saved runs keep a bar by its place here.
+    case sticky
 
-    static let hurdles: [BarKind] = allCases.filter { $0 != .plain }
+    /// Every special bar, in the order Arcade brings them.
+    static let hurdles: [BarKind] = allCases.filter { $0 != .plain }.enumerated()
+        .sorted { ($0.element.fromLevel, $0.offset) < ($1.element.fromLevel, $1.offset) }.map(\.element)
 
     var name: String {
         switch self {
@@ -22,8 +26,9 @@ enum BarKind: String, CaseIterable, Codable {
         case .bouncy: return "Bouncy"
         case .narrow: return "Narrow"
         case .hot: return "Hot"
-        case .blinking: return "Blinking"
+        case .blinking: return "Ghost"
         case .saw: return "Saw"
+        case .sticky: return "Sticky"
         }
     }
 
@@ -38,8 +43,9 @@ enum BarKind: String, CaseIterable, Codable {
         case .bouncy: return "It throws you up"
         case .narrow: return "Small. Aim well"
         case .hot: return "It burns. Leave fast"
-        case .blinking: return "It fades. Time your drop"
+        case .blinking: return "You fall right through"
         case .saw: return "Never land on it"
+        case .sticky: return "It slows you. Leave early"
         }
     }
 
@@ -54,8 +60,9 @@ enum BarKind: String, CaseIterable, Codable {
         case .bouncy: return "A bouncy bar threw you up"
         case .narrow: return "You missed a narrow bar"
         case .hot: return "A hot bar burned you"
-        case .blinking: return "A blinking bar faded"
+        case .blinking: return "You fell through a ghost bar"
         case .saw: return "You hit a saw bar"
+        case .sticky: return "A sticky bar held you back"
         }
     }
 
@@ -66,6 +73,7 @@ enum BarKind: String, CaseIterable, Codable {
         case .moving: return 4
         case .crumbling: return 8
         case .conveyor, .ice: return 12
+        case .sticky: return 15
         case .bouncy, .narrow: return 18
         case .hot, .blinking: return 25
         case .saw: return 32
@@ -74,6 +82,9 @@ enum BarKind: String, CaseIterable, Codable {
 
     /// The map's hurdle with the same behaviour; nil for plain, narrow and hot, which the map doesn't
     /// have, and saw, which Boss Rush places itself.
+    /// In a match, where the ghost bar is still the blinking one.
+    var matchName: String { self == .blinking ? "Blinking" : name }
+
     var hurdle: Hurdle? {
         switch self {
         case .plain, .narrow, .hot, .saw: return nil
@@ -83,11 +94,12 @@ enum BarKind: String, CaseIterable, Codable {
         case .ice: return .icy
         case .bouncy: return .bouncy
         case .blinking: return .blinking
+        case .sticky: return .sticky
         }
     }
 
-    /// The match level (1 to 5) from which a multiplayer match has this bar.
-    var matchLevel: Int { title.rawValue }
+    /// The match level (1 to 5) from which a multiplayer match has this bar; past every level for one matches never have.
+    var matchLevel: Int { self == .sticky ? .max : title.rawValue }
 
     /// Where it arrives in a match, in steps of 20 bars: 2 is bar 20, 5 is bar 80.
     var matchStart: Int {
@@ -96,21 +108,93 @@ enum BarKind: String, CaseIterable, Codable {
         case .moving: return 2
         case .crumbling, .conveyor: return 3
         case .ice, .bouncy: return 4
-        case .narrow, .blinking, .hot, .saw: return 5
+        case .narrow, .blinking, .hot, .saw, .sticky: return 5
         }
     }
 
-    /// The career title that goes with this bar: its players meet it in a multiplayer match.
+    /// The career title that goes with this bar: it opens on the Practice page, and its players meet it in matches.
     var title: CareerTitle {
         switch self {
         case .plain: return .novice
         case .moving: return .rookie
         case .crumbling: return .striker
-        case .conveyor, .ice: return .veteran
+        case .conveyor, .ice, .sticky: return .veteran
         case .bouncy, .narrow: return .elite
         case .hot, .blinking: return .master
         case .saw: return .legend
         }
+    }
+}
+
+/// Bars on the Practice page: open from their career title, or earlier for gems.
+enum PracticeBars {
+    enum Access: Equatable {
+        case title, gems
+        /// Can be bought now, for this many gems.
+        case price(Int)
+        case locked
+
+        var isOpen: Bool { self == .title || self == .gems }
+    }
+
+    /// Gems for a bar one title ahead, then two. A first guess to tune. Bars further ahead can't be bought.
+    static let prices = [20, 40]
+
+    static func access(to bar: BarKind, title: CareerTitle, bought: Set<String>) -> Access {
+        if title >= bar.title { return .title }
+        if bought.contains(bar.rawValue) { return .gems }
+        let ahead = bar.title.rawValue - title.rawValue
+        return ahead <= prices.count ? .price(prices[ahead - 1]) : .locked
+    }
+}
+
+/// Bars get harder with the level: gentle where a bar first appears, hardest `levels` later. The abilities take the edge off.
+enum BarRamp {
+    static let levels = 20
+
+    /// 0 where the bar is new, 1 at its hardest.
+    static func share(level: Int, from first: Int) -> Double { clamp(Double(level - first) / Double(levels)) }
+
+    /// On the map: from the first level of the bar's zone to level 100.
+    static func share(mapLevel: Int, hurdle: Hurdle) -> Double {
+        let first = firstMapLevel(hurdle)
+        return clamp(Double(mapLevel - first) / Double(LevelMap.mainLevelCount - first))
+    }
+
+    static func firstMapLevel(_ hurdle: Hurdle) -> Int {
+        LevelMap.zones.first { $0.hurdle == hurdle }?.levels.lowerBound ?? 1
+    }
+
+    private static func clamp(_ share: Double) -> Double { min(1, max(0, share)) }
+}
+
+/// How wide narrow bars are.
+enum NarrowBars {
+    /// The narrowest and widest, by `BarRamp` share. The ball is 24 wide.
+    static func widths(at share: Double) -> ClosedRange<Double> { (56 - 18 * share)...(80 - 26 * share) }
+}
+
+/// How a bouncy bar throws the ball. Later stages add to the earlier ones.
+enum JellyThrow: Equatable {
+    /// Straight up, and down on the same bar.
+    case up
+    /// To a side with no bar above it.
+    case aside
+    /// Harder, to the side of the bar above: the ball lands on it when it lies on the way.
+    case onto
+
+    /// Sideways for each point up, always: 25 degrees off straight up.
+    static let slope = 0.466
+    /// How much harder than the others `onto` throws: enough to get over the bar above.
+    static let ontoLift = 1.3
+
+    /// 1 to 3: how many of the throws there are.
+    static func stage(level: Int) -> Int { min(3, max(1, 1 + (level - BarKind.bouncy.fromLevel) / 5)) }
+    static func stage(mapLevel: Int) -> Int { min(3, max(1, 1 + (mapLevel - BarRamp.firstMapLevel(.bouncy)) / 10)) }
+
+    /// `roll` in 0..<1 picks one of the stage's throws.
+    static func pick(stage: Int, roll: Double) -> JellyThrow {
+        [.up, .aside, .onto][min(stage - 1, Int(roll * Double(stage)))]
     }
 }
 
@@ -250,7 +334,7 @@ enum Ability: String, CaseIterable, Codable {
         switch self {
         case .brake: return "Moving bars slow down while you ride them"
         case .lightFeet: return "Crumbling bars hold longer. Hot bars burn slower"
-        case .grip: return "Conveyors push less. Ice slides less"
+        case .grip: return "Conveyors push less. Ice and sticky bars let go sooner"
         case .softLanding: return "Bouncy bars throw you less"
         case .fastBurst: return "Burst needs fewer rings"
         }
@@ -264,8 +348,11 @@ enum Ability: String, CaseIterable, Codable {
         switch self {
         case .brake: return "Moving bars \(percent(1 - handling.movingRideFactor)) slower"
         case .lightFeet:
-            return String(format: "Crumbling holds %.2f s, hot %.2f s", handling.crumbleTime, handling.hotTime)
-        case .grip: return "Conveyors push \(percent(1 - handling.conveyorPush / Handling.standard.conveyorPush)) less"
+            return String(
+                format: "Crumbling holds %.2f s longer, hot %.2f s",
+                handling.crumbleTime(at: 0) - Handling.standard.crumbleTime(at: 0), handling.hotTime(at: 0) - Handling.standard.hotTime(at: 0)
+            )
+        case .grip: return "Conveyors push \(percent(1 - handling.conveyorPush / Handling.standard.conveyorPush)) less, ice and goo end \(percent(1 - handling.effectTime(at: 0) / Handling.standard.effectTime(at: 0))) sooner"
         case .softLanding:
             return level >= Self.maxLevel
                 ? "No bounce if you land without steering"
@@ -290,7 +377,7 @@ enum Ability: String, CaseIterable, Codable {
         switch self {
         case .brake: return [.moving]
         case .lightFeet: return [.crumbling, .hot]
-        case .grip: return [.conveyor, .ice]
+        case .grip: return [.conveyor, .ice, .sticky]
         case .softLanding: return [.bouncy]
         case .fastBurst: return []
         }
@@ -413,11 +500,21 @@ struct Handling: Equatable, Codable {
     /// How fast a moving bar swings while the ball rides it (1 is full speed): 6% slower a level.
     var movingRideFactor: Double { 1 - 0.06 * steps(.brake) }
 
-    /// Seconds a crumbling bar holds after the ball lands: 0.05 s more a level.
-    var crumbleTime: Double { 0.6 + 0.05 * steps(.lightFeet) }
+    /// Seconds a crumbling bar holds after the ball lands, by `BarRamp` share: 0.025 s more a level.
+    func crumbleTime(at share: Double) -> Double { 0.5 - 0.25 * share + 0.025 * steps(.lightFeet) }
+    /// The same in a match, where every player must have the same time: Android and older versions hold this long.
+    static let matchCrumbleTime = 0.6
 
-    /// Seconds the ball may stay on a hot bar: 0.15 s more a level.
-    var hotTime: Double { 2.0 + 0.15 * steps(.lightFeet) }
+    /// Seconds the ball may stay on a hot bar, by `BarRamp` share: 0.15 s more a level.
+    func hotTime(at share: Double) -> Double { 2.5 - 1.3 * share + 0.15 * steps(.lightFeet) }
+    static let matchHotTime = 2.0
+
+    /// Seconds ice and goo stay with the ball after the bar, by `BarRamp` share: 5% less a level.
+    func effectTime(at share: Double) -> Double { (3 + 3 * share) * (1 - 0.05 * steps(.grip)) }
+
+    /// How much faster the ball moves after a hot bar it got off in time, and for how many seconds by `BarRamp` share.
+    static let hotBoost = 1.4
+    static func hotBoostTime(at share: Double) -> Double { 3 + 3 * share }
 
     /// Sideways push of a conveyor, in points a second: 6% less a level.
     var conveyorPush: Double {
@@ -452,6 +549,8 @@ struct SkillBook: Codable, Equatable {
     var landings: [String: Int] = [:]
     /// Bars the player has met, so the "new bar" card shows once each.
     var met: Set<String> = []
+    /// Bars gems opened on the Practice page before their title did.
+    var practiceBars: Set<String> = []
     var weight = BallWeight.standard
     /// Day (UTC) the daily taste was last used.
     var tasteDay = ""
@@ -471,6 +570,7 @@ struct SkillBook: Codable, Equatable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         landings = try box.decodeIfPresent([String: Int].self, forKey: .landings) ?? [:]
         met = try box.decodeIfPresent(Set<String>.self, forKey: .met) ?? []
+        practiceBars = try box.decodeIfPresent(Set<String>.self, forKey: .practiceBars) ?? []
         weight = try box.decodeIfPresent(BallWeight.self, forKey: .weight) ?? .standard
         tasteDay = try box.decodeIfPresent(String.self, forKey: .tasteDay) ?? ""
         pointLevels = try box.decodeIfPresent([String: Int].self, forKey: .pointLevels) ?? [:]
@@ -627,6 +727,7 @@ struct SkillBook: Codable, Equatable {
         var result = self
         result.landings = landings.merging(other.landings) { max($0, $1) }
         result.met = met.union(other.met)
+        result.practiceBars = practiceBars.union(other.practiceBars)
         result.tasteDay = max(tasteDay, other.tasteDay)
         result.pointLevels = pointLevels.merging(other.pointLevels) { max($0, $1) }
         result.gemSlots = gemSlots.merging(other.gemSlots) {
@@ -672,7 +773,7 @@ enum MatchBars {
     /// The bars a match at `level` has, for the lobby: "Moving, Crumbling"; nil for plain bars only.
     static func summary(level: Int, mode: MatchMode) -> String? {
         let plan = HurdlePlan.match(level: level, mode: mode)
-        let names = BarKind.hurdles.filter { plan.allowed.contains($0) }.map(\.name)
+        let names = BarKind.hurdles.filter { plan.allowed.contains($0) }.map(\.matchName)
         return names.isEmpty ? nil : names.joined(separator: ", ")
     }
 }

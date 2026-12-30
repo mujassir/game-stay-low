@@ -8,8 +8,8 @@ import kotlin.math.min
  * Where to draw another player's ball, from the places their phone sent. Late messages must not
  * show: the ball is played back by the sender's own clock, a little behind live, and further
  * behind on an uneven connection. It moves only the way a ball can: along its bar, off the edge,
- * then down. When that would take more than its top speed it goes out of sight and comes back at
- * the next right place, never flying there.
+ * then down, or up when a bar or the Shield throws it. When that would take much more than a
+ * ball's speed it goes out of sight and comes back at the next right place, never flying there.
  *
  * Points across the course, and down it (the bars' own rise is not in it).
  */
@@ -39,11 +39,13 @@ class GhostTrack {
     var y = 0.0
         private set
     private var resting = false
+    private var rising = false
 
     // What `way` found.
     private var wayX = 0.0
     private var wayY = 0.0
     private var wayResting = false
+    private var wayRising = false
 
     fun reset() {
         samples.clear()
@@ -80,11 +82,14 @@ class GhostTrack {
         playing = if (abs(target - playing) < 0.4) playing + step * (1 + (target - playing) * 2).coerceIn(0.75, 1.25) else target
         if (playing - newest.time >= HOLD_TIME || !findWay(playing)) return hide()
         if (isShown) {
-            val most = TOP_SPEED * HURRY * step
+            val most = MOST_ACROSS * step
             if (resting && wayResting && abs(y - wayY) < 0.5) {
                 // On the same bar: roll there, no faster than a ball can.
                 if (abs(wayX - x) > TOP_SPEED * 0.3) return hide(now + HIDE_TIME)
-            } else if (abs(wayX - x) > most + SLIDE || abs(wayY - y) > TOP_FALL * HURRY * step + 2 || wayY < y - 2) {
+            } else if (
+                abs(wayX - x) > most + SLIDE || wayY - y > MOST_FALL * step + 2 ||
+                y - wayY > (if (wayRising || rising) MOST_RISE * step else 0.0) + 2
+            ) {
                 return hide(now + HIDE_TIME)
             }
             x = wayX.coerceIn(x - most, x + most)
@@ -95,6 +100,7 @@ class GhostTrack {
         }
         y = wayY
         resting = wayResting
+        rising = wayRising
         isShown = true
         return true
     }
@@ -110,10 +116,11 @@ class GhostTrack {
         return false
     }
 
-    private fun found(x: Double, y: Double, resting: Boolean): Boolean {
+    private fun found(x: Double, y: Double, resting: Boolean, rising: Boolean = false): Boolean {
         wayX = x
         wayY = y
         wayResting = resting
+        wayRising = rising
         return true
     }
 
@@ -131,8 +138,11 @@ class GhostTrack {
         if (span > LONGEST_GAP) return a.resting && found(a.x, a.y, true)
         val share = (time - a.time) / span
         val x = a.x + (b.x - a.x) * share
-        if (!a.resting) return found(x, a.y + (b.y - a.y) * share, false)
+        // Higher up on a bar isn't a throw: a ball only lands on its way down.
+        if (!a.resting) return found(x, a.y + (b.y - a.y) * share, false, rising = isThrow(a, b))
         if (b.resting && abs(b.y - a.y) < 1) return found(x, a.y, true)
+        // Thrown up off its bar.
+        if (isThrow(a, b)) return found(x, a.y + (b.y - a.y) * share, false, rising = true)
         // Off its bar: over the edge first, then down.
         if (b.y <= a.y) return false
         if (b.x in a.barLeft..a.barRight) {
@@ -150,6 +160,9 @@ class GhostTrack {
         return found(x, a.y + (b.y - a.y) * (share - leaves) / max(0.001, 1 - leaves), false)
     }
 
+    /** Up no faster than the Shield throws. A faster hop up is a Burst's bar, which only they have. */
+    private fun isThrow(a: Sample, b: Sample) = !b.resting && b.y < a.y && a.y - b.y < TOP_THROW * (b.time - a.time)
+
     /** In the air with no news: on as it was going, for a moment. */
     private fun fall(last: Sample, time: Double): Boolean {
         val ahead = time - last.time
@@ -159,15 +172,22 @@ class GhostTrack {
         if (before.resting || step <= 0 || step >= 0.2) return false
         val speed = min(TOP_FALL, (last.y - before.y) / step + Tuning.GRAVITY * step / 2)
         val later = min(TOP_FALL, speed + Tuning.GRAVITY * ahead)
-        return found(last.x + (last.x - before.x) / step * ahead, last.y + (speed + later) / 2 * ahead, false)
+        return found(last.x + (last.x - before.x) / step * ahead, last.y + (speed + later) / 2 * ahead, false, rising = speed < 0)
     }
 
     companion object {
         const val TOP_SPEED = 260.0
         const val TOP_FALL = 780.0
 
-        /** How much faster than a real ball it may go to catch up. */
-        const val HURRY = 1.25
+        /** The Shield's throw, and a little for rounding. */
+        private const val TOP_THROW = 720.0
+
+        /** The fastest it's drawn, to catch up: faster than a real ball. Past these it hides. */
+        const val MOST_ACROSS = 395.0
+        const val MOST_FALL = 1_075.0
+
+        /** Thrown up, at most 700 (the Shield) on their phone. */
+        const val MOST_RISE = 965.0
         const val HIDE_TIME = 0.05
 
         /** No news of a ball in the air: it falls on by itself this long. */

@@ -5,9 +5,11 @@ import SpriteKit
 /// Lives, and the Life and Shield pickups. The same cases as LivesTest.kt on Android.
 @MainActor
 final class LivesTests: XCTestCase {
+    /// One known course, the same as in LivesTest.kt: on a random one a falling ball can touch rings, which pay points.
     private func scene(_ options: PlaygroundOptions? = nil) -> GameScene {
         let scene = GameScene(size: CGSize(width: 402, height: 874))
         scene.arcadeSkills = { RunSkills(plan: .arcade) }
+        scene.newCourseSeed = { 11 }
         scene.startPlay(playground: options)
         return scene
     }
@@ -49,6 +51,32 @@ final class LivesTests: XCTestCase {
         scene.debugStep(Lives.returnShield + 0.1)
         XCTAssertEqual(scene.debugShield, 0)
         XCTAssertEqual(scene.debugState, .play)
+    }
+
+    func testTheNextBallDropsInFromAboveTheScreen() {
+        let scene = scene()
+        run(scene, until: { scene.debugIsAway })
+        run(scene, until: { !scene.debugIsAway })
+        XCTAssertLessThan(scene.debugDrawnBallY, 0, "it starts out of sight")
+        XCTAssertTrue(scene.debugIsOnBar, "the rules have it on its bar already")
+        // The bar rises faster than the ball falls in its very first frame.
+        scene.debugStep(0.05)
+        var drawn = scene.debugDrawnBallY
+        for _ in 0..<20 {
+            scene.debugStep(1.0 / 60)
+            XCTAssertGreaterThan(scene.debugDrawnBallY, drawn)
+            XCTAssertLessThan(scene.debugDrawnBallY, scene.debugBallY)
+            drawn = scene.debugDrawnBallY
+        }
+        scene.debugStep(Lives.dropFall + Lives.dropHop)
+        XCTAssertEqual(scene.debugDrawnBallY, scene.debugBallY, accuracy: 0.01)
+    }
+
+    func testTheDropEndsOnTheBarWithOneSmallHop() {
+        XCTAssertEqual(Lives.dropHeight(at: 0, from: 600), 600)
+        XCTAssertEqual(Lives.dropHeight(at: Lives.dropFall, from: 600), 0, accuracy: 1e-6)
+        XCTAssertEqual(Lives.dropHeight(at: Lives.dropFall + Lives.dropHop / 2, from: 600), Lives.dropHopHeight, accuracy: 1e-6)
+        XCTAssertEqual(Lives.dropHeight(at: 5, from: 600), 0)
     }
 
     func testAResumeGivesOneLife() {
@@ -119,6 +147,8 @@ final class LivesTests: XCTestCase {
 
     func testAShieldLasts20SecondsAndASecondOneStartsAgain() {
         let scene = scene()
+        // The first step of a run also sets the clock, with a frame of its own: the Shield would lose a frame to it.
+        scene.debugStep(0)
         scene.debugGive(.shield)
         scene.debugStep(1.0 / 60)
         XCTAssertEqual(scene.debugShield, 20, accuracy: 1e-9)

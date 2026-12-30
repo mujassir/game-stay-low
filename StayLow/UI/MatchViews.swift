@@ -537,29 +537,6 @@ struct MatchPanel: View {
                     .multilineTextAlignment(.center)
             }
 
-            if match.gemsWon > 0 {
-                HStack(spacing: 8) {
-                    GemStyle.Icon(size: 18)
-                        .accessibilityHidden(true)
-                    Text(gemsNote)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(theme.controlLabel)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .frame(minHeight: 34)
-                .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(game.key) }
-            }
-
-            if match.winGemsMissed {
-                Text("Clear \(MatchRules.winGemMinBars) bars to earn gems for a win.")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.controlLabel.opacity(0.7))
-                    .multilineTextAlignment(.center)
-            }
-
             if let note = rematchNote {
                 Text(note)
                     .font(.system(size: 14, weight: .semibold))
@@ -647,21 +624,6 @@ struct MatchPanel: View {
             if pa != pb { return pa < pb }
             return a.id == "me" && b.id != "me"
         }
-    }
-
-    /// Tag Team: what the team's gems are for.
-    private var teamScore: Int {
-        let runs = match.runs(mode: mode)
-        return runs.filter { $0.team == runs[0].team }.map(\.result.score).reduce(0, +)
-    }
-
-    private var gemsNote: String {
-        var reasons: [String] = []
-        if match.gemsWon - match.teamGemsWon - match.rescueGemsWon > 0 { reasons.append("the win") }
-        if match.rescueGemsWon > 0 { reasons.append("rescues") }
-        if match.teamGemsWon > 0 { reasons.append("a team score of \(teamScore.formatted())") }
-        let total = match.gemsWon
-        return "+\(total) \(total == 1 ? "gem" : "gems") for \(reasons.formatted(.list(type: .and)))"
     }
 
     private var rematchNote: String? {
