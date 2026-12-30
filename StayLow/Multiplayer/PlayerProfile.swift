@@ -5,7 +5,13 @@ import Foundation
 /// reinstall.
 @MainActor
 final class PlayerProfile: ObservableObject {
-    static let shared = PlayerProfile()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = PlayerProfile()
+
+    // Kept from the start: an answer that comes after someone else took over is still theirs.
+    private let identity = PlayerIdentity.shared
+    private let notices = Notices.shared
+    private let defaults = UserDefaults.player
 
     struct Me: Codable, Equatable {
         /// The public, unique player ID, without the dash.
@@ -197,7 +203,7 @@ final class PlayerProfile: ObservableObject {
     /// sent before that.
     @Published private(set) var hasAgreed: Bool
     /// The player deleted their profile here: don't make another until they ask.
-    @Published private(set) var isDeleted = UserDefaults.standard.bool(forKey: PlayerProfile.deletedKey)
+    @Published private(set) var isDeleted = UserDefaults.player.bool(forKey: PlayerProfile.deletedKey)
     @Published var problem: String?
 
     /// Online play and friends wait for `make`.
@@ -232,14 +238,14 @@ final class PlayerProfile: ObservableObject {
     }
 
     private static let deletedKey = "profile.deleted"
-    private static let savedKey = "profile.me"
-    private static let secretAccount = "profileSecret"
+    static let savedKey = "profile.me"
+    private var secretAccount: String { PlayerPlace.account(Keychain.secret, of: identity.owner) }
 
-    private init() {
+    init() {
         // Shown at once, also offline; the relay's answer replaces it.
-        let saved = UserDefaults.standard.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
+        let saved = UserDefaults.player.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Me.self, from: $0) }
         me = saved
-        hasAgreed = saved != nil || Keychain.read(Self.secretAccount) != nil
+        hasAgreed = saved != nil || Keychain.read(PlayerPlace.account(Keychain.secret, of: PlayerPlace.playing)) != nil
     }
 
     // MARK: - ID
@@ -262,7 +268,7 @@ final class PlayerProfile: ObservableObject {
 
     // MARK: - Profile
 
-    private struct Changes: Encodable {
+    struct Changes: Encodable {
         let secret: String
         var name: String?
         var findable: Bool?
@@ -291,10 +297,11 @@ final class PlayerProfile: ObservableObject {
         guard made.nameRefused != true else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
     }
 
-    private static let nameNotAllowed = "That name isn't allowed. Pick another."
+    static let nameNotAllowed = "That name isn't allowed. Pick another."
 
     /// The same name in games, nearby ones too.
     private func useName(_ name: String) {
+        guard self === Self.shared else { return }
         NearbyMatch.shared.playerName = name
         NearbyMatch.shared.refreshAdvertisement()
     }
@@ -307,8 +314,8 @@ final class PlayerProfile: ObservableObject {
 
     func delete() async {
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/profile")
-            Keychain.delete(Self.secretAccount)
+            let _: Empty = try await identity.call("DELETE", "v1/profile")
+            Keychain.delete(self.secretAccount)
             self.setDeleted(true)
             self.hasAgreed = false
             self.keep(nil)
@@ -320,7 +327,7 @@ final class PlayerProfile: ObservableObject {
             self.asking = nil
             self.newRequests = []
             self.friendsLoaded = false
-            Notices.shared.forgetPlayers()
+            notices.forgetPlayers()
         }
     }
 
@@ -346,7 +353,7 @@ final class PlayerProfile: ObservableObject {
         newRequests = []
         friendsLoaded = false
         // The first list of friends only says who they are: nobody "accepted" anything.
-        Notices.shared.forgetPlayers()
+        notices.forgetPlayers()
         // With our secret, so a reinstall gets this profile back and not the one we left.
         await perform { _ = try await self.save() }
         await loadAll()
@@ -354,25 +361,26 @@ final class PlayerProfile: ObservableObject {
 
     @discardableResult
     private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil) async throws -> Me {
-        let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar)
-        let saved: Me = try await PlayerIdentity.shared.call("POST", "v1/profile", body: changes)
+        let changes = Changes(secret: Self.secret(of: identity.owner), name: name, findable: findable, avatar: avatar)
+        let saved: Me = try await identity.call("POST", "v1/profile", body: changes)
         if !isDeleted { keep(saved) }
         return saved
     }
 
     private func keep(_ me: Me?) {
         self.me = me
-        UserDefaults.standard.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
+        defaults.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
         GameNotifications.shared.syncWithRelay()
     }
 
     private func setDeleted(_ deleted: Bool) {
         isDeleted = deleted
-        UserDefaults.standard.set(deleted, forKey: Self.deletedKey)
+        defaults.set(deleted, forKey: Self.deletedKey)
     }
 
     /// 32 random bytes, saved before the relay hears of them, so a lost answer loses nothing.
-    private static func secret() -> String {
+    static func secret(of owner: String) -> String {
+        let secretAccount = PlayerPlace.account(Keychain.secret, of: owner)
         if let secret = Keychain.read(secretAccount) { return secret }
         let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
         let secret = Data(bytes).base64EncodedString()
@@ -392,10 +400,10 @@ final class PlayerProfile: ObservableObject {
 
     private func fetchFriends() async throws {
         struct Reply: Decodable { let friends: [Friend] }
-        let reply: Reply = try await PlayerIdentity.shared.call("GET", "v1/friends")
+        let reply: Reply = try await identity.call("GET", "v1/friends")
         if people != reply.friends { people = reply.friends }
         if !friendsLoaded { friendsLoaded = true }
-        if let me { Notices.shared.heard(friends: friends.map { ($0.id, $0.shownName, $0.avatar) }, of: me.id) }
+        if let me { notices.heard(friends: friends.map { ($0.id, $0.shownName, $0.avatar) }, of: me.id) }
     }
 
     /// Everything on the Friends page.
@@ -407,8 +415,8 @@ final class PlayerProfile: ObservableObject {
     private func fetchAll() async throws {
         struct RecentReply: Decodable { let players: [Recent] }
         struct BlockedReply: Decodable { let players: [Blocked] }
-        async let recentReply: RecentReply = PlayerIdentity.shared.call("GET", "v1/recent")
-        async let blockedReply: BlockedReply = PlayerIdentity.shared.call("GET", "v1/blocks")
+        async let recentReply: RecentReply = identity.call("GET", "v1/recent")
+        async let blockedReply: BlockedReply = identity.call("GET", "v1/blocks")
         try await fetchFriends()
         recent = try await recentReply.players
         blocked = try await blockedReply.players
@@ -436,7 +444,7 @@ final class PlayerProfile: ObservableObject {
         struct RecentReply: Decodable { let players: [Recent] }
         guard me != nil, !needsProfile else { return }
         try? await fetchFriends()
-        if withRecent, let reply: RecentReply = try? await PlayerIdentity.shared.call("GET", "v1/recent"), reply.players != recent {
+        if withRecent, let reply: RecentReply = try? await identity.call("GET", "v1/recent"), reply.players != recent {
             recent = reply.players
         }
     }
@@ -445,7 +453,7 @@ final class PlayerProfile: ObservableObject {
     func search(_ query: String) async throws -> [Found] {
         struct Query: Encodable { let query: String }
         struct Reply: Decodable { let players: [Found] }
-        let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/players/search", body: Query(query: query))
+        let reply: Reply = try await identity.call("POST", "v1/players/search", body: Query(query: query))
         return reply.players
     }
 
@@ -455,12 +463,12 @@ final class PlayerProfile: ObservableObject {
         struct Reply: Decodable { let state: Relation }
         var state: Relation?
         await perform {
-            let reply: Reply = try await PlayerIdentity.shared.call("POST", "v1/friends/\(id)")
+            let reply: Reply = try await identity.call("POST", "v1/friends/\(id)")
             state = reply.state
             GameNotifications.shared.offer()
             // Their request, accepted here: nothing new to us when the list comes.
             if reply.state == .friends, let them = self.people.first(where: { $0.id == id }) {
-                Notices.shared.accepted(id, name: them.shownName, avatar: them.avatar)
+                notices.accepted(id, name: them.shownName, avatar: them.avatar)
             }
             try await self.fetchFriends()
         }
@@ -470,7 +478,7 @@ final class PlayerProfile: ObservableObject {
     /// Removes a friend, declines their request, or takes ours back.
     func remove(_ id: String) async {
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/friends/\(id)")
+            let _: Empty = try await identity.call("DELETE", "v1/friends/\(id)")
             self.people.removeAll { $0.id == id }
         }
     }
@@ -479,14 +487,14 @@ final class PlayerProfile: ObservableObject {
 
     /// Asks a friend into the room with this code. Throws for the lobby to say.
     func invite(_ id: String, code: String) async throws {
-        let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites/\(id)", body: ["code": code])
+        let _: Empty = try await identity.call("POST", "v1/invites/\(id)", body: ["code": code])
         GameNotifications.shared.offer()
     }
 
     /// Our own invite to this friend.
     func takeBackInvite(_ id: String) {
         Task {
-            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(id)/sent")
+            let _: Empty? = try? await identity.call("DELETE", "v1/invites/\(id)/sent")
         }
     }
 
@@ -521,10 +529,11 @@ final class PlayerProfile: ObservableObject {
     }
 
     private func take(_ waiting: Waiting) async {
-        guard me != nil, !needsProfile else { return }
+        // Someone else plays by now.
+        guard me != nil, !needsProfile, self === Self.shared else { return }
         // Answered ones left `gameInvites` at once, so what's gone now ended by itself.
         for invite in Notices.missed(gameInvites, now: waiting.invites) {
-            Notices.shared.add(.missedInvite(invite.id, name: invite.name, avatar: invite.avatar, at: .now))
+            notices.add(.missedInvite(invite.id, name: invite.name, avatar: invite.avatar, at: .now))
         }
         let new = Self.unanswered(waiting.invites, &answeredCodes)
         if new != gameInvites { gameInvites = new }
@@ -560,7 +569,7 @@ final class PlayerProfile: ObservableObject {
         guard me != nil, !needsProfile, !invitesUnknown else { return false }
         let said = saidOnLine
         do {
-            let reply: Waiting = try await PlayerIdentity.shared.call("GET", "v1/invites")
+            let reply: Waiting = try await identity.call("GET", "v1/invites")
             invitesSlow = reply.slow == true
             if said == saidOnLine { await take(reply) }
             return true
@@ -597,7 +606,7 @@ final class PlayerProfile: ObservableObject {
     func report(_ status: OwnStatus) async {
         for _ in 0..<3 where !Task.isCancelled {
             do {
-                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/invites", body: ["status": status.rawValue])
+                let _: Empty = try await identity.call("POST", "v1/invites", body: ["status": status.rawValue])
                 return
             } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
                 return
@@ -613,7 +622,7 @@ final class PlayerProfile: ObservableObject {
         if asking?.id == invite.id { asking = nil }
         gameInvites.removeAll { $0.id == invite.id }
         Task {
-            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/invites/\(invite.id)", query: declined ? [.init(name: "declined", value: "1")] : [])
+            let _: Empty? = try? await identity.call("DELETE", "v1/invites/\(invite.id)", query: declined ? [.init(name: "declined", value: "1")] : [])
         }
     }
 
@@ -625,7 +634,7 @@ final class PlayerProfile: ObservableObject {
         asking = Asking(id: id, name: name)
         Task {
             do {
-                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/asks/\(id)")
+                let _: Empty = try await identity.call("POST", "v1/asks/\(id)")
                 if asking?.id == id { asking?.isSending = false } else if asking == nil { takeBackAsk(id) }
             } catch {
                 guard asking?.id == id else { return }
@@ -646,7 +655,7 @@ final class PlayerProfile: ObservableObject {
 
     private func takeBackAsk(_ id: String) {
         Task {
-            let _: Empty? = try? await PlayerIdentity.shared.call("DELETE", "v1/asks/\(id)/sent")
+            let _: Empty? = try? await identity.call("DELETE", "v1/asks/\(id)/sent")
         }
     }
 
@@ -674,7 +683,7 @@ final class PlayerProfile: ObservableObject {
         answeredAsks.insert(ask.id)
         joinAsks.removeAll { $0.id == ask.id }
         do {
-            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/asks/\(ask.id)", query: [.init(name: "answer", value: yes ? "yes" : "no")])
+            let _: Empty = try await identity.call("DELETE", "v1/asks/\(ask.id)", query: [.init(name: "answer", value: yes ? "yes" : "no")])
             return true
         } catch {
             // It asks again.
@@ -688,7 +697,7 @@ final class PlayerProfile: ObservableObject {
     func report(team: TeamState?) async {
         while !Task.isCancelled {
             do {
-                let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/game", body: ["game": team?.rawValue ?? "none"])
+                let _: Empty = try await identity.call("POST", "v1/game", body: ["game": team?.rawValue ?? "none"])
                 return
             } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
                 return
@@ -720,7 +729,7 @@ final class PlayerProfile: ObservableObject {
             let pinned: Bool?
         }
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("PATCH", "v1/friends/\(id)", body: Edit(nickname: nickname, pinned: pinned))
+            let _: Empty = try await identity.call("PATCH", "v1/friends/\(id)", body: Edit(nickname: nickname, pinned: pinned))
             try await self.fetchFriends()
         }
     }
@@ -731,9 +740,9 @@ final class PlayerProfile: ObservableObject {
     func block(_ id: String) async -> Bool {
         var done = false
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/blocks/\(id)")
+            let _: Empty = try await identity.call("POST", "v1/blocks/\(id)")
             done = true
-            Notices.shared.forget(player: id)
+            notices.forget(player: id)
             try await self.fetchAll()
         }
         return done
@@ -741,7 +750,7 @@ final class PlayerProfile: ObservableObject {
 
     func unblock(_ id: String) async {
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("DELETE", "v1/blocks/\(id)")
+            let _: Empty = try await identity.call("DELETE", "v1/blocks/\(id)")
             try await self.fetchAll()
         }
     }
@@ -750,7 +759,7 @@ final class PlayerProfile: ObservableObject {
     func report(_ id: String, for reason: ReportReason) async -> Bool {
         var sent = false
         await perform {
-            let _: Empty = try await PlayerIdentity.shared.call("POST", "v1/reports/\(id)", body: ["reason": reason.rawValue])
+            let _: Empty = try await identity.call("POST", "v1/reports/\(id)", body: ["reason": reason.rawValue])
             sent = true
         }
         return sent

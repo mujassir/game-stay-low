@@ -180,11 +180,12 @@ final class AppSettings: ObservableObject {
         controlStyle == .slide && slideArea == .thumbStrip
     }
 
-    /// False until the first-launch tutorial is finished or skipped.
+    /// False until the first-launch tutorial is finished or skipped. The one setting that is the player's, not the phone's.
     @Published var hasSeenTutorial: Bool {
         didSet {
-            UserDefaults.standard.set(hasSeenTutorial, forKey: Keys.tutorialSeen)
-            syncWithCloud()
+            guard !isChangingPlayer else { return }
+            UserDefaults.player.set(hasSeenTutorial, forKey: Keys.tutorialSeen)
+            if PlayerPlace.isFirst { syncWithCloud() }
         }
     }
 
@@ -221,16 +222,25 @@ final class AppSettings: ObservableObject {
         } else {
             hapticsEnabled = defaults.bool(forKey: Keys.haptics)
         }
-        hasSeenTutorial = defaults.bool(forKey: Keys.tutorialSeen)
+        hasSeenTutorial = UserDefaults.player.bool(forKey: Keys.tutorialSeen)
         menuTheme = defaults.string(forKey: Keys.menuTheme).flatMap { MenuTheme(rawValue: $0) } ?? .system
         // Players updating from 1.1.0 stay on Tap sides.
         controlStyle = defaults.string(forKey: Keys.controlStyle).flatMap { ControlStyle(rawValue: $0) } ?? .tapSides
         slideArea = defaults.string(forKey: Keys.slideArea).flatMap { SlideArea(rawValue: $0) } ?? .thumbStrip
         buttonsOnRightChoice = defaults.object(forKey: Keys.buttonsOnRight) as? Bool
-        CloudSync.shared.observe(Keys.cloud) { [weak self] in
+        CloudSync.phone.observe(Keys.cloud) { [weak self] in
             self?.syncWithCloud()
         }
         syncWithCloud()
+    }
+
+    private var isChangingPlayer = false
+
+    /// Someone else plays: everything stays but whether they know the game.
+    func playerChanged() {
+        isChangingPlayer = true
+        hasSeenTutorial = UserDefaults.player.bool(forKey: Keys.tutorialSeen)
+        isChangingPlayer = false
     }
 
     // MARK: - iCloud
@@ -242,14 +252,14 @@ final class AppSettings: ObservableObject {
     private func settingsChanged() {
         guard !isApplyingCloud else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.updatedAt)
-        UserDefaults.standard.set(CloudSync.shared.deviceID, forKey: Keys.updatedBy)
+        UserDefaults.standard.set(CloudSync.phone.deviceID, forKey: Keys.updatedBy)
         syncWithCloud()
     }
 
     private var snapshot: SettingsSnapshot {
         SettingsSnapshot(
             updatedAt: UserDefaults.standard.double(forKey: Keys.updatedAt),
-            writer: UserDefaults.standard.string(forKey: Keys.updatedBy) ?? CloudSync.shared.deviceID,
+            writer: UserDefaults.standard.string(forKey: Keys.updatedBy) ?? CloudSync.phone.deviceID,
             musicEnabled: musicEnabled,
             musicVolume: musicVolume,
             pickupVolume: pickupVolume,
@@ -261,7 +271,8 @@ final class AppSettings: ObservableObject {
             controlStyle: controlStyle.rawValue,
             slideArea: slideArea.rawValue,
             buttonsOnRight: buttonsOnRightChoice,
-            tutorialSeen: hasSeenTutorial
+            // iCloud's is the first player's.
+            tutorialSeen: UserDefaults.standard.bool(forKey: Keys.tutorialSeen)
         )
     }
 
@@ -269,7 +280,7 @@ final class AppSettings: ObservableObject {
     private func syncWithCloud() {
         guard !isApplyingCloud else { return }
         let local = snapshot
-        let merged = CloudSync.shared.sync(local, forKey: Keys.cloud)
+        let merged = CloudSync.phone.sync(local, forKey: Keys.cloud)
         guard merged != local else { return }
         isApplyingCloud = true
         defer { isApplyingCloud = false }
@@ -282,7 +293,10 @@ final class AppSettings: ObservableObject {
         if let style = ControlStyle(rawValue: merged.controlStyle), style != controlStyle { controlStyle = style }
         if let area = SlideArea(rawValue: merged.slideArea), area != slideArea { slideArea = area }
         if buttonsOnRightChoice != merged.buttonsOnRight { buttonsOnRightChoice = merged.buttonsOnRight }
-        if merged.tutorialSeen && !hasSeenTutorial { hasSeenTutorial = true }
+        if merged.tutorialSeen {
+            UserDefaults.standard.set(true, forKey: Keys.tutorialSeen)
+            if PlayerPlace.isFirst, !hasSeenTutorial { hasSeenTutorial = true }
+        }
         UserDefaults.standard.set(merged.updatedAt, forKey: Keys.updatedAt)
         UserDefaults.standard.set(merged.writer, forKey: Keys.updatedBy)
     }

@@ -12,3 +12,7 @@
 
 # JmDNS logs through SLF4J, which has nothing to log to here.
 -dontwarn org.slf4j.**
+
+# Google sign-in looks for its half by name.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

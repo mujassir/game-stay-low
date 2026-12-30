@@ -4,7 +4,8 @@ import Combine
 /// Items bought with gems in the Shop. Gems are earned only; nothing is sold for money.
 @MainActor
 final class ShopStore: ObservableObject {
-    static let shared = ShopStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = ShopStore()
 
     /// Auto Burst saves: one is used each time Auto Burst fires.
     struct AutoBurstPack: Identifiable, Equatable {
@@ -211,7 +212,6 @@ final class ShopStore: ObservableObject {
 
     /// Once, after the update that made 2× Speed an unlock: players already past level 10 keep it free.
     func grantDoubleSpeedToExistingPlayers() {
-        let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Keys.doubleSpeedMigrated) else { return }
         defaults.set(true, forKey: Keys.doubleSpeedMigrated)
         guard !ownsDoubleSpeed, bestLevel >= Self.doubleSpeedRequiredLevel else { return }
@@ -277,9 +277,9 @@ final class ShopStore: ObservableObject {
     /// Counters by install, so two devices can combine them.
     private var ledgers: [String: [String: Int]] = [:]
     private var isApplyingCloud = false
+    private let defaults = UserDefaults.player
 
-    private init() {
-        let defaults = UserDefaults.standard
+    init() {
         let decoder = JSONDecoder()
         if let data = defaults.data(forKey: Keys.ledgers),
            let saved = try? decoder.decode([String: [String: Int]].self, from: data) {
@@ -347,7 +347,6 @@ final class ShopStore: ObservableObject {
     }
 
     private func saveLocally() {
-        let defaults = UserDefaults.standard
         let encoder = JSONEncoder()
         if let data = try? encoder.encode(ledgers) { defaults.set(data, forKey: Keys.ledgers) }
         if let data = try? encoder.encode(lookEnds) { defaults.set(data, forKey: Keys.looks) }

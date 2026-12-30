@@ -333,9 +333,9 @@ final class WhatsNewStore {
         let local = UserDefaults.standard.string(forKey: key)
         guard let local else {
             // Nothing on the device yet (e.g. a reinstall): take iCloud's without writing it back.
-            return CloudSync.shared.stored(WhatsNewSeen.self, forKey: key)?.version
+            return CloudSync.phone.stored(WhatsNewSeen.self, forKey: key)?.version
         }
-        let merged = CloudSync.shared.sync(WhatsNewSeen(version: local), forKey: key).version
+        let merged = CloudSync.phone.sync(WhatsNewSeen(version: local), forKey: key).version
         if merged != local {
             UserDefaults.standard.set(merged, forKey: key)
         }
@@ -346,7 +346,7 @@ final class WhatsNewStore {
     func markSeen(_ version: String) {
         let current = lastSeen.map { WhatsNewSeen(version: $0) }
         let seen = current.map { WhatsNewSeen(version: version).merged(with: $0) } ?? WhatsNewSeen(version: version)
-        let merged = CloudSync.shared.sync(seen, forKey: key)
+        let merged = CloudSync.phone.sync(seen, forKey: key)
         UserDefaults.standard.set(merged.version, forKey: key)
     }
 }

@@ -88,7 +88,8 @@ struct LadderSnapshot: CloudMergeable {
 /// new run which hurdles and abilities it has.
 @MainActor
 final class ProgressStore: ObservableObject {
-    static let shared = ProgressStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = ProgressStore(defaults: .player)
 
     @Published private(set) var snapshot: LadderSnapshot
     /// The last finished run or match, for Game Over.

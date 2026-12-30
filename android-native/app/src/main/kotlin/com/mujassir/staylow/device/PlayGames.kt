@@ -25,7 +25,7 @@ import com.mujassir.staylow.progression.Profile
  * Boards, achievements and the cloud save. Signing in is automatic; every failure stays silent and is tried again
  * later, because scores and progress are kept on the phone first. Without IDs in `play_games.xml`, it does nothing.
  */
-class PlayGamesLink(context: Context, private val profile: Profile) {
+class PlayGamesLink(context: Context, private val profile: Profile, isUsed: Boolean = true) {
     sealed interface Status {
         /** This build has no Play Games IDs. */
         data object Unavailable : Status
@@ -39,7 +39,7 @@ class PlayGamesLink(context: Context, private val profile: Profile) {
     private val handler = Handler(Looper.getMainLooper())
     private var activity: Activity? = null
 
-    var status: Status by mutableStateOf(if (app.getString(R.string.play_games_app_id).isEmpty()) Status.Unavailable else Status.SignedOut)
+    var status: Status by mutableStateOf(if (!isUsed || app.getString(R.string.play_games_app_id).isEmpty()) Status.Unavailable else Status.SignedOut)
         private set
     val isAvailable: Boolean get() = status != Status.Unavailable
     val isSignedIn: Boolean get() = status is Status.SignedIn
@@ -63,6 +63,12 @@ class PlayGamesLink(context: Context, private val profile: Profile) {
 
     fun detach(activity: Activity) {
         if (this.activity === activity) this.activity = null
+    }
+
+    fun close() {
+        handler.removeCallbacks(saveSoon)
+        activity = null
+        status = Status.Unavailable
     }
 
     /** From a button; [failed] runs if the player isn't signed in after it. */

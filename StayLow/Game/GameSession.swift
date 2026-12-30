@@ -266,18 +266,18 @@ enum LastPlayed {
 
     static var mode: Mode {
         get {
-            if let local = UserDefaults.standard.string(forKey: key).flatMap(Mode.init) {
+            if let local = UserDefaults.player.string(forKey: key).flatMap(Mode.init) {
                 return local
             }
-            if let cloud = NSUbiquitousKeyValueStore.default.string(forKey: key).flatMap(Mode.init) {
+            if PlayerPlace.isFirst, let cloud = NSUbiquitousKeyValueStore.default.string(forKey: key).flatMap(Mode.init) {
                 return cloud
             }
             // A reinstall before iCloud says: map progress means the map was being played.
             return MapProgressStore.shared.progress.levelsPassed > 0 ? .map : .arcade
         }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: key)
-            NSUbiquitousKeyValueStore.default.set(newValue.rawValue, forKey: key)
+            UserDefaults.player.set(newValue.rawValue, forKey: key)
+            if PlayerPlace.isFirst { NSUbiquitousKeyValueStore.default.set(newValue.rawValue, forKey: key) }
         }
     }
 }

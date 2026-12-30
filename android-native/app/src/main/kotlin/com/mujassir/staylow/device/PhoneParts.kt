@@ -18,6 +18,7 @@ import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIn
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenProvider
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenRequest
 import com.mujassir.staylow.BuildConfig
+import com.mujassir.staylow.PlayerPlaces
 import com.mujassir.staylow.R
 import com.mujassir.staylow.net.DevSignIn
 import com.mujassir.staylow.net.MainThread
@@ -31,6 +32,10 @@ import com.mujassir.staylow.net.SecretKeeper
 import com.mujassir.staylow.net.SignInMethod
 import com.mujassir.staylow.net.Vault
 import com.mujassir.staylow.net.VoiceEngine
+import com.mujassir.staylow.progression.FileStorage
+import com.mujassir.staylow.progression.PhoneProfile
+import com.mujassir.staylow.progression.Storage
+import java.io.File
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -54,6 +59,8 @@ class PhoneParts(
     val push: PushAddress? = null,
     /** Seconds; only ever goes forward. */
     val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
+    /** Null: no linking with Google. */
+    val google: GoogleAccount? = null,
     /** Given what to tell about its connection. */
     val voice: (onEvent: (VoiceEngine.Event) -> Unit) -> PhoneVoice,
 )
@@ -63,31 +70,34 @@ interface PhoneVoice : VoiceEngine {
     fun setInBackground(value: Boolean)
 }
 
-fun phoneParts(context: Context): PhoneParts {
+/** [own]: for one more player on this phone, with things of their own; null for the phone's first. */
+fun phoneParts(context: Context, own: String? = null): PhoneParts {
     val app = context.applicationContext
     val handler = Handler(Looper.getMainLooper())
     val main = MainThread { work -> handler.post(work) }
-    val vault = PrefsVault(app)
+    val vault = PrefsVault(app, own)
     return PhoneParts(
         nearby = MdnsNearby(main, GroupLock(app)::hold),
         api = RelayApi(BuildConfig.RELAY_URL),
-        signIn = if (BuildConfig.DEBUG) DevSignIn(vault) else playSignIn(app, vault),
+        signIn = if (BuildConfig.DEBUG) DevSignIn(vault) else playSignIn(app, vault, own),
         vault = vault,
-        secrets = BlockStoreSecrets(app, vault),
+        // One more player comes back by their linked account.
+        secrets = if (own == null) BlockStoreSecrets(app, vault) else VaultSecrets(vault),
         push = FirebasePush.takeIf { it.start(app) },
+        google = GoogleSheet,
         voice = { onEvent -> WebRtcVoice(app, main, onEvent) },
     )
 }
 
 /** Making a key and signing take a while, so they stay off the main thread. */
-private fun playSignIn(context: Context, vault: Vault): SignInMethod {
-    val method by lazy { PlaySignIn(HardwareKey(), vault, PlayIntegrityTokens(context)::token) }
+private fun playSignIn(context: Context, vault: Vault, own: String?): SignInMethod {
+    val method by lazy { PlaySignIn(HardwareKey(own), vault, PlayIntegrityTokens(context)::token) }
     return SignInMethod { api -> withContext(Dispatchers.IO) { method.signIn(api) } }
 }
 
 /** Kept with the app's own files, which no backup includes. */
-private class PrefsVault(context: Context) : Vault {
-    private val prefs by lazy { context.getSharedPreferences("relay", Context.MODE_PRIVATE) }
+private class PrefsVault(context: Context, own: String?) : Vault {
+    private val prefs by lazy { context.getSharedPreferences(named("relay", own), Context.MODE_PRIVATE) }
     override fun read(key: String): String? = prefs.getString(key, null)
     override fun write(key: String, value: String) = prefs.edit { putString(key, value) }
     override fun delete(key: String) = prefs.edit { remove(key) }
@@ -106,15 +116,16 @@ private class GroupLock(context: Context) {
 }
 
 /** In the phone's secure hardware, where nothing can copy it. */
-private class HardwareKey : PhoneKey {
+private class HardwareKey(own: String?) : PhoneKey {
+    private val name = named(NAME, own)
     private val store = KeyStore.getInstance(STORE).apply { load(null) }
-    override val exists: Boolean get() = store.containsAlias(NAME)
-    override val publicKey: ByteArray get() = store.getCertificate(NAME).publicKey.encoded
+    override val exists: Boolean get() = store.containsAlias(name)
+    override val publicKey: ByteArray get() = store.getCertificate(name).publicKey.encoded
 
     override fun create() {
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, STORE).run {
             initialize(
-                KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_SIGN)
+                KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_SIGN)
                     .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                     .setDigests(KeyProperties.DIGEST_SHA256)
                     .build(),
@@ -124,10 +135,12 @@ private class HardwareKey : PhoneKey {
     }
 
     override fun sign(text: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
-        initSign(store.getKey(NAME, null) as PrivateKey)
+        initSign(store.getKey(name, null) as PrivateKey)
         update(text)
         sign()
     }
+
+    fun delete() = store.deleteEntry(name)
 
     private companion object {
         const val STORE = "AndroidKeyStore"
@@ -181,6 +194,31 @@ private class BlockStoreSecrets(context: Context, private val vault: Vault) : Se
 
     private companion object {
         const val NAME = "profileSecret"
+    }
+}
+
+private class VaultSecrets(private val vault: Vault) : SecretKeeper {
+    override suspend fun read(): String? = vault.read("profileSecret")
+    override suspend fun write(secret: String) = vault.write("profileSecret", secret)
+    override suspend fun delete() = vault.delete("profileSecret")
+}
+
+private fun named(name: String, own: String?) = if (own == null) name else "$name-$own"
+
+/** Each player's own folder, relay key and secrets. The first one's are where they were before there were more. */
+class PhonePlaces(context: Context) : PlayerPlaces {
+    private val app = context.applicationContext
+    private fun own(id: String) = id.takeIf { it != PhoneProfile.FIRST }
+    private fun folder(id: String) = File(app.filesDir, named("save", own(id)))
+
+    override val list: Storage = FileStorage(File(app.filesDir, "players"))
+    override fun storage(id: String): Storage = FileStorage(folder(id))
+    override fun parts(id: String): PhoneParts = phoneParts(app, own(id))
+
+    override fun forget(id: String) {
+        folder(id).deleteRecursively()
+        app.deleteSharedPreferences(named("relay", own(id)))
+        val _ = runCatching { HardwareKey(own(id)).delete() }
     }
 }
 

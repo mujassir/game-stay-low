@@ -202,7 +202,9 @@ final class GameCenterManager: NSObject, ObservableObject {
 
     /// Sends one finished run to every board it has a value for. Call once per run, when it is
     /// finalized or recovered. Every run is sent, not only personal bests, so challenges see each attempt.
+    /// The Game Center account is the first player's: runs of the others aren't sent.
     func submitRun(_ run: RunResult) {
+        guard PlayerPlace.isFirst else { return }
         let scores = run.leaderboardScores
         submit(scores)
         reportAchievements(for: scores)
@@ -266,6 +268,12 @@ final class GameCenterManager: NSObject, ObservableObject {
         // Signed in now: the sign-in prompt no longer applies.
         if statusMessage == Self.signInPrompt { statusMessage = nil }
         flushPendingScores()
+        playerChanged()
+    }
+
+    /// Someone else plays, or the account signed in.
+    func playerChanged() {
+        guard PlayerPlace.isFirst, GKLocalPlayer.local.isAuthenticated else { return }
         Task { await syncFromLeaderboards() }
     }
 
@@ -293,6 +301,8 @@ final class GameCenterManager: NSObject, ObservableObject {
         } catch {
             // Offline or the boards aren't live yet: the local count stands.
         }
+        // Someone else plays by now.
+        guard PlayerPlace.isFirst else { return }
         if let count = bests[GameCenterIDs.leaderboardGamesPlayed] {
             LocalLeaderboard.shared.raiseGamesPlayed(to: count)
         }

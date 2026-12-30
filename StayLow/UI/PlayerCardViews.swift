@@ -215,8 +215,9 @@ struct EditPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
     @State private var showingAccount = false
-    /// Avatar groups shown open: the first one, and the one the player's avatar is in.
-    @State private var openGroups = EditPlayerView.groupsOpenAtFirst(avatar: PlayerProfile.shared.me?.avatar)
+    @State private var showingProfiles = false
+    /// Where to go, with changes not saved yet.
+    @State private var leavingTo: Page?
 
     @State private var name = PlayerProfile.shared.me?.name ?? ""
     @State private var avatar = PlayerProfile.shared.me?.avatar
@@ -225,12 +226,23 @@ struct EditPlayerView: View {
     @State private var confirmingDelete = false
     @State private var problem: String?
 
+    private enum Page {
+        case profiles, account
+    }
+
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isChanged: Bool {
+        guard let me = profile.me else { return false }
+        return trimmed != me.name || avatar != me.avatar || findable != me.findable
+    }
 
     var body: some View {
         VStack(spacing: 16) {
-            GameTitle(text: "Edit Player", tint: .orange)
-                .padding(.top, 24)
+            GameTitle(text: "Edit Player", size: 26, tint: .orange)
+                .padding(.horizontal, 54)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(alignment: .trailing) { profilesKey }
+                .padding(.top, 20)
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -259,7 +271,7 @@ struct EditPlayerView: View {
                     nameCard
                     // Only where the relay links accounts.
                     if !links.isOff { accountCard }
-                    avatarCard
+                    AvatarCard(avatar: $avatar)
                     deleteKey
                 }
                 .padding(.vertical, 2)
@@ -295,6 +307,27 @@ struct EditPlayerView: View {
         .sheet(isPresented: $showingAccount) {
             AccountView().environment(\.appTheme, theme)
         }
+        .sheet(isPresented: $showingProfiles) {
+            ProfilesView().environment(\.appTheme, theme)
+        }
+        .gamePrompt($leavingTo) { page in
+            GamePrompt(
+                art: .symbol("pencil", Color(hex: 0xFF9433)), title: "Save your changes?",
+                choices: [
+                    .init("Don't Save") {
+                        name = profile.me?.name ?? name
+                        avatar = profile.me?.avatar
+                        findable = profile.me?.findable ?? findable
+                        Task {
+                            // Once the question is gone.
+                            try? await Task.sleep(for: .milliseconds(300))
+                            show(page)
+                        }
+                    },
+                    .init("Save", role: .main) { save(then: page) }
+                ]
+            )
+        }
         // A linked account brought another profile here: that one's name, not the one we left.
         .onChange(of: profile.me?.id) {
             name = profile.me?.name ?? name
@@ -304,10 +337,43 @@ struct EditPlayerView: View {
         .gamePrompt(isPresented: $confirmingDelete) {
             GamePrompt(
                 art: .symbol("trash.fill", Color(hex: 0xF04B50)), title: "Delete your profile?",
-                message: "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
+                message: others > 0
+                    ? "This removes \(profile.me?.name ?? "this player") from this phone for good: player ID, friends, levels, rings and gems. The other profiles stay."
+                    : "This removes your player ID and all your friends for good. Your scores, levels and gems stay on this phone.",
                 choices: [.init("Cancel"), .init("Delete", role: .danger) { delete() }]
             )
         }
+    }
+
+    /// Other profiles on this phone.
+    private var others: Int { PhonePlayers.shared.list.all.count - 1 }
+
+    /// Asks first when something here isn't saved.
+    private func open(_ page: Page) {
+        nameFocused = false
+        if isChanged, !trimmed.isEmpty { leavingTo = page } else { show(page) }
+    }
+
+    private func show(_ page: Page) {
+        switch page {
+        case .profiles: showingProfiles = true
+        case .account: showingAccount = true
+        }
+    }
+
+    private var profilesKey: some View {
+        Button {
+            Haptics.ui()
+            open(.profiles)
+        } label: {
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(theme.primaryButtonText)
+                .frame(width: 48, height: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 14, depth: 4))
+        .disabled(saving)
+        .accessibilityLabel("Profiles")
     }
 
     private func delete() {
@@ -317,18 +383,25 @@ struct EditPlayerView: View {
         Task {
             await profile.delete()
             saving = false
-            if profile.isDeleted { dismiss() } else { problem = profile.problem }
+            if !profile.isDeleted {
+                problem = profile.problem
+            } else if others > 0 {
+                PhonePlayers.shared.removeCurrent()
+            } else {
+                PhonePlayers.shared.setLinked(false, of: links.owner)
+                dismiss()
+            }
         }
     }
 
-    private func save() {
+    private func save(then page: Page? = nil) {
         nameFocused = false
         problem = nil
         saving = true
         Task {
             do {
                 try await profile.saveCard(name: trimmed, avatar: avatar, findable: findable)
-                dismiss()
+                if let page { show(page) } else { dismiss() }
             } catch {
                 problem = error.localizedDescription
             }
@@ -337,7 +410,7 @@ struct EditPlayerView: View {
     }
 
     private var nameCard: some View {
-        card("Name", note: "Other players see this name.") {
+        FormCard(title: "Name", note: "Other players see this name.") {
             TextField("", text: $name, prompt: Text("Your name").foregroundStyle(FieldWell.hint))
                 .font(.system(size: 17, weight: .semibold))
                 .textInputAutocapitalization(.words)
@@ -351,13 +424,6 @@ struct EditPlayerView: View {
         } footer: {
             FindMeByNameRow(isOn: $findable)
         }
-    }
-
-    /// Which avatar groups start open.
-    static func groupsOpenAtFirst(avatar: String?) -> Set<String> {
-        var open = Set(PlayerAvatar.groups.prefix(1).map(\.id))
-        if let group = PlayerAvatar.groups.first(where: { $0.avatars.contains { $0.id == avatar } }) { open.insert(group.id) }
-        return open
     }
 
     private var playerID: String? {
@@ -397,11 +463,10 @@ struct EditPlayerView: View {
     }
 
     private var accountCard: some View {
-        card("Account", note: "Gets your player ID, name and friends back on a new phone.") {
+        FormCard(title: "Account", note: "Gets your player ID, name and friends back on a new phone.") {
             Button {
                 Haptics.ui()
-                nameFocused = false
-                showingAccount = true
+                open(.account)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "link")
@@ -424,9 +489,29 @@ struct EditPlayerView: View {
             .accessibilityLabel(links.links.isEmpty ? "Link an account" : "Linked accounts, \(links.links.count)")
         }
     }
+}
 
-    private var avatarCard: some View {
-        card("Avatar", note: nil) {
+/// Picks an avatar, group by group.
+struct AvatarCard: View {
+    @Environment(\.appTheme) private var theme
+    @Binding var avatar: String?
+    /// Groups shown open: the first one, and the one the player's avatar is in.
+    @State private var openGroups: Set<String>
+
+    init(avatar: Binding<String?>) {
+        _avatar = avatar
+        _openGroups = State(initialValue: Self.groupsOpenAtFirst(avatar: avatar.wrappedValue))
+    }
+
+    /// Which avatar groups start open.
+    static func groupsOpenAtFirst(avatar: String?) -> Set<String> {
+        var open = Set(PlayerAvatar.groups.prefix(1).map(\.id))
+        if let group = PlayerAvatar.groups.first(where: { $0.avatars.contains { $0.id == avatar } }) { open.insert(group.id) }
+        return open
+    }
+
+    var body: some View {
+        FormCard(title: "Avatar") {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(PlayerAvatar.groups) { group in
                     let isOpen = openGroups.contains(group.id)
@@ -486,21 +571,37 @@ struct EditPlayerView: View {
         .accessibilityLabel(choice.name)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
+}
 
-    private func card(_ title: String, note: String?, @ViewBuilder content: () -> some View, @ViewBuilder footer: () -> some View = { EmptyView() }) -> some View {
+/// A white card of a form, with its name on top.
+struct FormCard<Content: View, Footer: View>: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    var note: String?
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    init(title: String, note: String? = nil, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer = { EmptyView() }) {
+        self.title = title
+        self.note = note
+        self.content = content()
+        self.footer = footer()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.gameLabel(13))
                 .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.mutedText)
-            content()
+            content
             if let note {
                 Text(note)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.mutedText)
             }
-            footer()
+            footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)

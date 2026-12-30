@@ -411,6 +411,19 @@ class PlayerProfile(
         onForget(null)
     }
 
+    /** A linked account brought another profile here: [me] is ours from now on, with its own friends. */
+    suspend fun moved(me: MyProfile) {
+        _state.value = ProfileState(hasAgreed = true)
+        keep(me)
+        useName(me.name)
+        onForget(null)
+        perform {
+            // With our secret, so a reinstall gets this profile back and not the one we left.
+            save()
+            fetchAll()
+        }
+    }
+
     private suspend fun save(name: String? = null, findable: Boolean? = null, avatar: String? = null): MyProfile {
         // Saved before the relay hears of it, so a lost answer loses nothing.
         val secret = secrets.read() ?: newSecret().also { secrets.write(it) }

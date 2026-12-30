@@ -123,15 +123,17 @@ extension MapProgress {
 /// Saves map progress on the phone and in iCloud.
 @MainActor
 final class MapProgressStore: ObservableObject {
-    static let shared = MapProgressStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = MapProgressStore()
 
     @Published private(set) var progress: MapProgress
 
+    private let defaults = UserDefaults.player
     private let key = "map.progress.v1"
     private let cloudKey = "map.sync.v1"
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
+    init() {
+        if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(MapProgress.self, from: data) {
             progress = saved
         } else {
@@ -213,7 +215,7 @@ final class MapProgressStore: ObservableObject {
 
     private func saveLocally() {
         if let data = try? JSONEncoder().encode(progress) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 

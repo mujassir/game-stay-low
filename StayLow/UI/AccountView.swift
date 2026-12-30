@@ -3,15 +3,8 @@ import SwiftUI
 /// Edit Player → Linked Accounts: what gets this profile back on a new phone. A row for each
 /// kind of account, with Link or Remove.
 struct AccountView: View {
-    @ObservedObject private var links = AccountLinks.shared
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-
-    @State private var busy: AccountLinks.Provider?
-    @State private var removing: AccountLinks.Provider?
-    @State private var conflict: AccountLinks.Conflict?
-    @State private var enteringEmail = false
-    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -27,47 +20,13 @@ struct AccountView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 6)
 
-                    if !links.isLoaded {
-                        if problem == nil {
-                            ProgressView()
-                                .tint(theme.mutedText)
-                                .frame(maxWidth: .infinity, minHeight: 80)
-                        }
-                    } else if links.isOff {
-                        Text("Linking accounts isn't available yet.")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(theme.controlLabel)
-                            .frame(maxWidth: .infinity, minHeight: 80)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(links.rows.enumerated()), id: \.element) { index, provider in
-                                if index > 0 { Rectangle().fill(theme.divider).frame(height: 1) }
-                                row(provider)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                        .background { GameCard() }
-
-                        Text("Levels, gems and ranks aren't part of this: iCloud keeps those.")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(theme.mutedText)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 6)
-                    }
+                    AccountRows(links: .shared, note: PlayerPlace.isFirst
+                        ? "Levels, gems and ranks aren't part of this: iCloud keeps those."
+                        : "Levels, gems and ranks aren't part of this: they stay on this phone.")
                 }
                 .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
-
-            if let problem {
-                Text(problem)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
             MenuButton(title: "Done", style: .primary) {
                 Haptics.ui()
@@ -78,12 +37,72 @@ struct AccountView: View {
         .padding(.bottom, 16)
         .background(theme.sheetFill.ignoresSafeArea())
         .presentationCornerRadius(MenuInk.sheetCorner)
-        .task { await run(nil) { try await links.load() } }
+    }
+}
+
+/// A row for each kind of account, with Link or Remove. Also for a profile still being made.
+struct AccountRows: View {
+    @ObservedObject var links: AccountLinks
+    var note: String?
+    @Environment(\.appTheme) private var theme
+
+    @State private var busy: AccountLinks.Provider?
+    @State private var removing: AccountLinks.Provider?
+    @State private var conflict: AccountLinks.Conflict?
+    @State private var enteringEmail = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if !links.isLoaded {
+                if problem == nil {
+                    ProgressView()
+                        .tint(theme.mutedText)
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                }
+            } else if links.isOff {
+                Text("Linking accounts isn't available yet.")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.controlLabel)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(links.rows.enumerated()), id: \.element) { index, provider in
+                        if index > 0 { Rectangle().fill(theme.divider).frame(height: 1) }
+                        row(provider)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background { GameCard() }
+
+                if let note {
+                    Text(note)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.mutedText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6)
+                }
+            }
+
+            if let problem {
+                Text(problem)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !links.isLoaded {
+                    rowKey("Try Again", isMain: false, width: 120) { Task { await load() } }
+                }
+            }
+        }
+        .task { await load() }
         .sheet(item: $conflict) { conflict in
-            AccountConflictView(conflict: conflict).environment(\.appTheme, theme)
+            AccountConflictView(links: links, conflict: conflict).environment(\.appTheme, theme)
         }
         .sheet(isPresented: $enteringEmail) {
-            EmailLinkView { conflict = $0 }.environment(\.appTheme, theme)
+            EmailLinkView(links: links) { got($0) }.environment(\.appTheme, theme)
         }
         .gamePrompt($removing) { provider in
             GamePrompt(
@@ -129,7 +148,7 @@ struct AccountView: View {
                 rowKey(link == nil ? "Link" : "Remove", isMain: link == nil) {
                     problem = nil
                     if link != nil {
-                        removing = provider
+                        askToRemove(provider)
                     } else if provider == .email {
                         enteringEmail = true
                     } else {
@@ -144,7 +163,7 @@ struct AccountView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func rowKey(_ title: String, isMain: Bool, action: @escaping () -> Void) -> some View {
+    private func rowKey(_ title: String, isMain: Bool, width: CGFloat = 84, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.ui()
             action()
@@ -154,7 +173,7 @@ struct AccountView: View {
                 .tracking(0.3)
                 .textCase(.uppercase)
                 .foregroundStyle(isMain ? theme.primaryButtonText : theme.game.onKey)
-                .frame(width: 84, height: 38)
+                .frame(width: width, height: 38)
         }
         .buttonStyle(GameKeyStyle(
             fill: isMain ? theme.game.accent : theme.game.key, edge: isMain ? theme.game.accentEdge : theme.game.keyEdge,
@@ -165,8 +184,28 @@ struct AccountView: View {
     private func link(_ provider: AccountLinks.Provider) {
         Task {
             await run(provider) {
-                if case let .conflict(found) = try await links.link(provider) { conflict = found }
+                if case let .conflict(found) = try await links.link(provider) { got(found) }
             }
+        }
+    }
+
+    private func load() async { await run(nil) { try await links.load() } }
+
+    /// Two profiles on this phone can't be the same player.
+    private func got(_ found: AccountLinks.Conflict) {
+        if let other = PhonePlayers.shared.list.player(found.found.id, besides: links.owner) {
+            problem = "\(other.name) on this phone already uses this \(found.provider.account). Use another one."
+        } else {
+            conflict = found
+        }
+    }
+
+    /// Only one profile on a phone goes without an account.
+    private func askToRemove(_ provider: AccountLinks.Provider) {
+        if links.links.count == 1, let other = PhonePlayers.shared.list.unlinked(besides: links.owner) {
+            problem = "\(other.name) on this phone has no account. Only one profile can go without."
+        } else {
+            removing = provider
         }
     }
 
@@ -192,7 +231,7 @@ struct AccountView: View {
 
 /// The address, then the 6-digit code sent to it.
 private struct EmailLinkView: View {
-    @ObservedObject private var links = AccountLinks.shared
+    @ObservedObject var links: AccountLinks
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Bool
@@ -321,7 +360,7 @@ private struct EmailLinkView: View {
 
 /// The account belongs to another profile: use that one here, join the two, or leave it.
 struct AccountConflictView: View {
-    @ObservedObject private var links = AccountLinks.shared
+    @ObservedObject var links: AccountLinks = .shared
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
 
@@ -514,8 +553,8 @@ struct AccountConflictView: View {
 // MARK: - Simulator checks
 
 extension View {
-    /// `-accountDemo page | conflict | edit` opens the Account, Profile Found or Edit Player page at launch,
-    /// with made-up links. Nothing in a release build.
+    /// `-accountDemo page | conflict | edit | profiles | new` opens the Account, Profile Found, Edit Player,
+    /// Profiles or New Profile page at launch, with made-up links. Nothing in a release build.
     func accountDemo() -> some View {
         #if DEBUG
         return modifier(AccountDemo())
@@ -537,6 +576,10 @@ private struct AccountDemo: ViewModifier {
                     AccountConflictView(conflict: AccountLinks.demoConflict(.gamecenter))
                 } else if page == "edit" {
                     EditPlayerView()
+                } else if page == "profiles" {
+                    ProfilesView()
+                } else if page == "new" {
+                    NewProfileView()
                 } else {
                     AccountView()
                 }

@@ -161,6 +161,9 @@ class PlayerIdentity(
         if (saved()?.token == token) vault.delete(TOKEN)
     }
 
+    /** For a sign-in elsewhere to sign, so the relay knows it is this one. */
+    suspend fun challenge(): String = api.challenge()
+
     /** A call to the relay as this player. An old token gets one retry with a new one. */
     suspend fun <T> call(method: String, path: String, reply: DeserializationStrategy<T>, body: String? = null): T {
         repeat(2) { attempt ->

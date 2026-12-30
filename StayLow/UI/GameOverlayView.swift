@@ -43,6 +43,7 @@ struct GameOverlayView: View {
     @ObservedObject var nearby = NearbyMatch.shared
     @ObservedObject private var profile = PlayerProfile.shared
     @ObservedObject private var accountLinks = AccountLinks.shared
+    @ObservedObject private var players = PhonePlayers.shared
     @ObservedObject private var notifications = GameNotifications.shared
     @ObservedObject private var notices = Notices.shared
     @ObservedObject private var mapStore = MapProgressStore.shared
@@ -1422,7 +1423,7 @@ struct GameOverlayView: View {
             friendsOnline: profile.needsProfile ? 0 : profile.friends.filter { $0.online == true }.count,
             isForgeHot: leaderboard.isForgeHot,
             notices: waitingInvites.count + waitingAsks.count + (profile.needsProfile ? 0 : profile.received.count) + notices.unread,
-            isCovered: !homeIsQuiet || askPrompt != nil || makingProfile || editingPlayer,
+            isCovered: !homeIsQuiet || askPrompt != nil || makingProfile || editingPlayer || players.isPicking,
             menuScale: session.menuScale,
             onPlay: {
                 // Plays the mode played last: the next map level, or an Arcade run.
@@ -1448,6 +1449,10 @@ struct GameOverlayView: View {
         }
         .sheet(isPresented: $editingPlayer) {
             EditPlayerView().environment(\.appTheme, theme)
+        }
+        // The one who played was deleted: who plays now?
+        .sheet(isPresented: $players.isPicking) {
+            ProfilesView().environment(\.appTheme, theme)
         }
         // Game Center links by itself; if it already has another profile, the player chooses.
         .task(id: homeIsQuiet && profile.me != nil && gameCenter.isAuthenticated) {
@@ -1528,22 +1533,25 @@ struct GameOverlayView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
                     leaderboardList
-                    Button {
-                        Haptics.ui()
-                        session.openGameCenterLeaderboards()
-                    } label: {
-                        HStack(spacing: 10) {
-                            MenuIcon("home-ranks", size: 34)
-                            Text("Game Center Boards")
-                                .font(.gameDisplay(16))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                    // The account is the first player's.
+                    if PlayerPlace.isFirst {
+                        Button {
+                            Haptics.ui()
+                            session.openGameCenterLeaderboards()
+                        } label: {
+                            HStack(spacing: 10) {
+                                MenuIcon("home-ranks", size: 34)
+                                Text("Game Center Boards")
+                                    .font(.gameDisplay(16))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 56)
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .buttonStyle(GameKeyStyle(fill: HomeKey.leaderboard.fill, edge: HomeKey.leaderboard.edge, depth: 7))
                     }
-                    .buttonStyle(GameKeyStyle(fill: HomeKey.leaderboard.fill, edge: HomeKey.leaderboard.edge, depth: 7))
                 }
                 .padding(.vertical, 2)
             }
@@ -1749,8 +1757,11 @@ struct GameOverlayView: View {
 
             notificationsCard
 
-            GameCenterCard {
-                session.openGameCenter()
+            // The account is the first player's.
+            if PlayerPlace.isFirst {
+                GameCenterCard {
+                    session.openGameCenter()
+                }
             }
 
             aboutCard

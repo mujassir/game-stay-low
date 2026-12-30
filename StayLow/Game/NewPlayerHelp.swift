@@ -64,14 +64,14 @@ extension QuickDeathTracker {
     private static let streakKey = "help.quickDeathStreak.v1"
     private static let dayKey = "help.lastHelpDay.v1"
 
-    static func load(_ defaults: UserDefaults = .standard) -> QuickDeathTracker {
+    static func load(_ defaults: UserDefaults = .player) -> QuickDeathTracker {
         QuickDeathTracker(
             streak: defaults.integer(forKey: streakKey),
             lastHelpDay: defaults.string(forKey: dayKey)
         )
     }
 
-    func save(_ defaults: UserDefaults = .standard) {
+    func save(_ defaults: UserDefaults = .player) {
         defaults.set(streak, forKey: Self.streakKey)
         defaults.set(lastHelpDay, forKey: Self.dayKey)
     }

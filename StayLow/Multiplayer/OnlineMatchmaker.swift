@@ -7,7 +7,8 @@ import UIKit
 /// captain, with the same messages (see `NearbyMatch`).
 @MainActor
 final class OnlineMatchmaker {
-    static let shared = OnlineMatchmaker()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = OnlineMatchmaker()
 
     /// Not kept here: `NearbyMatch` makes its own matchmaker in tests.
     private weak var own: NearbyMatch?

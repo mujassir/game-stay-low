@@ -10,7 +10,13 @@ import UIKit
 /// sign-in, which only staging and local servers allow.
 @MainActor
 final class PlayerIdentity {
-    static let shared = PlayerIdentity()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = PlayerIdentity()
+
+    /// Whose, on this phone. Each has a key of their own, so the relay sees as many players.
+    let owner: String
+
+    init(owner: String = PlayerPlace.playing) { self.owner = owner }
 
     enum Failure: LocalizedError, Equatable {
         case offline
@@ -61,14 +67,14 @@ final class PlayerIdentity {
         if service.isSupported {
             result = try await attestedSignIn(service)
         } else {
-            result = try await post("v1/player/dev", ["deviceId": Self.deviceId()])
+            result = try await post("v1/player/dev", ["deviceId": deviceId()])
         }
         save(result)
         return result.token
     }
 
     private func attestedSignIn(_ service: DCAppAttestService) async throws -> Stored {
-        if let keyId = Keychain.read(Self.keyIdAccount) {
+        if let keyId = Keychain.read(keyIdAccount) {
             do {
                 // A key registered before: sign a fresh challenge with it.
                 let challenge = try await fetchChallenge()
@@ -83,7 +89,7 @@ final class PlayerIdentity {
             } catch Failure.rejected {
                 // The relay doesn't know or accept that key any more: a new key.
             }
-            Keychain.delete(Self.keyIdAccount)
+            Keychain.delete(keyIdAccount)
         }
         let keyId = try await service.generateKey()
         let challenge = try await fetchChallenge()
@@ -98,7 +104,7 @@ final class PlayerIdentity {
             "attestation": attestation.base64EncodedString(),
             "challenge": challenge
         ])
-        Keychain.write(keyId, account: Self.keyIdAccount)
+        Keychain.write(keyId, account: keyIdAccount)
         return result
     }
 
@@ -179,30 +185,30 @@ final class PlayerIdentity {
     }
 
     /// Simulators: a random id kept in the Keychain (the relay hashes it).
-    private static func deviceId() -> String {
+    private func deviceId() -> String {
         if let id = Keychain.read(deviceIdAccount) { return id }
         let id = UUID().uuidString
         Keychain.write(id, account: deviceIdAccount)
         return id
     }
 
-    private static let keyIdAccount = "appAttestKeyId"
-    private static let tokenAccount = "relayToken"
-    private static let deviceIdAccount = "devDeviceId"
+    private var keyIdAccount: String { PlayerPlace.account(Keychain.keyId, of: owner) }
+    private var tokenAccount: String { PlayerPlace.account(Keychain.token, of: owner) }
+    private var deviceIdAccount: String { PlayerPlace.account(Keychain.deviceId, of: owner) }
 
     private func load() -> Stored? {
-        guard let text = Keychain.read(Self.tokenAccount) else { return nil }
+        guard let text = Keychain.read(tokenAccount) else { return nil }
         return try? JSONDecoder().decode(Stored.self, from: Data(text.utf8))
     }
 
     private func save(_ stored: Stored) {
         guard let data = try? JSONEncoder().encode(stored) else { return }
-        Keychain.write(String(decoding: data, as: UTF8.self), account: Self.tokenAccount)
+        Keychain.write(String(decoding: data, as: UTF8.self), account: tokenAccount)
     }
 
     /// The saved token stopped working (the relay said so): forget it.
     func tokenRejected() {
-        Keychain.delete(Self.tokenAccount)
+        Keychain.delete(tokenAccount)
     }
 }
 
@@ -239,6 +245,13 @@ enum RelayConfig {
 /// an App Attest key belongs to one device.
 enum Keychain {
     private static let service = "com.mujassir.staylow.relay"
+
+    // What each player has here, named by `PlayerPlace.account`.
+    static let keyId = "appAttestKeyId"
+    static let token = "relayToken"
+    static let deviceId = "devDeviceId"
+    static let secret = "profileSecret"
+    static let playerAccounts = [keyId, token, deviceId, secret]
 
     static func read(_ account: String) -> String? {
         let query: [String: Any] = [

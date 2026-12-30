@@ -191,7 +191,8 @@ struct HowToBar: Identifiable, Equatable {
 /// Which cards the player has seen. Kept on this device.
 @MainActor
 final class HowToPlayStore: ObservableObject {
-    static let shared = HowToPlayStore()
+    /// Whoever plays now: another player gets another one (`PhonePlayers`).
+    static var shared = HowToPlayStore(defaults: .player)
 
     private static let key = "howToPlay.seen.v1"
     private let defaults: UserDefaults
