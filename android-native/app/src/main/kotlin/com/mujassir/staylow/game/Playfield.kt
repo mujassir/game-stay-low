@@ -7,6 +7,7 @@ import com.mujassir.staylow.engine.Bar
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Hurdle
+import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.Look
 import com.mujassir.staylow.progression.LookKind
@@ -63,8 +64,11 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
 
         val x = mix(engine.prevBallX, engine.ballX, part)
         val y = mix(engine.prevBallY, engine.ballY, part)
-        val ball = if (engine.magnetRemaining > 0) Sprites.magnetBall else Sprites.ball
-        brush.draw(canvas, ball, x, y, Tuning.BALL_RADIUS.toFloat() * 2)
+        if (!engine.isAway) {
+            val ball = if (engine.magnetRemaining > 0) Sprites.magnetBall else Sprites.ball
+            drawBubble(canvas, x, y)
+            brush.draw(canvas, ball, x, y, Tuning.BALL_RADIUS.toFloat() * 2)
+        }
 
         val bottom = field.playHeight.toFloat()
         val raise = mix(engine.prevSawRaise, engine.sawRaise, part)
@@ -195,6 +199,15 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         }
     }
 
+    /** The Shield around the ball, behind it so the ball keeps its colour. It blinks when it is about to run out; without motion it only turns fainter. */
+    private fun drawBubble(canvas: Canvas, x: Float, y: Float) {
+        val left = engine.shieldRemaining
+        if (left <= 0) return
+        val ending = left < Lives.SHIELD_WARNING
+        val alpha = if (!ending) 1f else if (effects.reduceMotion) 0.55f else if (left % 0.4 < 0.2) 0.3f else 1f
+        brush.draw(canvas, Sprites.bubble, x, y, Lives.BUBBLE_SIZE.toFloat(), alpha = alpha)
+    }
+
     private fun drawPickups(canvas: Canvas, bar: Bar, part: Double) {
         val time = engine.animTime
         val x = mix(bar.prevX, bar.x, part)
@@ -209,6 +222,12 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         }
         if (bar.hasMagnet) {
             brush.draw(canvas, Sprites.magnet, x + bar.magnetLocalX.toFloat(), row - bob(3.6, 1.3, 2.5), Tuning.MAGNET_SIZE.toFloat())
+        }
+        if (bar.hasLife) {
+            brush.draw(canvas, Sprites.life, x + bar.savingLocalX.toFloat(), row - bob(3.8, 0.9, 3.0), Lives.LIFE_SIZE.toFloat())
+        }
+        if (bar.hasShield) {
+            brush.draw(canvas, Sprites.shield, x + bar.savingLocalX.toFloat(), row - bob(3.4, 1.7, 2.5), Lives.SHIELD_SIZE.toFloat())
         }
         if (bar.hasGem) {
             brush.draw(canvas, Sprites.gem, x + bar.gemLocalX.toFloat(), row - bob(3.8, 0.5, 3.0), Tuning.GEM_SIZE.toFloat())

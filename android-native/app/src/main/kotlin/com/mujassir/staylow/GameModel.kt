@@ -29,6 +29,7 @@ import com.mujassir.staylow.engine.LessonProgress
 import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelResult
+import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRules
@@ -86,6 +87,11 @@ class Hud {
     var slowdownSeconds by mutableIntStateOf(0)
     var magnetShare by mutableDoubleStateOf(0.0)
     var slowdownShare by mutableDoubleStateOf(0.0)
+    var shieldSeconds by mutableIntStateOf(0)
+    var shieldShare by mutableDoubleStateOf(0.0)
+
+    /** Lives left; 0 in runs without them. */
+    var lives by mutableIntStateOf(0)
     var countdown by mutableIntStateOf(0)
     var inDanger by mutableStateOf(false)
 
@@ -539,6 +545,9 @@ class GameModel(
         h.slowdownSeconds = ceil(e.slowdownRemaining).toInt()
         h.magnetShare = share(e.magnetRemaining)
         h.slowdownShare = share(e.slowdownRemaining)
+        h.shieldSeconds = ceil(e.shieldRemaining).toInt()
+        h.shieldShare = share(e.shieldRemaining * Tuning.PICKUP_DURATION / Lives.SHIELD_SECONDS)
+        h.lives = e.lives
         h.countdown = ceil(e.countdownRemaining).toInt()
         h.inDanger = e.inDanger && e.state == RunState.PLAY
         h.mapLevel = e.mapLevel?.number

@@ -6,6 +6,7 @@ import android.graphics.Paint
 import com.mujassir.staylow.engine.Bar
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
+import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.PickupKind
 import com.mujassir.staylow.engine.PopupTone
 import com.mujassir.staylow.engine.Tuning
@@ -237,6 +238,7 @@ class Effects(internal val text: FieldText, private val random: Random = Random.
             is Effect.Popup -> popup(effect)
             is Effect.Burst -> burst(effect)
             is Effect.Death -> die(effect.x.toFloat(), effect.y.toFloat())
+            is Effect.ShieldBroke -> breakShield(effect.x.toFloat(), effect.y.toFloat())
             is Effect.BarBroke -> if (!reduceMotion) {
                 val bar = effect.bar
                 shatter(bar, bar.x + bar.w / 2, bar.y + Tuning.BAR_HEIGHT / 2 - 40, 0.0, null)
@@ -257,8 +259,17 @@ class Effects(internal val text: FieldText, private val random: Random = Random.
             PickupKind.GEM -> Pop(9, 0.0, 0.2, Sprites.gem, x, y, Tuning.GEM_SIZE.toFloat(), 1.8f)
             PickupKind.MAGNET -> Pop(9, 0.0, 0.16, Sprites.magnet, x, y, Tuning.MAGNET_SIZE.toFloat(), 1.6f)
             PickupKind.SLOWDOWN -> Pop(9, 0.0, 0.16, Sprites.slowdown, x, y, Tuning.SLOWDOWN_SIZE.toFloat(), 1.6f)
+            PickupKind.LIFE -> Pop(9, 0.0, 0.2, Sprites.life, x, y, Lives.LIFE_SIZE.toFloat(), 1.8f)
+            PickupKind.SHIELD -> Pop(9, 0.0, 0.2, Sprites.shield, x, y, Lives.SHIELD_SIZE.toFloat(), 1.6f)
         },
     )
+
+    /** The bubble pops off the ball. */
+    private fun breakShield(x: Float, y: Float) {
+        val size = Lives.BUBBLE_SIZE.toFloat()
+        add(Pop(24, 0.0, 0.25, Sprites.bubble, x, y, size, if (reduceMotion) 1f else 1.7f))
+        if (!reduceMotion) rays(x, y, intArrayOf(FieldColors.shield, FieldColors.WHITE, FieldColors.shieldEdge))
+    }
 
     private fun popup(effect: Effect.Popup) {
         val color = when (effect.tone) {

@@ -65,6 +65,7 @@ open class Palette(
     val danger = Color(.70f, .16f, .16f, .35f)
     val magnetTimer = badge
     val slowdownTimer = Color(.05f, .55f, .62f)
+    val shieldTimer = Color(.07f, .52f, .22f)
     val field = Color(0xFFF5F5F0)
 }
 

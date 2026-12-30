@@ -41,6 +41,7 @@ final class GameScene: SKScene {
         static let magnetSize: CGFloat = 22
         /// Min horizontal gap between magnet center and any ring center.
         static let magnetRingClearance: CGFloat = 28
+        static let topDeathLine: CGFloat = 8
         static let slowdownDuration: TimeInterval = 10
         static let slowdownMinLevel = 10
         static let slowdownSpawnChance: CGFloat = 0.10
@@ -112,6 +113,17 @@ final class GameScene: SKScene {
     private var slowdownRemaining: TimeInterval = 0
     /// Counts down from each Slowdown appearance, collected or not. Kept through Resume.
     private var slowdownSpawnWait: TimeInterval = 0
+    /// Lives left, the one being played included; 0 in runs without them.
+    private var lives = 0
+    /// Lives lost so far in this run.
+    private var livesLost = 0
+    /// Seconds until the ball is back after losing a life. The bars keep rising.
+    private var awayLeft: TimeInterval = 0
+    /// Seconds of Shield left. The first hit ends it.
+    private var shieldRemaining: TimeInterval = 0
+    private let bubbleNode = SKSpriteNode(texture: ShieldStyle.bubbleTexture)
+    /// Arcade played alone. Map levels have hearts, Practice deaths are free, and matches have their own rules.
+    private var hasLives: Bool { playground == nil && match == nil && mapLevel == nil }
     /// Overrides the screen flash colour until the flash ends.
     private var flashColor: SKColor?
     private var doubleSpeedMode: DoubleSpeedMode = .off
@@ -371,6 +383,12 @@ final class GameScene: SKScene {
         var kind = BarKind.plain
         /// Hot: seconds left while the ball stays on it; nil when the ball is off.
         var hotLeft: TimeInterval? = nil
+        /// A Life or a Shield waiting on the bar, and where.
+        var saving: Lives.Pickup? = nil
+        var savingNode: SKSpriteNode? = nil
+        var savingLocalX: CGFloat = 0
+        /// The ball dropped through it when its Shield broke at the top line: it can't be landed on again.
+        var passed = false
     }
 
     override func didMove(to view: SKView) {
@@ -383,6 +401,12 @@ final class GameScene: SKScene {
         ballNode.zPosition = 10
         ballNode.name = "ball"
         worldNode.addChild(ballNode)
+
+        bubbleNode.size = CGSize(width: Lives.bubbleSize, height: Lives.bubbleSize)
+        // Behind the ball, so the ball keeps its colour.
+        bubbleNode.zPosition = 9.5
+        bubbleNode.isHidden = true
+        worldNode.addChild(bubbleNode)
 
         dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
         dangerLine.strokeColor = .clear
@@ -506,6 +530,7 @@ final class GameScene: SKScene {
         bar.magnetNode?.removeFromParent()
         bar.slowdownNode?.removeFromParent()
         bar.gemNode?.removeFromParent()
+        bar.savingNode?.removeFromParent()
     }
 
     private func clearBars() {
@@ -542,6 +567,28 @@ final class GameScene: SKScene {
         node.name = "gem"
         worldNode.addChild(node)
         return node
+    }
+
+    private func makeSavingNode(_ pickup: Lives.Pickup) -> SKSpriteNode {
+        let side = pickup == .life ? Lives.lifeSize : Lives.shieldSize
+        let node = SKSpriteNode(texture: pickup == .life ? ShieldStyle.lifeTexture : ShieldStyle.shieldTexture)
+        node.size = CGSize(width: side, height: side)
+        node.zPosition = 9
+        node.name = pickup == .life ? "life" : "shield"
+        worldNode.addChild(node)
+        return node
+    }
+
+    /// The Life or Shield on a new bar: by its place in the course, so a seed always has them on the same bars.
+    private func savingPickup(courseIndex: Int?, roll: Double) -> Lives.Pickup? {
+        guard let index = courseIndex, hasLives || (isPlayground && lesson == nil) else { return nil }
+        if hasLives, Lives.hasLife(seed: courseSeed, index: index) { return .life }
+        if playground?.shieldOften == true {
+            let comes = index % 2 == 0 && shieldRemaining <= 0 && !bars.contains { $0.saving == .shield }
+                && CGFloat(roll) < PlaygroundOptions.oftenChance
+            return comes ? .shield : nil
+        }
+        return Lives.hasShield(seed: courseSeed, index: index) ? .shield : nil
     }
 
     private func shouldSpawnGem(roll: Double) -> Bool {
@@ -640,10 +687,16 @@ final class GameScene: SKScene {
         let (node, shadow) = makeBarNode(width: w)
         let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w, roll: rolls.rings))
         var rings = makeRings(count: count, barWidth: w)
-        let spawnMagnet = !scored && shouldSpawnMagnet(roll: rolls.magnet)
-        let spawnSlowdown = !scored && !spawnMagnet && shouldSpawnSlowdown(roll: rolls.slowdown)
+        // At most one of Life, Shield, magnet, slowdown and gem, checked in that order.
+        let saving = scored ? nil : savingPickup(courseIndex: courseIndex, roll: rolls.pick)
+        let spawnMagnet = !scored && saving == nil && shouldSpawnMagnet(roll: rolls.magnet)
+        let spawnSlowdown = !scored && saving == nil && !spawnMagnet && shouldSpawnSlowdown(roll: rolls.slowdown)
         if spawnSlowdown { slowdownSpawnWait = Constants.slowdownSpawnInterval }
-        let spawnGem = !scored && !spawnMagnet && !spawnSlowdown && shouldSpawnGem(roll: rolls.gem)
+        let spawnGem = !scored && saving == nil && !spawnMagnet && !spawnSlowdown && shouldSpawnGem(roll: rolls.gem)
+        let savingLocalX = saving == nil ? w * 0.5 : giftSlotX(barWidth: w, rings: rings)
+        if saving != nil {
+            dropRings(&rings, coveredAt: savingLocalX)
+        }
         let gemLocalX = spawnGem ? giftSlotX(barWidth: w, rings: rings) : w * 0.5
         if spawnGem {
             dropRings(&rings, coveredAt: gemLocalX)
@@ -682,6 +735,9 @@ final class GameScene: SKScene {
         bar.hurdle = hurdle
         bar.kind = kind
         bar.isFinish = isFinish
+        bar.saving = saving
+        bar.savingNode = saving.map { makeSavingNode($0) }
+        bar.savingLocalX = savingLocalX
         if hurdle != nil || isFinish {
             setUpHurdle(&bar, rolls: rolls)
         }
@@ -953,6 +1009,11 @@ final class GameScene: SKScene {
             let bob = sin(animTime * 3.8 + phase) * 3.0
             gem.position = CGPoint(x: bar.x + bar.gemLocalX, y: ringSKYbase + CGFloat(bob))
         }
+        if let node = bar.savingNode, let saving = bar.saving {
+            let phase = Double(bar.id.hashValue % 1000) * 0.01 + 0.9
+            let bob = saving == .life ? sin(animTime * 3.8 + phase) * 3.0 : sin(animTime * 3.4 + phase) * 2.5
+            node.position = CGPoint(x: bar.x + bar.savingLocalX, y: ringSKYbase + CGFloat(bob))
+        }
         if let slowdown = bar.slowdownNode, bar.hasSlowdown {
             let phase = Double(bar.id.hashValue % 1000) * 0.01 + 2.1
             let bob = sin(animTime * 3.4 + phase) * 2.5
@@ -975,7 +1036,7 @@ final class GameScene: SKScene {
 
     /// Single tap: off → manual (needs lower 75%); manual/auto → off.
     func doubleSpeedSingleTap() {
-        guard gameState == .play, allowsDoubleSpeed else { return }
+        guard gameState == .play, awayLeft <= 0, allowsDoubleSpeed else { return }
         switch doubleSpeedMode {
         case .off:
             guard isInDoubleSpeedZone else {
@@ -993,7 +1054,7 @@ final class GameScene: SKScene {
 
     /// Double tap / long press: arm auto mode (or turn off if already auto).
     func doubleSpeedArmAuto() {
-        guard gameState == .play, allowsDoubleSpeed else { return }
+        guard gameState == .play, awayLeft <= 0, allowsDoubleSpeed else { return }
         if doubleSpeedMode == .auto {
             doubleSpeedMode = .off
             Haptics.ui()
@@ -1008,6 +1069,21 @@ final class GameScene: SKScene {
         let skY = size.height - ballY
         ballNode.position = CGPoint(x: ballX, y: skY)
         ballNode.texture = magnetRemaining > 0 ? BallStyle.magnetTexture : BallStyle.texture(ballFillColor())
+        syncBubble()
+    }
+
+    /// The Shield around the ball. It blinks when it is about to run out; without motion it only turns fainter.
+    private func syncBubble() {
+        bubbleNode.isHidden = shieldRemaining <= 0 || awayLeft > 0
+        guard !bubbleNode.isHidden else { return }
+        bubbleNode.position = ballNode.position
+        if shieldRemaining >= Lives.shieldWarning {
+            bubbleNode.alpha = 1
+        } else if UIAccessibility.isReduceMotionEnabled {
+            bubbleNode.alpha = 0.55
+        } else {
+            bubbleNode.alpha = shieldRemaining.truncatingRemainder(dividingBy: 0.4) < 0.2 ? 0.3 : 1
+        }
     }
 
     /// One orange ball at every height (it used to change colour from red to green by height).
@@ -1083,6 +1159,7 @@ final class GameScene: SKScene {
         runStats = RunStats()
         magnetRemaining = 0
         slowdownRemaining = 0
+        clearLives()
         doubleSpeedMode = .off
         riseSpeed = 70
         shake = 0
@@ -1657,6 +1734,8 @@ final class GameScene: SKScene {
         if levelAtFirstResume == nil {
             levelAtFirstResume = level
         }
+        // A Resume buys one more life, not a new set.
+        if hasLives { lives = 1 }
         Haptics.start()
         placeBallAfterContinue()
         doubleSpeedMode = .off
@@ -1799,6 +1878,8 @@ final class GameScene: SKScene {
         magnetRemaining = 0
         slowdownRemaining = 0
         slowdownSpawnWait = 0
+        clearLives()
+        lives = hasLives ? Lives.start : 0
         doubleSpeedMode = .off
         riseSpeed = 70
         shake = 0
@@ -2030,6 +2111,12 @@ final class GameScene: SKScene {
         }
         nextBarY -= riseSpeed * dt
         courseScroll += riseSpeed * dt
+        if awayLeft > 0 {
+            awayLeft = max(0, awayLeft - TimeInterval(dt))
+            ensureBars()
+            if awayLeft <= 0 { comeBack() }
+            return
+        }
         if mapLevel != nil || usesArcadeHurdles {
             updateHurdles(dt: dt)
             if hotBurned {
@@ -2153,6 +2240,7 @@ final class GameScene: SKScene {
         if slowdownSpawnWait > 0 {
             slowdownSpawnWait = max(0, slowdownSpawnWait - TimeInterval(dt))
         }
+        shieldRemaining = max(0, shieldRemaining - TimeInterval(dt))
 
         // Bars that rise fully above the ball without being used count as skips.
         scoreBarsPassedAbove()
@@ -2165,6 +2253,7 @@ final class GameScene: SKScene {
         pullRingsAboveBall()
         collectNearbySlowdowns()
         collectNearbyGems()
+        collectNearbySavings()
 
         syncBallNode()
 
@@ -2174,14 +2263,22 @@ final class GameScene: SKScene {
         }
 
         if ballY + Constants.ballRadius >= sawTop {
-            kill(atBottom: true)
-            return
+            if shieldRemaining > 0 {
+                bounceOffSaw()
+            } else {
+                kill(atBottom: true)
+                return
+            }
         }
 
         // Top of screen in prototype coords is y near 0
-        if ballY - Constants.ballRadius <= 8 {
-            kill(atBottom: false)
-            return
+        if ballY - Constants.ballRadius <= Constants.topDeathLine {
+            if shieldRemaining > 0 {
+                dropThroughTop()
+            } else {
+                kill(atBottom: false)
+                return
+            }
         }
 
         ensureBars()
@@ -2214,7 +2311,16 @@ final class GameScene: SKScene {
                     bars[i].hotLeft = left
                     let heat = CGFloat(max(0, min(1, 1 - left / limit)))
                     bars[i].node.fillColor = SKColor(red: 0.95 + 0.05 * heat, green: 0.31 + 0.6 * heat, blue: 0.32 - 0.12 * heat, alpha: 1)
-                    if left <= 0 { hotBurned = true }
+                    if left <= 0 {
+                        if shieldRemaining > 0 {
+                            // The Shield takes the burn, and the bar starts heating again.
+                            breakShield()
+                            bars[i].hotLeft = nil
+                            bars[i].node.fillColor = Self.hotColor
+                        } else {
+                            hotBurned = true
+                        }
+                    }
                 } else if bars[i].hotLeft != nil {
                     bars[i].hotLeft = nil
                     bars[i].node.fillColor = Self.hotColor
@@ -2548,6 +2654,123 @@ final class GameScene: SKScene {
         node.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
     }
 
+    private func collectNearbySavings() {
+        for i in bars.indices {
+            guard let pickup = bars[i].saving else { continue }
+            let reach = Constants.ballRadius + (pickup == .life ? Lives.lifeSize : Lives.shieldSize) * 0.5 + 4
+            let y = bars[i].y - Constants.ringHover
+            let dx = ballX - (bars[i].x + bars[i].savingLocalX)
+            let dy = ballY - y
+            guard dx * dx + dy * dy <= reach * reach else { continue }
+            bars[i].saving = nil
+            let node = bars[i].savingNode
+            bars[i].savingNode = nil
+            let words: String
+            switch pickup {
+            case .life where lives < Lives.most:
+                lives += 1
+                words = "+1 life"
+            case .life:
+                score += Lives.fullPoints
+                words = "+\(Lives.fullPoints)"
+            case .shield:
+                shieldRemaining = Lives.shieldSeconds
+                words = "Shield!"
+            }
+            spawnComboPopup(words, fontSize: 22, fill: playfield.green, at: CGPoint(x: ballX, y: y))
+            SoundManager.shared.playPickup()
+            Haptics.start()
+            let pop = SKAction.group([SKAction.scale(to: 1.7, duration: 0.18), SKAction.fadeOut(withDuration: 0.2)])
+            node?.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+        }
+    }
+
+    // MARK: - Shield and lives
+
+    private func clearLives() {
+        lives = 0
+        livesLost = 0
+        awayLeft = 0
+        shieldRemaining = 0
+    }
+
+    private func breakShield() {
+        shieldRemaining = 0
+        Haptics.blast()
+        let popping = SKSpriteNode(texture: ShieldStyle.bubbleTexture)
+        popping.size = bubbleNode.size
+        popping.position = CGPoint(x: ballX, y: size.height - ballY)
+        popping.zPosition = 24
+        worldNode.addChild(popping)
+        let still = UIAccessibility.isReduceMotionEnabled
+        let pop = SKAction.group([SKAction.scale(to: still ? 1 : 1.7, duration: 0.25), SKAction.fadeOut(withDuration: 0.25)])
+        popping.run(SKAction.sequence([pop, SKAction.removeFromParent()]))
+        if !still {
+            spawnBurstRays(at: popping.position, colors: [ShieldStyle.green, .white, ShieldStyle.edge])
+        }
+    }
+
+    /// The saw would have ended it: the ball is thrown up instead, to land on a bar.
+    private func bounceOffSaw() {
+        breakShield()
+        leaveBar()
+        ballY = sawTop - Constants.ballRadius - 1
+        ballVY = -Lives.shieldBounce
+        syncBallNode()
+    }
+
+    /// The top line would have ended it: the ball falls through its bar, and any right under it.
+    private func dropThroughTop() {
+        breakShield()
+        leaveBar()
+        ballY = Constants.topDeathLine + Constants.ballRadius + 1
+        ballVY = 40
+        for i in bars.indices where bars[i].y < ballY + Constants.ballRadius + Constants.barGap * 0.75 {
+            bars[i].passed = true
+            // Not a skip: no points for it.
+            bars[i].scored = true
+        }
+        syncBallNode()
+    }
+
+    private func loseLife() {
+        lives -= 1
+        livesLost += 1
+        // From here on the run isn't on one life: the One Life board and the career's levels with no Resume stop here.
+        runStats.noteDeath(bankedScore: score)
+        if levelAtFirstResume == nil { levelAtFirstResume = level }
+        awayLeft = Lives.awaySeconds
+        onBar = nil
+        ballVX = 0
+        ballVY = 0
+        // The thumb still steers: it may be down the whole time.
+        discardPendingSkipScore()
+        magnetRemaining = 0
+        slowdownRemaining = 0
+        doubleSpeedMode = .off
+        hideVirtualFloor(animated: false)
+        shake = 12
+        flash = 0.45
+        let hit = CGPoint(x: ballX, y: size.height - ballY)
+        spawnBurst(at: hit, count: 24)
+        ballNode.isHidden = true
+        syncBubble()
+        spawnComboPopup(
+            lives == 1 ? "Last life" : "\(lives) lives left", fontSize: 28, fill: playfield.danger,
+            at: CGPoint(x: size.width / 2, y: playHeight * 0.42)
+        )
+        Haptics.death()
+        SoundManager.shared.playLifeLost()
+        publishSession()
+    }
+
+    private func comeBack() {
+        shieldRemaining = Lives.returnShield
+        ballNode.isHidden = false
+        placeBallAfterContinue()
+        Haptics.start()
+    }
+
     private func collectNearbyGems() {
         let collectR = Constants.ballRadius + Constants.gemSize * 0.5 + 4
         for i in bars.indices where bars[i].hasGem {
@@ -2593,7 +2816,7 @@ final class GameScene: SKScene {
     /// `autoNote` is set when Auto Burst fired it instead of a death.
     func activateBlast(autoNote: String? = nil) {
         // Map levels have no Burst.
-        guard gameState == .play, mapLevel == nil, blastCharge >= blastCapacity else { return }
+        guard gameState == .play, awayLeft <= 0, mapLevel == nil, blastCharge >= blastCapacity else { return }
         if lesson != nil {
             guard lesson?.progress.step == .burst, lesson?.progress.phase == .doing else { return }
             lesson?.hasBurst = true
@@ -2958,7 +3181,7 @@ final class GameScene: SKScene {
             let top = bar.y
             // A bar still behind the saw can't save the ball.
             if withinX,
-               bar.solid,
+               bar.solid, !bar.passed,
                top < sawTop,
                prevBottom <= top + 4,
                ballY + Constants.ballRadius >= top,
@@ -3105,7 +3328,7 @@ final class GameScene: SKScene {
         bars[i].magnetLocalX = giftSlotX(
             barWidth: bars[i].w,
             rings: bars[i].rings,
-            avoidX: bars[i].hasGem ? [bars[i].gemLocalX] : []
+            avoidX: bars[i].hasGem ? [bars[i].gemLocalX] : bars[i].saving != nil ? [bars[i].savingLocalX] : []
         )
         let magnetX = bars[i].magnetLocalX
         dropRings(&bars[i].rings, coveredAt: magnetX)
@@ -3245,6 +3468,14 @@ final class GameScene: SKScene {
             activateBlast(autoNote: "Practice")
             return
         }
+        if lives > 1 {
+            loseLife()
+            return
+        }
+        if hasLives {
+            lives = 0
+            livesLost += 1
+        }
         diedAtBottom = atBottom
         deathBar = lastHurdleTouch.flatMap { elapsed - $0.at < 2.5 ? $0.bar : nil }
         gameState = .dead
@@ -3313,7 +3544,9 @@ final class GameScene: SKScene {
     /// Quick deaths in a row bring a free resume and a tip, at most once a day.
     private func noteDeathForHelp(atBottom: Bool) {
         var tracker = QuickDeathTracker.load()
-        let offer = tracker.noteDeath(elapsed: elapsed, today: QuickDeathTracker.dayString())
+        // A quick death is about how long one life lasts. After a Resume it's the whole run's time, as before.
+        let lifeTime = livesLost == Lives.start ? elapsed / Double(Lives.start) : elapsed
+        let offer = tracker.noteDeath(elapsed: lifeTime, today: QuickDeathTracker.dayString())
         tracker.save()
         freeResumeOffered = offer
         helpTip = offer ? NewPlayerHelp.tip(diedAtBottom: atBottom) : nil
@@ -3424,7 +3657,7 @@ final class GameScene: SKScene {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
         // In a lesson, not before the bars rise.
-        let danger = gameState == .play && (ballY - Constants.ballRadius) < playHeight * 0.28 && lesson?.flows != false
+        let danger = gameState == .play && awayLeft <= 0 && (ballY - Constants.ballRadius) < playHeight * 0.28 && lesson?.flows != false
         let hint = gameState == .play
         let publishedState = gameState
         // Whole seconds in play, as shown: every write redraws the whole screen.
@@ -3437,6 +3670,8 @@ final class GameScene: SKScene {
         let publishedBlastCapacity = blastCapacity
         let publishedMagnet = magnetRemaining
         let publishedSlowdown = slowdownRemaining
+        let publishedShield = shieldRemaining
+        let publishedLives = lives
         let publishedDoubleMode = doubleSpeedMode
         let publishedCountdown = countdownRemaining
         let publishedPlayground = isPlayground
@@ -3492,6 +3727,8 @@ final class GameScene: SKScene {
             session.publish(\.magnetDuration, Constants.magnetDuration)
             session.publish(\.slowdownRemaining, publishedSlowdown)
             session.publish(\.slowdownDuration, Constants.slowdownDuration)
+            session.publish(\.shieldRemaining, publishedShield)
+            session.publish(\.lives, publishedLives)
             session.publish(\.doubleSpeedMode, publishedDoubleMode)
             session.publish(\.canContinueFromDeath, publishedCanContinue)
             session.publish(\.resumePrice, publishedResumePrice)
@@ -3863,7 +4100,30 @@ extension Hurdle {
 extension GameScene {
     func debugPickUpRing() { awardRingPickup(playHaptic: false) }
     func debugPickUpGem() { noteGemPickup() }
-    func debugDie(atBottom: Bool = false) { kill(atBottom: atBottom) }
+    /// The fall that ends the run, however many lives are left.
+    func debugDie(atBottom: Bool = false) {
+        lives = min(lives, 1)
+        shieldRemaining = 0
+        kill(atBottom: atBottom)
+    }
+    var debugLives: Int { lives }
+    var debugLivesLost: Int { livesLost }
+    var debugIsAway: Bool { awayLeft > 0 }
+    var debugShield: TimeInterval { shieldRemaining }
+    func debugGiveShield(_ seconds: TimeInterval) { shieldRemaining = seconds }
+    /// A Life or a Shield where the ball rests on a lone bar.
+    func debugGive(_ pickup: Lives.Pickup) {
+        debugPut(.plain)
+        bars[0].saving = pickup
+        bars[0].savingNode = makeSavingNode(pickup)
+        bars[0].savingLocalX = bars[0].w / 2
+    }
+    var debugSavings: [(index: Int, pickup: Lives.Pickup)] {
+        bars.compactMap { bar in
+            guard let index = bar.courseIndex, let pickup = bar.saving else { return nil }
+            return (index, pickup)
+        }
+    }
     var debugRunRings: Int { ringsEarned }
     var debugPlaygroundGems: Int { playgroundGems }
     var debugState: GameState { gameState }

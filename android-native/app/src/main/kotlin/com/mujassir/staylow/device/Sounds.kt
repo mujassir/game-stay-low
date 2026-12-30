@@ -136,6 +136,8 @@ class Sounds(context: Context) {
             }
             SoundCue.BURST -> start(cue, 1f)
             SoundCue.STAR_1, SoundCue.STAR_2, SoundCue.STAR_3, SoundCue.WIN -> start(cue, settings.pickupVolume)
+            // The run goes on, and so does the music.
+            SoundCue.LIFE_LOST -> start(SoundCue.DEATH_TOP, settings.musicVolume * 0.7f)
             SoundCue.DEATH_TOP, SoundCue.DEATH_BOTTOM -> {
                 start(cue, settings.musicVolume)
                 held = true
