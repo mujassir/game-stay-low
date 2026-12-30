@@ -11,6 +11,11 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 **Improvements**
 
 - **One avatar less to pick.** "Casual boy" is out of the 3D avatars, as on iPhone. Players who already use it keep it.
+- **Saw bars, in Arcade from level 32 and in Boss Rush:** a bar with saw blades on top, from one wall across. Landing on it costs a life in Arcade and ends a Boss Rush run; a Shield throws the ball back up. Only one side is open, so look for it and drop there; a bar to land on is always below it. No rings on it, and passing it pays as a skipped bar.
+  - **In Boss Rush** about 1 bar in 12 at level 101, up to 1 in 7 at level 116. The level card says so. Levels 1 to 100 are as before, and matches have none.
+  - **Fair:** never two in a row, plain bars above and below, and the open side can always be reached from the bar two above, side bars and moving bars included, and a resume never puts one right under the ball. Burst clears them, and Practice on them starts from the Abilities page.
+  - **Checked:** the tests ride every kind of bar two above one, side bars included, and get past the open side: every Boss Rush level at top speed, and Arcade, on small phones to wide tablets. Pictures of the screens too. Not played on a phone yet.
+- **Fixed: falling through a bar at high speed.** From about 240 points a second, a bar could pass the ball between two frames, and the ball missed it.
 
 ## 1.0.1 (5): not uploaded yet
 

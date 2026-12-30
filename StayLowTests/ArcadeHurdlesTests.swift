@@ -29,7 +29,7 @@ final class ArcadeHurdlesTests: XCTestCase {
     // MARK: Which bars appear
 
     func testHurdlesArriveByLevel() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         XCTAssertGreaterThan(bars.count, 600)
         var firstLevel: [BarKind: Int] = [:]
         for (index, bar) in bars where bar.kind != .plain {
@@ -48,14 +48,14 @@ final class ArcadeHurdlesTests: XCTestCase {
     }
 
     func testAHurdleAlwaysHasAPlainBarUnderIt() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         for (index, bar) in bars where bar.kind != .plain {
             XCTAssertEqual(bars[index + 1]?.kind ?? .plain, .plain, "bar \(index)")
         }
     }
 
     func testHurdleShareStaysFair() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         let late = bars.filter { $0.key >= 600 }
         let share = Double(late.filter { $0.value.kind != .plain }.count) / Double(late.count)
         XCTAssertLessThanOrEqual(share, 0.45)
@@ -97,6 +97,143 @@ final class ArcadeHurdlesTests: XCTestCase {
         scene.returnToTitle()
         scene.startPlay(playground: PlaygroundOptions())
         XCTAssertEqual(scene.debugRunSkills, .none)
+    }
+
+    // MARK: Saw bars
+
+    private typealias CourseBar = (index: Int, kind: BarKind, hurdle: Hurdle?, frame: CGRect, rings: Int, opensRight: Bool)
+
+    private func layout(_ scene: GameScene, bars count: Int) -> [CourseBar] {
+        var seen: [Int: CourseBar] = [:]
+        for bar in scene.debugCourseBars { seen[bar.index] = bar }
+        scene.debugScrollCourse(bars: count) { _ in
+            for bar in scene.debugCourseBars { seen[bar.index] = bar }
+        }
+        return seen.values.sorted { $0.index < $1.index }
+    }
+
+    private func levelScene(_ number: Int, width: CGFloat = 402) -> GameScene {
+        let scene = GameScene(size: CGSize(width: width, height: 874))
+        scene.startLevel(LevelMap.level(number))
+        return scene
+    }
+
+    /// Every saw bar can be passed by dropping straight off the bar above, onto the bar below.
+    private func checkFair(_ bars: [CourseBar], width: CGFloat = 402, _ name: String) -> Int {
+        var saws = 0
+        // The last bar laid so far has nothing under it yet.
+        for i in bars.indices.dropFirst().dropLast() where bars[i].kind == .saw {
+            saws += 1
+            let saw = bars[i]
+            let at = "\(name) bar \(saw.index)"
+            XCTAssertEqual(saw.rings, 0, at)
+            XCTAssertGreaterThanOrEqual(saw.frame.width, 60, at)
+            for near in [bars[i - 1], bars[i + 1]] {
+                XCTAssertEqual(near.kind, .plain, at)
+                XCTAssertNil(near.hurdle, at)
+            }
+            let above = bars[i - 1].frame
+            let below = bars[i + 1].frame
+            let drop = saw.opensRight ? above.maxX + 1 : above.minX - 1
+            let clear = saw.opensRight ? drop - saw.frame.maxX : saw.frame.minX - drop
+            XCTAssertGreaterThan(clear, GameScene.debugBallRadius * 2, "\(at) clears the blades")
+            XCTAssertTrue(drop > GameScene.debugBallRadius && drop < width - GameScene.debugBallRadius, "\(at) has room")
+            // The other way is shut: the blades go to the wall, under that end of the bar above.
+            XCTAssertEqual(saw.opensRight ? saw.frame.minX : saw.frame.maxX, saw.opensRight ? 0 : width, accuracy: 0.001, at)
+            let shut = saw.opensRight ? above.minX - 1 : above.maxX + 1
+            XCTAssertTrue(shut > saw.frame.minX && shut < saw.frame.maxX, "\(at) shuts the other side")
+            if i >= 2, bars[i - 2].kind != .saw {
+                // From the bar two above, a side bar for one, the ball reaches the bar above or the open side.
+                let before = bars[i - 2].frame
+                let ends = [before.minX - 1, before.maxX + 1].filter { $0 > 16.1 && $0 < width - 16.1 }
+                let steer: CGFloat = bars[i - 2].hurdle == .moving ? 88 : 24.1
+                XCTAssertTrue(
+                    ends.isEmpty || ends.contains { saw.opensRight ? $0 >= above.minX - steer : $0 <= above.maxX + steer },
+                    "\(at) can be reached"
+                )
+                // A ball that can't get to the bar above falls past it, and the bar below is there for it.
+                if bars[i - 2].hurdle != .moving, !ends.contains(where: { $0 >= above.minX - 24 && $0 <= above.maxX + 24 }) {
+                    let past = ends.filter { saw.opensRight ? $0 > above.maxX : $0 < above.minX }
+                    XCTAssertTrue(
+                        past.isEmpty || past.contains { $0 > below.minX - 48.1 && $0 < below.maxX + 48.1 },
+                        "\(at) has a bar under a ball that missed the one above"
+                    )
+                }
+            }
+            XCTAssertTrue(drop > below.minX && drop < below.maxX, "\(at) has a bar to land on")
+        }
+        return saws
+    }
+
+    func testSawBarsCanAlwaysBePassed() {
+        let bars = layout(scene(), bars: 1200)
+        XCTAssertTrue(bars.filter { $0.kind == .saw }.allSatisfy { $0.index / 20 + 1 >= 32 })
+        XCTAssertGreaterThan(checkFair(bars, "Arcade"), 3)
+    }
+
+    func testOnlyBossRushHasSawBarsOnTheMap() {
+        for number in [1, 25, 60, 100] {
+            XCTAssertFalse(layout(levelScene(number), bars: 200).contains { $0.kind == .saw }, "level \(number)")
+        }
+        XCTAssertTrue((1...100).allSatisfy { LevelMap.level($0).sawShare == 0 })
+        XCTAssertEqual(LevelMap.level(101).sawShare, 0.08, accuracy: 1e-9)
+        XCTAssertEqual(LevelMap.level(116).sawShare, 0.15, accuracy: 1e-9)
+        for number in 101...116 {
+            // A small iPhone, a usual one, and iPads upright and in a wide window.
+            for width: CGFloat in [320, 402, 600, 800, 1280] {
+                let bars = layout(levelScene(number, width: width), bars: 300)
+                XCTAssertGreaterThan(checkFair(bars, width: width, "level \(number), \(width) wide"), 0)
+            }
+        }
+    }
+
+    func testLandingOnASawBarEndsTheRun() {
+        let scene = scene()
+        scene.debugSetLives(1)
+        scene.debugPut(.saw, falling: true)
+        scene.debugStep(0.5)
+        XCTAssertEqual(scene.debugState, .dead)
+        XCTAssertEqual(scene.debugDeathBar, .saw)
+    }
+
+    func testLandingOnASawBarCostsOneLife() {
+        let scene = scene()
+        scene.debugPut(.saw, falling: true)
+        scene.debugStep(0.5)
+        XCTAssertTrue(scene.debugIsAway)
+        XCTAssertEqual(scene.debugLives, 2)
+    }
+
+    func testAShieldThrowsTheBallBackUpOffASawBar() {
+        let scene = scene()
+        scene.debugPut(.saw, falling: true)
+        scene.debugGiveShield(Lives.shieldSeconds)
+        for _ in 0..<30 where scene.debugShield > 0 { scene.debugStep(1.0 / 60) }
+        XCTAssertEqual(scene.debugShield, 0)
+        XCTAssertLessThan(scene.debugBallVY, 0)
+        XCTAssertEqual(scene.debugLives, 3)
+    }
+
+    func testABarWithALifeIsNeverASawBar() {
+        let scene = scene()
+        var lives = 0
+        scene.debugScrollCourse(bars: 1200) { _ in
+            let saws = Set(scene.debugCourseBars.filter { $0.kind == .saw }.map(\.index))
+            for saving in scene.debugSavings {
+                XCTAssertFalse(saws.contains(saving.index))
+                if saving.pickup == .life { lives += 1 }
+            }
+        }
+        XCTAssertGreaterThan(lives, 0)
+    }
+
+    func testFallingPastASawBarIsSafe() throws {
+        let scene = scene()
+        let saw = try XCTUnwrap(scene.debugBar(scene.debugPut(.saw, falling: true)))
+        scene.debugPlaceBall(x: saw.x + saw.width + 3, y: saw.y - 40)
+        scene.debugStep(0.2)
+        XCTAssertNil(scene.debugDeathBar)
+        XCTAssertGreaterThan(scene.debugBallY, saw.y)
     }
 
     // MARK: How each bar behaves, and what each ability changes

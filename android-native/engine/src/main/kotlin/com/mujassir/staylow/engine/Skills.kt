@@ -24,12 +24,15 @@ enum class BarKind(val title: String, val hint: String, val deathLine: String, v
     BOUNCY("Bouncy", "It throws you up", "A bouncy bar threw you up", 18, CareerTitle.ELITE),
     NARROW("Narrow", "Small. Aim well", "You missed a narrow bar", 18, CareerTitle.ELITE),
     HOT("Hot", "It burns. Leave fast", "A hot bar burned you", 25, CareerTitle.MASTER),
-    BLINKING("Blinking", "It fades. Time your drop", "A blinking bar faded", 25, CareerTitle.MASTER);
+    BLINKING("Blinking", "It fades. Time your drop", "A blinking bar faded", 25, CareerTitle.MASTER),
 
-    /** The map's hurdle with the same behaviour; null for plain, narrow and hot, which the map doesn't have. */
+    /** Blades on top: touching them ends the run. Single player only: no match level reaches Legend. */
+    SAW("Saw", "Never land on it", "You hit a saw bar", 32, CareerTitle.LEGEND);
+
+    /** The map's hurdle with the same behaviour; null for plain, narrow and hot, which the map doesn't have, and saw, which Boss Rush places itself. */
     val hurdle: Hurdle?
         get() = when (this) {
-            PLAIN, NARROW, HOT -> null
+            PLAIN, NARROW, HOT, SAW -> null
             MOVING -> Hurdle.MOVING
             CRUMBLING -> Hurdle.CRUMBLING
             CONVEYOR -> Hurdle.CONVEYOR
@@ -48,7 +51,7 @@ enum class BarKind(val title: String, val hint: String, val deathLine: String, v
             MOVING -> 2
             CRUMBLING, CONVEYOR -> 3
             ICE, BOUNCY -> 4
-            NARROW, BLINKING, HOT -> 5
+            NARROW, BLINKING, HOT, SAW -> 5
         }
 
     companion object {

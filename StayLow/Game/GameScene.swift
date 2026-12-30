@@ -329,6 +329,7 @@ final class GameScene: SKScene {
     var currentTaste: Ability? { runSkills.taste }
     private var usesArcadeHurdles: Bool { mapLevel == nil && !runSkills.plan.allowed.isEmpty }
     private static let hotColor = SKColor(red: 0.95, green: 0.31, blue: 0.32, alpha: 1)
+    private static let sawBarColor = SKColor(red: 0.84, green: 0.14, blue: 0.18, alpha: 1)
 
     private var ballX: CGFloat = 0
     private var ballY: CGFloat = 0
@@ -383,6 +384,11 @@ final class GameScene: SKScene {
         var kind = BarKind.plain
         /// Hot: seconds left while the ball stays on it; nil when the ball is off.
         var hotLeft: TimeInterval? = nil
+        /// Saw: the end of the bar above that sticks out past the blades, and which side it is on.
+        var openEdge: CGFloat = 0
+        /// Saw bars: where a ball that missed the bar above comes down, on the open side; `openEdge` when none can.
+        var fallsFrom: CGFloat = 0
+        var opensRight = true
         /// A Life or a Shield waiting on the bar, and where.
         var saving: Lives.Pickup? = nil
         var savingNode: SKSpriteNode? = nil
@@ -685,14 +691,16 @@ final class GameScene: SKScene {
         kind: BarKind = .plain
     ) -> BarData {
         let (node, shadow) = makeBarNode(width: w)
-        let count = ringCount ?? (scored ? 0 : rollRingCount(forWidth: w, roll: rolls.rings))
+        // Nothing to fetch from a saw bar's blades.
+        let bare = scored || kind == .saw
+        let count = ringCount ?? (bare ? 0 : rollRingCount(forWidth: w, roll: rolls.rings))
         var rings = makeRings(count: count, barWidth: w)
         // At most one of Life, Shield, magnet, slowdown and gem, checked in that order.
-        let saving = scored ? nil : savingPickup(courseIndex: courseIndex, roll: rolls.pick)
-        let spawnMagnet = !scored && saving == nil && shouldSpawnMagnet(roll: rolls.magnet)
-        let spawnSlowdown = !scored && saving == nil && !spawnMagnet && shouldSpawnSlowdown(roll: rolls.slowdown)
+        let saving = bare ? nil : savingPickup(courseIndex: courseIndex, roll: rolls.pick)
+        let spawnMagnet = !bare && saving == nil && shouldSpawnMagnet(roll: rolls.magnet)
+        let spawnSlowdown = !bare && saving == nil && !spawnMagnet && shouldSpawnSlowdown(roll: rolls.slowdown)
         if spawnSlowdown { slowdownSpawnWait = Constants.slowdownSpawnInterval }
-        let spawnGem = !scored && saving == nil && !spawnMagnet && !spawnSlowdown && shouldSpawnGem(roll: rolls.gem)
+        let spawnGem = !bare && saving == nil && !spawnMagnet && !spawnSlowdown && shouldSpawnGem(roll: rolls.gem)
         let savingLocalX = saving == nil ? w * 0.5 : giftSlotX(barWidth: w, rings: rings)
         if saving != nil {
             dropRings(&rings, coveredAt: savingLocalX)
@@ -741,6 +749,9 @@ final class GameScene: SKScene {
         if hurdle != nil || isFinish {
             setUpHurdle(&bar, rolls: rolls)
         }
+        if kind == .saw {
+            addBlades(to: bar)
+        }
         if mapLevel != nil {
             levelRingsAppeared += bar.rings.count
         }
@@ -748,6 +759,28 @@ final class GameScene: SKScene {
         positionBar(&bar)
         bars.append(bar)
         return bar
+    }
+
+    /// A saw bar's striped body, and its blades standing half out of the top.
+    private func addBlades(to bar: BarData) {
+        let body = SKSpriteNode(texture: SawStyle.barTexture(width: bar.w, height: bar.h))
+        body.size = CGSize(width: bar.w, height: bar.h)
+        body.zPosition = 0.5
+        bar.node.addChild(body)
+        let spins = !UIAccessibility.isReduceMotionEnabled
+        for (i, x) in SawStyle.barBladeCenters(width: bar.w).enumerated() {
+            let blade = SKSpriteNode(texture: SawStyle.bladeTexture)
+            blade.size = CGSize(width: SawStyle.barBladeSide, height: SawStyle.barBladeSide)
+            blade.position = CGPoint(x: x - bar.w / 2, y: bar.h / 2)
+            // Behind the bar, in front of its shadow.
+            blade.zPosition = -0.5
+            let facing: CGFloat = i.isMultiple(of: 2) ? 1 : -1
+            blade.xScale *= facing
+            if spins {
+                blade.run(.repeatForever(.rotate(byAngle: -2 * .pi * facing, duration: 5)))
+            }
+            bar.node.addChild(blade)
+        }
     }
 
     /// Map levels: the hurdle's motion, its marks and the finish label.
@@ -912,6 +945,7 @@ final class GameScene: SKScene {
     private static func hurdleColor(_ bar: BarData) -> SKColor? {
         if bar.isFinish { return Constants.ringGold }
         if bar.kind == .hot { return hotColor }
+        if bar.kind == .saw { return sawBarColor }
         return bar.hurdle?.color
     }
 
@@ -1103,27 +1137,112 @@ final class GameScene: SKScene {
         let rolls = Course.rolls(seed: courseSeed, barIndex: index)
         courseBarIndex += 1
         lastGapRoll = rolls.gap
-        let hurdle = mapLevel.flatMap { LevelMap.pick($0.hurdles, roll: rolls.hurdle) }
+        let sawHere = mapLevel?.hasSaw(at: index) ?? false
+        // Plain above and below a saw bar.
+        let plain = mapLevel.map { sawHere || $0.hasSaw(at: index - 1) || $0.hasSaw(at: index + 1) } ?? true
+        let hurdle = plain ? nil : mapLevel.flatMap { LevelMap.pick($0.hurdles, roll: rolls.hurdle) }
         if hurdle == .side {
             // Stuck to a wall, leaving one open lane.
             let w = lerp(size.width * 0.52, size.width * 0.66, rolls.width)
             let x = rolls.side < 0.5 ? 0 : size.width - w
             return addBar(x: x, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle)
         }
-        var kind = BarKind.plain
+        var kind = sawHere ? BarKind.saw : .plain
         if usesArcadeHurdles, index % 2 == 1 {
             // Odd bars only, with the share doubled on them, so every hurdle has a plain bar
             // right under it. By the bar's place in the course, so a seed gives the same bars.
             let barLevel = index / Constants.barsPerLevel + 1
             kind = runSkills.plan.kind(at: barLevel, roll: rolls.hurdle / 2, pick: rolls.pick)
         }
-        let w = kind == .narrow
+        if kind == .saw {
+            // A bar with a Life on it is one to land on.
+            let life = hasLives && Lives.hasLife(seed: courseSeed, index: index)
+            if !life, let saw = addSawBar(y: y, rolls: rolls, index: index) { return saw }
+            kind = .plain
+        }
+        var w = kind == .narrow
             ? lerp(56, 80, rolls.width)
             : lerp(minW ?? mapLevel?.minBarWidth ?? 100, maxW ?? mapLevel?.maxBarWidth ?? 190, rolls.width)
         let margin = Self.barMargin
         let maxX = max(margin + 1, size.width - w - margin)
-        let barX = lerp(margin, maxX, rolls.x)
+        var barX = lerp(margin, maxX, rolls.x)
+        if kind == .plain { (barX, w) = underSaw(barX, width: w) }
         return addBar(x: barX, y: y, w: w, rolls: rolls, courseIndex: index, hurdle: hurdle ?? kind.hurdle, kind: kind)
+    }
+
+    /// A saw bar from one wall to just inside the far end of the bar above. That end is the only way down:
+    /// dropping straight off it always clears the blades, and the other end is over them. Nil when there is no
+    /// plain bar above to place it by.
+    private func addSawBar(y: CGFloat, rolls: BarRolls, index: Int) -> BarData? {
+        let lowest = bars.sorted { $0.y > $1.y }
+        guard let above = lowest.first,
+              above.kind == .plain, above.hurdle == nil, !above.isFinish else { return nil }
+        let end = above.x + above.w
+        let roomRight = size.width - end
+        var opensRight = min(above.x, roomRight) >= CGFloat(SawBars.sideRoom) ? rolls.side >= 0.5 : roomRight >= above.x
+        // From the bar before, a side bar for one, the ball must reach the bar above or the open side.
+        let steer = CGFloat(SawBars.steer)
+        let before = lowest.count > 1 ? drops(from: lowest[1]) : []
+        if let first = before.min(), let last = before.max() {
+            if opensRight, last < above.x - steer { opensRight = false }
+            if !opensRight, first > end + steer { opensRight = true }
+        }
+        let clearance = CGFloat(SawBars.clearance)
+        let left = opensRight ? 0 : above.x + clearance
+        let right = opensRight ? end - clearance : size.width
+        _ = addBar(x: left, y: y, w: right - left, ringCount: 0, courseIndex: index, kind: .saw)
+        let last = bars.count - 1
+        bars[last].opensRight = opensRight
+        let edge = opensRight ? end : above.x
+        bars[last].openEdge = edge
+        let reached = before.contains { $0 >= above.x - steer && $0 <= end + steer }
+        let past = reached ? [] : before.filter { opensRight ? $0 > end : $0 < above.x }
+        bars[last].fallsFrom = past.min { abs($0 - edge) < abs($1 - edge) } ?? edge
+        return bars[last]
+    }
+
+    /// Where a ball can leave a bar: past its ends, unless a wall or blades are there.
+    private func drops(from bar: BarData) -> [CGFloat] {
+        if bar.kind == .saw { return [bar.openEdge] }
+        let x = bar.hurdle == .moving ? bar.baseX : bar.x
+        return [x - 1, x + bar.w + 1].filter { $0 > ballMinX && $0 < ballMaxX }
+    }
+
+    /// Where a bar `width` wide goes instead of `x` when the one above is a saw bar: under its open side.
+    private func underSaw(_ x: CGFloat, width: CGFloat) -> (CGFloat, CGFloat) {
+        guard let saw = bars.max(by: { $0.y < $1.y }), saw.kind == .saw else { return (x, width) }
+        let inside = CGFloat(SawBars.landingInside)
+        let reach = CGFloat(SawBars.landingReach)
+        let placed = saw.opensRight
+            ? min(max(x, saw.openEdge + reach - width), saw.openEdge - inside)
+            : max(min(x, saw.openEdge - reach), saw.openEdge + inside - width)
+        let left = max(Self.barMargin, min(placed, size.width - Self.barMargin - width))
+        // A ball that could not reach the bar above falls past it: the bar below comes to meet it.
+        if saw.opensRight { return (left, max(width, saw.fallsFrom - reach - left)) }
+        let start = min(left, saw.fallsFrom + reach)
+        return (start, left + width - start)
+    }
+
+    /// Falling onto a saw bar's blades ends the run. Its sides and underside are harmless.
+    private func hitsSaw(prevBottom: CGFloat) -> Bool {
+        guard ballVY >= 0 else { return false }
+        let teeth = CGFloat(SawBars.teeth)
+        guard let saw = bars.first(where: {
+            $0.kind == .saw && $0.y < sawTop && ballX > $0.x && ballX < $0.x + $0.w
+                && prevBottom <= $0.y + $0.h && ballY + Constants.ballRadius >= $0.y - teeth
+        }) else { return false }
+        ballY = saw.y - teeth - Constants.ballRadius
+        if shieldRemaining > 0 {
+            // As off the saw below: thrown back up, to come down on the bar above or past the open side.
+            breakShield()
+            ballVY = -Lives.shieldBounce
+            syncBallNode()
+            return true
+        }
+        lastHurdleTouch = (.saw, elapsed)
+        syncBallNode()
+        kill(atBottom: false)
+        return true
     }
 
     /// The gold bar that ends a map level: the whole width, so the ball can't miss it.
@@ -1751,6 +1870,15 @@ final class GameScene: SKScene {
         return true
     }
 
+    /// A saw bar this near under the ball can't be steered past in time: it comes back as a plain one.
+    private func clearSaw(under y: CGFloat, gaps: Double) {
+        let end = y + Constants.barGap * CGFloat(gaps)
+        guard let i = bars.firstIndex(where: { $0.kind == .saw && $0.y > y && $0.y < end }) else { return }
+        let saw = bars.remove(at: i)
+        removeNodes(of: saw)
+        _ = addBar(x: saw.x, y: saw.y, w: saw.w, ringCount: 0, courseIndex: saw.courseIndex)
+    }
+
     private func placeBallAfterContinue() {
         hideVirtualFloor(animated: false)
 
@@ -1777,6 +1905,7 @@ final class GameScene: SKScene {
         for i in bars.indices where bars[i].y < rescueY {
             bars[i].scored = true
         }
+        clearSaw(under: rescueY, gaps: SawBars.rescueGaps)
         let rescueW: CGFloat = 200
         let rescueX = size.width * 0.5 - rescueW * 0.5
         let rescue = addBar(
@@ -1960,6 +2089,7 @@ final class GameScene: SKScene {
         lastUpdateTime = currentTime
         animTime += dt
         sawNode.isPaused = gameState == .paused
+        for bar in bars where bar.kind == .saw { bar.node.isPaused = gameState == .paused }
 
         if shake > 0 {
             shake = max(0, shake - CGFloat(dt) * 30)
@@ -2217,6 +2347,7 @@ final class GameScene: SKScene {
                 ballVY = 0
                 onVirtualFloor = true
             } else {
+                if hitsSaw(prevBottom: prevBottom) { return }
                 let landedID = tryLand(dt: dt, prevBottom: prevBottom)
                 if landedID != nil, virtualFloorActive {
                     hideVirtualFloor(animated: true)
@@ -2453,7 +2584,7 @@ final class GameScene: SKScene {
     private func tryPickupFromVirtualFloor() -> BarData? {
         for i in bars.indices {
             let bar = bars[i]
-            guard bar.solid else { continue }
+            guard bar.solid, bar.kind != .saw else { continue }
             let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
             // Rising bar meets the virtual catch line under the ball.
             if withinX,
@@ -2730,6 +2861,8 @@ final class GameScene: SKScene {
             // Not a skip: no points for it.
             bars[i].scored = true
         }
+        // There is no time to steer past a saw bar right under them.
+        clearSaw(under: ballY, gaps: SawBars.dropGaps)
         syncBallNode()
     }
 
@@ -3179,11 +3312,16 @@ final class GameScene: SKScene {
             let bar = bars[i]
             let withinX = ballX > bar.x - 2 && ballX < bar.x + bar.w + 2
             let top = bar.y
+            // Measured from where the bar was a frame ago: a fast one could pass the ball between two frames.
+            // Not past the ends, where it would catch a ball that has just rolled off.
+            let over = ballX > bar.x - 1 && ballX < bar.x + bar.w + 1
+            let reach = over ? riseSpeed * dt + 4 : 4
             // A bar still behind the saw can't save the ball.
             if withinX,
                bar.solid, !bar.passed,
+               bar.kind != .saw,
                top < sawTop,
-               prevBottom <= top + 4,
+               prevBottom <= top + reach,
                ballY + Constants.ballRadius >= top,
                ballY + Constants.ballRadius <= top + 24 {
                 ballY = top - Constants.ballRadius
@@ -3312,10 +3450,10 @@ final class GameScene: SKScene {
         }
     }
 
-    /// Places a magnet on the very bottom bar.
+    /// Places a magnet on the very bottom bar, or the one above it if that is a saw bar.
     private func spawnLevelUpMagnet() {
         // Bottom of screen = highest prototype y.
-        guard let i = bars.indices.max(by: { bars[$0].y < bars[$1].y }) else { return }
+        guard let i = bars.indices.filter({ bars[$0].kind != .saw }).max(by: { bars[$0].y < bars[$1].y }) else { return }
 
         // Clear any other pending magnet pickups so only the bottom one matters.
         for j in bars.indices where j != i && bars[j].hasMagnet {
@@ -4107,6 +4245,7 @@ extension GameScene {
         kill(atBottom: atBottom)
     }
     var debugLives: Int { lives }
+    func debugSetLives(_ count: Int) { lives = count }
     var debugLivesLost: Int { livesLost }
     var debugIsAway: Bool { awayLeft > 0 }
     var debugShield: TimeInterval { shieldRemaining }
@@ -4256,6 +4395,22 @@ extension GameScene {
     /// Bar types by place in the course, with their widths.
     var debugBarKinds: [(index: Int, kind: BarKind, width: CGFloat)] {
         bars.compactMap { bar in bar.courseIndex.map { ($0, bar.kind, bar.w) } }
+    }
+    /// Every bar on the course now, from the top: what it is and where.
+    var debugCourseBars: [(index: Int, kind: BarKind, hurdle: Hurdle?, frame: CGRect, rings: Int, opensRight: Bool)] {
+        bars.compactMap { bar in
+            bar.courseIndex.map {
+                ($0, bar.kind, bar.hurdle, CGRect(x: bar.x, y: bar.y, width: bar.w, height: bar.h), bar.rings.count, bar.opensRight)
+            }
+        }
+    }
+    /// The ball in the air at a place, falling.
+    func debugPlaceBall(x: CGFloat, y: CGFloat) {
+        onBar = nil
+        ballX = x
+        ballY = y
+        ballVX = 0
+        ballVY = 200
     }
     /// Scrolls the course up by `bars` bar gaps, as play does, laying new bars below.
     func debugScrollCourse(bars count: Int, each: ([(index: Int, kind: BarKind, width: CGFloat)]) -> Void) {

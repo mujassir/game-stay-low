@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import com.mujassir.staylow.engine.Bar
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.Lives
@@ -372,6 +373,7 @@ class Effects(internal val text: FieldText, private val random: Random = Random.
         val own = when {
             bar.isFinish -> finishColors
             bar.hurdle != null -> hurdleColors.getValue(bar.hurdle!!)
+            bar.kind == BarKind.SAW -> sawColors
             else -> barColors(looks[LookKind.BAR] ?: Look.BAR_CLASSIC, onMap = false)
         }.fill
         val count = max(3, (bar.w / 24).toInt())

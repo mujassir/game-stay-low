@@ -103,6 +103,7 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
             bar.isFinish -> finishColors
             hurdle != null -> hurdleColors.getValue(hurdle)
             bar.kind == BarKind.HOT -> hotColors
+            bar.kind == BarKind.SAW -> sawColors
             else -> plain
         }
         val height = Tuning.BAR_HEIGHT.toFloat()
@@ -115,6 +116,10 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         if (bar.solid) {
             fill(colors.shadow, shown)
             canvas.drawRoundRect(x, y + 2.5f, right, y + height + 2.5f, height / 2, height / 2, paint)
+        }
+        if (bar.kind == BarKind.SAW) {
+            brush.sawBar(canvas, x, y, bar.w.toFloat(), engine.animTime, !effects.reduceMotion)
+            return
         }
         val hotLeft = bar.hotLeft
         val jitter = if ((bar.crumbleLeft != null || hotLeft != null) && !effects.reduceMotion) random.nextFloat() * 3 - 1.5f else 0f

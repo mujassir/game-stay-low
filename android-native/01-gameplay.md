@@ -131,7 +131,7 @@ Touches come from a full-screen pad. Fingers are kept in order; the **newest fin
   - `bar.x − 2 < ballX < bar.x + w + 2`
   - the bar is solid (blinking bars)
   - `bar.y < sawTop` (a bar behind the saw can't save the ball)
-  - `prevBottom ≤ bar.y + 4`
+  - `prevBottom ≤ bar.y + rise × dt + 4`, so above where the bar was a step ago: without the rise, a ball fell through some bars from about 240 a second. Only `bar.y + 4` when the ball is more than 1 past an end
   - `bar.y ≤ ballY + radius ≤ bar.y + 24`
 - Leaving or bouncing off a bar records `dropStartedLow = ballY > playHeight × 0.5`.
 
@@ -261,6 +261,20 @@ Which bar gets which hurdle: walk the mix in the fixed order side, icy, bouncy, 
 
 > **iOS quirk:** `t` also runs during pause and countdown while the bars stand still. A moving bar therefore jumps to its new place, taking the ball along, on the first step after a pause, and a blinking bar can change state. **Android proposal:** stop `t` for hurdles whenever the run isn't in `play`.
 
+### Saw bars (Arcade from level 32, and Boss Rush)
+
+A bar with saw blades on top. The ball can't land on it: it has to drop past.
+
+- **Hit:** while falling, the ball's centre between the bar's ends, `prevBottom ≤ bar.y + 12` and `ballY + radius ≥ bar.y − 6`. Checked before landing. It ends the run as the bottom saw does (Shield, Auto Burst, a life and Resume work), with "You hit a saw bar". The sides and the underside are harmless.
+- **Where, Arcade:** one of the hurdles of the plan, at odd places only. It is in no match: its title is Legend, above every match level.
+- **Where, map:** Boss Rush only. The bar at an odd `index ≥ 5`, before the last goal bar, is one when its `pick` roll < 2 × `sawShare`; `sawShare = 0.08 + 0.07 × i / 15` for level `101 + i`. The bars right above and below lose their hurdle.
+- **Place:** from one wall to 28 inside the far end of the plain bar above. That end is the only way down: dropping straight off it always clears the blades, and the other end is over them. The open side is picked by `side` (right if ≥ 0.5) when both sides of the bar above have 80 of room, else it is the roomier one.
+- **With the bar two above** (a side bar, for one): when the ball can leave it only more than 24 short of the bar between, the open side is the one nearer to where the ball drops. A moving bar counts from the middle of its swing.
+- **The bar below** is moved, if needed, to reach from 10 inside the open end to 48 past it. When the ball can't get from the bar two above to the bar between (more than 24 short), it is also widened to within 48 of where that ball drops.
+- **Nothing on it:** no rings, gifts or level-up magnet. Passing it pays as any skipped bar.
+- **Resume, or back after losing a life:** one within 2.5 gaps under the rescue bar comes back as a plain bar without rings.
+- **Look:** the bottom saw, small: a striped red bar (12 high) with blades 24 across, 16 apart, centred on its top edge.
+
 ### Finish and bosses
 
 - After `goalBars` course bars, one gold bar fills the full width. Landing on it completes the level. No bars follow.
@@ -292,13 +306,13 @@ Arcade alone starts with **3 lives**, 5 at most. Map levels have hearts, Practic
 
 | Hit | What happens |
 |---|---|
-| Saw | The ball goes up at 700, about two bars |
-| Top line | The ball drops through its bar, which can't be landed on again and pays no skip |
+| Saw, or a saw bar | The ball goes up at 700, about two bars |
+| Top line | The ball drops through its bar, which can't be landed on again and pays no skip. A saw bar within 1.7 gaps under it comes back as a plain bar without rings |
 | Hot bar burning out | The bar starts heating again |
 
 **Life:** +1, or +500 points with 5 already.
 
-**Where they are:** by the course's seed. One Life in every 200 bars from bar 100, on an odd bar. One Shield in every 100 bars from bar 60, on an even bar, which is always plain. They come before magnet, slowdown and gem, take the same slot rule and cover rings the same way. Practice has Shields but no Lives; "Shield often" uses the 30% chance on even bars.
+**Where they are:** by the course's seed. One Life in every 200 bars from bar 100, on an odd bar, which is then never a saw bar. One Shield in every 100 bars from bar 60, on an even bar, which is always plain. They come before magnet, slowdown and gem, take the same slot rule and cover rings the same way. Practice has Shields but no Lives; "Shield often" uses the 30% chance on even bars.
 
 ## 11. What each mode counts
 

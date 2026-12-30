@@ -2478,6 +2478,12 @@ struct GameOverlayView: View {
                     .foregroundStyle(game.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                // On the map only saw bars end a run by themselves.
+                if let bar = session.deathBar {
+                    Text(bar.deathLine)
+                        .gameWords(15, .semibold)
+                        .foregroundStyle(game.softText)
+                }
                 // The ball rolls as far as it got.
                 BallTrack(fraction: gameOverShows(.results) ? share : 0, ball: 30, height: 16)
                     .frame(maxWidth: 270)

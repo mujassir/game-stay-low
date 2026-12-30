@@ -78,6 +78,9 @@ class LevelMapTest {
             assertEquals(boss.maxSpeed * (1.2 + 0.01 * i), rematch.maxSpeed, 1e-6)
         }
         assertEquals(0.35, LevelMap.level(116).extraSpeed, 1e-9)
+        assertEquals(0.08, LevelMap.level(101).sawShare, 1e-9)
+        assertEquals(0.15, LevelMap.level(116).sawShare, 1e-9)
+        assertTrue((1..100).all { LevelMap.level(it).sawShare == 0.0 })
         assertEquals(0.45, LevelMap.level(116).extraBars, 1e-9)
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonStep
@@ -141,6 +142,39 @@ abstract class Shots {
         pass(50)
         shot(name)
         return game
+    }
+
+    /** Saw bars: in a run, on a Boss Rush level's card, and as what ended a run. */
+    protected fun sawBarRun(name: String) { run(name, 9.0) { startSkillPractice(BarKind.SAW, null) } }
+
+    protected fun sawBarCard(name: String) {
+        val game = testGame { passLevels(100) }
+        game.screen = Screen.MAP
+        show(game)
+        rule.press("Boss, level 101", part = true)
+        pass(600)
+        shot(name)
+    }
+
+    protected fun sawBarDeath(name: String) {
+        val game = testGame { passLevels(115) }
+        show(game, 100)
+        game.startLevel(110)
+        pass(700)
+        val engine = game.engine
+        fun sawUnderBall() = engine.bars.filter { it.y > engine.ballY + 20 }.minByOrNull { it.y }?.takeIf { it.kind == BarKind.SAW }
+        for (attempt in 1..40) {
+            game.autoplay(60.0) { runState != RunState.PLAY || sawUnderBall() != null }
+            // Off the shut side of the bar above, onto the blades.
+            sawUnderBall()?.let { engine.setMove(if (it.x == 0.0) MoveInput.LEFT else MoveInput.RIGHT) }
+            repeat(120) { if (game.runState == RunState.PLAY) game.advance(1.0 / 60) }
+            if (game.runState != RunState.DEAD || engine.deathBar == BarKind.SAW) break
+            engine.resumeAfterDeath()
+        }
+        assertEquals(RunState.DEAD, game.runState)
+        assertEquals(BarKind.SAW, engine.deathBar)
+        pass(3_000)
+        shot(name)
     }
 
     /** Every room behind a match (#99): the seed picks it. */
@@ -519,6 +553,10 @@ class RunShots : Shots() {
         shot("level-death")
     }
 
+    @Test fun sawBars() = sawBarRun("run-saw-bars")
+    @Test fun sawBarCard() = sawBarCard("level-card-saw-bars")
+    @Test fun sawBarDeath() = sawBarDeath("level-death-saw-bar")
+
     private fun GameModel.advanceUntilDead() {
         repeat(60 * 60) { if (runState != RunState.DEAD) advance(1.0 / 60) }
     }
@@ -579,6 +617,9 @@ class TabletShots : Shots() {
     @Test fun matchRooms() = rooms("tablet-room")
     @Test fun whatsNew() = whatsNew("tablet-whats-new")
     @Test fun arcadeRun() { run("tablet-run-arcade", 8.0) { startArcade() } }
+    @Test fun sawBars() = sawBarRun("tablet-run-saw-bars")
+    @Test fun sawBarCard() = sawBarCard("tablet-level-card-saw-bars")
+    @Test fun sawBarDeath() = sawBarDeath("tablet-level-death-saw-bar")
 }
 
 @Config(qualifiers = "w360dp-h640dp-xhdpi")
@@ -595,6 +636,7 @@ class SmallShots : Shots() {
     @Test fun leaderboard() = screen(Screen.LEADERBOARD, "small-leaderboard")
     @Test fun practice() = screen(Screen.PRACTICE, "small-practice")
     @Test fun arcade() = friendsPage("small-arcade")
+    @Test fun sawBarCard() = sawBarCard("small-level-card-saw-bars")
 
     @Test
     fun gift() {

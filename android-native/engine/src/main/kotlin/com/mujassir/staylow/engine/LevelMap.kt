@@ -77,11 +77,21 @@ data class MapLevel(
     /** Boss Rush: how much faster and how many more bars than the original, as fractions. */
     val extraSpeed: Double = 0.0,
     val extraBars: Double = 0.0,
+    /** Boss Rush: share of bars that are saw bars; 0 on every other level. */
+    val sawShare: Double = 0.0,
 ) {
     val isBoss: Boolean get() = boss != null
 
     /** Bosses: the saw rises in waves. */
     val sawWaves: Boolean get() = isBoss
+
+    /**
+     * Whether the bar at [index] is a saw bar. Odd places only, so there is always a bar between two; not among
+     * the first bars, and not right before the finish.
+     */
+    fun hasSaw(index: Int): Boolean =
+        sawShare > 0 && index % 2 == 1 && index >= SawBars.FIRST_INDEX && index < goalBars - 1 &&
+            Course.rolls(seed, index).pick < sawShare * 2
 }
 
 object LevelMap {
@@ -196,6 +206,7 @@ object LevelMap {
             rematchOf = original.number,
             extraSpeed = speed,
             extraBars = 0.3 + 0.01 * i,
+            sawShare = SawBars.share(i),
         )
     }
 

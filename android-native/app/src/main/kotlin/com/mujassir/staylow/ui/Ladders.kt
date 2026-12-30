@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,7 +43,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
+import com.mujassir.staylow.game.SpriteBrush
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -140,6 +144,7 @@ val BarKind.color: Color
     get() = when (this) {
         BarKind.PLAIN, BarKind.NARROW -> Color(0xFF40B6ED)
         BarKind.HOT -> Color(0xFFF24F52)
+        BarKind.SAW -> Color(0xFFD6242E)
         BarKind.MOVING -> Color(1f, 0.6f, 0.2f)
         BarKind.CRUMBLING -> Color(0.7f, 0.5f, 0.32f)
         BarKind.CONVEYOR -> Color(0.2f, 0.8f, 0.7f)
@@ -164,6 +169,19 @@ fun monthName(month: String): String {
 /** A short bar of the hurdle's colour, as it looks in a run. */
 @Composable
 fun BarSwatch(kind: BarKind, width: Int = 54) = Box(Modifier.width(width.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    if (kind == BarKind.SAW) {
+        // As in a run, blades and all.
+        val brush = remember { SpriteBrush() }
+        Canvas(Modifier.size(width.dp, 24.dp)) {
+            drawIntoCanvas {
+                it.save()
+                it.scale(density, density)
+                brush.sawBar(it.nativeCanvas, 0f, 12f, width.toFloat(), 0.0, spins = false)
+                it.restore()
+            }
+        }
+        return@Box
+    }
     Box(
         Modifier.width((if (kind == BarKind.NARROW) width * 0.55f else width.toFloat()).dp).height(14.dp)
             .background(kind.color, CircleShape).border(2.dp, MenuText, CircleShape),

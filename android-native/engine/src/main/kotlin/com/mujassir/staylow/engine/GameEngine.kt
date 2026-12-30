@@ -491,10 +491,19 @@ class GameEngine(private val host: RunHost) {
         )
         placeBall(field.width / 2, rescueY - Tuning.BALL_RADIUS)
         onBar = rescue
+        clearSawUnder(rescueY, SawBars.RESCUE_GAPS)
         // A finish bar taken away above must come back below the ball. The iPhone game (1.5.3) puts it
         // one gap under its old place, which can be above the ball, and the level can't be finished.
         nextBarY = max(nextBarY, barList.maxOf { it.y } + Tuning.BAR_GAP)
         ensureBars()
+    }
+
+    /** A saw bar this near under the ball can't be steered past in time: it comes back as a plain one. */
+    private fun clearSawUnder(y: Double, gaps: Double) {
+        val saw = barList.firstOrNull { it.kind == BarKind.SAW && it.y > y && it.y < y + Tuning.BAR_GAP * gaps } ?: return
+        barList.remove(saw)
+        // Without rings, as the saw bar was.
+        addBar(saw.x, saw.y, saw.w, rolls = BarRolls.NONE.copy(rings = 0.0), courseIndex = saw.courseIndex)
     }
 
     private fun placeBall(x: Double, y: Double) {
@@ -633,7 +642,8 @@ class GameEngine(private val host: RunHost) {
 
         moveSideways(dt)
         moveVertically(dt)
-        if (state != RunState.PLAY) return
+        // A saw bar can end the run or take a life.
+        if (state != RunState.PLAY || isAway) return
 
         // Pickup timers tick in real time: 2× doesn't speed them up.
         magnetRemaining = max(0.0, magnetRemaining - dt)
@@ -738,10 +748,30 @@ class GameEngine(private val host: RunHost) {
         ballVY = min(Tuning.MAX_FALL, ballVY + Tuning.GRAVITY * dt)
         ballY += ballVY * dt
         val bottom = ballY + Tuning.BALL_RADIUS
-        val landed = tryLand(prevBottom)
+        if (hitsSaw(prevBottom, bottom)) return
+        val landed = tryLand(prevBottom, risen = riseSpeed * dt)
         // Skips go into pending first, then the landing banks them.
         scoreSkippedBars(prevBottom, bottom, landed)
         if (landed != null) commitLanding(landed)
+    }
+
+    /** Falling onto a saw bar's blades ends the run. Its sides and underside are harmless. */
+    private fun hitsSaw(prevBottom: Double, bottom: Double): Boolean {
+        if (ballVY < 0) return false
+        val saw = barList.firstOrNull {
+            it.kind == BarKind.SAW && ballX > it.x && ballX < it.x + it.w &&
+                prevBottom <= it.y + Tuning.BAR_HEIGHT && bottom >= it.y - SawBars.TEETH
+        } ?: return false
+        ballY = saw.y - SawBars.TEETH - Tuning.BALL_RADIUS
+        if (shieldRemaining > 0) {
+            // As off the saw below: thrown back up, to come down on the bar above or past the open side.
+            breakShield()
+            ballVY = -Lives.SHIELD_BOUNCE
+            return true
+        }
+        touched(BarKind.SAW)
+        die(atBottom = false)
+        return true
     }
 
     private fun leaveBar() {
@@ -755,15 +785,18 @@ class GameEngine(private val host: RunHost) {
         host.haptic(HapticCue.LEAVE_BAR)
     }
 
-    private fun tryLand(prevBottom: Double): Bar? {
+    /** [risen]: how far the bars came up this step. Without it a fast bar could pass the ball between two steps. */
+    private fun tryLand(prevBottom: Double, risen: Double): Bar? {
+        // Not past the ends, where it would catch a ball that has just rolled off.
+        fun reach(bar: Bar) = if (ballX > bar.x - 1 && ballX < bar.x + bar.w + 1) risen + 4 else 4.0
         if (ballVY < 0) return null
         val bottom = ballY + Tuning.BALL_RADIUS
         val bar = barList.firstOrNull {
             ballX > it.x - 2 && ballX < it.x + it.w + 2 &&
-                it.solid && !it.passed &&
+                it.solid && !it.passed && it.kind != BarKind.SAW &&
                 // A bar already behind the saw can't save the ball.
                 it.y < sawTop &&
-                prevBottom <= it.y + 4 && bottom >= it.y && bottom <= it.y + 24
+                prevBottom <= it.y + reach(it) && bottom >= it.y && bottom <= it.y + 24
         } ?: return null
         ballY = bar.y - Tuning.BALL_RADIUS
         if (bar.hurdle == Hurdle.BOUNCY && skills.handling.bounces(steering = moveInput != MoveInput.NONE)) {
@@ -975,7 +1008,7 @@ class GameEngine(private val host: RunHost) {
     }
 
     private fun spawnLevelUpMagnet() {
-        val bar = barList.maxByOrNull { it.y } ?: return
+        val bar = barList.filter { it.kind != BarKind.SAW }.maxByOrNull { it.y } ?: return
         for (other in barList) other.hasMagnet = false
         bar.hasMagnet = true
         bar.magnetLocalX = giftSlot(
@@ -1136,6 +1169,8 @@ class GameEngine(private val host: RunHost) {
             // Not a skip: no points for it.
             bar.scored = true
         }
+        // There is no time to steer past a saw bar right under them.
+        clearSawUnder(ballY, SawBars.DROP_GAPS)
     }
 
     private fun loseLife() {
@@ -1236,13 +1271,18 @@ class GameEngine(private val host: RunHost) {
         } else {
             BarKind.PLAIN
         }
-        if (kind != BarKind.PLAIN) {
+        if (kind == BarKind.SAW || map?.hasSaw(index) == true) {
+            // A bar with a Life on it is one to land on.
+            if (!hasLives || !Lives.hasLife(courseSeed, index)) addSawBar(y, rolls, index)?.let { return it }
+        } else if (kind != BarKind.PLAIN) {
             val w = if (kind == BarKind.NARROW) lerp(Tuning.NARROW_MIN, Tuning.NARROW_MAX, rolls.width) else lerp(minW, maxW, rolls.width)
             val margin = Tuning.BAR_MARGIN
             val x = lerp(margin, max(margin + 1, field.width - w - margin), rolls.x)
             return addBar(x, y, w, rolls = rolls, courseIndex = index, hurdle = kind.hurdle, kind = kind)
         }
-        val hurdle = map?.let { LevelMap.pick(it.hurdles, rolls.hurdle) }
+        // Plain above and below a saw bar.
+        val plain = map == null || map.hasSaw(index) || map.hasSaw(index - 1) || map.hasSaw(index + 1)
+        val hurdle = if (plain) null else LevelMap.pick(map.hurdles, rolls.hurdle)
         if (hurdle == Hurdle.SIDE) {
             // Stuck to a wall, leaving one open lane.
             val w = lerp(field.width * 0.52, field.width * 0.66, rolls.width)
@@ -1250,8 +1290,61 @@ class GameEngine(private val host: RunHost) {
         }
         val w = lerp(map?.minBarWidth ?: minW, map?.maxBarWidth ?: maxW, rolls.width)
         val margin = Tuning.BAR_MARGIN
-        val x = lerp(margin, max(margin + 1, field.width - w - margin), rolls.x)
-        return addBar(x, y, w, rolls = rolls, courseIndex = index, hurdle = hurdle)
+        val (x, wide) = underSaw(lerp(margin, max(margin + 1, field.width - w - margin), rolls.x), w)
+        return addBar(x, y, wide, rolls = rolls, courseIndex = index, hurdle = hurdle)
+    }
+
+    /**
+     * A saw bar from one wall to just inside the far end of the bar above. That end is the only way down: dropping
+     * straight off it always clears the blades, and the other end is over them. Null when there is no plain bar
+     * above to place it by.
+     */
+    private fun addSawBar(y: Double, rolls: BarRolls, index: Int): Bar? {
+        val (above, before) = barList.sortedByDescending { it.y }.let { it.firstOrNull() to it.getOrNull(1) }
+        if (above == null || above.kind != BarKind.PLAIN || above.hurdle != null || above.isFinish) return null
+        val end = above.x + above.w
+        val roomRight = field.width - end
+        var opensRight = if (min(above.x, roomRight) >= SawBars.SIDE_ROOM) rolls.side >= 0.5 else roomRight >= above.x
+        // From the bar before, a side bar for one, the ball must reach the bar above or the open side.
+        val drops = before?.let { drops(it) }.orEmpty()
+        if (drops.isNotEmpty()) {
+            if (opensRight && drops.max() < above.x - SawBars.STEER) opensRight = false
+            if (!opensRight && drops.min() > end + SawBars.STEER) opensRight = true
+        }
+        val left = if (opensRight) 0.0 else above.x + SawBars.CLEARANCE
+        val right = if (opensRight) end - SawBars.CLEARANCE else field.width
+        return addBar(left, y, right - left, courseIndex = index, kind = BarKind.SAW).also {
+            it.opensRight = opensRight
+            it.openEdge = if (opensRight) end else above.x
+            val reached = drops.any { d -> d in above.x - SawBars.STEER..end + SawBars.STEER }
+            val past = if (reached) emptyList() else drops.filter { d -> if (opensRight) d > end else d < above.x }
+            it.fallsFrom = past.minByOrNull { d -> abs(d - it.openEdge) } ?: it.openEdge
+        }
+    }
+
+    /** Where a ball can leave [bar]: past its ends, unless a wall or blades are there. */
+    private fun drops(bar: Bar): List<Double> {
+        if (bar.kind == BarKind.SAW) return listOf(bar.openEdge)
+        val x = if (bar.hurdle == Hurdle.MOVING) bar.baseX else bar.x
+        return listOf(x - 1, x + bar.w + 1).filter { it > Tuning.BALL_RADIUS + 4 && it < field.width - Tuning.BALL_RADIUS - 4 }
+    }
+
+    /** Where a bar [w] wide goes instead of [x] when the one above is a saw bar: under its open side. */
+    private fun underSaw(x: Double, w: Double): Pair<Double, Double> {
+        val saw = barList.maxByOrNull { it.y }?.takeIf { it.kind == BarKind.SAW } ?: return x to w
+        val edge = saw.openEdge
+        val placed = if (saw.opensRight) {
+            min(max(x, edge + SawBars.LANDING_REACH - w), edge - SawBars.LANDING_INSIDE)
+        } else {
+            max(min(x, edge - SawBars.LANDING_REACH), edge + SawBars.LANDING_INSIDE - w)
+        }
+        val left = max(Tuning.BAR_MARGIN, min(placed, field.width - Tuning.BAR_MARGIN - w))
+        // A ball that could not reach the bar above falls past it: the bar below comes to meet it.
+        return if (saw.opensRight) {
+            left to max(w, saw.fallsFrom - SawBars.LANDING_REACH - left)
+        } else {
+            min(left, saw.fallsFrom + SawBars.LANDING_REACH).let { it to left + w - it }
+        }
     }
 
     private fun addBar(
@@ -1267,8 +1360,10 @@ class GameEngine(private val host: RunHost) {
     ): Bar {
         val bar = Bar(nextBarId++, x, y, w, courseIndex, hurdle, isFinish, kind)
         bar.scored = scored
-        if (!scored && !isFinish) addRings(bar, rolls.rings)
-        if (!scored) addGift(bar, rolls)
+        // Nothing to fetch from the blades.
+        val bare = scored || kind == BarKind.SAW
+        if (!bare && !isFinish) addRings(bar, rolls.rings)
+        if (!bare) addGift(bar, rolls)
         bar.sweepable = bar.rings.size >= Tuning.SWEEP_MIN_RINGS
         bar.phase = rolls.side * 2 * PI
         bar.direction = if (rolls.side < 0.5) -1.0 else 1.0
@@ -1417,6 +1512,21 @@ class GameEngine(private val host: RunHost) {
         return bar
     }
 
+    /** Tests: the ball in the air at a place, falling. */
+    internal fun testPlaceBall(x: Double, y: Double) {
+        placeBall(x, y)
+        ballVY = 200.0
+    }
+
+    /** Tests: the ball at rest on the bar at [index], [share] of the way along it, [seconds] into the run, which sets the rise speed. */
+    internal fun testRide(index: Int, seconds: Double, share: Double = 0.5): Bar {
+        val bar = barList.first { it.courseIndex == index }
+        placeBall((bar.x + bar.w * share).coerceIn(Tuning.BALL_RADIUS + 4, field.width - Tuning.BALL_RADIUS - 4), bar.y - Tuning.BALL_RADIUS)
+        onBar = bar
+        elapsed = seconds
+        return bar
+    }
+
     internal fun testShield(seconds: Double) { shieldRemaining = seconds }
     internal fun testCharge() { burstCharge = burstCost }
 
@@ -1438,6 +1548,11 @@ class GameEngine(private val host: RunHost) {
             ensureBars()
             each(barList)
         }
+    }
+
+    /** Tests: scrolls until the bar at [index] is low on the screen, keeping what is above it on the course. */
+    internal fun testScrollTo(index: Int) {
+        while (barList.none { it.courseIndex == index && it.y < playHeight * 0.75 }) testScrollCourse(1) {}
     }
 
     // MARK: - Ends

@@ -690,7 +690,7 @@ A replay does steps 1–2 only. Reduce motion jumps to the end state.
 1. "Level {n}" or "Boss · Level {n}" 22, "Zone {z} · {name}" 13, close button.
 2. Best stars (24) and "{n} bars".
 3. One of:
-   - Boss Rush: "Boss {n} again", "+{n}% speed, +{n}% bars".
+   - Boss Rush: "Boss {n} again", "+{n}% speed, +{n}% bars". Under it: "Saw bars", "Never land on them. Drop past the open side."
    - A bar type's first level: "New: {type}" and its hint.
    - Otherwise, if the level has special bars: "Bars" and their icons.
 4. Rules card:

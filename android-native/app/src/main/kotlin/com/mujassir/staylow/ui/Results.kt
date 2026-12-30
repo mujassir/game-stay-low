@@ -324,6 +324,8 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
         Label(
             if (close) "Just ${count(left, "bar")} to go" else "$passed / ${level.goalBars} bars", Type.display(if (close) 20 else 26), shrinkTo = 0.6f,
         )
+        // On the map only saw bars end a run by themselves.
+        game.session.engine.deathBar?.let { Label(it.deathLine, Type.text(15, FontWeight.SemiBold), color = ink.softText) }
         // The ball rolls as far as it got.
         val rolled = remember { Animatable(if (game.reduceMotion) share else 0f) }
         LaunchedEffect(Unit) { rolled.animateTo(share, tween(700, 250, EaseOut)) }

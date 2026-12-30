@@ -107,11 +107,20 @@ struct MapLevel: Equatable, Identifiable {
     /// Boss Rush: how much faster and how many more bars than the original, as fractions.
     var extraSpeed: Double = 0
     var extraBars: Double = 0
+    /// Boss Rush: share of bars that are saw bars; 0 on every other level.
+    var sawShare: Double = 0
 
     var id: Int { number }
     var isBoss: Bool { boss != nil }
     /// Bosses: the saw rises in waves.
     var sawWaves: Bool { isBoss }
+
+    /// Whether the bar at `index` is a saw bar. Odd places only, so there is always a bar between two; not among
+    /// the first bars, and not right before the finish.
+    func hasSaw(at index: Int) -> Bool {
+        guard sawShare > 0, index % 2 == 1, index >= SawBars.firstIndex, index < goalBars - 1 else { return false }
+        return Course.rolls(seed: seed, barIndex: index).pick < sawShare * 2
+    }
 }
 
 enum LevelMap {
@@ -218,7 +227,8 @@ enum LevelMap {
             seed: original.seed,
             rematchOf: original.number,
             extraSpeed: speed,
-            extraBars: bars
+            extraBars: bars,
+            sawShare: SawBars.share(i)
         )
     }
 

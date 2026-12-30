@@ -1394,6 +1394,9 @@ private struct LevelCardContent: View {
                     "arrow.triangle.2.circlepath", Color(hex: 0xEE4B52), "Boss \(original) again",
                     "+\(Int((level.extraSpeed * 100).rounded()))% speed, +\(Int((level.extraBars * 100).rounded()))% bars"
                 )
+                if level.sawShare > 0 {
+                    news("gearshape.fill", BarKind.saw.color, "Saw bars", "Never land on them. Drop past the open side.")
+                }
             } else if let hurdle = level.newHurdle {
                 news(hurdle.symbol, Color(hex: 0x2E8FD0), "New: \(hurdle.title)", hurdle.hint)
             } else if !level.hurdles.isEmpty {
