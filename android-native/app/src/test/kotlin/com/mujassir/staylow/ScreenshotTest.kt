@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonStep
@@ -479,6 +480,33 @@ class RunShots : Shots() {
         game.advanceUntilDead()
         pass(3_000)
         shot("level-death")
+    }
+
+    /** Saw bars: in a run, on a Boss Rush level's card, and as what ended a run. */
+    @Test fun sawBars() { run("run-saw-bars", 9.0) { startSkillPractice(BarKind.SAW, null) } }
+
+    @Test
+    fun sawBarCard() {
+        val game = testGame { passLevels(100) }
+        game.screen = Screen.MAP
+        show(game)
+        rule.press("Boss, level 101", part = true)
+        pass(600)
+        shot("level-card-saw-bars")
+    }
+
+    @Test
+    fun sawBarDeath() {
+        val game = testGame { passLevels(100) }
+        show(game, 100)
+        for (level in 101..116) {
+            game.startLevel(level)
+            pass(700)
+            game.autoplay(90.0) { runState == RunState.DEAD }
+            if (game.session.engine.deathBar == BarKind.SAW) break
+        }
+        pass(3_000)
+        shot("level-death-saw-bar")
     }
 
     private fun GameModel.advanceUntilDead() {

@@ -44,6 +44,7 @@ extension BarKind {
         case .plain: return Color(hex: 0x40B6ED)
         case .narrow: return Color(hex: 0x40B6ED)
         case .hot: return Color(hex: 0xF24F52)
+        case .saw: return Color(hex: 0xD6242E)
         default: return hurdle.map { Color(uiColor: $0.color) } ?? Color(hex: 0x40B6ED)
         }
     }
@@ -480,12 +481,19 @@ struct BarSwatch: View {
     var width: CGFloat = 54
 
     var body: some View {
-        Capsule()
-            .fill(kind.color)
-            .overlay { Capsule().strokeBorder(MenuInk.text, lineWidth: 2) }
-            .frame(width: kind == .narrow ? width * 0.55 : width, height: 14)
-            .frame(width: width)
-            .accessibilityHidden(true)
+        Group {
+            if kind == .saw {
+                // As in a run, blades and all.
+                Image(uiImage: SawStyle.barImage(width: width, height: 12))
+            } else {
+                Capsule()
+                    .fill(kind.color)
+                    .overlay { Capsule().strokeBorder(MenuInk.text, lineWidth: 2) }
+                    .frame(width: kind == .narrow ? width * 0.55 : width, height: 14)
+            }
+        }
+        .frame(width: width)
+        .accessibilityHidden(true)
     }
 }
 

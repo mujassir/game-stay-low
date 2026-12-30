@@ -261,6 +261,19 @@ Which bar gets which hurdle: walk the mix in the fixed order side, icy, bouncy, 
 
 > **iOS quirk:** `t` also runs during pause and countdown while the bars stand still. A moving bar therefore jumps to its new place, taking the ball along, on the first step after a pause, and a blinking bar can change state. **Android proposal:** stop `t` for hurdles whenever the run isn't in `play`.
 
+### Saw bars (Arcade from level 32, and Boss Rush)
+
+A bar with saw blades on top. The ball can't land on it: it has to drop past.
+
+- **Hit:** while falling, the ball's centre between the bar's ends, `prevBottom ≤ bar.y + 12` and `ballY + radius ≥ bar.y − 6`. Checked before landing. The run ends as at the bottom saw (Auto Burst and Resume work), with "You hit a saw bar". The sides and the underside are harmless.
+- **Where, Arcade:** one of the hurdles of the plan, at odd places only. It is in no match: its title is Legend, above every match level.
+- **Where, map:** Boss Rush only. The bar at an odd `index ≥ 5`, before the last goal bar, is one when its `pick` roll < 2 × `sawShare`; `sawShare = 0.08 + 0.07 × i / 15` for level `101 + i`. The bars right above and below lose their hurdle.
+- **Place:** from the plain bar above. The open side is picked by `side` (right if ≥ 0.5) when both sides have 80 of room, else it is the roomier one. The saw bar is lerp(84, 112, width roll) wide and ends 28 inside the open end of the bar above, so dropping straight off that end always clears it. It stays 10 from the walls and gets narrower if it must.
+- **The bar below** is moved, if needed, to reach from 10 inside the open end to 48 past it.
+- **Nothing on it:** no rings, gifts or level-up magnet. Passing it pays as any skipped bar.
+- **Resume:** one within 1.5 gaps under the rescue bar comes back as a plain bar without rings.
+- **Look:** the bottom saw, small: a striped red bar (12 high) with blades 24 across, 16 apart, centred on its top edge.
+
 ### Finish and bosses
 
 - After `goalBars` course bars, one gold bar fills the full width. Landing on it completes the level. No bars follow.

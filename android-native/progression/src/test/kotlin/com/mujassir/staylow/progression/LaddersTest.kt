@@ -144,7 +144,8 @@ class LaddersTest {
         val plan = HurdlePlan.arcade
         assertTrue(plan.kinds(3).isEmpty())
         assertEquals(listOf(BarKind.MOVING), plan.kinds(4))
-        assertEquals(BarKind.hurdles, plan.kinds(25))
+        assertEquals(BarKind.hurdles - BarKind.SAW, plan.kinds(31))
+        assertEquals(BarKind.hurdles, plan.kinds(32))
         assertEquals(0.10, plan.share(4), 1e-9)
         assertEquals(0.30, plan.share(40), 1e-9)
         assertEquals(BarKind.PLAIN, plan.kind(4, roll = 0.5, pick = 0.0))

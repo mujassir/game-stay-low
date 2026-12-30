@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.mujassir.staylow.R
+import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Hurdle
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.MapLevel
@@ -157,6 +158,7 @@ private fun NewHere(level: MapLevel) {
             R.drawable.ic_replay, Color(0xFFEE4B52), "Boss $original again",
             "+${percent(level.extraSpeed)}% speed, +${percent(level.extraBars)}% bars",
         )
+        if (level.sawShare > 0) Notice(R.drawable.ic_saw, BarKind.SAW.color, "Saw bars", "Never land on them. Drop past the open side.")
     } else if (new != null) {
         Notice(new.icon, InfoBlue, "New: ${new.title}", new.hint)
     } else if (hurdles.isNotEmpty()) {

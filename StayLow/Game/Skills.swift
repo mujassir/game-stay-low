@@ -6,6 +6,9 @@ import Foundation
 /// How a bar behaves. `plain` is the bar the game always had.
 enum BarKind: String, CaseIterable, Codable {
     case plain, moving, crumbling, conveyor, ice, bouncy, narrow, hot, blinking
+    /// Blades on top: touching them ends the run. Single player only: no match level reaches Legend.
+    /// Last, as saved runs keep a bar by its place here.
+    case saw
 
     static let hurdles: [BarKind] = allCases.filter { $0 != .plain }
 
@@ -20,6 +23,7 @@ enum BarKind: String, CaseIterable, Codable {
         case .narrow: return "Narrow"
         case .hot: return "Hot"
         case .blinking: return "Blinking"
+        case .saw: return "Saw"
         }
     }
 
@@ -35,6 +39,7 @@ enum BarKind: String, CaseIterable, Codable {
         case .narrow: return "Small. Aim well"
         case .hot: return "It burns. Leave fast"
         case .blinking: return "It fades. Time your drop"
+        case .saw: return "Never land on it"
         }
     }
 
@@ -50,6 +55,7 @@ enum BarKind: String, CaseIterable, Codable {
         case .narrow: return "You missed a narrow bar"
         case .hot: return "A hot bar burned you"
         case .blinking: return "A blinking bar faded"
+        case .saw: return "You hit a saw bar"
         }
     }
 
@@ -62,13 +68,15 @@ enum BarKind: String, CaseIterable, Codable {
         case .conveyor, .ice: return 12
         case .bouncy, .narrow: return 18
         case .hot, .blinking: return 25
+        case .saw: return 32
         }
     }
 
-    /// The map's hurdle with the same behaviour; nil for plain, narrow and hot, which the map doesn't have.
+    /// The map's hurdle with the same behaviour; nil for plain, narrow and hot, which the map doesn't
+    /// have, and saw, which Boss Rush places itself.
     var hurdle: Hurdle? {
         switch self {
-        case .plain, .narrow, .hot: return nil
+        case .plain, .narrow, .hot, .saw: return nil
         case .moving: return .moving
         case .crumbling: return .crumbling
         case .conveyor: return .conveyor
@@ -88,7 +96,7 @@ enum BarKind: String, CaseIterable, Codable {
         case .moving: return 2
         case .crumbling, .conveyor: return 3
         case .ice, .bouncy: return 4
-        case .narrow, .blinking, .hot: return 5
+        case .narrow, .blinking, .hot, .saw: return 5
         }
     }
 
@@ -101,8 +109,28 @@ enum BarKind: String, CaseIterable, Codable {
         case .conveyor, .ice: return .veteran
         case .bouncy, .narrow: return .elite
         case .hot, .blinking: return .master
+        case .saw: return .legend
         }
     }
+}
+
+/// Saw bars: blades on top, so the ball must drop past them. In Arcade from level 32, and in Boss Rush.
+enum SawBars {
+    static let widths: ClosedRange<Double> = 84...112
+    /// How far the bar above sticks out past the blades: more than the ball's width.
+    static let clearance = 28.0
+    /// Room beside the bar above that makes a side good enough to choose by chance.
+    static let sideRoom = 80.0
+    /// The bar below reaches from just inside the open edge to this far past it.
+    static let landingInside = 10.0
+    static let landingReach = 48.0
+    /// The teeth cut this far above the bar; they are drawn a little taller.
+    static let teeth = 6.0
+    /// Boss Rush: the first place in the course that can have one.
+    static let firstIndex = 5
+
+    /// Boss Rush: about 1 bar in 12 on its first level (`i` 0), up to about 1 in 7 on its last.
+    static func share(_ i: Int) -> Double { 0.08 + 0.07 * Double(i) / 15 }
 }
 
 /// Which bars a run may use, and how often.

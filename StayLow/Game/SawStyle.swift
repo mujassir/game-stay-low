@@ -26,6 +26,34 @@ enum SawStyle {
         return (0...count).map { CGFloat($0) * step }
     }
 
+    // Saw bars: a small copy of the saw, its blades standing half out of a rounded bar.
+    static let barBladeSide: CGFloat = 24
+    static let barBladeSpacing: CGFloat = 16
+
+    static func barTexture(width: CGFloat, height: CGFloat) -> SKTexture {
+        SKTexture(image: image(size: CGSize(width: width, height: height)) { drawBar(in: $0, size: $1) })
+    }
+
+    /// Blade centers along a saw bar, all inside its ends.
+    static func barBladeCenters(width: CGFloat) -> [CGFloat] {
+        let run = max(0, width - barBladeSide)
+        let gaps = max(1, Int((run / barBladeSpacing).rounded()))
+        return (0...gaps).map { barBladeSide / 2 + run / CGFloat(gaps) * CGFloat($0) }
+    }
+
+    /// Still picture of a saw bar for the menus: the blades, then the bar under them.
+    static func barImage(width: CGFloat, height: CGFloat) -> UIImage {
+        let above = barBladeSide / 2
+        return image(size: CGSize(width: width, height: above + height)) { cg, _ in
+            for (i, x) in barBladeCenters(width: width).enumerated() {
+                let rect = CGRect(x: x - above, y: 0, width: barBladeSide, height: barBladeSide)
+                (i.isMultiple(of: 2) ? bladeImage : mirroredBladeImage).draw(in: rect)
+            }
+            cg.translateBy(x: 0, y: above)
+            drawBar(in: cg, size: CGSize(width: width, height: height))
+        }
+    }
+
     /// Still picture of the whole saw for SwiftUI drawings.
     static func stripImage(width: CGFloat, height: CGFloat) -> UIImage {
         image(size: CGSize(width: width, height: height)) { _, _ in
@@ -103,6 +131,20 @@ enum SawStyle {
         cg.setStrokeColor(outline.cgColor)
         cg.setLineWidth(1.6)
         cg.setLineJoin(.round)
+        cg.strokePath()
+    }
+
+    private static func drawBar(in cg: CGContext, size: CGSize) {
+        let bounds = CGRect(origin: .zero, size: size)
+        cg.saveGState()
+        cg.addPath(CGPath(roundedRect: bounds, cornerWidth: size.height / 2, cornerHeight: size.height / 2, transform: nil))
+        cg.clip()
+        drawBase(in: cg, size: size)
+        cg.restoreGState()
+        let edge = bounds.insetBy(dx: 0.75, dy: 0.75)
+        cg.addPath(CGPath(roundedRect: edge, cornerWidth: edge.height / 2, cornerHeight: edge.height / 2, transform: nil))
+        cg.setStrokeColor(outline.cgColor)
+        cg.setLineWidth(1.5)
         cg.strokePath()
     }
 

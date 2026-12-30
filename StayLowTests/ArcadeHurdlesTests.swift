@@ -29,7 +29,7 @@ final class ArcadeHurdlesTests: XCTestCase {
     // MARK: Which bars appear
 
     func testHurdlesArriveByLevel() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         XCTAssertGreaterThan(bars.count, 600)
         var firstLevel: [BarKind: Int] = [:]
         for (index, bar) in bars where bar.kind != .plain {
@@ -48,14 +48,14 @@ final class ArcadeHurdlesTests: XCTestCase {
     }
 
     func testAHurdleAlwaysHasAPlainBarUnderIt() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         for (index, bar) in bars where bar.kind != .plain {
             XCTAssertEqual(bars[index + 1]?.kind ?? .plain, .plain, "bar \(index)")
         }
     }
 
     func testHurdleShareStaysFair() {
-        let bars = course(scene(), bars: 640)
+        let bars = course(scene(), bars: 760)
         let late = bars.filter { $0.key >= 600 }
         let share = Double(late.filter { $0.value.kind != .plain }.count) / Double(late.count)
         XCTAssertLessThanOrEqual(share, 0.45)
@@ -97,6 +97,84 @@ final class ArcadeHurdlesTests: XCTestCase {
         scene.returnToTitle()
         scene.startPlay(playground: PlaygroundOptions())
         XCTAssertEqual(scene.debugRunSkills, .none)
+    }
+
+    // MARK: Saw bars
+
+    private typealias CourseBar = (index: Int, kind: BarKind, hurdle: Hurdle?, frame: CGRect, rings: Int, opensRight: Bool)
+
+    private func layout(_ scene: GameScene, bars count: Int) -> [CourseBar] {
+        var seen: [Int: CourseBar] = [:]
+        for bar in scene.debugCourseBars { seen[bar.index] = bar }
+        scene.debugScrollCourse(bars: count) { _ in
+            for bar in scene.debugCourseBars { seen[bar.index] = bar }
+        }
+        return seen.values.sorted { $0.index < $1.index }
+    }
+
+    private func levelScene(_ number: Int) -> GameScene {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.startLevel(LevelMap.level(number))
+        return scene
+    }
+
+    /// Every saw bar can be passed by dropping straight off the bar above, onto the bar below.
+    private func checkFair(_ bars: [CourseBar], _ name: String) -> Int {
+        var saws = 0
+        // The last bar laid so far has nothing under it yet.
+        for i in bars.indices.dropFirst().dropLast() where bars[i].kind == .saw {
+            saws += 1
+            let saw = bars[i]
+            let at = "\(name) bar \(saw.index)"
+            XCTAssertEqual(saw.rings, 0, at)
+            XCTAssertGreaterThanOrEqual(saw.frame.width, 60, at)
+            for near in [bars[i - 1], bars[i + 1]] {
+                XCTAssertEqual(near.kind, .plain, at)
+                XCTAssertNil(near.hurdle, at)
+            }
+            let above = bars[i - 1].frame
+            let below = bars[i + 1].frame
+            let drop = saw.opensRight ? above.maxX + 1 : above.minX - 1
+            let clear = saw.opensRight ? drop - saw.frame.maxX : saw.frame.minX - drop
+            XCTAssertGreaterThan(clear, GameScene.debugBallRadius * 2, "\(at) clears the blades")
+            XCTAssertTrue(drop > GameScene.debugBallRadius && drop < 402 - GameScene.debugBallRadius, "\(at) has room")
+            XCTAssertTrue(drop > below.minX && drop < below.maxX, "\(at) has a bar to land on")
+        }
+        return saws
+    }
+
+    func testSawBarsCanAlwaysBePassed() {
+        let bars = layout(scene(), bars: 1200)
+        XCTAssertTrue(bars.filter { $0.kind == .saw }.allSatisfy { $0.index / 20 + 1 >= 32 })
+        XCTAssertGreaterThan(checkFair(bars, "Arcade"), 3)
+    }
+
+    func testOnlyBossRushHasSawBarsOnTheMap() {
+        for number in [1, 25, 60, 100] {
+            XCTAssertFalse(layout(levelScene(number), bars: 200).contains { $0.kind == .saw }, "level \(number)")
+        }
+        XCTAssertTrue((1...100).allSatisfy { LevelMap.level($0).sawShare == 0 })
+        XCTAssertEqual(LevelMap.level(101).sawShare, 0.08, accuracy: 1e-9)
+        XCTAssertEqual(LevelMap.level(116).sawShare, 0.15, accuracy: 1e-9)
+        for number in 101...116 {
+            XCTAssertGreaterThan(checkFair(layout(levelScene(number), bars: 300), "level \(number)"), 0)
+        }
+    }
+
+    func testLandingOnASawBarEndsTheRun() {
+        let scene = scene()
+        scene.debugPut(.saw, falling: true)
+        scene.debugStep(0.5)
+        XCTAssertEqual(scene.debugDeathBar, .saw)
+    }
+
+    func testFallingPastASawBarIsSafe() throws {
+        let scene = scene()
+        let saw = try XCTUnwrap(scene.debugBar(scene.debugPut(.saw, falling: true)))
+        scene.debugPlaceBall(x: saw.x + saw.width + 3, y: saw.y - 40)
+        scene.debugStep(0.2)
+        XCTAssertNil(scene.debugDeathBar)
+        XCTAssertGreaterThan(scene.debugBallY, saw.y)
     }
 
     // MARK: How each bar behaves, and what each ability changes

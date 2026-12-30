@@ -59,6 +59,10 @@ class Bar internal constructor(
     var direction = 1.0
         internal set
 
+    /** Saw: the end of the bar above that sticks out past the blades, and which side it is on. */
+    internal var openEdge = 0.0
+    internal var opensRight = true
+
     /** Crumbling: seconds left once the ball has landed; null before. */
     var crumbleLeft: Double? = null
         internal set
@@ -94,6 +98,33 @@ class Bar internal constructor(
         /** A plain bar outside any run, for pictures of the game. */
         fun still(id: Int, x: Double, y: Double, w: Double) = Bar(id, x, y, w, courseIndex = null, hurdle = null, isFinish = false)
     }
+}
+
+/** Saw bars: blades on top, so the ball must drop past them. In Arcade from level 32, and in Boss Rush. */
+object SawBars {
+    const val MIN_WIDTH = 84.0
+    const val MAX_WIDTH = 112.0
+
+    /** How far the bar above sticks out past the blades: more than the ball's width. */
+    const val CLEARANCE = 28.0
+
+    /** Room beside the bar above that makes a side good enough to choose by chance. */
+    const val SIDE_ROOM = 80.0
+
+    /** The bar below reaches from just inside the open edge to this far past it. */
+    const val LANDING_INSIDE = 10.0
+    const val LANDING_REACH = 48.0
+
+    /** The teeth cut this far above the bar; they are drawn a little taller. */
+    const val TEETH = 6.0
+    const val BLADE_SIDE = 24.0
+    const val BLADE_SPACING = 16.0
+
+    /** Boss Rush: the first place in the course that can have one. */
+    const val FIRST_INDEX = 5
+
+    /** Boss Rush: about 1 bar in 12 on its first level ([i] 0), up to about 1 in 7 on its last. */
+    fun share(i: Int): Double = 0.08 + 0.07 * i / 15
 }
 
 /** The numbers the game is tuned with. Points, seconds and points per second. */

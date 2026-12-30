@@ -15,9 +15,16 @@ class Bot(private val engine: GameEngine, private val dropAt: Double = 0.62) {
         val playHeight = engine.field.playHeight
         if (bar != null) {
             left = bar
-            val under = engine.bars.filter { it.y > bar.y + 1 && it.y < playHeight - 30 - engine.sawRaise }.minByOrNull { it.y }
+            val below = engine.bars.filter { it.y > bar.y + 1 && it.y < playHeight - 30 - engine.sawRaise }
+            // Off the open side of a saw bar, once there is a bar to land on past it.
+            val saw = below.minByOrNull { it.y }?.takeIf { it.kind == BarKind.SAW }
+            val under = below.filter { it.kind != BarKind.SAW }.minByOrNull { it.y }
             if (under == null || (bar.y > playHeight * dropAt && !bar.isFinish)) {
                 aim(bar.x + bar.w / 2)
+                return
+            }
+            if (saw != null) {
+                aim(if (saw.opensRight) bar.x + bar.w + 16 else bar.x - 16)
                 return
             }
             val leftEnd = bar.x - 16
@@ -34,8 +41,13 @@ class Bot(private val engine: GameEngine, private val dropAt: Double = 0.62) {
                 aim(if (engine.ballX > last.x + last.w / 2) last.x + last.w + 16 else last.x - 16)
                 return
             }
+            val saw = engine.bars.filter { it.kind == BarKind.SAW && it.y + 24 > engine.ballY }.minByOrNull { it.y }
+            if (saw != null && saw.y - engine.ballY < 100) {
+                aim(if (saw.opensRight) saw.openEdge + 14 else saw.openEdge - 14)
+                return
+            }
             // In the air: get over the nearest bar below.
-            val under = engine.bars.filter { it !== left && it.solid && it.y > engine.ballY && it.y < playHeight - 30 - engine.sawRaise }
+            val under = engine.bars.filter { it !== left && it.solid && it.kind != BarKind.SAW && it.y > engine.ballY && it.y < playHeight - 30 - engine.sawRaise }
                 .minByOrNull { it.y - engine.ballY + maxOf(0.0, it.x - engine.ballX, engine.ballX - it.x - it.w) * 2 }
             if (under != null) aim(engine.ballX.coerceIn(under.x + 10, under.x + under.w - 10)) else engine.setMove(MoveInput.NONE)
         }

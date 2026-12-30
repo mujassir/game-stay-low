@@ -317,6 +317,8 @@ final class LaddersTests: XCTestCase {
         XCTAssertEqual(plan.kinds(at: 4), [.moving])
         XCTAssertEqual(plan.kinds(at: 12), [.moving, .crumbling, .conveyor, .ice])
         XCTAssertEqual(plan.kinds(at: 25).count, 8)
+        XCTAssertFalse(plan.kinds(at: 31).contains(.saw))
+        XCTAssertTrue(plan.kinds(at: 32).contains(.saw))
         XCTAssertEqual(plan.share(at: 3), 0)
         XCTAssertEqual(plan.share(at: 4), 0.10, accuracy: 0.001)
         XCTAssertEqual(plan.share(at: 10), 0.30, accuracy: 0.001)
@@ -561,11 +563,12 @@ final class LaddersTests: XCTestCase {
     }
 
     func testEveryHurdleHasAHelper() {
-        for bar in BarKind.hurdles where bar != .blinking && bar != .narrow {
+        for bar in BarKind.hurdles where ![.blinking, .narrow, .saw].contains(bar) {
             XCTAssertNotNil(Ability.helping(bar), "\(bar)")
         }
         XCTAssertNil(Ability.helping(.blinking), "timing only")
         XCTAssertNil(Ability.helping(.narrow), "aim only")
+        XCTAssertNil(Ability.helping(.saw), "aim only")
         XCTAssertEqual(Ability.helping(.conveyor), .grip)
     }
 

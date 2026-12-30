@@ -13,6 +13,8 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withSave
 import com.mujassir.staylow.engine.Hurdle
+import com.mujassir.staylow.engine.SawBars
+import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.Look
 import kotlin.math.PI
 import kotlin.math.cos
@@ -67,6 +69,9 @@ val finishColors = mapBar(FieldColors.gold, 0.3)
 
 /** Arcade's hot bar: red, and it glows brighter the longer the ball stays. */
 val hotColors = mapBar(rgb(0.95, 0.31, 0.32), 0.25)
+
+/** Saw bars: the red of the saw's base. Drawn by [SpriteBrush.sawBar]; the pieces of a broken one use the fill. */
+val sawColors = mapBar(rgb(0.84, 0.14, 0.18), 0.25)
 
 val hurdleColors: Map<Hurdle, BarColors> = Hurdle.entries.associateWith {
     mapBar(
@@ -138,6 +143,25 @@ object Sprites {
         val scale = 3f
         createBitmap(max(1, (width * scale).roundToInt()), (BASE_HEIGHT * scale).roundToInt()).also {
             Canvas(it).apply { scale(scale, scale); drawBase(width, BASE_HEIGHT) }
+        }
+    }
+
+    private val barBases = HashMap<Int, Bitmap>()
+
+    /** A saw bar's striped body, [width] points wide. */
+    fun sawBarBase(width: Float): Bitmap = barBases.getOrPut(width.roundToInt()) {
+        val scale = 3f
+        val height = Tuning.BAR_HEIGHT.toFloat()
+        createBitmap(max(1, (width * scale).roundToInt()), (height * scale).roundToInt()).also {
+            Canvas(it).apply {
+                scale(scale, scale)
+                val body = Path().apply { addRoundRect(0f, 0f, width, height, height / 2, height / 2, Path.Direction.CW) }
+                withClip(body) { drawBase(width, height) }
+                drawRoundRect(
+                    0.75f, 0.75f, width - 0.75f, height - 0.75f, height / 2 - 0.75f, height / 2 - 0.75f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).stroke(FieldColors.mapEdge, 1.5f),
+                )
+            }
         }
     }
 
@@ -358,6 +382,23 @@ class SpriteBrush {
         val base = Sprites.sawBase(width)
         matrix.setScale(width / base.width, Sprites.BASE_HEIGHT / base.height)
         matrix.postTranslate(0f, bottom - Sprites.BASE_HEIGHT)
+        canvas.drawBitmap(base, matrix, paint)
+    }
+
+    /** A saw bar: a small copy of the saw, its body's top at [top] and the blades standing half out of it. */
+    fun sawBar(canvas: Canvas, left: Float, top: Float, width: Float, seconds: Double, spins: Boolean) {
+        val side = SawBars.BLADE_SIDE.toFloat()
+        val run = max(0f, width - side)
+        val gaps = max(1, (run / SawBars.BLADE_SPACING.toFloat()).roundToInt())
+        for (i in 0..gaps) {
+            val facing = if (i % 2 == 0) 1f else -1f
+            val angle = if (spins) (seconds / 5 * 360 % 360).toFloat() * facing else 0f
+            draw(canvas, Sprites.blade, left + side / 2 + run / gaps * i, top, side, angle, mirrored = facing < 0)
+        }
+        paint.alpha = 255
+        val base = Sprites.sawBarBase(width)
+        matrix.setScale(width / base.width, Tuning.BAR_HEIGHT.toFloat() / base.height)
+        matrix.postTranslate(left, top)
         canvas.drawBitmap(base, matrix, paint)
     }
 }

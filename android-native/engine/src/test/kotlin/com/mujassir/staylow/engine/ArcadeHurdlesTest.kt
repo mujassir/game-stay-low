@@ -38,7 +38,7 @@ class ArcadeHurdlesTest {
 
     @Test
     fun hurdlesArriveByLevel() {
-        val bars = course(engine(), 640)
+        val bars = course(engine(), 760)
         assertTrue(bars.size > 600)
         val first = HashMap<BarKind, Int>()
         for ((index, bar) in bars) {
@@ -53,7 +53,7 @@ class ArcadeHurdlesTest {
 
     @Test
     fun aHurdleAlwaysHasAPlainBarUnderIt() {
-        val bars = course(engine(), 640)
+        val bars = course(engine(), 760)
         for ((index, bar) in bars) {
             if (bar.kind != BarKind.PLAIN) assertEquals(BarKind.PLAIN, bars[index + 1]?.kind ?: BarKind.PLAIN)
         }
