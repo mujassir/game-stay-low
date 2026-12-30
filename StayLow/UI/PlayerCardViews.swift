@@ -38,7 +38,6 @@ struct PlayerAvatar: Identifiable {
         // Boys
         PlayerAvatar(id: "toyhero", name: "Hero", art: .picture),
         PlayerAvatar(id: "toycapboy", name: "Cap boy", art: .picture),
-        PlayerAvatar(id: "toycasualboy", name: "Casual boy", art: .picture),
         PlayerAvatar(id: "toytieboy", name: "Boy with a tie", art: .picture),
         // Girls
         PlayerAvatar(id: "toygamergirl", name: "Gamer girl", art: .picture),
@@ -73,8 +72,9 @@ struct PlayerAvatar: Identifiable {
         PlayerAvatar(id: "toyicequeen", name: "Ice queen boss", art: .picture)
     ]
 
-    /// Out of the picker, still drawn for players who have them (1.5.4).
+    /// Out of the picker, still drawn for players who have them (1.5.4; Casual boy later).
     private static let retired = [
+        PlayerAvatar(id: "toycasualboy", name: "Casual boy", art: .picture),
         PlayerAvatar(id: "toywarrior", name: "Warrior girl", art: .picture),
         PlayerAvatar(id: "toydemon", name: "Demon boss", art: .picture)
     ]
@@ -210,9 +210,13 @@ struct FindMeByNameRow: View {
 /// Nothing changes until Save. Delete Profile is here too.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared
+    @ObservedObject private var links = AccountLinks.shared
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
+    @State private var showingAccount = false
+    /// Avatar groups shown open: the first one, and the one the player's avatar is in.
+    @State private var openGroups = EditPlayerView.groupsOpenAtFirst(avatar: PlayerProfile.shared.me?.avatar)
 
     @State private var name = PlayerProfile.shared.me?.name ?? ""
     @State private var avatar = PlayerProfile.shared.me?.avatar
@@ -231,16 +235,32 @@ struct EditPlayerView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     AvatarView(avatar: avatar, name: trimmed, size: 88)
-                    nameCard
-                    avatarCard
-                    Button("Delete Profile") {
-                        Haptics.ui()
-                        confirmingDelete = true
+                    if let id = playerID {
+                        HStack(spacing: 6) {
+                            Text("ID")
+                                .font(.gameLabel(12))
+                                .foregroundStyle(theme.mutedText)
+                            Text(PlayerProfile.formatted(id))
+                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                                .tracking(1)
+                                .foregroundStyle(theme.controlLabel)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background {
+                            Capsule().fill(theme.controlLabel.opacity(0.1))
+                                .overlay { Capsule().strokeBorder(theme.controlLabel.opacity(0.3), lineWidth: 1.5) }
+                        }
+                        .padding(.top, -6)
+                        .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.mutedText)
-                    .frame(minHeight: 44)
-                    .disabled(saving)
+                    nameCard
+                    // Only where the relay links accounts.
+                    if !links.isOff { accountCard }
+                    avatarCard
+                    deleteKey
                 }
                 .padding(.vertical, 2)
             }
@@ -268,8 +288,19 @@ struct EditPlayerView: View {
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 16)
-        .background(theme.panelFill.ignoresSafeArea())
+        .background(theme.sheetFill.ignoresSafeArea())
+        .presentationCornerRadius(MenuInk.sheetCorner)
         .interactiveDismissDisabled(saving)
+        .task { try? await links.load() }
+        .sheet(isPresented: $showingAccount) {
+            AccountView().environment(\.appTheme, theme)
+        }
+        // A linked account brought another profile here: that one's name, not the one we left.
+        .onChange(of: profile.me?.id) {
+            name = profile.me?.name ?? name
+            avatar = profile.me?.avatar
+            findable = profile.me?.findable ?? findable
+        }
         .gamePrompt(isPresented: $confirmingDelete) {
             GamePrompt(
                 art: .symbol("trash.fill", Color(hex: 0xF04B50)), title: "Delete your profile?",
@@ -307,15 +338,13 @@ struct EditPlayerView: View {
 
     private var nameCard: some View {
         card("Name", note: "Other players see this name.") {
-            TextField("", text: $name, prompt: Text("Your name").foregroundStyle(theme.mutedText))
+            TextField("", text: $name, prompt: Text("Your name").foregroundStyle(FieldWell.hint))
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(theme.controlLabel)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .focused($nameFocused)
-                .tint(theme.cursor)
-                .frame(minHeight: 36)
+                .fieldWell()
                 .onChange(of: name) { _, new in
                     if new.count > 24 { name = String(new.prefix(24)) }
                 }
@@ -324,18 +353,117 @@ struct EditPlayerView: View {
         }
     }
 
+    /// Which avatar groups start open.
+    static func groupsOpenAtFirst(avatar: String?) -> Set<String> {
+        var open = Set(PlayerAvatar.groups.prefix(1).map(\.id))
+        if let group = PlayerAvatar.groups.first(where: { $0.avatars.contains { $0.id == avatar } }) { open.insert(group.id) }
+        return open
+    }
+
+    private var playerID: String? {
+        #if DEBUG
+        // Simulator checks: `-accountDemo edit` shows the page without a profile.
+        if profile.me == nil, UserDefaults.standard.string(forKey: "accountDemo") != nil { return "HAF648" }
+        #endif
+        return profile.me?.id
+    }
+
+    private static let deleteRed = Color(hex: 0xF04B50)
+
+    private var deleteKey: some View {
+        Button {
+            Haptics.ui()
+            confirmingDelete = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 15, weight: .bold))
+                Text("Delete Profile")
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+            }
+            .foregroundStyle(Self.deleteRed)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background {
+                // Round ends where the keys have them.
+                let shape = MenuShape(radius: 14, isKey: theme.isOutlined)
+                shape.fill(Self.deleteRed.opacity(0.12))
+                    .overlay { shape.stroke(Self.deleteRed.opacity(0.55), lineWidth: 1.5) }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(saving)
+    }
+
+    private var accountCard: some View {
+        card("Account", note: "Gets your player ID, name and friends back on a new phone.") {
+            Button {
+                Haptics.ui()
+                nameFocused = false
+                showingAccount = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "link")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(links.links.isEmpty ? "Link an Account" : "Linked Accounts")
+                        .font(.gameLabel(14))
+                        .tracking(0.3)
+                        .textCase(.uppercase)
+                    if !links.links.isEmpty {
+                        Text("\(links.links.count)")
+                            .font(.gameLabel(13))
+                            .monospacedDigit()
+                    }
+                }
+                .foregroundStyle(HomeColors.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(GameKeyStyle(fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, radius: 12, depth: 4))
+            .disabled(saving)
+            .accessibilityLabel(links.links.isEmpty ? "Link an account" : "Linked accounts, \(links.links.count)")
+        }
+    }
+
     private var avatarCard: some View {
         card("Avatar", note: nil) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(PlayerAvatar.groups) { group in
-                    Text(group.title)
-                        .font(.gameLabel(16))
-                        .foregroundStyle(theme.controlLabel)
-                        .padding(.top, 4)
-                        .accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
-                        ForEach(group.avatars) { avatarButton($0) }
+                    let isOpen = openGroups.contains(group.id)
+                    Button {
+                        Haptics.ui()
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            if isOpen { openGroups.remove(group.id) } else { openGroups.insert(group.id) }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(group.title)
+                                .font(.gameLabel(16))
+                                .foregroundStyle(theme.controlLabel)
+                            Text("\(group.avatars.count)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(theme.mutedText)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundStyle(theme.mutedText)
+                                .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        }
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(group.title) avatars")
+                    .accessibilityValue(isOpen ? "Open" : "Closed")
+                    .accessibilityAddTraits(.isHeader)
+                    if isOpen {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+                            ForEach(group.avatars) { avatarButton($0) }
+                        }
+                        .padding(.bottom, 6)
+                    }
+                    if group.id != PlayerAvatar.groups.last?.id { Rectangle().fill(theme.divider).frame(height: 1) }
                 }
             }
         }
@@ -379,4 +507,29 @@ struct EditPlayerView: View {
         .padding(.vertical, 12)
         .background { GameCard() }
     }
+}
+
+/// Where the player types: a white well with dark letters, plain to see on a day or night card.
+struct FieldWell: ViewModifier {
+    static let hint = Color(hex: 0x8C95AB)
+
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(HomeColors.ink)
+            .tint(HomeColors.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    // By day the card is white too: the well is a shade off it.
+                    .fill(theme.isLight ? Color(hex: 0xF1F5FB) : .white)
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(hex: theme.isLight ? 0x8FA2C4 : 0xA3B2CE), lineWidth: 2) }
+            }
+    }
+}
+
+extension View {
+    func fieldWell() -> some View { modifier(FieldWell()) }
 }

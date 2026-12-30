@@ -58,5 +58,5 @@ export interface Env {
 
 /** Cloudflare Email Service's binding, as far as the relay uses it. */
 export interface Mailer {
-  send(message: { to: string; from: string; subject: string; text: string }): Promise<unknown>;
+  send(message: { to: string; from: string; subject: string; text: string; html?: string }): Promise<unknown>;
 }

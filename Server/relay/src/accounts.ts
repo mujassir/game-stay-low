@@ -48,8 +48,31 @@ export function methods(env: Env): Provider[] {
   return PROVIDERS.filter((provider) => on[provider]);
 }
 
-/** The account's ID with its provider, from what the app sent. Throws LinkRefused or LinkUnavailable. */
-export async function prove(provider: Exclude<Provider, "email">, body: Record<string, unknown>, env: Env, fetchImpl: Fetch = fetch): Promise<string> {
+/** An account that was proven: its ID with its provider, and what to show the player of it. */
+export interface Proven {
+  id: string;
+  label: string | null;
+}
+
+/** "mujassir@gmail.com" as "mu•••r@gmail.com": enough to know which address, without keeping it. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  const name = [...email.slice(0, at)];
+  const shown = name.length <= 2 ? name[0] : name.length <= 4 ? name[0] + "•••" + name[name.length - 1] : name[0] + name[1] + "•••" + name[name.length - 1];
+  return (name.length <= 2 ? shown + "•••" : shown) + email.slice(at);
+}
+
+/** A name as the provider or the app gave it, for the player's own eyes only. */
+export function cleanLabel(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const label = text.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60).trim();
+  return label.length > 0 ? label : null;
+}
+
+const emailLabel = (email: unknown) => (typeof email === "string" && /^[^\s@]+@[^\s@]+$/.test(email) && email.length <= 254 ? maskEmail(email.toLowerCase()) : null);
+
+/** The account from what the app sent. Throws LinkRefused or LinkUnavailable. */
+export async function prove(provider: Exclude<Provider, "email">, body: Record<string, unknown>, env: Env, fetchImpl: Fetch = fetch): Promise<Proven> {
   switch (provider) {
     case "apple": return apple(body, env, fetchImpl);
     case "google": return google(body, env, fetchImpl);
@@ -66,6 +89,9 @@ interface Claims {
   sub?: unknown;
   exp?: unknown;
   nonce?: unknown;
+  email?: unknown;
+  /** Apple: the address is one of its relay addresses (Hide My Email). */
+  is_private_email?: unknown;
 }
 
 const keySets = new Map<string, { keys: (JsonWebKey & { kid?: string })[]; fetched: number }>();
@@ -117,21 +143,22 @@ async function madeForUs(body: Record<string, unknown>, claims: Claims, env: Env
 }
 
 /** {identityToken, challenge, authorizationCode?}: Sign in with Apple. */
-async function apple(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<string> {
+async function apple(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<Proven> {
   const claims = await signedClaims(string(body, "identityToken", 8192), APPLE_KEYS, fetchImpl);
   if (claims.iss !== APPLE || claims.aud !== bundleId(env)) throw new LinkRefused("token is for another app");
   await madeForUs(body, claims, env);
-  return claims.sub as string;
+  const hidden = claims.is_private_email === true || claims.is_private_email === "true";
+  return { id: claims.sub as string, label: hidden ? "Hidden email" : emailLabel(claims.email) };
 }
 
 /** {idToken, challenge}: Sign in with Google, on either kind of phone. */
-async function google(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<string> {
+async function google(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<Proven> {
   const claims = await signedClaims(string(body, "idToken", 8192), GOOGLE_KEYS, fetchImpl);
   if (!GOOGLE_ISSUERS.includes(claims.iss as string) || !list(env.GOOGLE_CLIENT_IDS).includes(claims.aud as string)) {
     throw new LinkRefused("token is for another app");
   }
   await madeForUs(body, claims, env);
-  return claims.sub as string;
+  return { id: claims.sub as string, label: emailLabel(claims.email) };
 }
 
 // MARK: Sign in with Apple's own server calls
@@ -172,7 +199,7 @@ export async function appleRevoke(env: Env, refresh: string, fetchImpl: Fetch = 
 // MARK: Play Games
 
 /** {serverAuthCode}: the one-time code Play Games gives the app for its server. */
-async function playGames(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<string> {
+async function playGames(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<Proven> {
   const code = string(body, "serverAuthCode", 2000);
   const trade = await fetchImpl(
     GOOGLE_TOKEN,
@@ -186,9 +213,9 @@ async function playGames(body: Record<string, unknown>, env: Env, fetchImpl: Fet
   const me = await fetchImpl(PLAY_GAMES_ME, { headers: { Authorization: `Bearer ${access}` } }).catch(() => null);
   if (!me || me.status >= 500) throw new LinkUnavailable("play games unreachable");
   if (!me.ok) throw new LinkRefused("no play games player");
-  const { playerId } = (await me.json()) as { playerId?: unknown };
+  const { playerId, displayName } = (await me.json()) as { playerId?: unknown; displayName?: unknown };
   if (typeof playerId !== "string" || playerId.length === 0 || playerId.length > 255) throw new LinkRefused("no play games player");
-  return playerId;
+  return { id: playerId, label: cleanLabel(displayName) };
 }
 
 // MARK: Game Center
@@ -231,11 +258,12 @@ function bytes(body: Record<string, unknown>, key: string): Uint8Array {
 }
 
 /**
- * {playerId, publicKeyUrl, signature, salt, timestamp}: what GameKit's
+ * {playerId, publicKeyUrl, signature, salt, timestamp, name?}: what GameKit's
  * fetchItems(forIdentityVerificationSignature:) gives, with the player's teamPlayerID.
- * Apple signs the ID, our bundle ID, the time and the salt together.
+ * Apple signs the ID, our bundle ID, the time and the salt together. `name` is the player's
+ * Game Center name as the app says it: not signed, and only ever shown back to them.
  */
-async function gameCenter(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<string> {
+async function gameCenter(body: Record<string, unknown>, env: Env, fetchImpl: Fetch): Promise<Proven> {
   const playerId = string(body, "playerId", 255);
   const signature = bytes(body, "signature");
   const salt = bytes(body, "salt");
@@ -256,5 +284,5 @@ async function gameCenter(body: Record<string, unknown>, env: Env, fetchImpl: Fe
   new DataView(time.buffer).setBigUint64(0, BigInt(timestamp));
   const signed = concat(utf8(playerId), utf8(bundleId(env)), time, salt);
   if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature, signed))) throw new LinkRefused("bad signature");
-  return playerId;
+  return { id: playerId, label: cleanLabel(body.name) };
 }

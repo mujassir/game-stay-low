@@ -64,8 +64,14 @@
         "ANDROID_PACKAGE": "com.mujassir.staylow",
         "ATTEST_ENVIRONMENTS": "production,development",
         "ALLOW_DEV_PLAYERS": "true",
-        "REALTIME_APP_ID": "95864c1be5c86cb1262ee3b9459fc421"
-      }
+        "REALTIME_APP_ID": "95864c1be5c86cb1262ee3b9459fc421",
+        // Who the codes for linking an email address come from (README, "Linked accounts").
+        "EMAIL_FROM": "noreply@staylow.io",
+        // Google sign-in clients: "Stay Low iOS", then "Stay Low Web", which the Android app asks tokens for.
+        "GOOGLE_CLIENT_IDS": "381802756791-9e4ck1l2cbmiutqqtvg34chj5ld5sc1s.apps.googleusercontent.com,381802756791-rjskoeirahve631g16daqh5t0njc4kss.apps.googleusercontent.com"
+      },
+      // Cloudflare Email Service, with staylow.io set up for sending.
+      "send_email": [{ "name": "EMAIL" }]
     },
     "production": {
       "name": "staylow-relay",
@@ -97,8 +103,12 @@
         "ANDROID_CERTIFICATES": "iAk9UxHNG8qUgU1PQ-wOkjOj-MlwtRby1yHc92PSgXs",
         "ATTEST_ENVIRONMENTS": "production",
         "ALLOW_DEV_PLAYERS": "false",
-        "REALTIME_APP_ID": "b55a4c48ca3a7d9bc2694f3e96de7a3a"
-      }
+        "REALTIME_APP_ID": "b55a4c48ca3a7d9bc2694f3e96de7a3a",
+        // Linked accounts: the sender of code emails, and the Google clients as on staging.
+        "EMAIL_FROM": "noreply@staylow.io",
+        "GOOGLE_CLIENT_IDS": "381802756791-9e4ck1l2cbmiutqqtvg34chj5ld5sc1s.apps.googleusercontent.com,381802756791-rjskoeirahve631g16daqh5t0njc4kss.apps.googleusercontent.com"
+      },
+      "send_email": [{ "name": "EMAIL" }]
     }
   }
 }

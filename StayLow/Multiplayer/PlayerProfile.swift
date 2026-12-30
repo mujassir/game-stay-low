@@ -332,6 +332,26 @@ final class PlayerProfile: ObservableObject {
         problem = nil
     }
 
+    /// A linked account brought another profile to this phone, or joined two into one
+    /// (`AccountLinks`): `me` is ours from now on, with its own friends.
+    func moved(to me: Me) async {
+        keep(me)
+        useName(me.name)
+        people = []
+        recent = []
+        blocked = []
+        gameInvites = []
+        joinAsks = []
+        asking = nil
+        newRequests = []
+        friendsLoaded = false
+        // The first list of friends only says who they are: nobody "accepted" anything.
+        Notices.shared.forgetPlayers()
+        // With our secret, so a reinstall gets this profile back and not the one we left.
+        await perform { _ = try await self.save() }
+        await loadAll()
+    }
+
     @discardableResult
     private func save(name: String? = nil, findable: Bool? = nil, avatar: String? = nil) async throws -> Me {
         let changes = Changes(secret: Self.secret(), name: name, findable: findable, avatar: avatar)

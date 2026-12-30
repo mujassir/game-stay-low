@@ -162,15 +162,13 @@ struct MakeProfileView: View {
                                 .font(.gameLabel(13))
                                 .textCase(.uppercase)
                                 .foregroundStyle(theme.mutedText)
-                            TextField("", text: $name, prompt: Text("Your name").foregroundStyle(theme.mutedText))
+                            TextField("", text: $name, prompt: Text("Your name").foregroundStyle(FieldWell.hint))
                                 .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(theme.controlLabel)
-                                .tint(theme.cursor)
                                 .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
                                 .submitLabel(.done)
                                 .focused($isNaming)
-                                .frame(minHeight: 36)
+                                .fieldWell()
                                 .onChange(of: name) { _, new in
                                     if new.count > PlayerName.maxLength { name = String(new.prefix(PlayerName.maxLength)) }
                                 }
@@ -224,7 +222,8 @@ struct MakeProfileView: View {
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 16)
-        .background(theme.panelFill.ignoresSafeArea())
+        .background(theme.sheetFill.ignoresSafeArea())
+        .presentationCornerRadius(MenuInk.sheetCorner)
         .interactiveDismissDisabled(saving)
     }
 

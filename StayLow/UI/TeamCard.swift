@@ -520,7 +520,7 @@ struct GamePickerSheet: View {
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationBackground(theme.panelFill)
+        .presentationBackground(theme.sheetFill)
         .presentationDetents([.height(500), .large])
         .presentationDragIndicator(.visible)
         // Not the captain any more, or the game began.
