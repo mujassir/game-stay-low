@@ -143,8 +143,8 @@ final class AccountLinks: ObservableObject {
     /// The Game Center account, tried quietly, already has another profile: Home asks.
     @Published var found: Conflict?
 
-    /// Nothing to show: this relay links nothing and nothing is linked.
-    var isOff: Bool { methods.isEmpty && links.isEmpty }
+    /// Nothing to show: this relay links nothing and nothing is linked. Not known before `isLoaded`.
+    var isOff: Bool { isLoaded && methods.isEmpty && links.isEmpty }
 
     func link(for provider: Provider) -> Link? {
         links.first { $0.provider == provider.rawValue }
@@ -211,7 +211,15 @@ final class AccountLinks: ObservableObject {
     func load() async throws {
         if demo != nil { return loadDemo() }
         do {
-            take(try await identity.call("GET", "v1/links"))
+            do {
+                take(try await identity.call("GET", "v1/links"))
+            } catch PlayerIdentity.Failure.refused("no profile") {
+                // Saved here, but this server hasn't heard of it (a build that uses another one): tell it, then ask again.
+                let profile = PlayerProfile.shared
+                guard identity === PlayerIdentity.shared, !profile.needsProfile else { throw PlayerIdentity.Failure.refused("no profile") }
+                await profile.load()
+                take(try await identity.call("GET", "v1/links"))
+            }
         } catch let failure as PlayerIdentity.Failure where failure.isUnknownRoute {
             take(Reply(links: [], methods: []))
         }
