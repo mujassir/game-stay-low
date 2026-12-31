@@ -9,7 +9,7 @@ final class PhonePlayers: ObservableObject {
 
     /// As saved: with what the one playing has now, see `list`.
     @Published private var saved = PhoneProfiles.decoded(UserDefaults.standard.data(forKey: PhoneProfiles.key))
-    /// Home asks who plays: the one who did was deleted.
+    /// Home asks who plays: the one who did was deleted or logged out.
     @Published var isPicking = false
 
     /// Whose game is on screen. The app starts its views over when this changes.
@@ -80,7 +80,24 @@ final class PhonePlayers: ObservableObject {
         save(next)
     }
 
-    /// Deleted at the relay already: off this phone too, and the next one plays.
+    /// The one playing logs out. With others here everything of theirs leaves the phone and Home asks who
+    /// plays; alone, the phone is without a profile again. Throws for the page to show.
+    func logOut() async throws {
+        let profile = PlayerProfile.shared, match = NearbyMatch.shared
+        try await profile.logOut()
+        guard profile === PlayerProfile.shared else { return }
+        // Their team goes on without them.
+        if match.phase != .idle { match.leave() }
+        if saved.all.count > 1 {
+            removeCurrent()
+        } else {
+            AccountLinks.shared.loggedOut()
+            match.playerName = ""
+            match.refreshAdvertisement()
+        }
+    }
+
+    /// Deleted at the relay already, or logged out: off this phone too, and the next one plays.
     func removeCurrent() {
         let gone = playing
         var next = list

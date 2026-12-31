@@ -98,6 +98,28 @@ final class PhoneProfilesTests: XCTestCase {
         XCTAssertEqual(LocalLeaderboard().totalRings, 0)
     }
 
+    func testLoggingOutLeavesNoProfileAndKeepsProgress() throws {
+        let before = PlayerIdentity.shared
+        defer { PlayerIdentity.shared = before }
+        PlayerPlace.playing = "test"
+        PlayerIdentity.shared = PlayerIdentity()
+        let me = PlayerProfile.Me(id: "HAF648", name: "Nana", findable: true)
+        UserDefaults.player.set(try JSONEncoder().encode(me), forKey: PlayerProfile.savedKey)
+        LocalLeaderboard().recordRings(5)
+
+        let profile = PlayerProfile()
+        XCTAssertFalse(profile.needsProfile)
+        profile.forgetHere()
+        XCTAssertNil(profile.me)
+        XCTAssertTrue(profile.needsProfile)
+        XCTAssertNil(PlayerProfile.keptSecret(of: "test"))
+
+        let reopened = PlayerProfile()
+        XCTAssertNil(reopened.me)
+        XCTAssertTrue(reopened.needsProfile, "also after the game is opened again")
+        XCTAssertEqual(LocalLeaderboard().totalRings, 5)
+    }
+
     func testOnlyTheFirstPlayerUsesICloud() {
         PlayerPlace.playing = PhoneProfile.first
         XCTAssertTrue(CloudSync.forPlayer() === CloudSync.phone)

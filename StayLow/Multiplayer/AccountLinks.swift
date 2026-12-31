@@ -331,6 +331,29 @@ final class AccountLinks: ObservableObject {
         return (me, reply.leftOut ?? 0)
     }
 
+    /// Whether logging in again can bring this profile back. Asks the relay: it may have changed on another phone.
+    func canComeBack() async throws -> Bool {
+        do {
+            try await load()
+            return !links.isEmpty
+        } catch PlayerIdentity.Failure.refused, PlayerIdentity.Failure.rejected {
+            // It won't say: what this phone last heard.
+            return PhonePlayers.shared.list.all.first { $0.id == owner }?.linked == true
+        }
+    }
+
+    /// The player logged out: nothing here is about whoever comes next.
+    func loggedOut() {
+        links = []
+        methods = []
+        isLoaded = false
+        found = nil
+        triedQuietly = false
+        defaults.removeObject(forKey: Self.quietOffKey)
+        defaults.removeObject(forKey: Self.notNowKey)
+        onChange(false)
+    }
+
     // MARK: - Game Center, quietly
 
     /// May quiet linking go ahead? Not twice in one run, not after the player removed the link.

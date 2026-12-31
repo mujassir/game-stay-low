@@ -1450,7 +1450,7 @@ struct GameOverlayView: View {
         .sheet(isPresented: $editingPlayer) {
             EditPlayerView().environment(\.appTheme, theme)
         }
-        // The one who played was deleted: who plays now?
+        // The one who played was deleted or logged out: who plays now?
         .sheet(isPresented: $players.isPicking) {
             ProfilesView().environment(\.appTheme, theme)
         }
