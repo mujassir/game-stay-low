@@ -72,6 +72,9 @@ struct GameOverlayView: View {
     /// The player's own bar on Home: makes a profile, or edits it.
     @State private var makingProfile = false
     @State private var editingPlayer = false
+    /// Which part of the ranks opens, and whether Back returns to the player's own page.
+    @State private var ladderTab: LadderView.Tab = .career
+    @State private var ladderFromProfile = false
     /// A game invite or friend request that came in a run, shown for a moment at the top.
     @State private var runAlert: RunAlert.Ask?
     @State private var notedAsks: Set<String> = []
@@ -1304,7 +1307,10 @@ struct GameOverlayView: View {
         case .playground:
             Deferred { playgroundMenu }
         case .ladder:
-            LadderView(playerName: profile.me?.name ?? nearby.displayName, onBack: { menuScreen = .root }) { skills in
+            LadderView(tab: ladderTab, playerName: profile.me?.name ?? nearby.displayName, onBack: {
+                menuScreen = .root
+                if ladderFromProfile { openProfile() }
+            }) { skills in
                 menuScreen = .root
                 session.requestSkillPractice(skills)
             }
@@ -1433,11 +1439,7 @@ struct GameOverlayView: View {
             onOpen: openFromHome,
             onPlayer: {
                 Haptics.ui()
-                if profile.needsProfile { makingProfile = true } else { editingPlayer = true }
-            },
-            onLadder: {
-                Haptics.ui()
-                menuScreen = .ladder
+                openProfile()
             },
             onBell: {
                 Haptics.ui()
@@ -1445,10 +1447,10 @@ struct GameOverlayView: View {
             }
         )
         .sheet(isPresented: $makingProfile) {
-            MakeProfileView().environment(\.appTheme, theme)
+            MakeProfileView(onRanks: openRanksFromProfile).environment(\.appTheme, theme)
         }
         .sheet(isPresented: $editingPlayer) {
-            EditPlayerView().environment(\.appTheme, theme)
+            EditPlayerView(onRanks: openRanksFromProfile).environment(\.appTheme, theme)
         }
         // The one who played was deleted or logged out: who plays now?
         .sheet(isPresented: $players.isPicking) {
@@ -1492,11 +1494,28 @@ struct GameOverlayView: View {
                 OnlineMatchmaker.shared.invite([friend.invitee])
                 menuScreen = .arcade
             },
-            onLadder: { menuScreen = .ladder },
+            onLadder: {
+                ladderTab = .career
+                ladderFromProfile = false
+                menuScreen = .ladder
+            },
             onRequests: { openFriends(.requests, from: .notifications) },
             onFindFriends: { openFriends(.find, from: .notifications) },
             onBack: { menuScreen = .root }
         )
+    }
+
+    /// The player's own page; without a profile, the one that makes it.
+    private func openProfile() {
+        if profile.needsProfile { makingProfile = true } else { editingPlayer = true }
+    }
+
+    private func openRanksFromProfile(_ tab: LadderView.Tab) {
+        ladderTab = tab
+        ladderFromProfile = true
+        makingProfile = false
+        editingPlayer = false
+        menuScreen = .ladder
     }
 
     private func openFriends(_ page: FriendsView.Page, from screen: MenuScreen) {

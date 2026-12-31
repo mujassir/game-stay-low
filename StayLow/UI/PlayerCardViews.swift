@@ -228,8 +228,11 @@ struct EditPlayerView: View {
     @State private var loggingOut: Bool?
     @State private var problem: String?
 
+    /// Career or Season was tapped: closes this page and opens that one.
+    var onRanks: (LadderView.Tab) -> Void = { _ in }
+
     private enum Page {
-        case profiles, account
+        case profiles, account, ranks(LadderView.Tab)
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -248,7 +251,8 @@ struct EditPlayerView: View {
 
             ScrollView {
                 VStack(spacing: 16) {
-                    AvatarView(avatar: avatar, name: trimmed, size: 88)
+                    AvatarKey(avatar: $avatar, name: trimmed)
+                        .disabled(saving)
                     if let id = playerID {
                         HStack(spacing: 6) {
                             Text("ID")
@@ -270,10 +274,11 @@ struct EditPlayerView: View {
                         .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
                     }
+                    RankCards { open(.ranks($0)) }
+                        .disabled(saving)
                     nameCard
                     // Not where the relay links none. Shown until it says so: with no answer, the page says why.
                     if !links.isOff { accountCard }
-                    AvatarCard(avatar: $avatar)
                     VStack(spacing: 10) {
                         leaveKey("Log Out", symbol: "rectangle.portrait.and.arrow.right", color: theme.controlLabel) { askToLogOut() }
                         leaveKey("Delete Profile", symbol: "trash.fill", color: Self.deleteRed) { confirmingDelete = true }
@@ -380,6 +385,7 @@ struct EditPlayerView: View {
         switch page {
         case .profiles: showingProfiles = true
         case .account: showingAccount = true
+        case let .ranks(tab): onRanks(tab)
         }
     }
 
@@ -540,6 +546,68 @@ struct EditPlayerView: View {
             .disabled(saving)
             .accessibilityLabel(links.links.isEmpty ? "Link an account" : "Linked accounts, \(links.links.count)")
         }
+    }
+}
+
+/// The player's picture with a pencil on it: a tap opens the pictures to choose from.
+struct AvatarKey: View {
+    @Environment(\.appTheme) private var theme
+    @Binding var avatar: String?
+    let name: String
+    @State private var picking = false
+
+    var body: some View {
+        Button {
+            Haptics.ui()
+            picking = true
+        } label: {
+            AvatarView(avatar: avatar, name: name, size: 88)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 15, weight: .black))
+                        .foregroundStyle(theme.primaryButtonText)
+                        .frame(width: 28, height: 28)
+                        .background { Circle().fill(theme.game.accent) }
+                        .padding(2)
+                        .background { Circle().fill(.white) }
+                        .offset(x: 4, y: 2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Change avatar")
+        .sheet(isPresented: $picking) {
+            AvatarPickerView(avatar: $avatar, name: name).environment(\.appTheme, theme)
+        }
+    }
+}
+
+/// Every picture to choose from, with the chosen one on top. Nothing is saved here: the page it came from does that.
+private struct AvatarPickerView: View {
+    @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @Binding var avatar: String?
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            GameTitle(text: "Choose Avatar", size: 26, tint: .orange)
+                .padding(.top, 24)
+            AvatarView(avatar: avatar, name: name, size: 88)
+            ScrollView {
+                AvatarCard(avatar: $avatar)
+                    .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            MenuButton(title: "Done", style: .primary) {
+                Haptics.ui()
+                dismiss()
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 16)
+        .background(theme.sheetFill.ignoresSafeArea())
+        .presentationCornerRadius(MenuInk.sheetCorner)
     }
 }
 

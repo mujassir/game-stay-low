@@ -499,36 +499,80 @@ struct BarSwatch: View {
     }
 }
 
-// MARK: - Home
+// MARK: - The player's own page
 
-/// Under Home's title: the career rank and the season tier. Opens the page.
-struct HomeLadderKey: View {
+/// Career and season side by side, each with how far the next step is. A tap opens its page.
+struct RankCards: View {
     @ObservedObject private var store = ProgressStore.shared
-    let textColor: Color
-    let action: () -> Void
+    let onOpen: (LadderView.Tab) -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                RankShield(rank: store.rank, size: 20)
-                Text(store.rank.name)
-                Text("·").opacity(0.5)
-                SeasonTrophy(tier: store.season.tier, size: 18)
-                Text(store.season.tier.name)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .heavy)).opacity(0.6)
+        let rank = store.rank
+        let season = store.season
+        let points = store.facts.points
+        let career = CareerLadder.progress(for: store.facts)
+        let isTop = career.fraction >= 1 && rank.title.next == nil
+        HStack(spacing: 12) {
+            RankCard(tab: .career, name: rank.name, points: points, target: isTop ? nil : career.target, fraction: career.fraction, onOpen: onOpen) {
+                RankShield(rank: rank, size: 44)
             }
-            .font(.gameLabel(14))
-            .lineLimit(1)
-            .foregroundStyle(textColor)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            RankCard(tab: .season, name: season.tier.name, points: season.points, target: season.tier.next?.points, fraction: season.fraction, onOpen: onOpen) {
+                SeasonTrophy(tier: season.tier, size: 42)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct RankCard<Badge: View>: View {
+    @Environment(\.appTheme) private var theme
+    let tab: LadderView.Tab
+    let name: String
+    let points: Int
+    /// Points for the next step; nil at the top.
+    let target: Int?
+    let fraction: Double
+    let onOpen: (LadderView.Tab) -> Void
+    @ViewBuilder let badge: Badge
+
+    var body: some View {
+        Button {
+            Haptics.ui()
+            onOpen(tab)
+        } label: {
+            VStack(spacing: 6) {
+                HStack {
+                    CardTitle(text: tab.rawValue)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(theme.mutedText)
+                }
+                badge.frame(height: 54)
+                Text(name)
+                    .font(.gameDisplay(18))
+                    .foregroundStyle(theme.game.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                BallTrack(fraction: target == nil ? 1 : fraction)
+                    .frame(height: 22)
+                Text(target.map { "\(min(points, $0).formatted()) / \($0.formatted())" } ?? "\(points.formatted()) points")
+                    .font(.system(size: 13, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.mutedText)
+                    .lineLimit(1)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { GameCard() }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Career \(store.rank.name), season \(store.season.tier.name)")
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityValue("\(name), " + (target.map { "\(min(points, $0)) of \($0) points" } ?? "\(points) points"))
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("home-ladder")
+        .accessibilityIdentifier("ranks-\(tab.rawValue.lowercased())")
     }
 }
 

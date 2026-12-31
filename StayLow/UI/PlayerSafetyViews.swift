@@ -135,6 +135,8 @@ struct MakeProfileView: View {
 
     /// Runs before the page closes.
     var onMade: () -> Void = {}
+    /// From Home: ranks don't need a profile, and this is the way to them. Closes this page.
+    var onRanks: ((LadderView.Tab) -> Void)?
 
     /// The name they typed themselves before, for games nearby, else a new one.
     @State private var name = NearbyMatch.shared.typedName ?? PlayerName.random()
@@ -184,6 +186,11 @@ struct MakeProfileView: View {
 
                     GetBackCard(providers: AccountLinks.shared.hasGameCenter ? [.gamecenter, .apple, .google] : [.apple, .google], isBusy: saving) { proof in
                         finish { try await PhonePlayers.shared.getBack(proof) }
+                    }
+
+                    if let onRanks {
+                        RankCards(onOpen: onRanks)
+                            .disabled(saving)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {

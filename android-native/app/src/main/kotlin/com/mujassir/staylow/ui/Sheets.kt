@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.R
+import com.mujassir.staylow.Screen
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.net.InviteCode
@@ -160,7 +161,7 @@ internal fun Dialog(title: String, onClose: (() -> Unit)?, text: String? = null,
 
 /** A page of its own, scrolling, with its buttons always in reach. */
 @Composable
-internal fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, problem: String?, buttons: @Composable () -> Unit, corner: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+internal fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, problem: String?, buttons: @Composable () -> Unit, corner: (@Composable () -> Unit)? = null, top: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
     Box(Modifier.fillMaxSize().blockTaps(), contentAlignment = Alignment.TopCenter) {
         MenuPlace()
         BackHandler { onClose?.invoke() }
@@ -171,6 +172,8 @@ internal fun FormPage(title: String, safe: SafeArea, onClose: (() -> Unit)?, pro
                 GameTitle(title, if (corner == null) Modifier else Modifier.padding(horizontal = 54.dp), size = if (corner == null) 30 else 26, tint = TitleTint.ORANGE)
                 if (corner != null) Box(Modifier.align(Alignment.CenterEnd)) { corner() }
             }
+            // Stays in sight while the rest scrolls.
+            top?.invoke()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
             if (problem != null) Label(problem, Type.text(14, FontWeight.SemiBold), color = ink.gameOver)
             buttons()
@@ -187,7 +190,8 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
     fun close() {
         if (!saving) together.sheet = null
     }
-    val players = LocalGame.current.players
+    val game = LocalGame.current
+    val players = game.players
     fun finish(work: suspend () -> Unit) {
         if (saving) return
         saving = true
@@ -217,6 +221,8 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             FindMeByName(findable) { findable = it }
         }
         if (players != null) GetBackCard(together, together.playGames, enabled = !saving) { proof -> finish { players.getBack(proof) } }
+        // From Home: ranks don't need a profile, and this is the way to them.
+        if (sheet.next == null && game.screen == Screen.HOME) RankCards { tab -> if (!saving) game.openRanks(tab, fromProfile = true) }
         GameCard(spacing = 12) {
             Fact(R.drawable.ic_visibility, "Players in your online games see your name, avatar and player ID.")
             Fact(R.drawable.ic_dns, "Our server keeps your profile, friends, blocks and who you played with in the last 30 days.")
@@ -246,28 +252,33 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
     var name by remember { mutableStateOf(me.name) }
     var avatar by remember { mutableStateOf(me.avatar) }
     var findable by remember { mutableStateOf(me.findable) }
+
+    /** The pictures are open. */
+    var picking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     fun close() {
         if (!saving) together.sheet = null
     }
-    val players = LocalGame.current.players
+    val game = LocalGame.current
+    val players = game.players
     val others = players?.list?.all.orEmpty().size - 1
 
     /** Where the player wants to go, with changes not saved yet. */
-    var leavingTo by remember { mutableStateOf<Sheet?>(null) }
-    fun asking(next: Sheet) {
+    var leavingTo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun asking(next: () -> Unit) {
         if (saving) return
-        if (name.trim() == me.name && avatar == me.avatar && findable == me.findable) together.sheet = next else leavingTo = next
+        if (name.trim() == me.name && avatar == me.avatar && findable == me.findable) next() else leavingTo = next
     }
-    fun save(next: Sheet? = null) {
+    fun save(next: (() -> Unit)? = null) {
         saving = true
         problem = null
         together.scope.launch {
             try {
                 together.profile.saveCard(name.trim(), avatar, findable)
-                together.sheet = next
+                together.sheet = null
+                next?.invoke()
                 together.center.nameChanged()
             } catch (e: RelayFailure) {
                 problem = e.message
@@ -294,25 +305,29 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             }
         }
     }
+    if (picking) {
+        AvatarPage(avatar, name, safe, { picking = false }) { avatar = it }
+        return
+    }
     FormPage("Edit Player", safe, ::close, problem, corner = if (players == null) null else ({
-        RaisedKey({ asking(Sheet.Profiles) }, Modifier.size(48.dp), ink.accent, ink.accentEdge, radius = 15, depth = 4, label = "Profiles") { Glyph(R.drawable.ic_group, 26, ink.onAccent) }
+        RaisedKey({ asking { together.sheet = Sheet.Profiles } }, Modifier.size(48.dp), ink.accent, ink.accentEdge, radius = 15, depth = 4, label = "Profiles") { Glyph(R.drawable.ic_group, 26, ink.onAccent) }
     }), buttons = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MenuButton("Cancel", ::close, Modifier.weight(1f), enabled = !saving)
             MenuButton(if (saving) "Saving…" else "Save", { save() }, Modifier.weight(1f), primary = true, enabled = !saving && name.isNotBlank())
         }
     }) {
-        AvatarView(avatar, name, 88, Modifier.align(Alignment.CenterHorizontally))
+        AvatarKey(avatar, name, enabled = !saving, Modifier.align(Alignment.CenterHorizontally)) { picking = true }
         SelectionContainer(Modifier.align(Alignment.CenterHorizontally)) {
             Label("ID ${PlayerProfile.formatted(me.id)}", Type.text(16, FontWeight.Bold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.softText)
         }
+        RankCards { tab -> asking { game.openRanks(tab, fromProfile = true) } }
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             NameField(name) { name = it }
             Label("Other players see this name.", Type.text(13), color = ink.mutedText)
             FindMeByName(findable) { findable = it }
         }
-        SmallKey("Linked Account", { asking(Sheet.Account) }, Modifier.fillMaxWidth(), R.drawable.ic_mail, enabled = !saving)
-        AvatarCard(avatar) { avatar = it }
+        SmallKey("Linked Account", { asking { together.sheet = Sheet.Account } }, Modifier.fillMaxWidth(), R.drawable.ic_mail, enabled = !saving)
         TextLink("Delete Profile", { if (!saving) deleting = true }, Modifier.align(Alignment.CenterHorizontally), blockedRed)
     }
     leavingTo?.let { next ->
@@ -321,7 +336,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
                 leavingTo = null
                 save(next)
             }, primary = true, enabled = name.isNotBlank())
-            MenuButton("Don’t Save", { together.sheet = next })
+            MenuButton("Don’t Save", next)
         }
     }
     if (deleting) Dialog(

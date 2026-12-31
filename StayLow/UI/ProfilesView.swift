@@ -271,7 +271,8 @@ struct NewProfileView: View {
     }
 
     @ViewBuilder private var form: some View {
-        AvatarView(avatar: avatar, name: trimmed, size: 88)
+        AvatarKey(avatar: $avatar, name: trimmed)
+            .disabled(busy)
         FormCard(title: "Name", note: "Starts from level 1. Nothing is shared with the other profiles on this phone.") {
             TextField("", text: $name, prompt: Text("Your name").foregroundStyle(FieldWell.hint))
                 .font(.system(size: 17, weight: .semibold))
@@ -289,7 +290,6 @@ struct NewProfileView: View {
         GetBackCard(providers: [.apple, .google], isBusy: busy) { proof in
             work { try await PhonePlayers.shared.addBack(proof) }
         }
-        AvatarCard(avatar: $avatar)
         Text("By making a profile you agree to the [Terms of Use](\(WebLinks.terms.absoluteString)): no offensive names, abuse or cheating. See also the [Privacy Policy](\(WebLinks.privacy.absoluteString)).")
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(theme.mutedText)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -188,27 +189,47 @@ fun BarSwatch(kind: BarKind, width: Int = 54) = Box(Modifier.width(width.dp).cle
     )
 }
 
-// MARK: - Home
+// MARK: - The player's own page
 
-/** Under Home's title: the career rank and the season tier. Opens the page. */
+/** Career and season side by side, each with how far the next step is. A tap opens its page. */
 @Composable
-fun HomeLadderRow(color: Color, modifier: Modifier = Modifier) {
+internal fun RankCards(onOpen: (RanksTab) -> Unit) {
     val game = LocalGame.current
-    val rank = game.progress.ladders.rank
-    val tier = game.season.tier
-    Row(
-        modifier
-            .press(remember { MutableInteractionSource() }) { game.openRanks() }
-            .semantics { contentDescription = "Career ${rank.name}, season ${tier.title}" }
-            .fillMaxHeight().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    val ladders = game.progress.ladders
+    val rank = ladders.rank
+    val season = game.season
+    val (target, share) = CareerLadder.progress(ladders.facts)
+    LaunchedEffect(Unit) { game.profile.refreshLadders() }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RankCard(
+            RanksTab.CAREER, rank.name, ladders.facts.points, target.takeIf { share < 1 || rank.title.next != null }, share.toFloat(),
+            Modifier.weight(1f), onOpen,
+        ) { RankShield(rank, 44) }
+        RankCard(
+            RanksTab.SEASON, season.tier.title, season.points, season.tier.next?.points, season.fraction.toFloat(),
+            Modifier.weight(1f), onOpen,
+        ) { SeasonTrophy(season.tier, 42) }
+    }
+}
+
+/** [target]: points for the next step; null at the top. */
+@Composable
+private fun RankCard(tab: RanksTab, name: String, points: Int, target: Int?, share: Float, modifier: Modifier, onOpen: (RanksTab) -> Unit, badge: @Composable () -> Unit) {
+    val line = if (target == null) "${number(points)} points" else "${number(minOf(points, target))} / ${number(target)}"
+    val spoken = if (target == null) line else "${number(minOf(points, target))} of ${number(target)} points"
+    GameCard(
+        modifier.fillMaxHeight().press(remember { MutableInteractionSource() }) { onOpen(tab) }
+            .semantics { contentDescription = "${tab.title}, $name, $spoken" },
+        spacing = 6, align = Alignment.CenterHorizontally,
     ) {
-        RankShield(rank, 20)
-        Label(rank.name, Type.label(14), Modifier.clearAndSetSemantics {}, color, lines = 1)
-        Label("·", Type.label(14), Modifier.alpha(0.5f).clearAndSetSemantics {}, color)
-        SeasonTrophy(tier, 18)
-        Label(tier.title, Type.label(14), Modifier.clearAndSetSemantics {}, color, lines = 1)
-        Glyph(R.drawable.ic_chevron_right, 14, color.copy(alpha = 0.6f))
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            CardTitle(tab.title)
+            Glyph(R.drawable.ic_chevron_right, 16, ink.mutedText)
+        }
+        Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) { badge() }
+        Label(name, Type.display(18), Modifier.clearAndSetSemantics {}, lines = 1, shrinkTo = 0.7f)
+        BallTrack(if (target == null) 1f else share, Modifier.fillMaxWidth())
+        Label(line, Type.text(13, FontWeight.Bold), Modifier.clearAndSetSemantics {}, ink.mutedText, lines = 1)
     }
 }
 
@@ -228,7 +249,7 @@ fun RanksPage(safe: SafeArea) {
     val stage = remember { SpendStage() }
     Box(Modifier.fillMaxSize()) {
     Page(
-        tab.title, safe,
+        tab.title, safe, onBack = game::leaveRanks,
         tint = when (tab) {
             RanksTab.CAREER -> rank.title.titleTint
             RanksTab.SEASON -> season.tier.titleTint

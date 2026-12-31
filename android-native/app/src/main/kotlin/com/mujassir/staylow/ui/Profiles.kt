@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -179,6 +181,9 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
+    /** The pictures are open. */
+    var picking by remember { mutableStateOf(false) }
+
     /** Who has no account, once Create found someone. */
     var unlinked by remember { mutableStateOf<PhoneProfile?>(null) }
 
@@ -223,6 +228,10 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
 
     val other = unlinked
     val made = draft
+    if (other == null && picking) {
+        AvatarPage(avatar, name, safe, { picking = false }) { avatar = it }
+        return
+    }
     if (other == null) {
         FormPage("New Profile", safe, ::back, problem, buttons = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -235,14 +244,13 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
                 }, Modifier.weight(1f), primary = true, enabled = !busy && name.isNotBlank())
             }
         }) {
-            AvatarView(avatar, name, 88, Modifier.align(Alignment.CenterHorizontally))
+            AvatarKey(avatar, name, enabled = !busy, Modifier.align(Alignment.CenterHorizontally)) { picking = true }
             GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
                 NameField(name) { name = it }
                 Label("Starts from level 1. Nothing is shared with the other profiles on this phone.", Type.text(13), color = ink.mutedText, align = TextAlign.Start)
             }
             // Play Games is the first player's.
             GetBackCard(together, playGames = null, enabled = !busy) { proof -> work { players.addBack(proof) } }
-            AvatarCard(avatar) { avatar = it }
             if (activity != null) TermsNote(activity)
         }
         return
@@ -495,8 +503,26 @@ internal fun AccountSheet(together: Together, close: () -> Unit) {
         MenuButton("Done", close)
     }
 }
-
 // MARK: - Shared with Make a Profile and Edit Player
+
+/** The player's picture with a pencil on it: a tap opens [AvatarPage]. */
+@Composable
+internal fun AvatarKey(avatar: String?, name: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.press(remember { MutableInteractionSource() }, enabled, action = onClick).semantics { contentDescription = "Change avatar" },
+) {
+    AvatarView(avatar, name, 88)
+    Box(
+        Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp).size(32.dp).background(ink.accentEdge, CircleShape).border(2.5.dp, Color.White, CircleShape).padding(2.5.dp).background(ink.accent, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(R.drawable.ic_edit, 17, ink.onAccent) }
+}
+
+/** Every picture to choose from, with the chosen one on top. Nothing is saved here: the page it came from does that. */
+@Composable
+internal fun AvatarPage(avatar: String?, name: String, safe: SafeArea, onDone: () -> Unit, onChange: (String?) -> Unit) =
+    FormPage("Choose Avatar", safe, onDone, null, buttons = { MenuButton("Done", onDone, primary = true) }, top = {
+        AvatarView(avatar, name, 88)
+    }) { AvatarCard(avatar, onChange) }
 
 @Composable
 internal fun AvatarCard(avatar: String?, onChange: (String?) -> Unit) = GameCard(spacing = 12) {
