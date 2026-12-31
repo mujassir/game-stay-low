@@ -5,6 +5,8 @@ import SwiftUI
 struct ConfettiBurst: View {
     var colors: [Color]
 
+    @Environment(\.graphics) private var graphics
+
     private static let duration: TimeInterval = 4.2
     private static let gravity: CGFloat = 900
 
@@ -25,7 +27,7 @@ struct ConfettiBurst: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { context in
+        TimelineView(.animation(minimumInterval: graphics.confettiInterval)) { context in
             let t = context.date.timeIntervalSince(start)
             Canvas { canvas, size in
                 for piece in pieces {

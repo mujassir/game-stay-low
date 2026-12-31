@@ -688,6 +688,7 @@ private struct HomeKeyFace: ViewModifier {
 /// Sky, hills, the self-playing game and the saw. Nothing here is touched, heard or saved.
 private struct HomeScene: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
     @Environment(\.scenePhase) private var scenePhase
 
     let layout: HomeLayout
@@ -715,12 +716,12 @@ private struct HomeScene: View {
         }
     }
 
-    private var isStill: Bool { reduceMotion || isCovered || scenePhase != .active }
+    private var isStill: Bool { reduceMotion || !graphics.homeMoves || isCovered || scenePhase != .active }
 
     var body: some View {
         ZStack {
             Canvas { context, size in HomePlace(colors: colors).draw(context, size) }
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: isStill)) { timeline in
+            TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: isStill)) { timeline in
                 picture(of: player.frame(layout, at: timeline.date, isStill: isStill))
             }
         }

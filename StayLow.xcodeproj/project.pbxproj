@@ -26,6 +26,7 @@
 		17D2876659AF8DF0890A4F7A /* VoiceChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1785DA201D047977EC2323 /* VoiceChat.swift */; };
 		188487B6242DCABB367AE676 /* ProgressStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4251D04E304AE2E090BADF9 /* ProgressStoreTests.swift */; };
 		1CB7C74BF9BEDE45234C1292 /* GhostTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409A4E55702B668CC37610BB /* GhostTrack.swift */; };
+		BA77E2F0C1D24A5E9B3F0003 /* Graphics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */; };
 		1DCD1A89A766D6DBF9F43942 /* InviteCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */; };
 		1F4D021DFBCA7F13AD11386D /* HomeGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9EA733927448719013F0DC4 /* HomeGame.swift */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
@@ -143,6 +144,7 @@
 		D3BEEADC1F0292CA8342A1F2 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8894D2948A0D8651AC59CA9 /* CloudSync.swift */; };
 		D6DC1ED5B0AADA20702A1929 /* StayLowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B92E9EEF094B5A7E8C05E2F /* StayLowApp.swift */; };
 		D8571A77DD1904707A49CD57 /* LivesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 645CE0B330AECA425AE9DA71 /* LivesTests.swift */; };
+		BA77E2F0C1D24A5E9B3F0001 /* BatteryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA77E2F0C1D24A5E9B3F0002 /* BatteryTests.swift */; };
 		D94E08BC58B3CAC380749747 /* MultiplayerLobbyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A116EE6E3372A979E1A9964 /* MultiplayerLobbyTests.swift */; };
 		E14FAA5AA79C888F072480C4 /* Playground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F022AE566F574EB1503DE7B /* Playground.swift */; };
 		B7C5E8C3BCEF638C38F277F9 /* PhoneProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4DC20E2324D409A0809A7EE /* PhoneProfiles.swift */; };
@@ -215,6 +217,7 @@
 		6826250961E4693667DCC9AE /* ProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesView.swift; sourceTree = "<group>"; };
 		E48D2B6F0A9C4173B5D8F612 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
 		409A4E55702B668CC37610BB /* GhostTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhostTrack.swift; sourceTree = "<group>"; };
+		BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Graphics.swift; sourceTree = "<group>"; };
 		4175915637B9DA337537A8D0 /* InviteLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteLine.swift; sourceTree = "<group>"; };
 		43647FA351D7A445575DC155 /* HeartsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartsViews.swift; sourceTree = "<group>"; };
 		471607C6BA0A207E756F4080 /* GamePrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePrompt.swift; sourceTree = "<group>"; };
@@ -239,6 +242,7 @@
 		61B8C71D85742981811CDE7F /* LevelGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelGoals.swift; sourceTree = "<group>"; };
 		624A182CCAE301A56363802C /* sfx_burst.m4a */ = {isa = PBXFileReference; path = sfx_burst.m4a; sourceTree = "<group>"; };
 		645CE0B330AECA425AE9DA71 /* LivesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivesTests.swift; sourceTree = "<group>"; };
+		BA77E2F0C1D24A5E9B3F0002 /* BatteryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryTests.swift; sourceTree = "<group>"; };
 		64952342BD827875CCEDD692 /* RunStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunStats.swift; sourceTree = "<group>"; };
 		6928599BDD1C2D50CDD0E8F7 /* ShopCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCatalog.swift; sourceTree = "<group>"; };
 		6B5A849D7563EA83EEFD1DFA /* LevelResumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelResumeTests.swift; sourceTree = "<group>"; };
@@ -451,6 +455,7 @@
 				0FE9A7C6518177542E8B88EB /* GameState.swift */,
 				08069B44CEF309E1D32E359F /* GemStyle.swift */,
 				409A4E55702B668CC37610BB /* GhostTrack.swift */,
+				BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */,
 				92CC415C2B73988B9D918F8F /* Haptics.swift */,
 				EE7218193BCCAC132E9701CA /* Hearts.swift */,
 				C9EA733927448719013F0DC4 /* HomeGame.swift */,
@@ -510,6 +515,7 @@
 				BB6A0B4FFB81EE839951F457 /* LevelMapTests.swift */,
 				6B5A849D7563EA83EEFD1DFA /* LevelResumeTests.swift */,
 				645CE0B330AECA425AE9DA71 /* LivesTests.swift */,
+				BA77E2F0C1D24A5E9B3F0002 /* BatteryTests.swift */,
 				C59FF3F68723039EAFB44016 /* MatchLab.swift */,
 				ED3C55102787F84D4B3ABDAB /* MatchRulesTests.swift */,
 				4A116EE6E3372A979E1A9964 /* MultiplayerLobbyTests.swift */,
@@ -713,6 +719,7 @@
 				D1D20271ED12074925BF44C2 /* LevelMapTests.swift in Sources */,
 				7BFC8CEFFBC00DD97CF2C443 /* LevelResumeTests.swift in Sources */,
 				D8571A77DD1904707A49CD57 /* LivesTests.swift in Sources */,
+				BA77E2F0C1D24A5E9B3F0001 /* BatteryTests.swift in Sources */,
 				EDF97B24B065135B3D9CE8BB /* MatchLab.swift in Sources */,
 				3B968A88144A2C7DAB309A2E /* MatchRulesTests.swift in Sources */,
 				D94E08BC58B3CAC380749747 /* MultiplayerLobbyTests.swift in Sources */,
@@ -770,6 +777,7 @@
 				A8993311272900A6A489FD40 /* GameStyle.swift in Sources */,
 				98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */,
 				1CB7C74BF9BEDE45234C1292 /* GhostTrack.swift in Sources */,
+				BA77E2F0C1D24A5E9B3F0003 /* Graphics.swift in Sources */,
 				4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */,
 				60EA360033FC4FE9EC2E3A9A /* Hearts.swift in Sources */,
 				063F5B9007F3DCE3EE08BB11 /* HeartsViews.swift in Sources */,

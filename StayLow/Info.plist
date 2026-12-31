@@ -23,6 +23,9 @@
 	<!-- So Theme in Settings can follow the phone's look; StayLowApp keeps the app itself light. -->
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>
+	<!-- Lets a run be drawn 120 times a second on phones that can (Graphics: Best). -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>StayLowRelayURL</key>
 	<string>$(RELAY_URL)</string>
 	<key>NSAppTransportSecurity</key>

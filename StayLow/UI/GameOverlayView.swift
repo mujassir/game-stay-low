@@ -1728,6 +1728,16 @@ struct GameOverlayView: View {
                 .padding(.vertical, 8)
                 .background { GameCard() }
 
+            SettingsChoiceRow(
+                title: "Graphics", choices: Graphics.allCases, label: \.title, selection: $settings.graphics,
+                note: settings.isLowPower && settings.graphics != .saver
+                    ? "Low Power Mode is on, so Battery saver is used for now."
+                    : settings.graphics.note
+            )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background { GameCard() }
+
             VStack(spacing: 6) {
                 controlsRows(chipHeight: 44, slideAreaNote: nil)
                 ControlsPreview(
@@ -3282,7 +3292,7 @@ private struct MagnetTimerBadge: View {
                 )
                 .frame(width: 36, height: 36)
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.05), value: remaining)
+                .animation(.linear(duration: 0.1), value: remaining)
 
             MagnetStyle.Icon(size: 18)
         }
@@ -3329,7 +3339,7 @@ private struct ShieldTimerBadge: View {
                 .stroke(ringColor, style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
                 .frame(width: 36, height: 36)
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.05), value: remaining)
+                .animation(.linear(duration: 0.1), value: remaining)
 
             ShieldStyle.Icon(size: 22)
         }
@@ -3363,7 +3373,7 @@ private struct SlowdownTimerBadge: View {
                 )
                 .frame(width: 36, height: 36)
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.05), value: remaining)
+                .animation(.linear(duration: 0.1), value: remaining)
 
             SlowdownStyle.Icon(size: 18)
         }

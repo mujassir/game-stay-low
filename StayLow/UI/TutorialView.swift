@@ -631,9 +631,10 @@ private struct ModesCard: View {
     }
 }
 
-/// 0 to 1 over and over, at the screen's pace; `still` with Reduce Motion on.
+/// 0 to 1 over and over, at the pace of `Graphics`; `still` with Reduce Motion on.
 private struct Looping<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
     let seconds: Double
     let still: Double
     @ViewBuilder let content: (Double) -> Content
@@ -641,7 +642,7 @@ private struct Looping<Content: View>: View {
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: reduceMotion)) { timeline in
             let share = (timeline.date.timeIntervalSince(start) / seconds).truncatingRemainder(dividingBy: 1)
             content(reduceMotion ? still : max(0, share))
         }

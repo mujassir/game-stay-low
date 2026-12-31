@@ -70,7 +70,13 @@ final class GameScene: SKScene {
     private var playfield = PlayfieldTheme.dark
     private var isLightTheme = false
 
-    private var gameState: GameState = .title
+    private var gameState: GameState = .title {
+        didSet { wake() }
+    }
+    /// How long nothing on the playfield has moved.
+    private var stillTime: TimeInterval = 0
+    /// We stopped the view: nothing moves, so no frame is drawn. Saves battery in the menus.
+    private var isResting = false
     private var diedAtBottom = false
     private var lastUpdateTime: TimeInterval = 0
     private var elapsed: TimeInterval = 0
@@ -446,6 +452,8 @@ final class GameScene: SKScene {
         // Clear: the playfield colour, or a map zone's scene, is drawn behind the view (PlayBackdrop).
         backgroundColor = .clear
         view.allowsTransparency = true
+        view.preferredFramesPerSecond = framesPerSecond
+        NotificationCenter.default.addObserver(self, selector: #selector(wake), name: UIApplication.didBecomeActiveNotification, object: nil)
         anchorPoint = .zero
         addChild(worldNode)
 
@@ -499,7 +507,42 @@ final class GameScene: SKScene {
         publishSession()
     }
 
+    /// How often a run is drawn (`Graphics`). Set on the view too: SpriteView keeps the first one.
+    var framesPerSecond = 60 {
+        didSet { if framesPerSecond != oldValue { view?.preferredFramesPerSecond = framesPerSecond } }
+    }
+
+    /// Draws frames again: at once if resting, and for a moment more before the next rest.
+    @objc private func wake() {
+        stillTime = 0
+        // Drawing isn't allowed in the background; `didBecomeActive` calls again.
+        guard isResting, UIApplication.shared.applicationState != .background else { return }
+        isResting = false
+        view?.isPaused = false
+    }
+
+    /// Stops the view once nothing on the playfield moves: behind the menus and while paused.
+    /// SpriteView's own `isPaused` does nothing once the scene runs.
+    private func restIfStill(dt: TimeInterval) {
+        let wait: TimeInterval
+        switch gameState {
+        case .title, .paused: wait = 0.5
+        // Its flash, rays and pieces finish first.
+        case .cleared: wait = 4
+        case .countdown, .play, .dead: return
+        }
+        #if DEBUG
+        // The demo starts by itself from the title.
+        if demoBars != nil, gameState == .title { return }
+        #endif
+        stillTime += dt
+        guard stillTime >= wait else { return }
+        isResting = true
+        view?.isPaused = true
+    }
+
     override func didChangeSize(_ oldSize: CGSize) {
+        wake()
         layoutChrome()
         flashNode.size = size
         if gameState == .title {
@@ -559,6 +602,7 @@ final class GameScene: SKScene {
 
     func applyTheme(isLight: Bool) {
         guard isLightTheme != isLight else { return }
+        wake()
         isLightTheme = isLight
         playfield = PlayfieldTheme.resolve(isLight: isLight)
         dangerLine.fillColor = playfield.danger.withAlphaComponent(0.5)
@@ -2563,6 +2607,7 @@ final class GameScene: SKScene {
 
         updateGhosts()
         publishSession()
+        restIfStill(dt: dt)
     }
 
     private func updatePlay(dt: CGFloat) {
@@ -4278,6 +4323,10 @@ final class GameScene: SKScene {
         }
     }
 
+    /// Timers reach the screen in tenths, as each write redraws the whole screen. Up, so one
+    /// still running never shows as over.
+    static func tenthsUp(_ seconds: TimeInterval) -> TimeInterval { (seconds * 10).rounded(.up) / 10 }
+
     private func publishSession() {
         guard let session else { return }
         let publishedDiedAtBottom = diedAtBottom
@@ -4293,12 +4342,13 @@ final class GameScene: SKScene {
         let publishedRings = ringsEarned
         let publishedBlast = blastCharge
         let publishedBlastCapacity = blastCapacity
-        let publishedMagnet = magnetRemaining
-        let publishedSlowdown = slowdownRemaining
-        let publishedShield = shieldRemaining
+        let publishedMagnet = Self.tenthsUp(magnetRemaining)
+        let publishedSlowdown = Self.tenthsUp(slowdownRemaining)
+        let publishedShield = Self.tenthsUp(shieldRemaining)
         let publishedLives = lives
         let publishedDoubleMode = doubleSpeedMode
-        let publishedCountdown = countdownRemaining
+        // Shown in whole seconds.
+        let publishedCountdown = countdownRemaining.rounded(.up)
         let publishedPlayground = isPlayground
         let publishedLesson = lesson?.progress
         let publishedDeaths = playgroundDeaths
@@ -4306,7 +4356,7 @@ final class GameScene: SKScene {
         let publishedAutoBurst = playground?.autoBurst == true
         let publishedMatchMode = match?.mode
         let publishedMatchProgress = matchProgress
-        let publishedHighTime = match?.mode == .lowGround && gameState == .play && highTime > 0 ? highTime : nil
+        let publishedHighTime = match?.mode == .lowGround && gameState == .play && highTime > 0 ? (highTime * 10).rounded(.down) / 10 : nil
         let publishedAttack = incomingAttack
         let publishedFreeResume = gameState == .dead && freeResumeOffered
         let publishedTip = gameState == .dead ? helpTip?.text : nil
@@ -4785,6 +4835,7 @@ extension GameScene {
     var debugPlaygroundGems: Int { playgroundGems }
     var debugGemsOnBars: Int { bars.filter(\.hasGem).count }
     var debugState: GameState { gameState }
+    var debugIsResting: Bool { isResting }
     var debugDoubleSpeedMode: DoubleSpeedMode { doubleSpeedMode }
     /// The next resume costs nothing, so a test never spends the bank.
     func debugOfferFreeResume() { freeResumeOffered = true }
