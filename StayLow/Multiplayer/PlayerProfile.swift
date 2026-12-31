@@ -213,7 +213,7 @@ final class PlayerProfile: ObservableObject {
     /// The player agreed to have a profile, on this install or an earlier one. Nothing is
     /// sent before that.
     @Published private(set) var hasAgreed: Bool
-    /// The player deleted their profile here: don't make another until they ask.
+    /// The player deleted their profile here, or logged out of it: don't make another until they ask.
     @Published private(set) var isDeleted = UserDefaults.player.bool(forKey: PlayerProfile.deletedKey)
     @Published var problem: String?
 
@@ -327,19 +327,40 @@ final class PlayerProfile: ObservableObject {
         await perform {
             let _: Empty = try await identity.call("DELETE", "v1/profile")
             Keychain.delete(self.secretAccount)
-            self.setDeleted(true)
-            self.hasAgreed = false
-            self.keep(nil)
-            self.people = []
-            self.recent = []
-            self.blocked = []
-            self.gameInvites = []
-            self.joinAsks = []
-            self.asking = nil
-            self.newRequests = []
-            self.friendsLoaded = false
-            notices.forgetPlayers()
+            self.clear()
         }
+    }
+
+    /// The profile stays at the relay, but this phone is nobody to it any more. Throws for the page to show.
+    func logOut() async throws {
+        do {
+            // While we can still say who we are: no notifications for them here.
+            let _: Empty = try await identity.call("DELETE", "v1/push")
+        } catch PlayerIdentity.Failure.refused, PlayerIdentity.Failure.rejected {
+            // The relay doesn't take this player's calls: nothing to stop them leaving for.
+        }
+        forgetHere()
+    }
+
+    /// The part of logging out on this phone. The device's key goes too: the relay knows the profile by it.
+    func forgetHere() {
+        for name in Keychain.playerAccounts { Keychain.delete(PlayerPlace.account(name, of: identity.owner)) }
+        clear()
+    }
+
+    private func clear() {
+        setDeleted(true)
+        hasAgreed = false
+        keep(nil)
+        people = []
+        recent = []
+        blocked = []
+        gameInvites = []
+        joinAsks = []
+        asking = nil
+        newRequests = []
+        friendsLoaded = false
+        notices.forgetPlayers()
     }
 
     /// From the edit page. Throws for the page to show. A name that isn't allowed stays as it was.

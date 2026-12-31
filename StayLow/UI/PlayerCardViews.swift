@@ -207,7 +207,7 @@ struct FindMeByNameRow: View {
 }
 
 /// Home → your picture: the player's name, avatar and whether others find them by name.
-/// Nothing changes until Save. Delete Profile is here too.
+/// Nothing changes until Save. Log Out and Delete Profile are here too.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @ObservedObject private var links = AccountLinks.shared
@@ -224,6 +224,8 @@ struct EditPlayerView: View {
     @State private var findable = PlayerProfile.shared.me?.findable ?? true
     @State private var saving = false
     @State private var confirmingDelete = false
+    /// Asking about logging out: whether an account is linked, so they can come back.
+    @State private var loggingOut: Bool?
     @State private var problem: String?
 
     private enum Page {
@@ -272,7 +274,10 @@ struct EditPlayerView: View {
                     // Only where the relay links accounts.
                     if !links.isOff { accountCard }
                     AvatarCard(avatar: $avatar)
-                    deleteKey
+                    VStack(spacing: 10) {
+                        leaveKey("Log Out", symbol: "rectangle.portrait.and.arrow.right", color: theme.controlLabel) { askToLogOut() }
+                        leaveKey("Delete Profile", symbol: "trash.fill", color: Self.deleteRed) { confirmingDelete = true }
+                    }
                 }
                 .padding(.vertical, 2)
             }
@@ -334,6 +339,7 @@ struct EditPlayerView: View {
             avatar = profile.me?.avatar
             findable = profile.me?.findable ?? findable
         }
+        .gamePrompt($loggingOut) { logOutPrompt(linked: $0) }
         .gamePrompt(isPresented: $confirmingDelete) {
             GamePrompt(
                 art: .symbol("trash.fill", Color(hex: 0xF04B50)), title: "Delete your profile?",
@@ -343,6 +349,22 @@ struct EditPlayerView: View {
                 choices: [.init("Cancel"), .init("Delete", role: .danger) { delete() }]
             )
         }
+    }
+
+    /// Other than deleting, the profile lives on: with an account linked, logging in brings it back.
+    private func logOutPrompt(linked: Bool) -> GamePrompt {
+        let name = profile.me?.name ?? "This player"
+        let progress = others > 0
+            ? "Levels, rings and gems of this profile are erased from this phone."
+            : "Your levels, rings and gems stay on this phone."
+        return GamePrompt(
+            art: .symbol(linked ? "rectangle.portrait.and.arrow.right" : "exclamationmark.triangle.fill", Self.deleteRed),
+            title: linked ? "Log out?" : "Log out for good?",
+            message: linked
+                ? "\(name) leaves this phone. Your linked account gets the player ID, name and friends back. \(progress)"
+                : "\(name) has no linked account, so there is no way to get this profile back: the player ID and friends are lost. \(progress)",
+            choices: [.init("Cancel"), .init("Log Out", role: .danger) { logOut() }]
+        )
     }
 
     /// Other profiles on this phone.
@@ -374,6 +396,36 @@ struct EditPlayerView: View {
         .buttonStyle(GameKeyStyle(fill: theme.game.accent, edge: theme.game.accentEdge, radius: 14, depth: 4))
         .disabled(saving)
         .accessibilityLabel("Profiles")
+    }
+
+    private func askToLogOut() {
+        nameFocused = false
+        problem = nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                loggingOut = try await links.canComeBack()
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func logOut() {
+        problem = nil
+        saving = true
+        Task {
+            defer { saving = false }
+            // Read first: they are gone from the list after.
+            let isAlone = others == 0
+            do {
+                try await PhonePlayers.shared.logOut()
+                if isAlone { dismiss() }
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
     }
 
     private func delete() {
@@ -436,26 +488,26 @@ struct EditPlayerView: View {
 
     private static let deleteRed = Color(hex: 0xF04B50)
 
-    private var deleteKey: some View {
+    private func leaveKey(_ title: String, symbol: String, color: Color, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.ui()
-            confirmingDelete = true
+            action()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "trash.fill")
+                Image(systemName: symbol)
                     .font(.system(size: 15, weight: .bold))
-                Text("Delete Profile")
+                Text(title)
                     .font(.gameLabel(14))
                     .tracking(0.3)
                     .textCase(.uppercase)
             }
-            .foregroundStyle(Self.deleteRed)
+            .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background {
                 // Round ends where the keys have them.
                 let shape = MenuShape(radius: 14, isKey: theme.isOutlined)
-                shape.fill(Self.deleteRed.opacity(0.12))
-                    .overlay { shape.stroke(Self.deleteRed.opacity(0.55), lineWidth: 1.5) }
+                shape.fill(color.opacity(0.12))
+                    .overlay { shape.stroke(color.opacity(0.55), lineWidth: 1.5) }
             }
         }
         .buttonStyle(.plain)
