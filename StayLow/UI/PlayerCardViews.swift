@@ -206,7 +206,7 @@ struct FindMeByNameRow: View {
     }
 }
 
-/// Settings → the pencil: the player's name, avatar and whether others find them by name.
+/// Home → your picture: the player's name, avatar and whether others find them by name.
 /// Nothing changes until Save. Delete Profile is here too.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared

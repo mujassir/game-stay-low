@@ -61,6 +61,8 @@ class PhoneParts(
     val clock: () -> Double = { SystemClock.elapsedRealtimeNanos() / 1e9 },
     /** Null: no linking with Google. */
     val google: GoogleAccount? = null,
+    /** Null: no linking with Play Games, which belongs to the phone's first player. */
+    val playGames: PlayGamesAccount? = null,
     /** Given what to tell about its connection. */
     val voice: (onEvent: (VoiceEngine.Event) -> Unit) -> PhoneVoice,
 )
@@ -85,6 +87,7 @@ fun phoneParts(context: Context, own: String? = null): PhoneParts {
         secrets = if (own == null) BlockStoreSecrets(app, vault) else VaultSecrets(vault),
         push = FirebasePush.takeIf { it.start(app) },
         google = GoogleSheet,
+        playGames = PlayGamesCode.takeIf { own == null && it.isReady(app) },
         voice = { onEvent -> WebRtcVoice(app, main, onEvent) },
     )
 }

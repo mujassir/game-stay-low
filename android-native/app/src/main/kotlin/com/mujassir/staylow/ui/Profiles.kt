@@ -53,8 +53,10 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.device.GoogleAccount
+import com.mujassir.staylow.device.PlayGamesAccount
 import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.net.AccountLinks
+import com.mujassir.staylow.net.AccountProof
 import com.mujassir.staylow.net.LinkConflict
 import com.mujassir.staylow.net.LinkOutcome
 import com.mujassir.staylow.net.LinkState
@@ -203,7 +205,7 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
         val made = make()
         if (!players.add(made, linked)) {
             players.drop(made)
-            problem = "This phone has no place for another profile."
+            problem = PhonePlayers.NO_ROOM
         }
     }
     fun back() {
@@ -238,6 +240,8 @@ internal fun NewProfile(players: PhonePlayers, safe: SafeArea) {
                 NameField(name) { name = it }
                 Label("Starts from level 1. Nothing is shared with the other profiles on this phone.", Type.text(13), color = ink.mutedText, align = TextAlign.Start)
             }
+            // Play Games is the first player's.
+            GetBackCard(together, playGames = null, enabled = !busy) { proof -> work { players.addBack(proof) } }
             AvatarCard(avatar) { avatar = it }
             if (activity != null) TermsNote(activity)
         }
@@ -277,7 +281,41 @@ private fun LinkCardFor(name: String, avatar: String?, text: String, content: @C
 
 @Composable
 private fun DraftLink(players: PhonePlayers, draft: ProfileDraft, enabled: Boolean, onLinked: () -> Unit) =
-    LinkForm(draft.links, players.game.together.google, enabled, isHere = { players.list.playerNamed(it, otherThan = "")?.name }, move = { draft.profile.moved(it) }) { if (it) onLinked() }
+    LinkForm(draft.links, players.game.together.google, playGames = null, enabled, isHere = { players.list.playerNamed(it, otherThan = "")?.name }, move = { draft.profile.moved(it) }) { if (it) onLinked() }
+
+// MARK: - Getting a profile back
+
+/** Played before, with an account linked: signing in there brings the profile to this phone. [onProof] takes it from there. */
+@Composable
+internal fun GetBackCard(together: Together, playGames: PlayGamesAccount?, enabled: Boolean, onProof: (AccountProof) -> Unit) {
+    val activity = LocalActivity.current ?: return
+    val google = together.google
+    if (google == null && playGames == null) return
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun ask(sheet: suspend () -> AccountProof?) {
+        if (asking || !enabled) return
+        asking = true
+        problem = null
+        scope.launch {
+            try {
+                sheet()?.let(onProof)
+            } catch (e: RelayFailure) {
+                problem = e.message
+            } finally {
+                asking = false
+            }
+        }
+    }
+    GameCard(Modifier.fillMaxWidth(), spacing = 12) {
+        Label("Played before?", Type.label(16), Modifier.fillMaxWidth(), align = TextAlign.Start)
+        Label("Sign in with the account you linked to get your player ID, name and friends back.", Type.text(14), Modifier.fillMaxWidth(), ink.softText, TextAlign.Start)
+        if (playGames != null) SmallKey("Sign in with Play Games", { ask { playGames.code(activity)?.let(AccountProof::playGames) } }, Modifier.fillMaxWidth(), enabled = enabled && !asking)
+        if (google != null) SmallKey("Sign in with Google", { ask { together.links.proveGoogle { google.token(activity, it) } } }, Modifier.fillMaxWidth(), enabled = enabled && !asking)
+        problem?.let { Label(it, Type.text(14, FontWeight.SemiBold), color = ink.gameOver) }
+    }
+}
 
 // MARK: - Linked accounts
 
@@ -286,16 +324,17 @@ private fun DraftLink(players: PhonePlayers, draft: ProfileDraft, enabled: Boole
 private fun LinkMine(links: AccountLinks, together: Together, enabled: Boolean = true, known: LinkState? = null, onChange: (Boolean) -> Unit) {
     val players = LocalGame.current.players
     LinkForm(
-        links, together.google, enabled, isHere = { id -> players?.list?.let { it.playerNamed(id, otherThan = it.playing) }?.name },
+        links, together.google, together.playGames, enabled, isHere = { id -> players?.list?.let { it.playerNamed(id, otherThan = it.playing) }?.name },
         move = { together.profile.moved(it) }, known, onChange,
     )
 }
 
-/** Google, or an address and the code sent there; then maybe a choice when the account already belongs to another profile. */
+/** Play Games, Google, or an address and the code sent there; then maybe a choice when the account already belongs to another profile. */
 @Composable
 private fun LinkForm(
     links: AccountLinks,
     google: GoogleAccount?,
+    playGames: PlayGamesAccount?,
     enabled: Boolean,
     /** The name of the profile on this phone that already is this player. */
     isHere: (playerId: String) -> String?,
@@ -354,6 +393,7 @@ private fun LinkForm(
     val free = enabled && !busy
     val conflict = taken
     val withGoogle = google.takeIf { state?.offers(LinkState.GOOGLE) == true }
+    val withGames = playGames.takeIf { state?.offers(LinkState.PLAY_GAMES) == true }
     val withEmail = state?.offers(LinkState.EMAIL) == true
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
@@ -381,12 +421,15 @@ private fun LinkForm(
                     }
                 })
             }
-            state != null && withGoogle == null && !withEmail -> if (state?.isLinked == false) Label("Linking accounts isn’t available yet.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
+            state != null && withGames == null && withGoogle == null && !withEmail -> if (state?.isLinked == false) Label("Linking accounts isn’t available yet.", Type.text(15, FontWeight.SemiBold), color = ink.softText)
             !sent -> {
+                if (withGames != null && activity != null) {
+                    MenuButton("Link Play Games", { work { withGames.code(activity)?.let { take(links.link(AccountProof.playGames(it))) } } }, enabled = free)
+                }
                 if (withGoogle != null && activity != null) {
                     MenuButton("Link Google", { work { links.linkGoogle { withGoogle.token(activity, it) }?.let(::take) } }, enabled = free)
-                    if (withEmail) Label("or", Type.text(14, FontWeight.SemiBold), color = ink.softText)
                 }
+                if (withEmail && activity != null && (withGames != null || withGoogle != null)) Label("or", Type.text(14, FontWeight.SemiBold), color = ink.softText)
                 if (!withEmail && state != null) return@Column
                 BoxedField(email, { email = it.take(254) }, "Email address", "Email address", KeyboardCapitalization.None)
                 MenuButton(if (busy) "One moment…" else "Send Code", ::send, primary = true, enabled = free && state != null && AccountLinks.looksLikeEmail(email))
@@ -403,7 +446,11 @@ private fun LinkForm(
     }
 }
 
-private val LinkConflict.account get() = if (provider == LinkState.GOOGLE) "Google account" else "email address"
+private val LinkConflict.account get() = when (provider) {
+    LinkState.GOOGLE -> "Google account"
+    LinkState.PLAY_GAMES -> "Play Games account"
+    else -> "email address"
+}
 
 /** What gets the player ID, name and friends back on a new phone. */
 @Composable

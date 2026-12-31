@@ -39,7 +39,7 @@ final class AccountLinks: ObservableObject {
     /// Whose accounts these are, on this phone.
     var owner: String { identity.owner }
     /// Game Center belongs to the first player: the others don't link it here.
-    private var hasGameCenter: Bool { owner == PhoneProfile.first }
+    var hasGameCenter: Bool { owner == PhoneProfile.first }
 
     enum Provider: String, CaseIterable, Identifiable {
         case gamecenter, apple, email, google, playgames
@@ -220,20 +220,72 @@ final class AccountLinks: ObservableObject {
     /// Game Center, Sign in with Apple or Google. Throws for the page to show; `Stopped` when the player closed the sheet.
     func link(_ provider: Provider) async throws -> Outcome {
         if demo != nil { return demoConflict(provider) }
-        let reply: Reply
-        switch provider {
-        case .gamecenter:
-            reply = try await identity.call("POST", "v1/links/gamecenter", body: try await gameCenterProof())
-            // By hand: quiet linking may try again after a later Remove.
-            defaults.set(false, forKey: Self.quietOffKey)
-        case .apple:
-            reply = try await identity.call("POST", "v1/links/apple", body: try await appleProof())
-        case .google:
-            reply = try await identity.call("POST", "v1/links/google", body: try await googleProof())
-        case .email, .playgames:
-            throw PlayerIdentity.Failure.refused("That can't be linked on this phone.")
-        }
+        let reply = try await send(try await prove(provider))
+        // By hand: quiet linking may try again after a later Remove.
+        if provider == .gamecenter { defaults.set(false, forKey: Self.quietOffKey) }
         return try finish(reply, for: provider)
+    }
+
+    /// What the player signed in with, for the relay to check: once, and within minutes.
+    struct Proof: Encodable {
+        let provider: Provider
+        fileprivate let body: any Encodable
+
+        func encode(to encoder: Encoder) throws { try body.encode(to: encoder) }
+    }
+
+    /// Signs in without linking yet: needs no profile. Throws as `link` does.
+    func prove(_ provider: Provider) async throws -> Proof {
+        switch provider {
+        case .gamecenter: return Proof(provider: provider, body: try await gameCenterProof())
+        case .apple: return Proof(provider: provider, body: try await appleProof())
+        case .google: return Proof(provider: provider, body: try await googleProof())
+        case .email, .playgames: throw PlayerIdentity.Failure.refused("That can't be linked on this phone.")
+        }
+    }
+
+    private func send(_ proof: Proof) async throws -> Reply {
+        try await identity.call("POST", "v1/links/\(proof.provider.rawValue)", body: proof)
+    }
+
+    /// The profile this account belongs to, for a player without one here. The relay only looks an account up for a
+    /// phone with a profile, so a blank one stands in meanwhile. Nil when `onMoved` has the found one; or the profile
+    /// the relay still knew this phone by, which is theirs and not one to throw away.
+    /// `refuse` may turn a found player ID down, with the words for the page.
+    func getBack(_ proof: Proof, refuse: (String) -> String?) async throws -> PlayerProfile.Me? {
+        struct Empty: Decodable {}
+        struct Friends: Decodable { let friends: [PlayerProfile.Friend] }
+        let kept = PlayerProfile.keptSecret(of: owner)
+        // Not saved, and no name sent: nothing here changes if this comes to nothing.
+        let blank: PlayerProfile.Me = try await identity.call(
+            "POST", "v1/profile", body: PlayerProfile.Changes(secret: kept ?? PlayerProfile.newSecret())
+        )
+        try await load()
+        let people: Friends = try await identity.call("GET", "v1/friends")
+        guard kept == nil, Self.isBlank(blank, links: links.count, friends: people.friends.count) else { return blank }
+        let found: Conflict
+        do {
+            // Not `finish`: the blank one having an account is no news to keep.
+            switch Self.outcome(of: try await send(proof), for: proof.provider) {
+            case let .conflict(conflict)?:
+                if let reason = refuse(conflict.found.id) { throw PlayerIdentity.Failure.refused(reason) }
+                found = conflict
+            case .linked?: throw PlayerIdentity.Failure.refused("No Stay Low profile is linked to that \(proof.provider.account).")
+            case nil: throw PlayerIdentity.Failure.server
+            }
+        } catch {
+            // If this fails too, it is used the next time.
+            let _: Empty? = try? await identity.call("DELETE", "v1/profile")
+            throw error
+        }
+        // From here on nothing is deleted, even when no answer comes: this phone may be the found player already.
+        try await settle(found, .useFound)
+        return nil
+    }
+
+    /// As the relay makes one that came without a name: nobody's, so it may go.
+    nonisolated static func isBlank(_ me: PlayerProfile.Me, links: Int, friends: Int) -> Bool {
+        me.name == "Player" && me.avatar == nil && !me.findable && links == 0 && friends == 0
     }
 
     /// Sends a 6-digit code to the address.

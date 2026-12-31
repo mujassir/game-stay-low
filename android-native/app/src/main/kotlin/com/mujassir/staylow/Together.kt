@@ -119,6 +119,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
 
     /** Null: not on this phone. */
     val google = parts.google
+    val playGames = parts.playGames
     val notifications = Notifications(game, context, scope, profile, parts.push)
     private val phoneVoice = lazy { parts.voice { voice.engineEvent(it) } }
     val voice: VoiceChat = VoiceChat(LateVoice { phoneVoice.value }, identity, scope, ::askForMic, clock)

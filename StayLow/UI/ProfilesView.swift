@@ -285,6 +285,10 @@ struct NewProfileView: View {
                     if new.count > PlayerName.maxLength { name = String(new.prefix(PlayerName.maxLength)) }
                 }
         }
+        // Game Center is the first player's.
+        GetBackCard(providers: [.apple, .google], isBusy: busy) { proof in
+            work { try await PhonePlayers.shared.addBack(proof) }
+        }
         AvatarCard(avatar: $avatar)
         Text("By making a profile you agree to the [Terms of Use](\(WebLinks.terms.absoluteString)): no offensive names, abuse or cheating. See also the [Privacy Policy](\(WebLinks.privacy.absoluteString)).")
             .font(.system(size: 14, weight: .medium))
@@ -355,7 +359,7 @@ struct NewProfileView: View {
         guard !PhonePlayers.shared.add(new, linked: linked) else { return }
         await new.drop()
         draft = nil
-        problem = "This phone has no place for another profile."
+        problem = PhonePlayers.noRoom
     }
 
     private func back() {

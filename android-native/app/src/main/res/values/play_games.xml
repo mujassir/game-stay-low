@@ -6,6 +6,9 @@
 -->
 <resources>
     <string name="play_games_app_id" translatable="false" />
+    <!-- The web client under Credentials > Game server; the relay has the same one as PLAY_GAMES_CLIENT_ID, with its secret.
+         While empty, Play Games can't be linked to a profile, and its button there is hidden. -->
+    <string name="play_games_server_client" translatable="false" />
 
     <!-- Survival is a number board in seconds, not a time board (those take milliseconds). -->
     <string name="board_survival" translatable="false" />

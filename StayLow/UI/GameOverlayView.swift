@@ -1702,12 +1702,6 @@ struct GameOverlayView: View {
 
     private var settingsMenuContent: some View {
         VStack(spacing: 16) {
-            PlayerProfileCard {
-                friendsReturn = .settings
-                friendsPage = .friends
-                menuScreen = .friends
-            }
-
             VStack(spacing: 14) {
                 SettingsToggleRow(
                     title: "Music",

@@ -875,12 +875,18 @@ class TogetherTest : Shots() {
     fun friendsPages() {
         val ana = start { changeTogether { copy(profile = """{"id":"7KQ4M2XP","name":"Ana","findable":true,"avatar":"cat"}""") } }
         ana.open(Screen.SETTINGS)
-        wait("friends") { ana.together.player.friendsLoaded }
         play(200)
+        assertFalse("the player isn't in Settings", showing("7KQ4-M2XP") || showing("Share ID"))
         shot("settings-player")
-        tap("Share player ID")
+        ana.open(Screen.FRIENDS)
+        wait("friends") { ana.together.player.friendsLoaded }
+        play(300)
+        tap("More, 1 friend request")
+        tap("Share My Player ID")
         assertTrue(shadowOf(rule.activity.application).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!.contains("7KQ4-M2XP"))
-        tap("Edit player")
+        ana.together.sheet = Sheet.EditPlayer
+        play(300)
+        assertTrue(showing("7KQ4-M2XP"))
         shot("edit-player")
         play(500)
         shot("edit-player-avatars")

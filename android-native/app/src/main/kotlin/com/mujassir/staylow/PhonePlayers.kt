@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.net.AccountLinks
+import com.mujassir.staylow.net.AccountProof
 import com.mujassir.staylow.net.InviteLine
 import com.mujassir.staylow.net.PlayerIdentity
 import com.mujassir.staylow.net.PlayerProfile
@@ -106,6 +107,38 @@ class PhonePlayers(
         return list.unlinked
     }
 
+    // MARK: - Getting a profile back
+
+    /** For the one playing, who has none. Throws [RelayFailure] for the page to show. */
+    suspend fun getBack(proof: AccountProof) {
+        val together = game.together
+        together.profile.getBack(proof, together.links) { taken(it, otherThan = list.playing) }
+        try {
+            setLinked(together.links.load().isLinked)
+        } catch (_: RelayFailure) {
+            // They are back; asked again before it matters.
+        }
+    }
+
+    /** As one more player on this phone, who then plays. */
+    suspend fun addBack(proof: AccountProof) {
+        if (!list.hasRoom) throw RelayFailure.Refused(NO_ROOM)
+        val draft = ProfileDraft(places, clock, game)
+        try {
+            draft.profile.getBack(proof, draft.links) { taken(it, otherThan = "") }
+        } catch (e: RelayFailure) {
+            // Only off this phone: the relay may know them as the found player by now.
+            draft.flush()
+            places.forget(draft.id)
+            throw e
+        }
+        add(draft, linked = true)
+    }
+
+    /** Two profiles on one phone can't be the same player. */
+    private fun taken(playerId: String, otherThan: String): String? =
+        list.playerNamed(playerId, otherThan)?.let { "${it.name} on this phone already uses that account." }
+
     // MARK: - A new one
 
     /** Throws [RelayFailure] for the page to show, leaving nothing behind. */
@@ -134,6 +167,10 @@ class PhonePlayers(
         draft.flush()
         change(next, draft.storage, draft.parts)
         return true
+    }
+
+    companion object {
+        const val NO_ROOM = "This phone has no place for another profile."
     }
 }
 

@@ -239,7 +239,6 @@ fun SettingsPage(safe: SafeArea) {
     fun set(change: Settings.() -> Settings) = game.profile.changeSettings(change)
     if (licences) return LicencesPage(safe) { licences = false }
     Page("Settings", safe, tint = TitleTint.RED) {
-        PlayerCard(game)
         SettingsCard("Sound") {
             ToggleRow("Music", settings.music, { set { copy(music = it) } })
             Reveal(settings.music) {

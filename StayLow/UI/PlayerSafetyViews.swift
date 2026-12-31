@@ -182,11 +182,15 @@ struct MakeProfileView: View {
                     .padding(16)
                     .background { GameCard() }
 
+                    GetBackCard(providers: AccountLinks.shared.hasGameCenter ? [.gamecenter, .apple, .google] : [.apple, .google], isBusy: saving) { proof in
+                        finish { try await PhonePlayers.shared.getBack(proof) }
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
                         fact("eye.fill", "Players in your online games see your name, avatar and player ID.")
                         fact("server.rack", "Our server keeps your profile, friends, blocks and who you played with in the last 30 days.")
                         fact("mic.fill", "Voice chat is live and never recorded.")
-                        fact("trash.fill", "Delete your profile any time in Settings.")
+                        fact("trash.fill", "Delete your profile any time: tap your picture on Home.")
                     }
 
                     Text("By making a profile you agree to the [Terms of Use](\(WebLinks.terms.absoluteString)): no offensive names, abuse or cheating. See also the [Privacy Policy](\(WebLinks.privacy.absoluteString)).")
@@ -216,7 +220,7 @@ struct MakeProfileView: View {
                 }
                 MenuButton(title: saving ? "Saving…" : "Make It", style: .primary, isEnabled: !saving && !trimmed.isEmpty) {
                     Haptics.ui()
-                    make()
+                    finish { try await profile.make(name: trimmed, findable: findable) }
                 }
             }
         }
@@ -227,12 +231,12 @@ struct MakeProfileView: View {
         .interactiveDismissDisabled(saving)
     }
 
-    private func make() {
+    private func finish(_ work: @escaping () async throws -> Void) {
         problem = nil
         saving = true
         Task {
             do {
-                try await profile.make(name: trimmed, findable: findable)
+                try await work()
                 onMade()
                 dismiss()
             } catch {

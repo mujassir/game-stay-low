@@ -2119,7 +2119,7 @@ final class NearbyMatch: ObservableObject {
 
     private static func notAllowed(_ error: String) -> String? {
         switch error {
-        case "noProfile": return "You need a player profile to play online. Make one in Settings."
+        case "noProfile": return "You need a player profile to play online. Tap Player on Home to make one."
         case "suspended": return "You can't play online: this player is suspended for breaking the rules. Contact support if you think that's a mistake."
         default: return nil
         }

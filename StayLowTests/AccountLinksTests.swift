@@ -22,6 +22,15 @@ final class AccountLinksTests: XCTestCase {
         XCTAssertEqual(conflict.ticket, "l1.abc")
     }
 
+    func testOnlyANamelessProfileWithNobodyMayBeThrownAway() {
+        let blank = PlayerProfile.Me(id: "BLANK2", name: "Player", findable: false)
+        XCTAssertTrue(AccountLinks.isBlank(blank, links: 0, friends: 0))
+        XCTAssertFalse(AccountLinks.isBlank(blank, links: 1, friends: 0))
+        XCTAssertFalse(AccountLinks.isBlank(blank, links: 0, friends: 1))
+        XCTAssertFalse(AccountLinks.isBlank(.init(id: "BLANK2", name: "Ann", findable: false), links: 0, friends: 0))
+        XCTAssertFalse(AccountLinks.isBlank(.init(id: "BLANK2", name: "Player", findable: true), links: 0, friends: 0))
+    }
+
     func testAnAnswerWithoutATicketIsNoAnswer() throws {
         XCTAssertNil(AccountLinks.outcome(of: try reply(#"{"linked":false,"found":{"id":"7KQM2X","name":"Ann","friends":1}}"#), for: .email))
         XCTAssertNil(AccountLinks.outcome(of: try reply("{}"), for: .email))
