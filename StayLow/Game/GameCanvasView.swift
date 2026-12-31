@@ -4,6 +4,7 @@ import SpriteKit
 struct GameCanvasView: View {
     @ObservedObject var session: GameSession
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.graphics) private var graphics
 
     @State private var scene: GameScene = {
         let scene = GameScene(size: CGSize(width: 390, height: 844))
@@ -14,7 +15,7 @@ struct GameCanvasView: View {
     var body: some View {
         GeometryReader { geo in
             // See-through, so the backdrop behind it (a map zone's scene) shows.
-            SpriteView(scene: configuredScene(size: geo.size), options: [.ignoresSiblingOrder, .allowsTransparency])
+            SpriteView(scene: configuredScene(size: geo.size), preferredFramesPerSecond: graphics.runFrames, options: [.ignoresSiblingOrder, .allowsTransparency])
                 .frame(width: geo.size.width, height: geo.size.height)
                 .onAppear {
                     scene.applyTheme(isLight: colorScheme == .light)
@@ -38,6 +39,7 @@ struct GameCanvasView: View {
         if scene.size != sceneSize {
             scene.size = sceneSize
         }
+        scene.framesPerSecond = graphics.runFrames
         scene.session = session
         session.scene = scene
         return scene

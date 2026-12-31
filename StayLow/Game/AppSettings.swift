@@ -142,6 +142,17 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// This phone's own, not in iCloud: an old phone and a new one can differ.
+    @Published var graphics: Graphics {
+        didSet { UserDefaults.standard.set(graphics.rawValue, forKey: Keys.graphics) }
+    }
+
+    /// The phone's Low Power Mode is on.
+    @Published private(set) var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var powerChanges: AnyCancellable?
+
+    var graphicsInUse: Graphics { .inUse(chosen: graphics, isLowPower: isLowPower) }
+
     @Published var controlStyle: ControlStyle {
         didSet {
             UserDefaults.standard.set(controlStyle.rawValue, forKey: Keys.controlStyle)
@@ -197,6 +208,7 @@ final class AppSettings: ObservableObject {
         static let voiceVolume = "settings.voiceVolume.v1"
         static let haptics = "settings.hapticsEnabled"
         static let menuTheme = "settings.menuTheme.v1"
+        static let graphics = "settings.graphics.v1"
         static let tutorialSeen = "onboarding.tutorialSeen.v1"
         static let controlStyle = "settings.controlStyle.v1"
         static let slideArea = "settings.slideArea.v1"
@@ -224,10 +236,14 @@ final class AppSettings: ObservableObject {
         }
         hasSeenTutorial = UserDefaults.player.bool(forKey: Keys.tutorialSeen)
         menuTheme = defaults.string(forKey: Keys.menuTheme).flatMap { MenuTheme(rawValue: $0) } ?? .system
+        graphics = defaults.string(forKey: Keys.graphics).flatMap { Graphics(rawValue: $0) } ?? .balanced
         // Players updating from 1.1.0 stay on Tap sides.
         controlStyle = defaults.string(forKey: Keys.controlStyle).flatMap { ControlStyle(rawValue: $0) } ?? .tapSides
         slideArea = defaults.string(forKey: Keys.slideArea).flatMap { SlideArea(rawValue: $0) } ?? .thumbStrip
         buttonsOnRightChoice = defaults.object(forKey: Keys.buttonsOnRight) as? Bool
+        powerChanges = NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
         CloudSync.phone.observe(Keys.cloud) { [weak self] in
             self?.syncWithCloud()
         }

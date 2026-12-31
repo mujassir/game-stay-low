@@ -8,6 +8,7 @@ struct ControlsPreview: View {
     /// A picture of the playfield: always by day, like the ones in How to Play.
     private let theme = AppTheme.menuDay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
 
     let style: ControlStyle
     let slideArea: SlideArea
@@ -20,7 +21,7 @@ struct ControlsPreview: View {
     var body: some View {
         GeometryReader { proxy in
             let scale = proxy.size.width / Self.canvas.width
-            TimelineView(.animation(paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: reduceMotion)) { context in
                 let t = reduceMotion ? 0.2 : phase(context.date)
                 scene(t)
                     .frame(width: Self.canvas.width, height: Self.canvas.height)

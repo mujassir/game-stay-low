@@ -219,12 +219,13 @@ private struct LessonBubble: View {
 
 private struct PulsingHand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
     let symbol: String
     let isOn: Bool
     var sways = false
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion || !isOn)) { timeline in
+        TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: reduceMotion || !isOn)) { timeline in
             let time = reduceMotion ? 0.3 : timeline.date.timeIntervalSinceReferenceDate
             let pulse = (time / 1.1).truncatingRemainder(dividingBy: 1)
             ZStack {
@@ -251,9 +252,10 @@ private struct PulsingHand: View {
 
 private struct BobbingArrow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: reduceMotion)) { timeline in
             let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             Image(systemName: "arrow.down")
                 .font(.system(size: 28, weight: .black))

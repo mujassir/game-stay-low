@@ -72,7 +72,10 @@ struct HomeGame {
 
     /// Moves on by the time since the last frame. After a long break it goes on where it was.
     mutating func advance(_ time: TimeInterval) {
-        step(CGFloat(min(max(time, 0), 0.033)))
+        // In steps of a 60th at most: the ball rolls and lands the same however often Home is drawn.
+        let time = min(max(time, 0), 0.05)
+        let steps = max(1, Int((time * 60).rounded(.up)))
+        for _ in 0..<steps { step(CGFloat(time) / CGFloat(steps)) }
     }
 
     private mutating func step(_ dt: CGFloat) {

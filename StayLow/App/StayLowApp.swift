@@ -34,6 +34,7 @@ private struct PlayerGame: View {
             .environmentObject(session)
             .environmentObject(settings)
             .environmentObject(leaderboard)
+            .environment(\.graphics, settings.graphicsInUse)
             .onAppear {
                 NearbyMatch.shared.session = session
                 gameCenter.authenticate()

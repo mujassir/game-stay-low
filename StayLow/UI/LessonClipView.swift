@@ -5,6 +5,7 @@ import UIKit
 /// With Reduce Motion on, a still of the first.
 struct LessonClipView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var settings = AppSettings.shared
 
@@ -48,7 +49,7 @@ struct LessonClipView: View {
 
     var body: some View {
         let size = CGSize(width: clips[0].width, height: clips.map(\.height).max() ?? 160)
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: isPaused || reduceMotion || scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: graphics.pictureInterval, paused: isPaused || reduceMotion || scenePhase != .active)) { timeline in
             let run = reduceMotion ? LessonRun.at(clips[0].still, of: clips[0]) : player.frame(clips, at: timeline.date)
             Canvas { context, canvas in
                 var context = context
