@@ -271,7 +271,7 @@ struct EditPlayerView: View {
                             .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
                     }
                     nameCard
-                    // Only where the relay links accounts.
+                    // Not where the relay links none. Shown until it says so: with no answer, the page says why.
                     if !links.isOff { accountCard }
                     AvatarCard(avatar: $avatar)
                     VStack(spacing: 10) {
