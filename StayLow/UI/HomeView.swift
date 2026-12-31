@@ -165,8 +165,6 @@ struct HomeView: View {
     let onOpen: (HomeKey) -> Void
     /// Edits the profile, or makes one.
     let onPlayer: () -> Void
-    /// Opens the career and the season.
-    var onLadder: () -> Void = {}
     /// Opens the notification list.
     var onBell: () -> Void = {}
 
@@ -182,7 +180,7 @@ struct HomeView: View {
                     width: geo.size.width + insets.leading + insets.trailing,
                     height: geo.size.height + insets.top + insets.bottom
                 ),
-                safeTop: insets.top, safeBottom: insets.bottom, menuScale: menuScale, showsBest: true
+                safeTop: insets.top, safeBottom: insets.bottom, menuScale: menuScale, showsBest: false
             )
             ZStack(alignment: .topLeading) {
                 HomeScene(layout: layout, colors: colors, isCovered: isCovered)
@@ -202,11 +200,6 @@ struct HomeView: View {
             HomeTitle(scale: layout.titleScale)
                 .frame(width: layout.width)
                 .offset(y: layout.titleTop)
-            // The career rank and the season tier, where the best score was (it is on the Leaderboard).
-            HomeLadderKey(textColor: colors.text, action: onLadder)
-                .frame(height: HomeLayout.bestHeight)
-                .frame(width: layout.width)
-                .offset(y: layout.bestTop)
 
             VStack(alignment: .leading, spacing: 5) {
                 HomePill(icon: "home-ring", name: "Rings", count: rings, colors: colors)

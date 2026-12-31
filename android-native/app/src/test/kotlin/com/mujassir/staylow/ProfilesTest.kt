@@ -15,6 +15,7 @@ import com.mujassir.staylow.progression.PhoneProfiles
 import com.mujassir.staylow.progression.Profile
 import com.mujassir.staylow.progression.Storage
 import com.mujassir.staylow.ui.GameRoot
+import com.mujassir.staylow.ui.RanksTab
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -145,6 +146,52 @@ class ProfilesTest : Shots() {
     }
 
     @Test
+    fun ranksOpenFromTheProfileAndBackReturnsToIt() {
+        val game = start().game
+        assertTrue("not on Home", rule.onAllNodes(hasContentDescription("Career ", substring = true)).fetchSemanticsNodes().isEmpty())
+        game.openProfile()
+        play(300)
+        tap("Season, ", part = true)
+        assertEquals(Screen.RANKS, game.screen)
+        assertEquals(RanksTab.SEASON, game.ranksTab)
+        assertNull(game.together.sheet)
+        tap("Back")
+        assertEquals(Screen.HOME, game.screen)
+        assertTrue(game.together.sheet is Sheet.EditPlayer)
+        // With a change not saved, it asks first.
+        tap("Find me by name")
+        tap("Career, ", part = true)
+        assertTrue(showing("Save your changes?"))
+        tap("Don’t Save")
+        assertEquals(RanksTab.CAREER, game.ranksTab)
+        assertEquals(Screen.RANKS, game.screen)
+        // Opened from elsewhere, Back goes Home alone.
+        tap("Back")
+        game.together.sheet = null
+        game.openRanks()
+        play(300)
+        tap("Back")
+        assertNull(game.together.sheet)
+    }
+
+    @Test
+    fun ranksOpenWithoutAProfileToo() {
+        val game = start(hasProfile = false).game
+        game.openProfile()
+        play(300)
+        shot("make-profile-home")
+        tap("Career, ", part = true)
+        assertEquals(Screen.RANKS, game.screen)
+        tap("Back")
+        assertTrue(game.together.sheet is Sheet.MakeProfile)
+        // The other ways to that page have nothing to do with ranks.
+        game.open(Screen.FRIENDS)
+        game.together.sheet = Sheet.MakeProfile()
+        play(300)
+        assertFalse(rule.onAllNodes(hasContentDescription("Career, ", substring = true)).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun aNewProfileStartsFromNothingAndTheOldOneKeepsEverything() {
         val players = start { changeSettings { copy(music = false, musicVolume = 0.1f) }; setGraphics(Graphics.BEST) }
         val ana = players.game
@@ -163,6 +210,9 @@ class ProfilesTest : Shots() {
         tap("Add a profile")
         assertTrue(rule.onAllNodes(hasText("Player\\d{4}".toRegex().find(nameTyped())!!.value)).fetchSemanticsNodes().isNotEmpty())
         shot("profiles-4-new")
+        tap("Change avatar")
+        shot("profiles-4-new-avatars")
+        tap("Done")
         val name = nameTyped()
         tap("Create")
         wait("the new one plays") { players.game !== ana }

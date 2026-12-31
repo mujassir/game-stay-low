@@ -127,8 +127,7 @@ fun BlockText(text: String, size: Int, color: Color, shade: Color, drop: Int, mo
 @Composable
 fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val game = LocalGame.current
-    // The career and season row is always under the title, where the best score used to be.
-    val layout = remember(maxWidth, maxHeight, safe) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = true) }
+    val layout = remember(maxWidth, maxHeight, safe) { HomeLayout(maxWidth.value, maxHeight.value, safe, showsBest = false) }
     val density = LocalDensity.current
     val colors = HomeColors.at(homeTime())
     CountFriends(isCovered)
@@ -173,7 +172,6 @@ private fun CountFriends(isCovered: Boolean) {
 @Composable
 private fun Title(layout: HomeLayout) {
     val scale = layout.titleScale
-    val color = LocalHomeColors.current.text
     Image(
         painterResource(R.drawable.home_title), null,
         Modifier
@@ -181,11 +179,6 @@ private fun Title(layout: HomeLayout) {
             .size((270 * scale).dp, (164 * scale).dp)
             .clearAndSetSemantics { contentDescription = "Stay Low"; heading() },
     )
-    // Taller than it looks, so it is easy to tap.
-    Row(
-        Modifier.offset(y = (layout.bestTop - (44 - HomeLayout.BEST_HEIGHT) / 2).dp).width(layout.width.dp).height(44.dp),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-    ) { HomeLadderRow(color) }
 }
 
 @Composable
@@ -246,9 +239,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
 
     Box(Modifier.offset(y = layout.playerTop.dp).width(layout.width.dp), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = layout.nameWidth.dp).press(source) {
-                game.together.sheet = if (hasProfile) Sheet.EditPlayer else Sheet.MakeProfile()
-            }.semantics { contentDescription = if (hasProfile) "Your profile, $name, ${game.progress.ladders.rank.name}, ${game.season.tier.title} season" else "Make a profile" },
+            Modifier.widthIn(max = layout.nameWidth.dp).press(source) { game.openProfile() }.semantics { contentDescription = if (hasProfile) "Your profile, $name, ${game.progress.ladders.rank.name}, ${game.season.tier.title} season" else "Make a profile" },
             horizontalAlignment = Alignment.CenterHorizontally,
             // The bar's top edge covers the foot of the ball.
             verticalArrangement = Arrangement.spacedBy((-2).dp),

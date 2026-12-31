@@ -300,9 +300,25 @@ class GameModel(
         open(Screen.FRIENDS)
     }
 
-    fun openRanks(tab: RanksTab = RanksTab.CAREER) {
+    /** The ranks were opened from the player's own page, so Back goes there. */
+    private var ranksFromProfile = false
+
+    fun openRanks(tab: RanksTab = RanksTab.CAREER, fromProfile: Boolean = false) {
         ranksTab = tab
+        ranksFromProfile = fromProfile
+        if (fromProfile) together.sheet = null
         open(Screen.RANKS)
+    }
+
+    fun leaveRanks() {
+        open(Screen.HOME)
+        if (ranksFromProfile) openProfile()
+        ranksFromProfile = false
+    }
+
+    /** The player's own page; without a profile, the one that makes it. */
+    fun openProfile() {
+        together.sheet = if (together.player.me != null) Sheet.EditPlayer else Sheet.MakeProfile()
     }
 
     fun openForgeFromGift() {

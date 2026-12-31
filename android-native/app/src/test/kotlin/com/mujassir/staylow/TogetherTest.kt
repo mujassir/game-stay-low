@@ -888,9 +888,12 @@ class TogetherTest : Shots() {
         play(300)
         assertTrue(showing("7KQ4-M2XP"))
         shot("edit-player")
+        tap("Change avatar")
         play(500)
         shot("edit-player-avatars")
         tap("Skull boss", part = true)
+        tap("Done")
+        assertTrue("back on the page, not saved yet", showing("7KQ4-M2XP"))
         tap("Find me by name")
         val hidden = { synchronized(relay.calls) { relay.calls.any { it.startsWith("POST /v1/profile") && "\"findable\":false" in it && "\"avatar\":\"toyskull\"" in it } } }
         assertFalse("nothing before Save", hidden())

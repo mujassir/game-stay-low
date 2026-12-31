@@ -214,6 +214,7 @@ private fun BackActions(game: GameModel) {
             Screen.FORGE -> ({ game.open(game.forgeReturn) })
             Screen.FRIENDS -> ({ game.open(game.friendsReturn) })
             Screen.MULTIPLAYER -> ({ game.open(Screen.ARCADE) })
+            Screen.RANKS -> game::leaveRanks
             Screen.ARCADE -> ({ game.together.keepingTeam { game.open(Screen.HOME) } })
             else -> ({ game.open(Screen.HOME) })
         }
