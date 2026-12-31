@@ -1,10 +1,5 @@
 package com.mujassir.staylow.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,9 +33,7 @@ fun ControlsPreview(settings: Settings, modifier: Modifier = Modifier) {
     val game = LocalGame.current
     val left = painterResource(R.drawable.ic_arrow_back)
     val right = painterResource(R.drawable.ic_arrow_forward)
-    val time = if (game.reduceMotion) null else {
-        rememberInfiniteTransition(label = "controls").animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "controls")
-    }
+    val time = rememberLoop(2_400, still = 0.2f)
     val two = settings.controls == ControlStyle.TWO_THUMBS
     val spoken = if (two) "Hold the left or right half of the screen to roll the ball that way." else "Slide one thumb left or right and the ball follows."
     Box(
@@ -51,7 +44,7 @@ fun ControlsPreview(settings: Settings, modifier: Modifier = Modifier) {
             .border(3.dp, MenuDay.text, RoundedCornerShape(16.dp))
             .semantics { contentDescription = spoken }
             .drawBehind {
-                val t = time?.value ?: 0.2f
+                val t = time.value
                 drawRect(MenuDay.field)
                 game.artist.canvas(this, WIDTH) {
                     if (two) twoThumbs(game.artist, t, left, right) else oneThumb(game.artist, t, settings, left, right)

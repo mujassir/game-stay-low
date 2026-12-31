@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performTextInput
 import com.mujassir.staylow.device.GoogleSheet
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PlayGamesAccount
+import com.mujassir.staylow.progression.Graphics
 import com.mujassir.staylow.progression.PhoneProfile
 import com.mujassir.staylow.progression.PhoneProfiles
 import com.mujassir.staylow.progression.Profile
@@ -145,7 +146,7 @@ class ProfilesTest : Shots() {
 
     @Test
     fun aNewProfileStartsFromNothingAndTheOldOneKeepsEverything() {
-        val players = start { changeSettings { copy(music = false, musicVolume = 0.1f) } }
+        val players = start { changeSettings { copy(music = false, musicVolume = 0.1f) }; setGraphics(Graphics.BEST) }
         val ana = players.game
         val before = ana.progress
         assertTrue(before.gems > 0 && before.map.currentLevel > 1)
@@ -175,6 +176,7 @@ class ProfilesTest : Shots() {
         assertFalse("own player ID", new.together.player.me?.id == ana.together.player.me?.id)
         assertEquals("the phone's sound", 0.1f, new.progress.settings.musicVolume)
         assertFalse(new.progress.settings.music)
+        assertEquals("the phone's graphics", Graphics.BEST, new.device.graphics)
         assertFalse(new.playGames.isAvailable)
         assertEquals("others can't find a new one by name", true, synchronized(relays[1].calls) { relays[1].calls.any { "\"findable\":false" in it } })
 

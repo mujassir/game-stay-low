@@ -170,6 +170,8 @@ data class DeviceState(
     /** Best value per board not sent to Play Games yet. */
     val pendingScores: Map<Board, Int> = emptyMap(),
     val review: ReviewState = ReviewState(),
+    /** How often pictures are drawn. An old phone and a new one can differ. */
+    val graphics: Graphics = Graphics.BALANCED,
     /** What's New version last seen. */
     val seenVersion: String? = null,
     /** How to Play cards already seen, by name. */

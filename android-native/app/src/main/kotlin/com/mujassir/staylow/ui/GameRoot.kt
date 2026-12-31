@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -85,13 +84,12 @@ fun GameRoot(game: GameModel) = CompositionLocalProvider(LocalGame provides game
 
 @Composable
 private fun FrameLoop(game: GameModel) {
-    LaunchedEffect(game.runState) {
+    val fps = game.graphics.runFrames
+    LaunchedEffect(game.runState, fps) {
         var last = 0L
-        while (game.isMoving) {
-            withFrameNanos { now ->
-                if (last != 0L) game.advance((now - last) / 1e9)
-                last = now
-            }
+        eachFrame(fps, { game.isMoving }) { now ->
+            if (last != 0L) game.advance((now - last) / 1e9)
+            last = now
         }
     }
 }

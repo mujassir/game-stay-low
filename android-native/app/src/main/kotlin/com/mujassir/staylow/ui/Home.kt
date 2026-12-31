@@ -134,7 +134,7 @@ fun Home(safe: SafeArea, isCovered: Boolean) = BoxWithConstraints(Modifier.fillM
     CountFriends(isCovered)
     // Everything has its place here, so sizes don't follow the phone's text size.
     CompositionLocalProvider(LocalDensity provides Density(density.density * layout.scale, 1f), LocalHomeColors provides colors) {
-        HomeScene(layout, colors, moves = !isCovered && !game.reduceMotion)
+        HomeScene(layout, colors, moves = !isCovered && !game.reduceMotion && game.graphics.homeMoves)
         Title(layout)
         Pills(layout)
         PlayerKey(layout, isCovered)

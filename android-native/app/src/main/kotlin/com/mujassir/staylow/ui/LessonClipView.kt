@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -75,9 +74,10 @@ fun LessonClipView(clips: List<LessonClip>, modifier: Modifier = Modifier, isPau
     val player = remember(clips) { ClipPlayer(clips) }
     val stillRun = remember(clips, still) { if (still) LessonRun.at(clips[0].still, clips[0]) else null }
     var frame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(player, still, isPaused) {
+    val fps = game.graphics.pictureFrames
+    LaunchedEffect(player, still, isPaused, fps) {
         var last = 0L
-        while (!still && !isPaused) withFrameNanos {
+        if (!still && !isPaused) eachFrame(fps) {
             // After a long break it goes on where it was.
             if (last != 0L) player.advance(((it - last) / 1e9).coerceIn(0.0, 0.05))
             last = it
