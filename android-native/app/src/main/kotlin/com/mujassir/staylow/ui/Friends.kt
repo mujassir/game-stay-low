@@ -1,9 +1,6 @@
 package com.mujassir.staylow.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,8 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,14 +34,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.Choice
 import com.mujassir.staylow.FriendsPart
-import com.mujassir.staylow.GameModel
 import com.mujassir.staylow.R
 import com.mujassir.staylow.SafetyPerson
 import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.net.Found
 import com.mujassir.staylow.net.Friend
-import com.mujassir.staylow.net.MyProfile
 import com.mujassir.staylow.net.Person
 import com.mujassir.staylow.net.PlayerProfile
 import com.mujassir.staylow.net.Relation
@@ -117,6 +107,11 @@ private fun PartsMenu(together: Together, waiting: Int, open: (FriendsPart) -> U
             "Friends",
             listOf(
                 Choice("Find Players", R.drawable.ic_search) { open(FriendsPart.FIND) },
+                Choice("Share My Player ID", R.drawable.ic_share) {
+                    together.player.me?.let {
+                        together.share("Add me on Stay Low! My player ID is ${PlayerProfile.formatted(it.id)}. In the game, open Play with Friends (Arcade in older versions), tap … and Find Players.")
+                    }
+                },
                 Choice(if (waiting > 0) "Friend Requests ($waiting)" else "Friend Requests", R.drawable.ic_mail) { open(FriendsPart.REQUESTS) },
                 Choice("Blocked Players", R.drawable.ic_back_hand) { open(FriendsPart.BLOCKED) },
                 Choice("Refresh", R.drawable.ic_replay, action = refresh),
@@ -299,63 +294,4 @@ fun ago(played: Double): String {
         minutes < 48 * 60 -> "yesterday"
         else -> "${minutes / (24 * 60)} days ago"
     }
-}
-
-// MARK: - The player's card in Settings
-
-@Composable
-fun PlayerCard(game: GameModel) {
-    val together = game.together
-    val player = together.player
-    LaunchedEffect(Unit) {
-        together.profile.load()
-        together.profile.loadFriends()
-    }
-    GameCard(spacing = 14, padding = PaddingValues(16.dp)) {
-        val me = player.me
-        if (player.needsProfile) {
-            CardText(
-                if (player.isDeleted) "You deleted your profile. Make a new one to have a player ID and friends."
-                else "Make a profile to have a player ID, add friends and play online.",
-            )
-            SmallKey("Make a Profile", { together.sheet = Sheet.MakeProfile() }, Modifier.fillMaxWidth(), R.drawable.ic_person_add, primary = true)
-            return@GameCard
-        }
-        if (me != null) MyCard(together, me) else if (player.problem == null) Spinner(Modifier.align(Alignment.CenterHorizontally))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val waiting = player.received.size
-            Box(Modifier.weight(1f)) {
-                SmallKey(
-                    "Friends", { game.openFriends() }, Modifier.fillMaxWidth(), R.drawable.ic_group, primary = true,
-                    label = if (waiting > 0) "Friends, ${count(waiting, "request")} waiting" else "Friends",
-                )
-                Badge(waiting, Modifier.align(Alignment.TopEnd).offset(4.dp, (-6).dp))
-            }
-            // The share sheet has Copy too.
-            if (me != null) SmallKey("Share ID", {
-                together.share("Add me on Stay Low! My player ID is ${PlayerProfile.formatted(me.id)}. In the game, open Play with Friends (Arcade in older versions), tap … and Find Players.")
-            }, Modifier.weight(1f), R.drawable.ic_share, label = "Share player ID")
-        }
-        ProfileProblem(together)
-    }
-}
-
-@Composable
-private fun MyCard(together: Together, me: MyProfile) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        AvatarView(me.avatar, me.name, 50)
-        Column(Modifier.weight(1f)) {
-            Label(me.name, Type.text(19, FontWeight.Bold), align = TextAlign.Start, lines = 1)
-            SelectionContainer {
-                Label(PlayerProfile.formatted(me.id), Type.text(15, FontWeight.SemiBold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.mutedText)
-            }
-        }
-        val source = remember { MutableInteractionSource() }
-        Box(
-            Modifier.size(48.dp).press(source) { together.sheet = Sheet.EditPlayer }.semantics { contentDescription = "Edit player" }.padding(2.dp)
-                .background(ink.gem.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Glyph(R.drawable.ic_edit, 22, ink.gem) }
-    }
-    if (me.nameRefused) CardText("That name isn’t allowed, so other players see “${me.name}”. Tap the pencil to pick another.")
 }

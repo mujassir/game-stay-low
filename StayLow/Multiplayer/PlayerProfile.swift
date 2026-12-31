@@ -353,6 +353,9 @@ final class PlayerProfile: ObservableObject {
     /// A linked account brought another profile to this phone, or joined two into one
     /// (`AccountLinks`): `me` is ours from now on, with its own friends.
     func moved(to me: Me) async {
+        // Also for a player who had none, or deleted theirs.
+        setDeleted(false)
+        hasAgreed = true
         keep(me)
         useName(me.name)
         people = []
@@ -391,15 +394,22 @@ final class PlayerProfile: ObservableObject {
 
     /// 32 random bytes, saved before the relay hears of them, so a lost answer loses nothing.
     static func secret(of owner: String) -> String {
-        let secretAccount = PlayerPlace.account(Keychain.secret, of: owner)
-        if let secret = Keychain.read(secretAccount) { return secret }
+        if let secret = keptSecret(of: owner) { return secret }
+        let secret = newSecret()
+        Keychain.write(secret, account: PlayerPlace.account(Keychain.secret, of: owner), movesToNewPhone: true)
+        return secret
+    }
+
+    static func keptSecret(of owner: String) -> String? {
+        Keychain.read(PlayerPlace.account(Keychain.secret, of: owner))
+    }
+
+    static func newSecret() -> String {
         let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
-        let secret = Data(bytes).base64EncodedString()
+        return Data(bytes).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        Keychain.write(secret, account: secretAccount, movesToNewPhone: true)
-        return secret
     }
 
     // MARK: - Friends

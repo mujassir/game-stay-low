@@ -3,6 +3,7 @@ package com.mujassir.staylow
 import android.os.Handler
 import android.os.Looper
 import com.mujassir.staylow.device.GoogleAccount
+import com.mujassir.staylow.device.PlayGamesAccount
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PhoneVoice
 import com.mujassir.staylow.device.PushAddress
@@ -165,7 +166,7 @@ class QuietVoice : PhoneVoice {
 }
 
 /** A phone's parts without the phone. Nothing answers at [relay] unless the test runs a [FakeRelay]. */
-fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice(), push: PushAddress? = null, google: GoogleAccount? = null): PhoneParts {
+fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: PhoneVoice = QuietVoice(), push: PushAddress? = null, google: GoogleAccount? = null, playGames: PlayGamesAccount? = null): PhoneParts {
     val saved = HashMap<String, String>()
     val vault = object : Vault {
         override fun read(key: String) = saved[key]
@@ -183,6 +184,7 @@ fun testParts(air: Air = Air(), relay: String = "http://127.0.0.1:9", voice: Pho
         push,
         { air.seconds },
         google,
+        playGames,
     ) { voice }
 }
 
@@ -191,7 +193,11 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
     /** Accounts linked, as JSON; and what linking an email address says, null for yes. */
     @Volatile var links = ""
     @Volatile var taken: String? = null
+    @Volatile var methods = "\"email\",\"google\""
     val calls = ArrayList<String>()
+
+    /** It meets this phone for the first time: a new profile, without a name or friends until an account brings one. */
+    @Volatile var isBlank = false
     private var profile = """{"id":"$id","name":"$name","findable":true,"avatar":"cat"}"""
     var received = """{"id":"CCCCCCC2","name":"Chidi","avatar":"dog","state":"received"}"""
 
@@ -231,6 +237,8 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
 
     private fun answer(method: String, path: String, body: String): String = when {
         path == "/v1/player/dev" -> """{"playerId":"dev-x","token":"t","expiresAt":4000000000}"""
+        path == "/v1/profile" && isBlank && "\"name\"" !in body -> """{"id":"BLANK234","name":"Player","findable":false}"""
+        path == "/v1/friends" && isBlank -> """{"friends":[]}"""
         path == "/v1/profile" -> {
             Regex("\"name\":\"([^\"]+)\"").find(body)?.let { profile = profile.replace(Regex("\"name\":\"[^\"]+\""), "\"name\":\"${it.groupValues[1]}\"") }
             Regex("\"avatar\":\"([^\"]+)\"").find(body)?.let { profile = profile.replace(Regex("\"avatar\":\"[^\"]+\""), "\"avatar\":\"${it.groupValues[1]}\"") }
@@ -240,6 +248,8 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
         path == "/v1/links/email/code" -> "{}"
         path == "/v1/links/resolve" -> {
             links = """{"provider":"google","since":1}"""
+            if (isBlank) profile = """{"id":"FOUND234","name":"Old Me","findable":true,"avatar":"toyking"}"""
+            isBlank = false
             """{"linked":true,"profile":{"id":"FOUND234","name":"Old Me","findable":true},"links":[$links],"methods":["email","google"]}"""
         }
         path.startsWith("/v1/links") -> {
@@ -247,7 +257,7 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
             if (method == "DELETE") links = ""
             if (method == "POST" && refused == null) links = listOf(links, """{"provider":"${path.substringAfterLast('/')}","since":1,"label":"a•••a@mail.com"}""").filter { it.isNotEmpty() }.joinToString()
             if (method == "POST" && refused != null) refused
-            else """{${if (method == "POST") "\"linked\":true," else ""}"links":[$links],"methods":["email","google"]}"""
+            else """{${if (method == "POST") "\"linked\":true," else ""}"links":[$links],"methods":[$methods]}"""
         }
         path == "/v1/friends" -> """{"friends":[
             {"id":"BBBBBBB2","name":"Bo Lindqvist","nickname":"Bo","avatar":"flathijab","pinned":true,"state":"friends","online":true,"game":$game},

@@ -122,6 +122,66 @@ class RelayTest {
         assertEquals("token1", onMain { identity.token() })
     }
 
+    /** Answers for a phone the relay meets for the first time, whose account has the profile FOUND234. */
+    private fun oldAccount(own: String = """{"id":"BLANK234","name":"Player","findable":false}""", friends: String = "", resolve: MockResponse? = null) {
+        answer = { request, _ ->
+            when (request.url.encodedPath) {
+                "/v1/profile" -> reply(own)
+                "/v1/friends" -> reply("""{"friends":[$friends]}""")
+                "/v1/recent", "/v1/blocks" -> reply("""{"players":[]}""")
+                "/v1/links" -> reply("""{"links":[],"methods":["google"]}""")
+                "/v1/links/playgames" -> reply("""{"linked":false,"found":{"id":"FOUND234","name":"Old Me","friends":3},"mine":{"id":"BLANK234","name":"Player","friends":0,"goes":true},"ticket":"t"}""")
+                "/v1/links/resolve" -> resolve ?: reply("""{"linked":true,"profile":{"id":"FOUND234","name":"Old Me","findable":true},"links":[],"methods":[]}""")
+                else -> MockResponse(404)
+            }
+        }
+    }
+    private val deletes get() = synchronized(calls) { calls.count { it.startsWith("DELETE") } }
+
+    @Test
+    fun anAccountGivesTheProfileBack() {
+        oldAccount()
+        val secrets = MemorySecrets()
+        val store = MemoryProfileStore().apply { deleted = true }
+        var name = ""
+        val profile = PlayerProfile(identity, InviteLine(api, identity), secrets, store, { name }, { name = it })
+        val links = AccountLinks(identity)
+        assertEquals("not here", failure { profile.getBack(AccountProof.playGames("c"), links) { if (it == "FOUND234") "not here" else null } }.message)
+        assertEquals("the stand-in goes", 1, deletes)
+        assertNull("and leaves nothing on the phone", onMain { secrets.read() })
+        assertTrue(profile.state.value.needsProfile)
+        onMain { profile.getBack(AccountProof.playGames("c"), links) { null } }
+        assertEquals("Old Me", name)
+        assertFalse(store.deleted || profile.state.value.needsProfile)
+        assertEquals(1, deletes)
+        assertTrue(calls.any { "\"action\":\"switch\"" in it })
+    }
+
+    /** The relay may have switched already: a delete would then take the player's real profile. */
+    @Test
+    fun aLostAnswerDeletesNothing() {
+        oldAccount(resolve = MockResponse(502))
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore(), { "" }, {})
+        failure { profile.getBack(AccountProof.playGames("c"), AccountLinks(identity)) { null } }
+        assertEquals(0, deletes)
+        assertTrue(profile.state.value.needsProfile)
+        // It had: the next try finds them here.
+        oldAccount(own = ME)
+        onMain { profile.getBack(AccountProof.playGames("c"), AccountLinks(identity)) { null } }
+        assertFalse(profile.state.value.needsProfile)
+        assertEquals(0, deletes)
+    }
+
+    /** The relay still knows this phone by a profile with friends: that one stays. */
+    @Test
+    fun aProfileThePhoneStillHasIsNotThrownAway() {
+        oldAccount(friends = """{"id":"BBBBBBB2","name":"Bo","state":"friends"}""")
+        val profile = PlayerProfile(identity, InviteLine(api, identity), MemorySecrets(), MemoryProfileStore(), { "" }, {})
+        onMain { profile.getBack(AccountProof.playGames("c"), AccountLinks(identity)) { null } }
+        assertEquals("BLANK234", profile.state.value.me?.id)
+        assertTrue(calls.none { it.startsWith("DELETE") || it.startsWith("POST /v1/links") })
+    }
+
     @Test
     fun nothingIsSentBeforeThePlayerAgrees() {
         val secrets = MemorySecrets()

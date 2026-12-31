@@ -18,8 +18,35 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.mujassir.staylow.R
 import com.mujassir.staylow.engine.Board
+import com.mujassir.staylow.net.RelayFailure
 import com.mujassir.staylow.progression.Achievement
 import com.mujassir.staylow.progression.Profile
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** Play Games as an account to link: a one-time code for the relay, or null when the player didn't sign in. */
+fun interface PlayGamesAccount {
+    suspend fun code(activity: Activity): String?
+}
+
+/** The relay trades the code for who the player is, with the secret of the same web client. */
+object PlayGamesCode : PlayGamesAccount {
+    /** Not before the IDs are in `play_games.xml`. */
+    fun isReady(context: Context) = context.getString(R.string.play_games_app_id).isNotEmpty() && context.getString(R.string.play_games_server_client).isNotEmpty()
+
+    override suspend fun code(activity: Activity): String? {
+        val client = PlayGames.getGamesSignInClient(activity)
+        val isIn = client.isAuthenticated.answer()?.isAuthenticated == true || client.signIn().answer()?.isAuthenticated == true
+        if (!isIn) return null
+        return client.requestServerSideAccess(activity.getString(R.string.play_games_server_client), false).answer()
+            ?: throw RelayFailure.Refused("Play Games sign-in didn’t work. Try again.")
+    }
+
+    /** Null after a failure. */
+    private suspend fun <T> Task<T>.answer(): T? = suspendCancellableCoroutine { waiting ->
+        addOnCompleteListener { waiting.resume(if (it.isSuccessful) it.result else null) }
+    }
+}
 
 /**
  * Boards, achievements and the cloud save. Signing in is automatic; every failure stays silent and is tried again

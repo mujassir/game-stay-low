@@ -107,6 +107,30 @@ final class PhonePlayers: ObservableObject {
         return list.unlinked
     }
 
+    // MARK: - Getting a profile back
+
+    /// For the one playing, who has none. Throws for the page to show.
+    func getBack(_ proof: AccountLinks.Proof) async throws {
+        let links = AccountLinks.shared, profile = PlayerProfile.shared
+        if let own = try await links.getBack(proof, refuse: { self.taken($0, besides: links.owner) }) {
+            await profile.moved(to: own)
+        }
+    }
+
+    /// As one more player on this phone, who then plays.
+    func addBack(_ proof: AccountLinks.Proof) async throws {
+        guard list.hasRoom else { throw PlayerIdentity.Failure.refused(Self.noRoom) }
+        let draft = try await ProfileDraft.getBack(proof) { self.taken($0, besides: "") }
+        _ = add(draft, linked: true)
+    }
+
+    static let noRoom = "This phone has no place for another profile."
+
+    /// Two profiles on one phone can't be the same player.
+    private func taken(_ playerID: String, besides id: String) -> String? {
+        list.player(playerID, besides: id).map { "\($0.name) on this phone already uses that account." }
+    }
+
     // MARK: - A new one
 
     /// On the list, and playing. False when the rules say no.
@@ -148,6 +172,20 @@ final class ProfileDraft: ObservableObject {
             draft.keep(me)
             return draft
         } catch {
+            PlayerPlace.forget(identity.owner)
+            throw error
+        }
+    }
+
+    /// Whoever the account belongs to. Throws for the page to show, leaving nothing behind.
+    static func getBack(_ proof: AccountLinks.Proof, refuse: (String) -> String?) async throws -> ProfileDraft {
+        let identity = PlayerIdentity(owner: String(UUID().uuidString.prefix(8)))
+        let draft = ProfileDraft(identity: identity, me: .init(id: "", name: "", findable: false))
+        do {
+            if let own = try await draft.links.getBack(proof, refuse: refuse) { await draft.moved(to: own) }
+            return draft
+        } catch {
+            // Only off this phone: the relay may know them as the found player by now.
             PlayerPlace.forget(identity.owner)
             throw error
         }

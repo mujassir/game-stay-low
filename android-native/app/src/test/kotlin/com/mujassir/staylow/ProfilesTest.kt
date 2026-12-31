@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTextInput
 import com.mujassir.staylow.device.GoogleSheet
 import com.mujassir.staylow.device.PhoneParts
+import com.mujassir.staylow.device.PlayGamesAccount
 import com.mujassir.staylow.progression.PhoneProfile
 import com.mujassir.staylow.progression.PhoneProfiles
 import com.mujassir.staylow.progression.Profile
@@ -35,6 +36,9 @@ class ProfilesTest : Shots() {
     /** What Google's sheet gives; null: the player closed it. */
     private var googleToken: String? = "token"
 
+    /** The next player added meets their relay for the first time, and their account has a profile. */
+    private var nextIsBlank = false
+
     /** How often Google's sheet was opened. */
     @Volatile private var googleAsked = 0
 
@@ -44,11 +48,15 @@ class ProfilesTest : Shots() {
         override fun storage(id: String) = storages.getOrPut(id) { MemoryStorage() }
         override fun parts(id: String) = own.getOrPut(id) {
             val relay = if (relays.isEmpty()) FakeRelay() else FakeRelay("NEWPLA${relays.size + 1}Y", "Player")
+            if (nextIsBlank) {
+                relay.isBlank = true
+                relay.taken = oldMe
+            }
             relays += relay
             testParts(air, relay.url, google = { _, nonce ->
                 googleAsked++
                 googleToken?.let { "$it for $nonce" }
-            })
+            }, playGames = if (relays.size == 1) PlayGamesAccount { "games-code" } else null)
         }
 
         override fun forget(id: String) {
@@ -65,12 +73,12 @@ class ProfilesTest : Shots() {
     }
 
     /** Ana has played for a while and has a profile. */
-    private fun start(setUp: Profile.() -> Unit = {}): PhonePlayers {
+    private fun start(hasProfile: Boolean = true, setUp: Profile.() -> Unit = {}): PhonePlayers {
         Profile(places.storage(PhoneProfile.FIRST), clock).apply {
             finishTutorial(claimsBonus = true)
             markVersionSeen(BuildConfig.VERSION_NAME)
             experienced()
-            madeProfile("Ana", "toyhero")
+            if (hasProfile) madeProfile("Ana", "toyhero")
             setUp()
         }
         val players = players()
@@ -302,6 +310,78 @@ class ProfilesTest : Shots() {
         assertTrue(rule.onAllNodes(hasContentDescription("Remove Google")).fetchSemanticsNodes().isNotEmpty())
         assertFalse(showing("One moment"))
         shot("profiles-account-both")
+    }
+
+    private val oldMe = """{"linked":false,"found":{"id":"FOUND234","name":"Old Me","avatar":"toyking","friends":3},"mine":{"id":"BLANK234","name":"Player","friends":0,"goes":true},"ticket":"t"}"""
+    private fun called(relay: Int, call: String) = synchronized(relays[relay].calls) { relays[relay].calls.any { it.startsWith(call) } }
+
+    /** A new phone: Make a Profile offers the old one back. */
+    @Test
+    fun theOldProfileComesBackByGoogle() {
+        val players = start(hasProfile = false)
+        relays[0].isBlank = true
+        googleToken = null
+        tap("Make a profile")
+        shot("back-make-profile")
+        tap("Sign in with Google")
+        wait("the sheet closed") { googleAsked == 1 }
+        play(300)
+        assertFalse("closed: nothing happens", called(0, "POST /v1/profile"))
+        googleToken = "token"
+        // An account nobody linked.
+        tap("Sign in with Google")
+        wait("no such profile") { showing("No Stay Low profile is linked") }
+        assertTrue("the stand-in is gone", called(0, "DELETE /v1/profile"))
+        assertTrue(players.game.together.player.needsProfile)
+        shot("back-none")
+        relays[0].links = ""
+        relays[0].taken = oldMe
+        tap("Sign in with Google")
+        wait("back") { players.game.together.player.me?.id == "FOUND234" && players.game.together.sheet == null }
+        assertFalse(players.game.together.player.needsProfile)
+        wait("linked") { players.list.current.linked }
+        assertEquals("Old Me", players.list.current.name)
+        play(300)
+        shot("back-home")
+    }
+
+    @Test
+    fun theOldProfileComesBackByPlayGames() {
+        val players = start(hasProfile = false)
+        relays[0].isBlank = true
+        relays[0].taken = oldMe
+        tap("Make a profile")
+        tap("Sign in with Play Games")
+        wait("back") { players.game.together.player.me?.id == "FOUND234" }
+        assertTrue(synchronized(relays[0].calls) { relays[0].calls.any { it.startsWith("POST /v1/links/playgames") && "\"serverAuthCode\":\"games-code\"" in it } })
+    }
+
+    @Test
+    fun playGamesIsLinkedToo() {
+        val players = start()
+        relays[0].methods = "\"playgames\",\"google\",\"email\""
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Play Games") }
+        shot("profiles-account-games")
+        tap("Link Play Games")
+        wait("linked") { players.list.current.linked }
+    }
+
+    /** One more player on this phone, from another one. */
+    @Test
+    fun anOldProfileJoinsThisPhone() {
+        val players = start()
+        players.game.together.sheet = Sheet.NewProfile
+        play(300)
+        assertFalse("the first player's only", showing("Sign in with Play Games"))
+        shot("back-new-profile")
+        nextIsBlank = true
+        tap("Sign in with Google")
+        wait("the old one plays") { players.list.playing != PhoneProfile.FIRST }
+        assertEquals("Old Me", players.list.current.name)
+        assertEquals(listOf(false, true), players.list.all.map { it.linked })
+        assertTrue(called(1, "POST /v1/links/resolve"))
     }
 
     @Test

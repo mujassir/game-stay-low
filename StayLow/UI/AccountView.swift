@@ -227,6 +227,74 @@ struct AccountRows: View {
     }
 }
 
+// MARK: - Getting a profile back
+
+/// Played before, with an account linked: signing in there brings the profile to this phone. `onProof` takes it from there.
+struct GetBackCard: View {
+    let providers: [AccountLinks.Provider]
+    let isBusy: Bool
+    let onProof: (AccountLinks.Proof) -> Void
+    @Environment(\.appTheme) private var theme
+
+    @State private var asking: AccountLinks.Provider?
+    @State private var problem: String?
+
+    var body: some View {
+        FormCard(title: "Played before?", note: nil) {
+            Text("Sign in with the account you linked to get your player ID, name and friends back.")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(theme.softText)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(providers) { key($0) }
+            if let problem {
+                Text(problem)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func key(_ provider: AccountLinks.Provider) -> some View {
+        Button {
+            Haptics.ui()
+            ask(provider)
+        } label: {
+            HStack(spacing: 8) {
+                if asking == provider {
+                    ProgressView().tint(theme.game.onKey)
+                } else {
+                    Image(systemName: provider.symbol)
+                        .font(.system(size: 16, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                Text(provider == .apple ? provider.title : "Sign in with \(provider.title)")
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(theme.game.onKey)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: theme.game.key, edge: theme.game.keyEdge, radius: 12, depth: 4))
+        .disabled(isBusy || asking != nil)
+    }
+
+    private func ask(_ provider: AccountLinks.Provider) {
+        asking = provider
+        problem = nil
+        Task {
+            defer { asking = nil }
+            do {
+                onProof(try await AccountLinks.shared.prove(provider))
+            } catch is AccountLinks.Stopped {
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
 // MARK: - Email
 
 /// The address, then the 6-digit code sent to it.

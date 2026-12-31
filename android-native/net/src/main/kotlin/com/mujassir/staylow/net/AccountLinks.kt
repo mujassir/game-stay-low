@@ -32,6 +32,7 @@ data class LinkState(val links: List<AccountLink> = emptyList(), val methods: Li
     companion object {
         const val EMAIL = "email"
         const val GOOGLE = "google"
+        const val PLAY_GAMES = "playgames"
     }
 }
 
@@ -48,6 +49,14 @@ data class LinkCard(
 
 /** The account belongs to another profile. */
 data class LinkConflict(val provider: String, val found: LinkCard, val mine: LinkCard, val ticket: String)
+
+/** What the player signed in with, for the relay to check: once, and within minutes. */
+class AccountProof internal constructor(val provider: String, internal val fields: List<Pair<String, String>>) {
+    companion object {
+        /** The one-time code Play Games gives an app for its server. */
+        fun playGames(code: String) = AccountProof(LinkState.PLAY_GAMES, listOf("serverAuthCode" to code))
+    }
+}
 
 sealed interface LinkOutcome {
     data class Linked(val state: LinkState) : LinkOutcome
@@ -92,11 +101,16 @@ class AccountLinks(private val identity: PlayerIdentity) {
     suspend fun linkEmail(code: String): LinkOutcome = link(LinkState.EMAIL, "code" to code)
 
     /** [ask] shows Google's sheet and gives its token with the nonce in it; null when the player closed it, and so is the answer. */
-    suspend fun linkGoogle(ask: suspend (nonce: String) -> String?): LinkOutcome? {
+    suspend fun linkGoogle(ask: suspend (nonce: String) -> String?): LinkOutcome? = proveGoogle(ask)?.let { link(it) }
+
+    /** Signs in without linking yet: needs no profile. Null when the player closed the sheet. */
+    suspend fun proveGoogle(ask: suspend (nonce: String) -> String?): AccountProof? {
         val challenge = identity.challenge()
         val token = ask(challenge) ?: return null
-        return link(LinkState.GOOGLE, "idToken" to token, "challenge" to challenge)
+        return AccountProof(LinkState.GOOGLE, listOf("idToken" to token, "challenge" to challenge))
     }
+
+    suspend fun link(proof: AccountProof): LinkOutcome = link(proof.provider, *proof.fields.toTypedArray())
 
     private suspend fun link(provider: String, vararg proof: Pair<String, String>): LinkOutcome {
         val reply = identity.call("POST", "v1/links/$provider", Reply.serializer(), body(*proof))

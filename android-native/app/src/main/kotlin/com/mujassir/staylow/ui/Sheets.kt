@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import com.mujassir.staylow.Sheet
 import com.mujassir.staylow.Together
 import com.mujassir.staylow.net.InviteCode
 import com.mujassir.staylow.net.PlayerName
+import com.mujassir.staylow.net.PlayerProfile
 import com.mujassir.staylow.net.RelayFailure
 import com.mujassir.staylow.net.ReportReason
 import kotlinx.coroutines.launch
@@ -185,12 +187,14 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
     fun close() {
         if (!saving) together.sheet = null
     }
-    fun make() {
+    val players = LocalGame.current.players
+    fun finish(work: suspend () -> Unit) {
+        if (saving) return
         saving = true
         problem = null
         together.scope.launch {
             try {
-                together.profile.make(name.trim(), findable)
+                work()
                 together.sheet = null
                 sheet.next?.invoke()
             } catch (e: RelayFailure) {
@@ -200,6 +204,7 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             }
         }
     }
+    fun make() = finish { together.profile.make(name.trim(), findable) }
     FormPage("Make a Profile", safe, ::close, problem, buttons = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MenuButton("Not Now", ::close, Modifier.weight(1f), enabled = !saving)
@@ -211,11 +216,12 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
             NameField(name) { name = it }
             FindMeByName(findable) { findable = it }
         }
+        if (players != null) GetBackCard(together, together.playGames, enabled = !saving) { proof -> finish { players.getBack(proof) } }
         GameCard(spacing = 12) {
             Fact(R.drawable.ic_visibility, "Players in your online games see your name, avatar and player ID.")
             Fact(R.drawable.ic_dns, "Our server keeps your profile, friends, blocks and who you played with in the last 30 days.")
             Fact(R.drawable.ic_mic, "Voice chat is live and never recorded.")
-            Fact(R.drawable.ic_delete, "Delete your profile any time in Settings.")
+            Fact(R.drawable.ic_delete, "Delete your profile any time: tap your picture on Home.")
         }
         if (activity != null) TermsNote(activity)
     }
@@ -297,6 +303,9 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         }
     }) {
         AvatarView(avatar, name, 88, Modifier.align(Alignment.CenterHorizontally))
+        SelectionContainer(Modifier.align(Alignment.CenterHorizontally)) {
+            Label("ID ${PlayerProfile.formatted(me.id)}", Type.text(16, FontWeight.Bold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.softText)
+        }
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             NameField(name) { name = it }
             Label("Other players see this name.", Type.text(13), color = ink.mutedText)

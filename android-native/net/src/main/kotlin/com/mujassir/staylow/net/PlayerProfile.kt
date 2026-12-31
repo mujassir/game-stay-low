@@ -429,8 +429,40 @@ class PlayerProfile(
         onForget(null)
     }
 
+    /**
+     * For a player without a profile here: the one an account belongs to becomes theirs, or [RelayFailure] says why not.
+     * The relay only looks an account up for a phone with a profile, so a blank one stands in meanwhile.
+     * [refuse] may turn a found player ID down, with the words for the page.
+     */
+    suspend fun getBack(proof: AccountProof, links: AccountLinks, refuse: (playerId: String) -> String?) {
+        val kept = secrets.read()
+        // Not saved, and no name sent: nothing here changes if this comes to nothing.
+        val body = RelayApi.json.encodeToString(Changes.serializer(), Changes(kept ?: newSecret()))
+        val blank = identity.call("POST", "v1/profile", MyProfile.serializer(), body)
+        // The relay still knew this phone: that profile is theirs, not one to throw away.
+        if (kept != null || blank.name != BLANK_NAME || blank.avatar != null || blank.findable || links.load().isLinked || hasPeople()) return moved(blank)
+        val found = try {
+            when (val outcome = links.link(proof)) {
+                is LinkOutcome.Linked -> throw RelayFailure.Refused("No Stay Low profile is linked to that account.")
+                is LinkOutcome.Taken -> outcome.conflict.also { conflict -> refuse(conflict.found.id)?.let { throw RelayFailure.Refused(it) } }
+            }
+        } catch (e: RelayFailure) {
+            try {
+                identity.call("DELETE", "v1/profile", Empty.serializer())
+            } catch (_: RelayFailure) {
+                // It is used the next time.
+            }
+            throw e
+        }
+        // From here on nothing is deleted, even when no answer comes: this phone may be the found player already.
+        moved(links.useFound(found))
+    }
+
+    private suspend fun hasPeople() = identity.call("GET", "v1/friends", FriendsReply.serializer()).friends.isNotEmpty()
+
     /** A linked account brought another profile here: [me] is ours from now on, with its own friends. */
     suspend fun moved(me: MyProfile) {
+        store.deleted = false
         _state.value = ProfileState(hasAgreed = true)
         keep(me)
         useName(me.name)
@@ -760,6 +792,8 @@ class PlayerProfile(
     }
 
     companion object {
+        /** What the relay calls a new profile that came without a name. */
+        private const val BLANK_NAME = "Player"
         private const val NOT_ALLOWED = "That name isn’t allowed. Pick another."
         private const val ID_CHARACTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 

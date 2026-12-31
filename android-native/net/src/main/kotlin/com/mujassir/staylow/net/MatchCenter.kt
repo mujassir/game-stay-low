@@ -1400,7 +1400,7 @@ class MatchCenter(
     }
 
     private fun notAllowed(error: String): String? = when (error) {
-        "noProfile" -> "You need a player profile to play online. Make one in Settings."
+        "noProfile" -> "You need a player profile to play online. Tap Player on Home to make one."
         "suspended" ->
             "You can't play online: this player is suspended for breaking the rules. Contact support if you think that's a mistake."
         else -> null
