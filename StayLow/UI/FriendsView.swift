@@ -154,6 +154,7 @@ struct FriendsView: View {
     @State private var removing: PlayerProfile.Friend?
     @State private var reporting: SafetyPerson?
     @State private var blocking: SafetyPerson?
+    @State private var viewing: SafetyPerson?
     @State private var makingProfile = false
     @FocusState private var searchFocused: Bool
 
@@ -235,6 +236,7 @@ struct FriendsView: View {
             report: { person, reason in await profile.report(person.id, for: reason) },
             block: { person in await profile.block(person.id) }
         )
+        .playerSheet($viewing, onPlay: onPlay)
         .sheet(isPresented: $makingProfile, onDismiss: { Task { await profile.loadAll() } }) {
             MakeProfileView().environment(\.appTheme, theme)
         }
@@ -437,6 +439,7 @@ struct FriendsView: View {
                         .accessibilityLabel("Pinned")
                 }
                 moreMenu(SafetyPerson(id: friend.id, name: friend.shownName)) {
+                    viewButton(SafetyPerson(id: friend.id, name: friend.shownName))
                     Button("Play Together", systemImage: "gamecontroller") {
                         Haptics.ui()
                         onPlay(friend)
@@ -466,9 +469,10 @@ struct FriendsView: View {
         let recent = profile.recentStrangers
         if !recent.isEmpty {
             card("Recently played", icon: "clock.fill", color: theme.game.gold, recent) { player in
-                row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id, isOnline: player.online == true) {
+                row(name: player.name, avatar: player.avatar, detail: player.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)), id: player.id, isOnline: player.online == true, opens: true) {
                     relationButton(player.id, player.relation)
                     moreMenu(SafetyPerson(id: player.id, name: player.name)) {
+                        viewButton(SafetyPerson(id: player.id, name: player.name))
                         if profile.relation(with: player.id) == .sent {
                             Button("Cancel Request", systemImage: "person.badge.minus") {
                                 act(on: player.id) { await profile.remove(player.id) }
@@ -531,9 +535,16 @@ struct FriendsView: View {
         .accessibilityLabel("More for \(person.name)")
     }
 
+    private func viewButton(_ person: SafetyPerson) -> some View {
+        Button("View Profile", systemImage: "person.crop.circle") {
+            Haptics.ui()
+            viewing = person
+        }
+    }
+
     private func list(_ title: String, icon: String, color: Color, _ people: [PlayerProfile.Friend], @ViewBuilder trailing: @escaping (PlayerProfile.Friend) -> some View) -> some View {
         card(title, icon: icon, color: color, people) { friend in
-            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? nil : friend.name, id: friend.id, isOnline: friend.online == true) { trailing(friend) }
+            row(name: friend.shownName, avatar: friend.avatar, detail: friend.nickname == nil ? nil : friend.name, id: friend.id, isOnline: friend.online == true, opens: friend.state == .friends) { trailing(friend) }
         }
     }
 
@@ -551,7 +562,25 @@ struct FriendsView: View {
         .background { SectionCard(color: color) }
     }
 
-    private func row(name: String, avatar: String?, detail: String? = nil, id: String, isOnline: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
+    /// `opens`: a tap on the picture or the name shows their profile.
+    private func row(name: String, avatar: String?, detail: String? = nil, id: String, isOnline: Bool = false, opens: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            if opens {
+                ProfileTap(isOnline: isOnline) {
+                    viewing = SafetyPerson(id: id, name: name)
+                } label: {
+                    player(name: name, avatar: avatar, detail: detail, id: id, isOnline: isOnline)
+                }
+            } else {
+                player(name: name, avatar: avatar, detail: detail, id: id, isOnline: isOnline)
+                Spacer(minLength: 4)
+            }
+            trailing()
+        }
+        .frame(minHeight: 48)
+    }
+
+    private func player(name: String, avatar: String?, detail: String?, id: String, isOnline: Bool) -> some View {
         HStack(spacing: 8) {
             AvatarView(avatar: avatar, name: name, size: 36, isOnline: isOnline)
             VStack(alignment: .leading, spacing: 2) {
@@ -566,10 +595,7 @@ struct FriendsView: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
             .accessibilityValue(isOnline ? "Online" : "")
-            Spacer(minLength: 4)
-            trailing()
         }
-        .frame(minHeight: 48)
     }
 
     private func pill(_ title: String, primary: Bool, id: String, action: @escaping () async -> Void) -> some View {

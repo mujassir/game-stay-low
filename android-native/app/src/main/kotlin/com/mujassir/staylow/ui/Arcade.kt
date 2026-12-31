@@ -288,25 +288,34 @@ private fun PlayerRow(content: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = content,
 )
 
+/** The picture and the name: a tap shows their profile. */
+@Composable
+private fun RowScope.ProfileTap(together: Together, person: Person, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.weight(1f).heightIn(min = 52.dp).opensProfile { together.sheet = Sheet.Player(person) }.online(person.online == true),
+    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = content,
+)
+
 @Composable
 private fun FriendRow(together: Together, match: MatchState, friend: Friend) = PlayerRow {
-    val isOnline = friend.online == true
-    AvatarView(friend.avatar, friend.shownName, 40, isOnline = isOnline)
-    Label(friend.shownName, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f).online(isOnline), align = TextAlign.Start, lines = 1)
+    ProfileTap(together, friend) {
+        AvatarView(friend.avatar, friend.shownName, 40, isOnline = friend.online == true)
+        Label(friend.shownName, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
+    }
     AddKey(together, match, friend)
 }
 
 /** + asks them into the game, as with a friend; "…" has Add Friend, Report and Block. */
 @Composable
 private fun RecentRow(together: Together, match: MatchState, person: Found) = PlayerRow {
-    val isOnline = person.online == true
-    AvatarView(person.avatar, person.name, 40, isOnline = isOnline)
-    Column(Modifier.weight(1f).online(isOnline)) {
-        Label(person.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
-        Label(ago(person.played), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
+    ProfileTap(together, person) {
+        AvatarView(person.avatar, person.name, 40, isOnline = person.online == true)
+        Column {
+            Label(person.name, Type.text(17, FontWeight.SemiBold), align = TextAlign.Start, lines = 1)
+            Label(ago(person.played), Type.text(13), color = ink.mutedText, align = TextAlign.Start, lines = 1)
+        }
     }
     AddKey(together, match, person)
-    SafetyMenu(together, SafetyPerson(person.id, person.name), person.id !in together.busy)
+    SafetyMenu(together, SafetyPerson(person.id, person.name), person.id !in together.busy, profile = person)
 }
 
 /** Someone in a team already, while we're in none: ask to join them. */

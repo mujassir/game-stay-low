@@ -21,6 +21,29 @@ class PlayerListsTest {
     }
 
     @Test
+    fun aProfileShowsTheNewestWeKnow() {
+        val old = friend("Bo", false)
+        val state = ProfileState(
+            people = listOf(friend("Bo", true), friend("Cy", false).copy(state = Relation.SENT)),
+            friendsLoaded = true,
+            recent = listOf(met("Bo", null).copy(played = 5.0), met("Cy", true), met("Gone", true).copy(relation = Relation.FRIENDS)),
+        )
+        assertEquals(state.people[0], state.latest(old))
+        assertEquals("the friends list doesn't say whether someone we only asked is online", true, state.latest(state.people[1]).online)
+        assertEquals("on no list any more", met("Zed", null), state.latest(met("Zed", null)))
+        assertEquals(listOf(5.0, null), listOf("Bo", "Zed").map(state::played))
+        assertEquals("no friend any more", Relation.NONE, state.relation("Gone"))
+        assertEquals(Relation.FRIENDS, state.copy(friendsLoaded = false).relation("Gone"))
+    }
+
+    @Test
+    fun aProfileSaysWhatTheyAreDoing() {
+        fun status(online: Boolean?, game: String? = null) = friend("Bo", online).copy(game = game).status
+        assertEquals(listOf(null, "Offline", "Online"), listOf(null, false, true).map { status(it) })
+        assertEquals(listOf("In a team", "In a match", "In a team", "Online"), listOf("open", "playing", "full", "new").map { status(true, it) })
+    }
+
+    @Test
     fun anAskWaitsUntilTheRelayListsItThenFollowsIt() {
         var asking = Asking("B2", "Bo")
         fun hear(status: String?, invited: Boolean = false) = asking.next(listOfNotNull(status?.let { Asked("B2", it) }), invited)

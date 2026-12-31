@@ -93,6 +93,9 @@ sealed interface Sheet {
     data class Nickname(val friend: Friend) : Sheet
     data class RemoveFriend(val friend: Friend) : Sheet
 
+    /** Another player's profile. */
+    data class Player(val person: Person) : Sheet
+
     /** What came of Add Friend. */
     data class Added(val text: String) : Sheet
     data class DidntWork(val text: String) : Sheet

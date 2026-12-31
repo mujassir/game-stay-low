@@ -269,6 +269,8 @@ struct PlayerSafetyMenu: View, Equatable {
     /// With the player: a crown, and more room under the name for a button.
     var isLeader = false
     var tall = false
+    /// Opens their profile, from a list of players.
+    var onView: ((SafetyPerson) -> Void)?
     let onAdd: (SafetyPerson) -> Void
     let onReport: (SafetyPerson) -> Void
     let onBlock: (SafetyPerson) -> Void
@@ -281,6 +283,9 @@ struct PlayerSafetyMenu: View, Equatable {
 
     var body: some View {
         Menu {
+            if let onView {
+                Button("View Profile", systemImage: "person.crop.circle") { onView(person) }
+            }
             friendButton
             if isOnline {
                 Divider()

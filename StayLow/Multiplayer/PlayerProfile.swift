@@ -104,6 +104,17 @@ final class PlayerProfile: ObservableObject {
         case open, playing, full
     }
 
+    /// What a player is doing now, on their profile. Nil when the relay doesn't say.
+    nonisolated static func status(online: Bool?, team: TeamState?) -> String? {
+        guard let online else { return nil }
+        guard online else { return "Offline" }
+        switch team {
+        case .playing: return "In a match"
+        case .open, .full: return "In a team"
+        case nil: return "Online"
+        }
+    }
+
     /// Someone asks to join our team.
     struct JoinAsk: Decodable, Equatable, Identifiable {
         let id: String
