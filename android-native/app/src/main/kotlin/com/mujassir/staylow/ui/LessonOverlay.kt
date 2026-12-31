@@ -131,12 +131,14 @@ private fun Bubble(text: String, isPraise: Boolean) = Label(
 /** Seconds since it came up; [still] with reduced motion. Read it only while drawing. */
 @Composable
 private fun rememberTime(still: Double): () -> Double {
-    val stands = LocalGame.current.reduceMotion
+    val game = LocalGame.current
+    val stands = game.reduceMotion
+    val fps = game.graphics.pictureFrames
     var time by remember { mutableDoubleStateOf(still) }
-    LaunchedEffect(stands) {
+    LaunchedEffect(stands, fps) {
         if (stands) return@LaunchedEffect
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { time = (it - start) / 1e9 }
+        eachFrame(fps) { time = (it - start) / 1e9 }
     }
     return { time }
 }

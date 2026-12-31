@@ -56,6 +56,7 @@ import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.progression.Achievement
 import com.mujassir.staylow.progression.ControlStyle
+import com.mujassir.staylow.progression.Graphics
 import com.mujassir.staylow.progression.MenuTheme
 import com.mujassir.staylow.progression.Settings
 import com.mujassir.staylow.progression.SlideArea
@@ -252,6 +253,14 @@ fun SettingsPage(safe: SafeArea) {
         }
         SettingsCard("Theme") {
             Chips(MenuTheme.entries, settings.menuTheme, { set { copy(menuTheme = it) } }) { it.title }
+        }
+        SettingsCard("Graphics") {
+            val chosen = game.device.graphics
+            Chips(Graphics.entries, chosen, { game.profile.setGraphics(it) }) { it.title }
+            Label(
+                if (game.graphics != chosen) "Your phone is saving battery, so Battery saver is used for now." else chosen.note,
+                Type.text(13), Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp), ink.mutedText, TextAlign.Start,
+            )
         }
         SettingsCard("Controls") {
             Chips(ControlStyle.entries, settings.controls, { set { copy(controls = it) } }) { it.title }

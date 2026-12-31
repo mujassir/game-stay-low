@@ -36,7 +36,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -578,9 +577,10 @@ fun Confetti() {
     }
     val length = 4.2f
     var time by remember { mutableStateOf(0f) }
+    val fps = LocalGame.current.graphics.confettiFrames
     LaunchedEffect(Unit) {
         var start = 0L
-        while (time < length) withFrameNanos {
+        eachFrame(fps, { time < length }) {
             if (start == 0L) start = it
             time = (it - start) / 1e9f
         }

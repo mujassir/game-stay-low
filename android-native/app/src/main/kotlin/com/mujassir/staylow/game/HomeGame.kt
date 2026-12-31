@@ -2,6 +2,7 @@ package com.mujassir.staylow.game
 
 import com.mujassir.staylow.engine.CourseRandom
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -72,7 +73,12 @@ class HomeGame(
     }
 
     /** Moves on by the time since the last frame. After a long break it goes on where it was. */
-    fun advance(time: Float) = step(time.coerceIn(0f, 0.033f))
+    fun advance(time: Float) {
+        // In steps of a 60th at most: the ball rolls and lands the same however often Home is drawn.
+        val whole = time.coerceIn(0f, 0.04f)
+        val steps = ceil(whole * 60 - 0.01f).toInt().coerceAtLeast(1)
+        repeat(steps) { step(whole / steps) }
+    }
 
     private fun step(dt: Float) {
         seconds += dt

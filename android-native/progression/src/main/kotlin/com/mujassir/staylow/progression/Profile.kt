@@ -569,6 +569,8 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         if (lastPlayed?.mode == mode) this else copy(lastPlayed = LastPlayed(mode, nowMs, install))
     }
 
+    fun setGraphics(graphics: Graphics) = updateDevice { copy(graphics = graphics) }
+
     fun setPractice(options: PracticeOptions) = updateDevice { copy(practice = options) }
 
     /** True when this death should bring the quick-death help. */

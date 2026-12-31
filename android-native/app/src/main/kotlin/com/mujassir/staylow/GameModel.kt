@@ -1,6 +1,7 @@
 package com.mujassir.staylow
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings as SystemSettings
 import androidx.compose.runtime.Stable
@@ -18,9 +19,9 @@ import com.mujassir.staylow.device.PlayStore
 import com.mujassir.staylow.device.Sounds
 import com.mujassir.staylow.device.phoneParts
 import com.mujassir.staylow.engine.Ability
+import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Board
-import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
@@ -44,17 +45,18 @@ import com.mujassir.staylow.game.FieldText
 import com.mujassir.staylow.game.Playfield
 import com.mujassir.staylow.net.GameInvite
 import com.mujassir.staylow.net.PlayerName
+import com.mujassir.staylow.progression.CareerFacts
 import com.mujassir.staylow.progression.FileStorage
 import com.mujassir.staylow.progression.GameSession
+import com.mujassir.staylow.progression.Graphics
+import com.mujassir.staylow.progression.LadderState
 import com.mujassir.staylow.progression.MapTitle
 import com.mujassir.staylow.progression.PlayMode
 import com.mujassir.staylow.progression.Profile
-import com.mujassir.staylow.progression.CareerFacts
-import com.mujassir.staylow.progression.LadderState
 import com.mujassir.staylow.progression.RunOutput
+import com.mujassir.staylow.progression.Season
 import com.mujassir.staylow.progression.SeasonMedal
 import com.mujassir.staylow.progression.SeasonTier
-import com.mujassir.staylow.progression.Season
 import com.mujassir.staylow.progression.Storage
 import com.mujassir.staylow.ui.Artist
 import com.mujassir.staylow.ui.HowToLesson
@@ -185,6 +187,13 @@ class GameModel(
     var reduceMotion by mutableStateOf(false)
         private set
 
+    /** The phone's battery saver is on. */
+    var isSavingPower by mutableStateOf(false)
+        private set
+
+    /** The one in use now. */
+    val graphics: Graphics get() = device.graphics.inUse(isSavingPower)
+
     var screen by mutableStateOf(Screen.HOME)
 
     /** Career, season and skills. */
@@ -245,6 +254,7 @@ class GameModel(
         session.matchRun = together
         applySettings()
         readMotionSetting()
+        readPowerSaver()
         together.showPresence(onMenus = true)
         val version = BuildConfig.VERSION_NAME
         if (tutorial == true && profile.device.seenVersion == null) profile.markVersionSeen(version)
@@ -261,6 +271,10 @@ class GameModel(
     private fun readMotionSetting() {
         reduceMotion = SystemSettings.Global.getFloat(context.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         effects.reduceMotion = reduceMotion
+    }
+
+    fun readPowerSaver() {
+        isSavingPower = context.getSystemService(PowerManager::class.java).isPowerSaveMode
     }
 
     // MARK: - Moving around
@@ -611,6 +625,7 @@ class GameModel(
 
     fun enterForeground() {
         readMotionSetting()
+        readPowerSaver()
         profile.refreshMissions()
         profile.refreshLadders()
         sounds?.setForeground(true)

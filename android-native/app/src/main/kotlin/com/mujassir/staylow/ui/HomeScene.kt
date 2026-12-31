@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -89,9 +88,10 @@ internal fun HomeScene(layout: HomeLayout, colors: HomeColors, moves: Boolean) {
     val game = remember(layout) { HomeGame(layout.lane, layout.height, layout.gameTarget) }
     var frame by remember { mutableLongStateOf(0L) }
     // Frames stop coming while the app is in the background.
-    LaunchedEffect(game, moves) {
+    val fps = LocalGame.current.graphics.pictureFrames
+    LaunchedEffect(game, moves, fps) {
         var last = 0L
-        while (moves) withFrameNanos { now ->
+        if (moves) eachFrame(fps) { now ->
             if (last != 0L) game.advance((now - last) / 1e9f)
             last = now
             frame = now

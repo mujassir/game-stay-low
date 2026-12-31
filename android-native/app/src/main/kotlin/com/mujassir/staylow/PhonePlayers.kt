@@ -81,6 +81,7 @@ class PhonePlayers(
         save(next)
         val new = open(next.playing, storage, parts)
         new.profile.takeSettings(old.progress.settings)
+        new.profile.setGraphics(old.device.graphics)
         game = new
         onSwitch(old, new)
         new.enterForeground()
@@ -181,6 +182,7 @@ class ProfileDraft internal constructor(places: PlayerPlaces, clock: Clock, phon
     internal val parts = places.parts(id)
     private val own = Profile(storage, clock).apply {
         takeSettings(phone.progress.settings)
+        setGraphics(phone.device.graphics)
         // Android's own answers count for the whole phone.
         changeTogether { copy(micAsked = phone.device.together.micAsked) }
         changeNotify { phone.device.notify.copy(sent = null, sentAt = 0) }

@@ -1,11 +1,5 @@
 package com.mujassir.staylow.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,12 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +25,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -55,12 +45,6 @@ import kotlin.math.max
 import kotlin.math.sin
 
 // How to Play's pictures that aren't play: stars, hearts, the Forge and the kinds of game.
-
-/** 0 to 1 over and over; [still] with reduced motion. */
-@Composable
-private fun looping(millis: Int, still: Float): State<Float> = if (LocalGame.current.reduceMotion) remember { mutableFloatStateOf(still) } else {
-    rememberInfiniteTransition(label = "picture").animateFloat(0f, 1f, infiniteRepeatable(tween(millis, easing = LinearEasing), RepeatMode.Restart), label = "picture")
-}
 
 /** [time] from [start] to [end] as 0 to 1, eased. */
 private fun ease(time: Float, start: Float, end: Float): Float {
@@ -90,7 +74,7 @@ private fun DrawScope.heart(painter: Painter, side: Float, fill: Float, empty: C
 
 @Composable
 internal fun ModeIcon(mode: HowToLesson) {
-    val time by looping(if (mode == HowToLesson.SPRINT) 4_000 else 2_400, 0.6f)
+    val time by rememberLoop(if (mode == HowToLesson.SPRINT) 4_000 else 2_400, 0.6f)
     val color = when (mode) {
         HowToLesson.SPRINT -> Color(0xFFD6F0FF)
         HowToLesson.TAG_TEAM -> Color(0xFFFFD9DD)
@@ -124,7 +108,7 @@ internal fun ModeIcon(mode: HowToLesson) {
 /** The stars come in one by one, each with what it takes. */
 @Composable
 internal fun StarsPicture() {
-    val time = looping(5_000, 0.8f)
+    val time = rememberLoop(5_000, 0.8f)
     Column(
         Modifier.fillMaxWidth().background(PictureSky).padding(14.dp).clearAndSetSemantics {
             contentDescription = "One star: finish the level. Two: collect half the rings. Three: 60 to 75 percent, with no resume."
@@ -152,7 +136,7 @@ internal fun StarsPicture() {
 /** A try takes a heart, and the clock brings it back. */
 @Composable
 internal fun HeartsPicture() {
-    val time = looping(5_000, 0.3f)
+    val time = rememberLoop(5_000, 0.3f)
     val painter = painterResource(R.drawable.ic_favorite)
     val minutes by remember(time) {
         derivedStateOf { if (time.value > 0.12f && time.value < 0.8f) max(1, ceil(20 * (1 - ease(time.value, 0.25f, 0.8f))).toInt()) else null }
@@ -177,7 +161,7 @@ internal fun HeartsPicture() {
 /** Rings go into the fire and gems come out. */
 @Composable
 internal fun ForgePicture(modifier: Modifier = Modifier, isSmall: Boolean = false) {
-    val time = looping(3_200, 0.75f)
+    val time = rememberLoop(3_200, 0.75f)
     val flame = painterResource(R.drawable.ic_menu_flame)
     val ring = painterResource(R.drawable.ic_home_ring)
     val gem = painterResource(R.drawable.ic_home_gem)

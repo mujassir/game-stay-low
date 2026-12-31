@@ -1,8 +1,12 @@
 package com.mujassir.staylow
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -10,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -20,6 +25,10 @@ import com.mujassir.staylow.ui.GameRoot
 class MainActivity : ComponentActivity() {
     private val players by lazy { (application as StayLowApp).players }
     private val game get() = players.game
+
+    private val powerSaverChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = game.readPowerSaver()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +51,8 @@ class MainActivity : ComponentActivity() {
                 if (running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+            val frames = game.graphics.runFrames
+            LaunchedEffect(frames) { askForScreenRate(frames) }
         }
     }
 
@@ -66,9 +77,13 @@ class MainActivity : ComponentActivity() {
         game.playGames.attach(this)
         players.onSwitch = { _, new -> new.playGames.attach(this) }
         game.enterForeground()
+        ContextCompat.registerReceiver(
+            this, powerSaverChanges, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStop() {
+        unregisterReceiver(powerSaverChanges)
         game.enterBackground()
         game.playGames.detach(this)
         players.onSwitch = { _, _ -> }
@@ -79,6 +94,16 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars() else game.pause()
+    }
+
+    /**
+     * The screen's own fastest rate up to [frames]. Phones may not follow it, such as with their own battery
+     * saver on, so `FramePace` leaves out frames too.
+     */
+    private fun askForScreenRate(frames: Int) {
+        val rates = ContextCompat.getDisplayOrDefault(this).supportedModes.map { it.refreshRate }
+        val rate = rates.filter { it < frames + 1 }.maxOrNull() ?: return
+        window.attributes = window.attributes.apply { preferredRefreshRate = rate }
     }
 
     private fun hideSystemBars() = WindowCompat.getInsetsController(window, window.decorView).run {
