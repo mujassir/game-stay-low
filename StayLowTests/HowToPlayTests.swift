@@ -142,9 +142,13 @@ final class HowToPlayTests: XCTestCase {
             scene.activateBlast()
         case .rise:
             guard let next = under.first else { return }
-            // Over the next bar, off the near end of this one.
-            let riding = scene.debugBars.map(\.frame).first { abs($0.minY - scene.debugBallY - 12.1) < 1 }
-            if let riding, next.minX < riding.maxX, next.maxX > riding.minX {
+            // Over the next bar, off the near end of this one. Just off it still counts as on it:
+            // steering back at once would land on it again, all the way up to the top.
+            let riding = scene.debugBars.map(\.frame).first { (-6...1).contains($0.minY - scene.debugBallY - 12.1) }
+            // Low already: ride up first, or the saw is next. A bar still behind it catches nothing.
+            if riding != nil, scene.debugBallY > scene.debugPlayHeight * 0.6 {
+                scene.setMove(left: false, right: false)
+            } else if let riding, next.minX < riding.maxX, next.maxX > riding.minX {
                 let goesLeft = next.minX < riding.minX - 6
                 hold(scene, toward: goesLeft ? riding.minX - 20 : riding.maxX + 20)
             } else {
