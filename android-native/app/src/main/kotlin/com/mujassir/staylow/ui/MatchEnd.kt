@@ -364,7 +364,7 @@ private fun PlayerLine(together: Together, match: MatchState, line: Line, modifi
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (line.place != null) PlaceTrophy(line.place, 30)
         Box {
-            AvatarView(if (isMe) together.avatar else member?.avatar, member?.name ?: line.name, 40)
+            AvatarView(if (isMe) together.avatar else member?.avatar, member?.name ?: line.name, 40, photo = if (isMe) together.photos.photo else null)
             if (line.place == null) Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 4.dp)) { PlayerBall(line.ball, isMe = isMe, size = 18) }
         }
         Column(Modifier.weight(1f)) {

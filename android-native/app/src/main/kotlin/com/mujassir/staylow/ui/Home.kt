@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
@@ -253,7 +254,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
                     scaleY = 1 - squash.value * 0.14f
                 },
             ) {
-                PlayerFace(if (hasProfile) name else null, player.me?.avatar, layout.ballSize)
+                PlayerFace(if (hasProfile) name else null, player.me?.avatar, game.together.photos.photo, layout.ballSize)
                 if (hasProfile) {
                     // The season shield on the corner of the picture, clear of the bar that covers the ball's foot.
                     val rank = game.season.rank
@@ -291,9 +292,9 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
 private val Falling = Easing { it * it }
 private val Rising = Easing { 1 - (1 - it) * (1 - it) }
 
-/** The player's avatar in a gold frame, or a + with no profile yet, when [name] is null. */
+/** The player's photo or avatar in a gold frame, or a + with no profile yet, when [name] is null. */
 @Composable
-private fun PlayerFace(name: String?, avatar: String?, size: Float) = Box(
+private fun PlayerFace(name: String?, avatar: String?, photo: ImageBitmap?, size: Float) = Box(
     Modifier.size(size.dp).drawBehind {
         val px = 1.dp.toPx()
         val radius = this.size.width / 2
@@ -313,8 +314,8 @@ private fun PlayerFace(name: String?, avatar: String?, size: Float) = Box(
     when {
         name == null -> Glyph(R.drawable.ic_add, (side * 0.75f).toInt(), HomeInk)
         // The first letter, on the colour of the player's own ball.
-        Avatar.known(avatar) == null -> Label(name.trim().let { it.substring(0, it.offsetByCodePoints(0, if (it.isEmpty()) 0 else 1)) }, Type.label((side * 0.55f).toInt()), color = HomeInk, caps = true)
-        else -> AvatarView(avatar, name, side.toInt())
+        photo == null && Avatar.known(avatar) == null -> Label(name.trim().let { it.substring(0, it.offsetByCodePoints(0, if (it.isEmpty()) 0 else 1)) }, Type.label((side * 0.55f).toInt()), color = HomeInk, caps = true)
+        else -> AvatarView(avatar, name, side.toInt(), photo = photo)
     }
 }
 

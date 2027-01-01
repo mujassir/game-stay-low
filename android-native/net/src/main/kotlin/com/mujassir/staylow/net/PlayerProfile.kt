@@ -365,6 +365,9 @@ class PlayerProfile(
     /** A blocked player, by ID, or with null everyone: the profile was deleted. */
     var onForget: (String?) -> Unit = {}
 
+    /** The profile is gone, or this is another player from now on: what was only theirs goes. */
+    var onLeft: () -> Unit = {}
+
     /** Codes answered here: the relay may still list them for a moment. */
     private val answeredCodes = HashSet<String>()
 
@@ -427,6 +430,7 @@ class PlayerProfile(
         store.savedProfile = null
         _state.value = ProfileState(isDeleted = true)
         onForget(null)
+        onLeft()
     }
 
     /**
@@ -463,7 +467,8 @@ class PlayerProfile(
     /** A linked account brought another profile here: [me] is ours from now on, with its own friends. */
     suspend fun moved(me: MyProfile) {
         store.deleted = false
-        _state.value = ProfileState(hasAgreed = true)
+        // Whose it was stays until [keep] has seen who it is now.
+        _state.value = ProfileState(me = now.me, hasAgreed = true)
         keep(me)
         useName(me.name)
         onForget(null)
@@ -484,6 +489,7 @@ class PlayerProfile(
     }
 
     private fun keep(me: MyProfile) {
+        if (now.me != null && now.me?.id != me.id) onLeft()
         store.savedProfile = RelayApi.json.encodeToString(MyProfile.serializer(), me)
         _state.update { it.copy(me = me) }
     }

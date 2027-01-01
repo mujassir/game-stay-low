@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -120,7 +121,7 @@ fun ArcadePage(safe: SafeArea) {
         } else {
             match.linkInvite?.let { LinkCard(together, it) }
             if (problem != null) ProblemCard(problem, together.center::dismissProblem)
-            if (!match.isInMatch) Bench(player, together::shareCode)
+            if (!match.isInMatch) Bench(player, together.photos.photo, together::shareCode)
         }
         PlayersCard(game, match, player)
         // Few players to tap: a code reaches everyone else.
@@ -147,12 +148,12 @@ private fun PlayerId(player: ProfileState) {
 
 /** You and three empty places: tapping one makes a game and shares its code. */
 @Composable
-private fun Bench(player: ProfileState, onAdd: () -> Unit) = Row(
+private fun Bench(player: ProfileState, photo: ImageBitmap?, onAdd: () -> Unit) = Row(
     Modifier.fillMaxWidth().menuBox(ink.team, ink.teamEdge, 22, 7, 0.25f).padding(start = 12.dp, end = 12.dp, top = 13.dp, bottom = 17.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     BenchPlace("You", Modifier.weight(1f).clearAndSetSemantics { contentDescription = "You" }) {
-        AvatarView(player.me?.avatar, player.me?.name ?: "You", 54, Modifier.border(2.5.dp, Color.White, CircleShape))
+        AvatarView(player.me?.avatar, player.me?.name ?: "You", 54, Modifier.border(2.5.dp, Color.White, CircleShape), photo = photo)
     }
     repeat(3) { place ->
         val source = remember { MutableInteractionSource() }

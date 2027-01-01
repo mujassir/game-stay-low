@@ -31,6 +31,8 @@ private class LadderStorage : Storage {
     val files = mutableMapOf<String, String>()
     override fun read(name: String) = files[name]
     override fun write(name: String, text: String) { files[name] = text }
+    override fun readBytes(name: String): ByteArray? = null
+    override fun writeBytes(name: String, bytes: ByteArray?) = error("no pictures here")
     override fun setAside(name: String) { files["$name.unreadable"] = files.remove(name)!! }
 }
 

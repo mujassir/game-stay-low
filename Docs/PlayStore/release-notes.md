@@ -25,12 +25,20 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 > Share your score or a win.
 >
 > New season ranks, Silver to Legend, each with its own shield and rewards to claim. Your career is now a number.
+>
+> Use your own photo instead of your avatar. Only you see it, on your phone.
 
 **Improvements**
 
 - **Guided Practice: a first lesson you play.** The first launch opens on the play screen, with no pages before it. Six goals, one at a time: drop, stay below the red line, land in the green half, a combo, Burst, then 20 seconds of free play. Two thumbs or One thumb is asked after the first two drops. A fall says what went wrong, and the bars come slower after it. Then comes Level 1; until now it was Arcade. As on iPhone.
   - **After three quick falls in a row,** Game Over shows what went wrong, Practice This (only that goal), the free resume and Back to Home. A failed map level adds the same card.
   - **Checked:** tests play the whole lesson and each goal on small phones to tablets, with real taps through the first launch and from Game Over. Pictures of every goal and card too. Not played on a phone yet.
+- **Your own photo instead of your avatar.** Tap the pencil on your picture: Your photo has Use my Google photo, Upload a photo and, with one set, Remove photo. Below it is the avatar other players see. With a photo, You see and Others see stand side by side at the top. It shows on Home, the player's page, Arcade, your own row in teams and match results, and your card in Profiles. As on iPhone.
+  - **Only you see it, on this phone.** It is never sent to our server or to other players, who see the avatar, and so does a shared score. No backup includes it.
+  - **No photo permission.** Upload a photo opens Android's own photo picker, and the game gets just the one picture. It keeps the middle square, 512 × 512.
+  - **Google:** linking Google, or signing in with it to get a profile back, brings the account's photo when you have none. It never replaces one you picked. Linked Account shows it beside Google. Use my Google photo links nothing.
+  - **Each profile on the phone has its own.** It goes with Delete Profile, and when a linked account brings another profile here.
+  - **Checked:** tests of keeping, replacing and deleting the photo, and of Google never replacing a picked one. On an Android 14 emulator, without sound: pick a photo, Home, Edit Player, Play with Friends, Profiles, after a restart, and Delete Profile. Not tried yet: a real Google account's photo, and a real phone.
 - **Share your score or a win.** Share Score is at the bottom of Game Over in Arcade, and Share Win at the bottom of a match you or your team won. Both send a picture with your name, profile picture and result, staylow.io and the store icons, and a line of text with the link. Never another player's name. Asked for by the testers. As on iPhone.
 - **New season ranks, with 3D shields.** Silver, Gold, Platinum, Diamond, Ace, Master and Legend, with steps I to III in each but Legend. Same rules, numbers and pictures as iPhone.
   - **Ranks:** Master also needs 5 online wins in the month; Legend needs 10 wins and Arcade level 25. A new month starts two ranks below where the last one ended, never below Silver.

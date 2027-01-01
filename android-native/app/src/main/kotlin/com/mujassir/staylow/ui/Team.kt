@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -125,7 +126,7 @@ private fun TeamRow(together: Together, match: MatchState, member: MatchPlayer, 
             Modifier.weight(1f).alpha(if (gone) 0.55f else 1f), isLeader = place == 0, tall = playing || notifies,
             // Add Friend, and in online games Report and Block.
             menu = if (id == null) null else ({ together.sheet = Sheet.Menu(member.name, safetyChoices(together, SafetyPerson(id, member.name), isOnline = member.id in match.playerIds)) }),
-            menuLabel = "More for ${member.name}",
+            menuLabel = "More for ${member.name}", photo = if (isMe) together.photos.photo else null,
         ) {
             when {
                 playing -> {
@@ -161,7 +162,7 @@ private const val FACE = 42
 @Composable
 private fun TeamFace(
     avatar: String?, name: String, modifier: Modifier, isLeader: Boolean = false, tall: Boolean = false,
-    menu: (() -> Unit)? = null, menuLabel: String = "", under: @Composable RowScope.() -> Unit,
+    menu: (() -> Unit)? = null, menuLabel: String = "", photo: ImageBitmap? = null, under: @Composable RowScope.() -> Unit,
 ) {
     val height = (if (tall) 26 else 18).dp
     val source = remember { MutableInteractionSource() }
@@ -170,7 +171,7 @@ private fun TeamFace(
             if (menu == null) Modifier else Modifier.press(source, action = menu).semantics { contentDescription = menuLabel },
             horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            AvatarView(avatar, name, FACE)
+            AvatarView(avatar, name, FACE, photo = photo)
             Column(Modifier.padding(vertical = 4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(name, Type.text(17, FontWeight.SemiBold), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
