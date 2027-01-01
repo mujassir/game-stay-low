@@ -419,6 +419,11 @@ struct GameOverlayView: View {
                         ViewThatFits(in: .vertical) {
                             Deferred { gameOverPanel }.padding(.bottom, 80)
                             Deferred { gameOverPanel }
+                            // Short phones with every card showing: it scrolls.
+                            ScrollView {
+                                Deferred { gameOverPanel }
+                            }
+                            .scrollIndicators(.hidden)
                         }
                         // iPad: the panel and its buttons drawn larger.
                         .modifier(MenuScale(scale: session.menuScale))
@@ -2454,6 +2459,12 @@ struct GameOverlayView: View {
                     }
                     .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
                 }
+
+                ShareLine(
+                    title: "Share Score",
+                    text: ShareText.score(session.finalScore, level: session.level, isNewBest: isNewBest)
+                )
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 3))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
@@ -2977,6 +2988,30 @@ private struct ResumeButton: View {
         .buttonStyle(GameKeyStyle(fill: fill, edge: edge))
         .disabled(!isEnabled)
         .accessibilityLabel("Resume for \(amount(price.cost))" + (losesStar ? ", rules out 3 stars" : "") + (isEnabled ? "" : ". \(shortfall)"))
+    }
+}
+
+/// A small Share link under the buttons of an end screen.
+struct ShareLine: View {
+    @Environment(\.appTheme) private var theme
+
+    let title: String
+    let text: String
+
+    var body: some View {
+        ShareLink(item: text) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.gameLabel(14))
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(theme.softText)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

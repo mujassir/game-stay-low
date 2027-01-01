@@ -19,9 +19,12 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 > Fixed: the ball could fall through a bar at high speed.
 >
 > Graphics in Settings: Battery saver, Balanced or Best.
+>
+> Share your score or a win.
 
 **Improvements**
 
+- **Share your score or a win.** Share Score is at the bottom of Game Over in Arcade, and Share Win at the bottom of a match you or your team won. Both send a line of text with staylow.io, and never another player's name. Asked for by the testers. As on iPhone.
 - **Graphics in Settings, and less battery use:** Battery saver, Balanced (the default) or Best. Home and the menus' moving pictures are drawn 30 times a second, 60 with Best, and Home stands still with Battery saver. Runs are drawn 60 times a second, up to 120 with Best, and never under 60; until now a fast screen drew everything as often as it could. The rules and the look of a run are the same with each. While the phone's own battery saver is on, the game uses Battery saver. The choice belongs to the phone. As on iPhone.
 - **Up to three profiles on one phone.** A yellow button at the top right of Edit Player opens a card for each player, with Play as, and a last card with a big + to add one. Each profile has its own player ID, friends, levels, rings, gems, hearts and ranks, and starts from level 1. Sound, look, controls and notification choices belong to the phone.
   - **Only one profile can go without a linked account.** When there is one already, New Profile asks to link it, or the new one instead. The last account can't be removed while another profile has none, and two profiles can't use the same one.
