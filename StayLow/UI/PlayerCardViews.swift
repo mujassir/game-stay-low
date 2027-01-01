@@ -662,19 +662,16 @@ private struct AvatarPickerView: View {
     }
 
     private var photoCard: some View {
-        FormCard(title: "Your Photo", note: "Only you see it, on this phone. Other players see your avatar.") {
-            if fetching {
-                photoKey("Wait…", symbol: "hourglass") {}
-            } else if photo != nil {
+        FormCard(title: "Your photo", note: "Only you see it, on this phone.") {
+            photoKey(fetching ? "Wait…" : "Use my Google photo", symbol: fetching ? "hourglass" : "person.crop.circle.fill") {
+                fetch { OwnPhoto(image: try await GoogleSignIn.photo(), isGoogle: true) }
+            }
+            photoKey("Upload a photo", symbol: "photo.fill") {
+                problem = nil
+                choosing = true
+            }
+            if photo != nil {
                 photoKey("Remove photo", symbol: "xmark") { photo = nil }
-            } else {
-                photoKey("Choose from my photos", symbol: "photo.fill") {
-                    problem = nil
-                    choosing = true
-                }
-                photoKey("Use my Google photo", symbol: "person.crop.circle.fill") {
-                    fetch { OwnPhoto(image: try await GoogleSignIn.photo(), isGoogle: true) }
-                }
             }
         } footer: {
             if let problem {
@@ -742,7 +739,7 @@ struct AvatarCard: View {
     }
 
     var body: some View {
-        FormCard(title: "Avatar") {
+        FormCard(title: "Avatar other players see") {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(PlayerAvatar.groups) { group in
                     let isOpen = openGroups.contains(group.id)
