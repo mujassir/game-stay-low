@@ -100,7 +100,10 @@ struct GameOverlayView: View {
     /// The Practice bar whose gem price is being asked about.
     @State private var practiceBarAsk: BarKind?
     @State private var showTutorial = false
-    @State private var tutorialStartsGame = false
+    /// What opened the lesson, and so where it leads.
+    @State private var lessonOrigin = LessonOrigin.guide
+    /// The first launch: covers Home until the lesson is up.
+    @State private var openingLesson = false
     /// Welcome bonus shown on this tutorial run; fixed when it opens so the badge
     /// doesn't vanish mid-fade after the rings are granted.
     @State private var tutorialBonus: Int?
@@ -114,6 +117,19 @@ struct GameOverlayView: View {
     @State private var mapOpensNext = false
     /// A level needed a heart and none were left: the map shows the Out of hearts sheet.
     @State private var showOutOfHearts = false
+
+    private enum LessonOrigin {
+        /// Back to the How to Play page it started from.
+        case guide
+        /// A new player: on to the map, or to the Arcade they asked for.
+        case newPlayer(Mode)
+        /// Practice on what ended the last runs.
+        case gameOver
+
+        enum Mode { case map, arcade }
+
+        var isNewPlayer: Bool { if case .newPlayer = self { true } else { false } }
+    }
 
     /// Told to those whose invites wait here (#98), and again when it changes.
     private struct OwnReport: Equatable {
@@ -233,7 +249,7 @@ struct GameOverlayView: View {
                 Group {
                     if let lesson = session.lesson {
                         // Only once there is something to burst.
-                        if lesson.step == .burst, lesson.phase == .doing { doubleSpeedControl }
+                        if lesson.step == .burst || lesson.step == .freePlay, lesson.phase == .doing { doubleSpeedControl }
                     } else {
                         pauseAndBlastControls
                         // Map levels: no Burst and no 2×.
@@ -286,13 +302,13 @@ struct GameOverlayView: View {
                 LessonOverlay(
                     lesson: lesson,
                     bonus: tutorialBonus,
-                    finishTitle: tutorialStartsGame ? "Let’s Begin" : "Done",
-                    onSkip: { leaveLesson() },
+                    finishTitle: lessonFinishTitle,
+                    onSkip: { leaveLesson(skipped: true) },
                     onFinish: {
                         HowToPlayStore.shared.markDone(lesson.steps)
                         leaveLesson()
                     },
-                    onAgain: tutorialStartsGame ? nil : { session.requestLesson(lesson.steps) }
+                    other: lessonOtherKey(lesson)
                 )
                 .transition(.opacity)
             }
@@ -465,15 +481,25 @@ struct GameOverlayView: View {
                     .zIndex(45)
             }
 
+            if openingLesson {
+                GameBackdrop()
+                    .ignoresSafeArea()
+                    .environment(\.appTheme, theme)
+                    .transition(.opacity)
+                    .zIndex(44)
+            }
+
             if showTutorial {
                 TutorialView(
                     page: $tutorialPage,
                     onLearn: { steps in
+                        lessonOrigin = .guide
+                        tutorialBonus = nil
                         session.requestLesson(steps)
                         withAnimation(.easeOut(duration: 0.2)) { showTutorial = false }
                     },
                     onOpen: { place in
-                        finishTutorial(startGame: false)
+                        closeTutorial()
                         switch place {
                         case .map: menuScreen = .map
                         case .friends: menuScreen = .arcade
@@ -482,7 +508,7 @@ struct GameOverlayView: View {
                             menuScreen = .forge
                         }
                     },
-                    onClose: { finishTutorial(startGame: tutorialStartsGame) }
+                    onClose: { closeTutorial() }
                 )
                     .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
@@ -636,13 +662,13 @@ struct GameOverlayView: View {
         }
         .onAppear {
             ShopStore.shared.grantDoubleSpeedToExistingPlayers()
-            if !settings.hasSeenTutorial && session.state == .title {
-                // First launch opens on the tutorial; finishing or skipping it starts the first run.
+            if !settings.hasSeenTutorial || LessonStep.demo != nil, session.state == .title {
+                // First launch opens on the lesson; finishing or skipping it starts the first level.
                 // A new install has nothing new to show.
                 if !isExistingPlayer {
                     WhatsNewStore.shared.markSeen(WhatsNew.appVersion)
                 }
-                presentTutorial(startsGame: true)
+                startFirstLesson(then: .map)
             } else {
                 presentWhatsNewIfNeeded()
                 presentWelcomeBackIfNeeded()
@@ -805,45 +831,87 @@ struct GameOverlayView: View {
         }
     }
 
-    /// Opens How to Play: on the first launch a welcome that leads into the lesson, where skipping
-    /// still starts the run; from Home, its chapters.
-    private func presentTutorial(startsGame: Bool) {
-        tutorialStartsGame = startsGame
-        tutorialBonus = startsGame && leaderboard.welcomeBonusAvailable
-            ? LocalLeaderboard.welcomeBonusRings
-            : nil
-        tutorialPage = startsGame ? .welcome : .chapters
+    /// Opens How to Play on its chapters.
+    private func presentTutorial() {
+        tutorialPage = .chapters
         withAnimation(.easeOut(duration: 0.2)) {
             showTutorial = true
         }
     }
 
-    /// Done or skipped: the first run, or back to the How to Play page it started from.
-    private func leaveLesson() {
-        if case .controls(_, let back) = tutorialPage { tutorialPage = back }
-        if tutorialStartsGame {
-            finishTutorial(startGame: true)
-        } else {
-            // Before the menus are back, so nothing else opens over Home.
-            showTutorial = true
-            session.requestMenu()
-        }
-    }
-
-    private func finishTutorial(startGame: Bool) {
+    private func closeTutorial() {
         settings.hasSeenTutorial = true
-        if tutorialBonus != nil {
-            leaderboard.claimWelcomeBonus()
-        }
         withAnimation(.easeOut(duration: 0.2)) {
             showTutorial = false
         }
-        if startGame {
-            menuScreen = .root
-            session.requestStart()
-        } else {
-            presentWelcomeBackIfNeeded()
+        presentWelcomeBackIfNeeded()
+    }
+
+    /// A new player starts on the play screen itself: the lesson, then the game.
+    private func startFirstLesson(then mode: LessonOrigin.Mode) {
+        lessonOrigin = .newPlayer(mode)
+        tutorialBonus = leaderboard.welcomeBonusAvailable ? LocalLeaderboard.welcomeBonusRings : nil
+        openingLesson = true
+        Task {
+            // At launch the playfield isn't on screen yet, and setting it up would end the lesson.
+            while session.scene?.view == nil {
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            // An invite link comes first.
+            if session.state == .title, nearby.linkInvite == nil, nearby.ownLinkCode == nil {
+                // Simulator checks: `-lessonDemo <goal>` starts at that goal.
+                let start = LessonStep.demo.flatMap { LessonProgress.everything.firstIndex(of: $0) } ?? 0
+                session.requestLesson(LessonProgress.everything, at: start)
+            }
+            withAnimation(.easeOut(duration: 0.2)) { openingLesson = false }
         }
+    }
+
+    private var lessonFinishTitle: String {
+        switch lessonOrigin {
+        case .guide: return "Done"
+        case .newPlayer(.map): return "Play Level \(mapStore.progress.currentLevel)"
+        case .newPlayer(.arcade): return "Play Arcade"
+        case .gameOver: return "Play"
+        }
+    }
+
+    private func lessonOtherKey(_ lesson: LessonProgress) -> (title: String, action: () -> Void)? {
+        switch lessonOrigin {
+        case .newPlayer: return nil
+        case .guide, .gameOver: return ("Practice Again", { session.requestLesson(lesson.steps) })
+        }
+    }
+
+    /// Done or skipped.
+    private func leaveLesson(skipped: Bool = false) {
+        settings.hasSeenTutorial = true
+        switch lessonOrigin {
+        case .guide:
+            // Before the menus are back, so nothing else opens over Home.
+            showTutorial = true
+            session.requestMenu()
+        case .newPlayer(let mode):
+            if tutorialBonus != nil { leaderboard.claimWelcomeBonus() }
+            menuScreen = .root
+            switch mode {
+            case .map: startLevel(mapStore.progress.currentLevel)
+            case .arcade: session.requestStart()
+            }
+        case .gameOver:
+            menuScreen = .root
+            if skipped { session.requestMenu() } else { playLast() }
+        }
+    }
+
+    /// From Game Over: only the goal that went wrong.
+    private func practise(_ tip: NewPlayerHelp.Tip) {
+        Haptics.ui()
+        lessonOrigin = .gameOver
+        tutorialBonus = nil
+        menuScreen = .root
+        session.requestMenu()
+        session.requestLesson([tip.step])
     }
 
     private func welcomeBackOverlay(offer: DailyStreak.Claim) -> some View {
@@ -1137,7 +1205,7 @@ struct GameOverlayView: View {
     /// Burst stays put.
     @ViewBuilder
     private var doubleSpeedSlot: some View {
-        if shop.ownsDoubleSpeed, session.matchMode == nil {
+        if shop.ownsDoubleSpeed, session.matchMode == nil, session.lesson == nil {
             doubleSpeedButton
         } else {
             DoubleSpeedButton(mode: .off, onSingleTap: {}, onAuto: {})
@@ -1374,7 +1442,7 @@ struct GameOverlayView: View {
         if settings.hasSeenTutorial {
             session.requestStart()
         } else {
-            presentTutorial(startsGame: true)
+            startFirstLesson(then: .arcade)
         }
     }
 
@@ -1537,7 +1605,7 @@ struct GameOverlayView: View {
         case .practice:
             playgroundOptions = PlaygroundOptions.load()
             menuScreen = .playground
-        case .howToPlay: presentTutorial(startsGame: false)
+        case .howToPlay: presentTutorial()
         case .settings: menuScreen = .settings
         }
     }
@@ -2038,7 +2106,7 @@ struct GameOverlayView: View {
                 if session.lesson != nil {
                     MenuButton(title: "Skip Lesson") {
                         Haptics.ui()
-                        leaveLesson()
+                        leaveLesson(skipped: true)
                     }
                 } else if session.isPlayground {
                     MenuButton(title: "End Practice") {
@@ -2278,6 +2346,10 @@ struct GameOverlayView: View {
     }
 
     private func openLinkedGameIfReady() {
+        // A new player who came by an invite link: the friend's game comes before the lesson.
+        if nearby.linkInvite != nil || nearby.ownLinkCode != nil, session.lesson != nil, lessonOrigin.isNewPlayer {
+            session.requestMenu()
+        }
         guard nearby.linkInvite != nil || nearby.ownLinkCode != nil, session.state == .title else { return }
         showTutorial = false
         menuScreen = .nearby
@@ -2404,6 +2476,19 @@ struct GameOverlayView: View {
                 }
             }
 
+            if session.freeResume, let tip = session.helpTip {
+                quickDeathHelp(tip)
+                    .modifier(PopIn(shown: gameOverShows(.buttons), order: 0))
+                    .modifier(TouchGuard(shown: gameOverShows(.buttons)))
+            } else {
+                gameOverResults
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var gameOverResults: some View {
+        Group {
             HStack(spacing: 8) {
                 statTile("Level", session.level, game.sky)
                     .modifier(PopIn(shown: gameOverShows(.results), order: 0))
@@ -2447,58 +2532,66 @@ struct GameOverlayView: View {
                 }
                 .modifier(PopIn(shown: gameOverShows(.buttons), order: 1))
 
-                if session.freeResume {
-                    quickDeathHelp
-                        .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
-                } else {
-                    ResumeButton(
-                        price: session.resumePrice,
-                        balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
-                        isEnabled: session.canContinueFromDeath
-                    ) {
-                        Haptics.ui()
-                        session.requestContinueFromDeath()
-                    }
-                    .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
+                ResumeButton(
+                    price: session.resumePrice,
+                    balance: session.resumePrice.usesRings ? leaderboard.totalRings : leaderboard.totalGems,
+                    isEnabled: session.canContinueFromDeath
+                ) {
+                    Haptics.ui()
+                    session.requestContinueFromDeath()
                 }
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
     }
 
-    /// After a few quick deaths in a row (#32): a tip, one free resume, and Playground to practise.
-    private var quickDeathHelp: some View {
-        VStack(spacing: 10) {
-            if let tip = session.helpTip {
-                Text(tip)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(game.text)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            MenuButton(title: "Resume · Free", style: .primary) {
+    /// After a few quick deaths in a row (#32): what went wrong with practice on it, and one free
+    /// resume. Nothing else, so a new player sees what to do.
+    private func quickDeathHelp(_ tip: NewPlayerHelp.Tip) -> some View {
+        VStack(spacing: 14) {
+            practiceCard(tip)
+            MenuButton(title: "Resume · Free", style: .primary, size: 20) {
                 Haptics.ui()
                 session.requestContinueFromDeath()
             }
             Button {
                 Haptics.ui()
-                playgroundOptions = PlaygroundOptions.load()
-                menuScreen = .playground
+                menuScreen = .root
                 session.requestMenu()
             } label: {
-                HStack(spacing: 6) {
-                    Text("Go to Practice")
-                        .font(.gameLabel(14))
-                        .textCase(.uppercase)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .bold))
-                }
-                .foregroundStyle(game.sky)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+                Text("Back to Home")
+                    .font(.gameLabel(16))
+                    .foregroundStyle(game.sky)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private func practiceCard(_ tip: NewPlayerHelp.Tip) -> some View {
+        VStack(spacing: 10) {
+            Text(tip.title)
+                .font(.gameDisplay(18))
+                .foregroundStyle(game.text)
+            Text(tip.text)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(game.softText)
+            Button { practise(tip) } label: {
+                Text("Practice This")
+                    .textCase(.uppercase)
+                    .font(.gameDisplay(17))
+                    .foregroundStyle(MenuInk.text)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+            }
+            .buttonStyle(GameKeyStyle(fill: Color(hex: 0x5CC4F7), edge: Color(hex: 0x1F7FB8), depth: 6))
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(game.sky.opacity(0.18)) }
     }
 
     // MARK: - Map level
@@ -2534,6 +2627,10 @@ struct GameOverlayView: View {
             }
             if costsHeart {
                 HeartsRow(losing: true)
+            }
+            if session.freeResume, let tip = session.helpTip {
+                practiceCard(tip)
+                    .modifier(TouchGuard(shown: gameOverShows(.buttons)))
             }
 
             VStack(spacing: 12) {
@@ -2790,7 +2887,7 @@ struct HUDScale: ViewModifier {
 /// iPad: draws a block (home screen, Game Over panel) larger, buttons included. It is laid out
 /// at its normal size, then scaled, and takes up the scaled size, so taps reach all of it.
 /// Does nothing at scale 1 (iPhone).
-private struct MenuScale: ViewModifier {
+struct MenuScale: ViewModifier {
     let scale: CGFloat
 
     func body(content: Content) -> some View {

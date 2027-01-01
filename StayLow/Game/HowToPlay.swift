@@ -45,8 +45,8 @@ enum HowToChapter: String, CaseIterable, Identifiable {
     /// The steps of Learn by playing that go with it; none where there is nothing to try.
     var steps: [LessonStep] {
         switch self {
-        case .basics: return [.roll, .drop, .rise]
-        case .score: return [.rings, .combo]
+        case .basics: return [.drop, .stayLow]
+        case .score: return [.landLow, .combo]
         case .powerUps: return [.burst]
         case .levels, .friends, .rings: return []
         }
@@ -216,12 +216,14 @@ final class HowToPlayStore: ObservableObject {
     func markDone(_ steps: [LessonStep]) {
         for step in steps {
             switch step {
-            case .roll: markSeen(.roll)
-            case .drop: markSeen(.drop)
-            case .rings: markSeen(.sweep)
+            case .drop:
+                markSeen(.roll)
+                markSeen(.drop)
+            case .stayLow: markSeen(.stayLow)
+            case .landLow: markSeen(.lowPaysDouble)
             case .combo: markSeen(.combo)
             case .burst: markSeen(.burst)
-            case .rise: markSeen(.stayLow)
+            case .freePlay: break
             }
         }
     }

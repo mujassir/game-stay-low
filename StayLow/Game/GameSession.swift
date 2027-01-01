@@ -55,7 +55,7 @@ final class GameSession: ObservableObject {
     /// This Game Over's resume is free: the help after quick deaths in a row.
     @Published var freeResume = false
     /// A tip shown on Game Over with the free resume.
-    @Published var helpTip: String?
+    @Published var helpTip: NewPlayerHelp.Tip?
     /// The run is Playground practice (#19): no score, nothing banked, free continues.
     @Published var isPlayground = false
     /// Learn by playing: the step being taught; nil outside a lesson.
@@ -168,10 +168,24 @@ final class GameSession: ObservableObject {
     }
 
     /// Starts Learn by playing: these steps on the real play screen, with nothing banked.
-    func requestLesson(_ steps: [LessonStep]) {
+    func requestLesson(_ steps: [LessonStep], at index: Int = 0) {
         publish(\.room, .solo)
         bottomInset = nextRunBottomInset
-        scene?.startLesson(steps)
+        // The whole lesson asks how to steer, once the player has tried it.
+        scene?.startLesson(steps, asksControls: steps == LessonProgress.everything, at: index)
+    }
+
+    /// The lesson's controls question is answered: on to the next goal with them.
+    func pickLessonControls(_ style: ControlStyle) {
+        guard let lesson, lesson.phase == .controls else { return }
+        AppSettings.shared.controlStyle = style
+        bottomInset = nextRunBottomInset
+        scene?.startLesson(lesson.steps, at: lesson.index + 1)
+    }
+
+    func continueLesson() {
+        clearMove()
+        scene?.continueLesson()
     }
 
     /// Practice on one kind of bar, with an ability lent or not (Skills: Try it, Practice).
