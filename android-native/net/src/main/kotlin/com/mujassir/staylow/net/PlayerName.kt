@@ -17,6 +17,9 @@ object PlayerName {
     /** What a new profile starts with: the name the player [typed] themselves, else a [random] one. */
     fun starting(typed: String): String = typed.trim().takeIf { it.isNotEmpty() && it != STAND_IN } ?: random()
 
+    /** "Player", or "Player" and a number: nobody chose it. */
+    fun isStandIn(name: String): Boolean = name.startsWith(STAND_IN) && name.drop(STAND_IN.length).all { it in '0'..'9' }
+
     /** [name] cut to length, or "Player" when it is empty or not allowed. */
     fun shown(name: String): String {
         val trimmed = cut(name.trim())

@@ -554,7 +554,7 @@ struct MatchPanel: View {
             }
             lobbyAndExit
             if outcome == .win {
-                ShareLine(title: "Share Win", text: ShareText.win(mode))
+                ShareLine(title: "Share Win", result: .win(mode))
             }
         }
     }

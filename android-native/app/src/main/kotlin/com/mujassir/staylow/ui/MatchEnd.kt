@@ -479,7 +479,7 @@ internal fun Results(game: GameModel, match: MatchState, mode: MatchMode, outcom
     }
     LobbyAndExit(game)
     if (outcome == MatchOutcome.WIN) TouchGuard {
-        TextLink("Share Win", { game.together.share(ShareText.win(mode)) }, icon = R.drawable.ic_share)
+        TextLink("Share Win", { game.together.share(ShareCard.Win(mode)) }, icon = R.drawable.ic_share)
     }
 }
 

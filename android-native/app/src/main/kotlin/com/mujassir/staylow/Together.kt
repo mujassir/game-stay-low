@@ -1,9 +1,11 @@
 package com.mujassir.staylow
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.runtime.Stable
@@ -11,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.FileProvider
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.MatchAssist
@@ -20,8 +23,8 @@ import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.AccountLinks
 import com.mujassir.staylow.net.Friend
-import com.mujassir.staylow.net.GameInvites
 import com.mujassir.staylow.net.GameInvite
+import com.mujassir.staylow.net.GameInvites
 import com.mujassir.staylow.net.InviteLine
 import com.mujassir.staylow.net.InvitePlace
 import com.mujassir.staylow.net.JoinAsk
@@ -40,15 +43,18 @@ import com.mujassir.staylow.net.RelayRooms
 import com.mujassir.staylow.net.ReportReason
 import com.mujassir.staylow.net.VoiceChat
 import com.mujassir.staylow.net.VoiceEngine
-import com.mujassir.staylow.net.invitee
 import com.mujassir.staylow.net.inviteWait
-import com.mujassir.staylow.progression.Notice
-import com.mujassir.staylow.progression.NoticePlayer
+import com.mujassir.staylow.net.invitee
 import com.mujassir.staylow.progression.LadderMatch
 import com.mujassir.staylow.progression.MatchRun
+import com.mujassir.staylow.progression.Notice
+import com.mujassir.staylow.progression.NoticePlayer
 import com.mujassir.staylow.progression.TogetherState
+import com.mujassir.staylow.ui.ShareCard
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -57,6 +63,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Who a report or a block is about, by public player ID. */
 data class SafetyPerson(val id: String, val name: String)
@@ -230,6 +237,38 @@ class Together(private val game: GameModel, private val context: Context, parts:
     fun share(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** A score or a win: its picture with its text. Just the text if the picture can't be made. */
+    internal fun share(result: ShareCard.Result) {
+        if (sharing) return
+        sharing = true
+        val card = ShareCard.of(playerName, avatar, result)
+        scope.launch {
+            try {
+                val picture = withContext(Dispatchers.IO) { runCatching { save(card.draw(context)) }.getOrNull() } ?: return@launch share(card.text)
+                val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture).putExtra(Intent.EXTRA_TEXT, card.text)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // Lets the share sheet itself show the picture.
+                send.clipData = ClipData.newRawUri(null, picture)
+                context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } finally {
+                sharing = false
+            }
+        }
+    }
+
+    private var sharing = false
+
+    /** A new name each time, as apps remember pictures by it. Yesterday's are cleared. */
+    private fun save(picture: Bitmap): Uri {
+        val folder = File(context.cacheDir, "share").apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        folder.listFiles()?.forEach { if (now - it.lastModified() > 86_400_000) it.delete() }
+        val file = File(folder, "stay-low-$now.png")
+        file.outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        picture.recycle()
+        return FileProvider.getUriForFile(context, "${context.packageName}.share", file)
     }
 
     // MARK: - MatchRun
