@@ -1,0 +1,17 @@
+{
+  // Stay Low in the browser: https://play.staylow.io. Only files, no Worker code. See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "staylow-play",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "dist", "not_found_handling": "404-page" },
+  "env": {
+    "production": {
+      "name": "staylow-play",
+      // An address of its own, not staylow.io/play: the admin portal is on staylow.io, and scripts there
+      // could act as a signed-in admin.
+      "routes": [{ "pattern": "play.staylow.io", "custom_domain": true }]
+    }
+  }
+}
