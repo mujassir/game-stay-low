@@ -341,7 +341,7 @@ struct TeamPlayers: View {
     @ViewBuilder
     private func face(of member: MatchPlayer, isLeader: Bool, tall: Bool) -> some View {
         if member.id == match.myID {
-            TeamFace(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: "\(member.name) (you)", isLeader: isLeader, tall: tall)
+            TeamFace(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: "\(member.name) (you)", photo: profile.photo, isLeader: isLeader, tall: tall)
         } else if let id = match.profileID(of: member.id), profile.relation(with: id) != .friends {
             PlayerSafetyMenu(
                 person: SafetyPerson(id: id, name: member.name),
@@ -460,6 +460,7 @@ struct TeamPlayers: View {
 struct TeamFace: View {
     let avatar: String?
     let name: String
+    var photo: UIImage?
     var isLeader = false
     var hasMenu = false
     var tall = false
@@ -474,7 +475,7 @@ struct TeamFace: View {
 
     var body: some View {
         HStack(spacing: Self.textInset - Self.size) {
-            AvatarView(avatar: avatar, name: name, size: Self.size)
+            AvatarView(avatar: avatar, name: name, size: Self.size, photo: photo)
             VStack(alignment: .leading, spacing: tall ? 3 : 1) {
                 HStack(spacing: 6) {
                     Text(name)

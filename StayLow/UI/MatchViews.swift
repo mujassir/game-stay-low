@@ -725,7 +725,7 @@ struct MatchPanel: View {
             if let place = row.place {
                 PlaceTrophy(place: place, size: 30)
             }
-            AvatarView(avatar: avatar, name: name, size: 40)
+            AvatarView(avatar: avatar, name: name, size: 40, photo: isMe ? profile.photo : nil)
                 .overlay(alignment: .bottomTrailing) {
                     if row.place == nil, let colorIndex = isMe ? match.myIndex : row.colorIndex {
                         NumberedBall(colorIndex: colorIndex, number: nil, isMe: isMe, size: 18)

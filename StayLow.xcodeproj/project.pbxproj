@@ -27,6 +27,7 @@
 		188487B6242DCABB367AE676 /* ProgressStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4251D04E304AE2E090BADF9 /* ProgressStoreTests.swift */; };
 		1CB7C74BF9BEDE45234C1292 /* GhostTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409A4E55702B668CC37610BB /* GhostTrack.swift */; };
 		BA77E2F0C1D24A5E9B3F0003 /* Graphics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */; };
+		CCF1DAB1D61B07C325830435 /* OwnPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFA2A2FE654AF596506E67D /* OwnPhoto.swift */; };
 		1DCD1A89A766D6DBF9F43942 /* InviteCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B8E8111966A20A91BDAD3A7 /* InviteCodeTests.swift */; };
 		1F4D021DFBCA7F13AD11386D /* HomeGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9EA733927448719013F0DC4 /* HomeGame.swift */; };
 		203274E95CFE3824111DC7CE /* DailyGiftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD4D03952C06E84537D0FED /* DailyGiftView.swift */; };
@@ -218,6 +219,7 @@
 		E48D2B6F0A9C4173B5D8F612 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
 		409A4E55702B668CC37610BB /* GhostTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhostTrack.swift; sourceTree = "<group>"; };
 		BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Graphics.swift; sourceTree = "<group>"; };
+		DDFA2A2FE654AF596506E67D /* OwnPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnPhoto.swift; sourceTree = "<group>"; };
 		4175915637B9DA337537A8D0 /* InviteLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteLine.swift; sourceTree = "<group>"; };
 		43647FA351D7A445575DC155 /* HeartsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartsViews.swift; sourceTree = "<group>"; };
 		471607C6BA0A207E756F4080 /* GamePrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePrompt.swift; sourceTree = "<group>"; };
@@ -456,6 +458,7 @@
 				08069B44CEF309E1D32E359F /* GemStyle.swift */,
 				409A4E55702B668CC37610BB /* GhostTrack.swift */,
 				BA77E2F0C1D24A5E9B3F0004 /* Graphics.swift */,
+				DDFA2A2FE654AF596506E67D /* OwnPhoto.swift */,
 				92CC415C2B73988B9D918F8F /* Haptics.swift */,
 				EE7218193BCCAC132E9701CA /* Hearts.swift */,
 				C9EA733927448719013F0DC4 /* HomeGame.swift */,
@@ -778,6 +781,7 @@
 				98EBAAF8FDEE86272D507290 /* GemStyle.swift in Sources */,
 				1CB7C74BF9BEDE45234C1292 /* GhostTrack.swift in Sources */,
 				BA77E2F0C1D24A5E9B3F0003 /* Graphics.swift in Sources */,
+				CCF1DAB1D61B07C325830435 /* OwnPhoto.swift in Sources */,
 				4E2CC9C8D5C031CA771D965E /* Haptics.swift in Sources */,
 				60EA360033FC4FE9EC2E3A9A /* Hearts.swift in Sources */,
 				063F5B9007F3DCE3EE08BB11 /* HeartsViews.swift in Sources */,

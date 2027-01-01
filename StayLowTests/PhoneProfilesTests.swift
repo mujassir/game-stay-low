@@ -120,6 +120,51 @@ final class PhoneProfilesTests: XCTestCase {
         XCTAssertEqual(LocalLeaderboard().totalRings, 5)
     }
 
+    func testAPhotoStaysOnThePhoneWithItsPlayer() throws {
+        let before = PlayerIdentity.shared
+        defer { PlayerIdentity.shared = before }
+        PlayerPlace.playing = "test"
+        PlayerIdentity.shared = PlayerIdentity()
+        let me = PlayerProfile.Me(id: "HAF648", name: "Nana", findable: true)
+        UserDefaults.player.set(try JSONEncoder().encode(me), forKey: PlayerProfile.savedKey)
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { $0.fill(CGRect(x: 0, y: 0, width: 900, height: 600)) }
+        let photo = try XCTUnwrap(OwnPhoto.square(try XCTUnwrap(wide.pngData())))
+        XCTAssertEqual(photo.size.width, photo.size.height)
+        XCTAssertEqual(Int(photo.size.width), OwnPhoto.side, "as sharp as it can be, also from a wide one")
+        XCTAssertNil(OwnPhoto.square(Data("no picture".utf8)))
+
+        PlayerProfile().setPhoto(OwnPhoto(image: photo, isGoogle: true))
+        XCTAssertNotNil(PlayerProfile().photo, "also after the game is opened again")
+        XCTAssertEqual(PlayerProfile().ownPhoto?.isGoogle, true)
+        PlayerProfile().setPhoto(OwnPhoto(image: photo))
+        XCTAssertEqual(PlayerProfile().ownPhoto?.isGoogle, false, "from this phone: not shown as Google's")
+        PlayerProfile().takeGooglePhoto(photo)
+        XCTAssertEqual(PlayerProfile().ownPhoto?.isGoogle, false, "signing in with Google keeps the one they picked")
+        XCTAssertNotNil(PlayerProfile().googlePhoto, "but the list of accounts has Google's")
+        PlayerProfile().takeGooglePhoto(nil)
+        XCTAssertNil(PlayerProfile().googlePhoto, "taken off")
+        XCTAssertNotNil(PlayerProfile().photo)
+
+        // One from before photos said where they came from: only Google's could be picked then.
+        UserDefaults.player.removeObject(forKey: OwnPhoto.googleKey)
+        XCTAssertNotNil(PlayerProfile().googlePhoto)
+        PlayerProfile().setPhoto(OwnPhoto(image: photo))
+        XCTAssertNotNil(PlayerProfile().googlePhoto, "also after picking another")
+        PlayerProfile().setPhoto(nil)
+        PlayerProfile().takeGooglePhoto(photo)
+        XCTAssertEqual(PlayerProfile().ownPhoto?.isGoogle, true, "and brings Google's when there is none")
+        XCTAssertNil(OwnPhoto.read(from: PlayerPlace.defaults(of: "other")), "not another player's")
+
+        let profile = PlayerProfile()
+        profile.forgetHere()
+        XCTAssertNil(profile.photo)
+        XCTAssertNil(PlayerProfile().googlePhoto)
+        XCTAssertNil(PlayerProfile().photo, "it leaves with its player")
+        XCTAssertTrue(PlayerPlace.isOfFirst(OwnPhoto.key))
+        XCTAssertTrue(PlayerPlace.isOfFirst(OwnPhoto.googleKey))
+        XCTAssertTrue(PlayerPlace.isOfFirst(OwnPhoto.accountKey))
+    }
+
     func testOnlyTheFirstPlayerUsesICloud() {
         PlayerPlace.playing = PhoneProfile.first
         XCTAssertTrue(CloudSync.forPlayer() === CloudSync.phone)
