@@ -514,6 +514,7 @@ Reduce motion: everything fades in together over 0.25 s. TouchGuard still applie
 6. **Play Again** (primary).
 7. Tiles (height 70): Leaderboard, Main Menu.
 8. **Resume** button, or the quick-death help.
+9. **Share Score**, a small link: "I scored {n} in Stay Low and reached level {n}! Can you beat it? https://staylow.io", or "New best in Stay Low: {n}, level {n}! …" after a new best. It goes with a picture (`ui/ShareCard.kt`, 1080 × 1350): STAY LOW, the player's avatar and name, Game Over or New Best!, score, level, rings, "Can you beat it?", staylow.io, and the App Store and Google Play icons. No avatar: the name's first letter. No chosen name: neither.
 
 **Confetti** (`UI/ConfettiBurst.swift`): 110 pieces from both bottom corners, speed 1,500–2,150, angle 58–80° inwards, drag 2.2, fluttering. 4.2 s, fading over the last 0.6 s. Colours: accent, gold, sky, gem, flame. Not shown with reduce motion.
 
@@ -1156,6 +1157,7 @@ Joining shows a spinner with "Joining {name}'s game…", or "Joining game ABC-12
 - Gems won: "+{n} gems for the win, rescues, and a team score of {n}" (only the parts that apply), or "Clear 15 bars to earn gems for a win."
 - Rematch note: "{names} want a rematch!", "{names} left.", "{name} left the match.", "Everyone else left." or "The host left the match."
 - **Rematch** (then "Waiting…"), **Lobby**, **Exit**.
+- After a win only, **Share Win**, a small link: "I won a {mode} match in Stay Low! Play me: https://staylow.io", or "My team won…". Its picture has I Won! or We Won!, the gold cup, the mode and "Play me!" in place of the score. Never another player's name.
 
 **Winner:** first a trophy, "You Win!" 52 and the reason, with confetti for 2.4 s, then the results.
 

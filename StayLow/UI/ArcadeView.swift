@@ -309,7 +309,7 @@ struct ArcadeView: View {
     private var bench: some View {
         HStack(alignment: .bottom, spacing: 8) {
             benchPlace("You") {
-                AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: profile.me?.name ?? match.displayName, size: 54)
+                AvatarView(avatar: profile.needsProfile ? nil : profile.me?.avatar, name: profile.me?.name ?? match.displayName, size: 54, photo: profile.photo)
                     .overlay { Circle().strokeBorder(MenuInk.rim, lineWidth: 2.5) }
             }
             .accessibilityElement(children: .ignore)

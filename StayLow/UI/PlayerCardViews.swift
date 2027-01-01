@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// A picture players can pick for themselves (#71). The relay keeps only the `id`.
@@ -141,6 +142,8 @@ struct AvatarView: View {
     let avatar: String?
     let name: String
     let size: CGFloat
+    /// The player's own, on their own phone: shown instead of the avatar.
+    var photo: UIImage?
     /// A small green dot: they have the game open now.
     var isOnline = false
 
@@ -164,7 +167,12 @@ struct AvatarView: View {
     }
 
     @ViewBuilder private var face: some View {
-        if let picked = PlayerAvatar.known(avatar) {
+        if let photo {
+            Image(uiImage: photo)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+        } else if let picked = PlayerAvatar.known(avatar) {
             switch picked.art {
             case .picture:
                 Image(picked.id)
@@ -207,7 +215,7 @@ struct FindMeByNameRow: View {
 }
 
 /// Home → your picture: the player's name, avatar and whether others find them by name.
-/// Nothing changes until Save. Log Out and Delete Profile are here too.
+/// Nothing changes until Save, but the photo: only this phone has it, and getting it again means Google's page again. Log Out and Delete Profile are here too.
 struct EditPlayerView: View {
     @ObservedObject private var profile = PlayerProfile.shared
     @ObservedObject private var links = AccountLinks.shared
@@ -228,7 +236,7 @@ struct EditPlayerView: View {
     @State private var loggingOut: Bool?
     @State private var problem: String?
 
-    /// Career or Season was tapped: closes this page and opens that one.
+    /// The rank card was tapped: closes this page and opens that one.
     var onRanks: (LadderView.Tab) -> Void = { _ in }
 
     private enum Page {
@@ -251,7 +259,7 @@ struct EditPlayerView: View {
 
             ScrollView {
                 VStack(spacing: 16) {
-                    AvatarKey(avatar: $avatar, name: trimmed)
+                    AvatarKey(avatar: $avatar, photo: Binding { profile.ownPhoto } set: { profile.setPhoto($0) }, name: trimmed)
                         .disabled(saving)
                     if let id = playerID {
                         HStack(spacing: 6) {
@@ -274,7 +282,7 @@ struct EditPlayerView: View {
                         .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
                     }
-                    RankCards { open(.ranks($0)) }
+                    RankCard { open(.ranks(.rank)) }
                         .disabled(saving)
                     nameCard
                     // Not where the relay links none. Shown until it says so: with no answer, the page says why.
@@ -553,6 +561,7 @@ struct EditPlayerView: View {
 struct AvatarKey: View {
     @Environment(\.appTheme) private var theme
     @Binding var avatar: String?
+    @Binding var photo: OwnPhoto?
     let name: String
     @State private var picking = false
 
@@ -561,7 +570,7 @@ struct AvatarKey: View {
             Haptics.ui()
             picking = true
         } label: {
-            AvatarView(avatar: avatar, name: name, size: 88)
+            AvatarView(avatar: avatar, name: name, size: 88, photo: photo?.image)
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "pencil")
                         .font(.system(size: 15, weight: .black))
@@ -577,29 +586,44 @@ struct AvatarKey: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Change avatar")
         .sheet(isPresented: $picking) {
-            AvatarPickerView(avatar: $avatar, name: name).environment(\.appTheme, theme)
+            AvatarPickerView(avatar: $avatar, photo: $photo, name: name).environment(\.appTheme, theme)
         }
     }
 }
 
-/// Every picture to choose from, with the chosen one on top. Nothing is saved here: the page it came from does that.
+/// Every picture to choose from, with the chosen one on top. The page it came from saves the choice.
 private struct AvatarPickerView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Binding var avatar: String?
+    @Binding var photo: OwnPhoto?
     let name: String
+    @State private var fetching = false
+    @State private var choosing = false
+    @State private var chosen: PhotosPickerItem?
+    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 16) {
             GameTitle(text: "Choose Avatar", size: 26, tint: .orange)
                 .padding(.top, 24)
-            AvatarView(avatar: avatar, name: name, size: 88)
+            if let photo {
+                HStack(spacing: 28) {
+                    face("You see", photo: photo.image)
+                    face("Others see", photo: nil)
+                }
+            } else {
+                AvatarView(avatar: avatar, name: name, size: 88)
+            }
             ScrollView {
-                AvatarCard(avatar: $avatar)
-                    .padding(.vertical, 2)
+                VStack(spacing: 16) {
+                    photoCard
+                    AvatarCard(avatar: $avatar)
+                }
+                .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
-            MenuButton(title: "Done", style: .primary) {
+            MenuButton(title: "Done", style: .primary, isEnabled: !fetching) {
                 Haptics.ui()
                 dismiss()
             }
@@ -608,6 +632,90 @@ private struct AvatarPickerView: View {
         .padding(.bottom, 16)
         .background(theme.sheetFill.ignoresSafeArea())
         .presentationCornerRadius(MenuInk.sheetCorner)
+        .interactiveDismissDisabled(fetching)
+        // The system's own page: the game only gets the one picture, so it asks for no permission.
+        .photosPicker(isPresented: $choosing, selection: $chosen, matching: .images, preferredItemEncoding: .compatible)
+        .onChange(of: chosen) { _, item in
+            guard let item else { return }
+            chosen = nil
+            fetch { try await Self.photo(item) }
+        }
+    }
+
+    private static func photo(_ item: PhotosPickerItem) async throws -> OwnPhoto {
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = OwnPhoto.square(data) else { throw Unreadable() }
+        return OwnPhoto(image: image)
+    }
+
+    private struct Unreadable: LocalizedError {
+        var errorDescription: String? { "Couldn't open that photo. Try another one." }
+    }
+
+    private func face(_ title: String, photo: UIImage?) -> some View {
+        VStack(spacing: 6) {
+            AvatarView(avatar: avatar, name: name, size: 88, photo: photo)
+            Text(title)
+                .font(.gameLabel(13))
+                .foregroundStyle(theme.mutedText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var photoCard: some View {
+        FormCard(title: "Your photo", note: "Only you see it, on this phone.") {
+            photoKey(fetching ? "Wait…" : "Use my Google photo", symbol: fetching ? "hourglass" : "person.crop.circle.fill") {
+                fetch { OwnPhoto(image: try await GoogleSignIn.photo(), isGoogle: true) }
+            }
+            photoKey("Upload a photo", symbol: "photo.fill") {
+                problem = nil
+                choosing = true
+            }
+            if photo != nil {
+                photoKey("Remove photo", symbol: "xmark") { photo = nil }
+            }
+        } footer: {
+            if let problem {
+                Text(problem)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func photoKey(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.ui()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .bold))
+                Text(title)
+                    .font(.gameLabel(14))
+                    .tracking(0.3)
+                    .textCase(.uppercase)
+            }
+            .foregroundStyle(HomeColors.ink)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(GameKeyStyle(fill: HomeKey.friends.fill, edge: HomeKey.friends.edge, radius: 12, depth: 4))
+        .disabled(fetching)
+    }
+
+    private func fetch(_ get: @escaping () async throws -> OwnPhoto) {
+        fetching = true
+        problem = nil
+        Task {
+            defer { fetching = false }
+            do {
+                photo = try await get()
+            } catch is AccountLinks.Stopped {
+                // The player closed Google's page.
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -631,7 +739,7 @@ struct AvatarCard: View {
     }
 
     var body: some View {
-        FormCard(title: "Avatar") {
+        FormCard(title: "Avatar other players see") {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(PlayerAvatar.groups) { group in
                     let isOpen = openGroups.contains(group.id)

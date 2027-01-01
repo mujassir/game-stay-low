@@ -106,10 +106,10 @@ final class ProgressStoreTests: XCTestCase {
 
     // MARK: Career
 
-    func testANewPlayerStartsAsNoviceInBronze() {
+    func testANewPlayerStartsAtCareer1InSilver() {
         let store = store()
         XCTAssertEqual(store.rank, CareerRank(title: .novice, step: 1))
-        XCTAssertEqual(store.season.tier, .bronze)
+        XCTAssertEqual(store.season.rank.name, "Silver I")
         XCTAssertEqual(store.season.month, "2027-01")
         XCTAssertTrue(store.abilities.isEmpty)
         XCTAssertEqual(store.skillPoints, 3, "Novice I starts with one step's points")
@@ -166,7 +166,7 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertTrue(reward.newTitle)
         XCTAssertEqual(reward.skillPoints, 3, "one career step")
         XCTAssertEqual(store.pendingTitle?.title, .rookie)
-        XCTAssertEqual(notices.map(\.id), ["rank Rookie"])
+        XCTAssertEqual(notices.map(\.id), ["rank Career 4"])
         XCTAssertEqual(store.levelCap, 3)
         XCTAssertEqual(store.skillPoints, 12, "four steps so far")
     }
@@ -292,7 +292,7 @@ final class ProgressStoreTests: XCTestCase {
 
     // MARK: Season
 
-    func testASeasonFromBronzeUp() {
+    func testASeasonFromSilverUp() {
         let store = store()
         // Twenty days of play: three matches won and three runs a day.
         for day in 1...20 {
@@ -300,20 +300,37 @@ final class ProgressStoreTests: XCTestCase {
             for rival in ["A", "B", "C"] { store.recordMatch(win(against: rival + "\(day)")) }
             for _ in 0..<3 { store.recordArcadeRun(level: 12, seconds: 150, levelBeforeResume: 12) }
         }
-        XCTAssertGreaterThanOrEqual(store.season.tier, .gold)
+        XCTAssertGreaterThanOrEqual(store.season.tier, .platinum)
         XCTAssertEqual(store.season.wins, 60)
-        XCTAssertGreaterThan(store.season.stepsReached, 10)
+        XCTAssertGreaterThan(store.season.rewardsReached, 6)
         XCTAssertEqual(store.daysLeft, 12, "20 to 31 January, today included")
     }
 
-    func testAceNeedsWinsAndALevel() {
+    func testLegendNeedsWinsAndALevel() {
         let store = store()
         store.debugSet { $0.season = self.season("2027-01", points: 20_000, wins: 2, bestLevel: 30) }
-        XCTAssertLessThan(store.season.tier, .platinum, "Platinum needs 5 wins")
-        store.debugSet { $0.season?.wins = 25; $0.season?.bestLevel = 10 }
-        XCTAssertEqual(store.season.tier, .platinum, "Ace needs level 25")
+        XCTAssertEqual(store.season.tier, .ace, "Master needs 5 wins")
+        store.debugSet { $0.season?.wins = 12; $0.season?.bestLevel = 10 }
+        XCTAssertEqual(store.season.tier, .master, "Legend needs level 25")
         store.debugSet { $0.season?.bestLevel = 25 }
-        XCTAssertEqual(store.season.tier, .ace)
+        XCTAssertEqual(store.season.tier, .legend)
+    }
+
+    func testOnlyAWholeNewRankIsCelebrated() {
+        let store = store()
+        store.debugSet { $0.season = self.season("2027-01", points: 190) }
+        var reward = store.recordArcadeRun(level: 5, seconds: 60, levelBeforeResume: 5)
+        XCTAssertEqual(reward.seasonAfter.name, "Silver II")
+        XCTAssertTrue(reward.seasonUp)
+        XCTAssertNil(store.pendingSeasonRank, "a step only shows on Game Over")
+        store.debugSet { $0.season?.points = 595 }
+        _ = store.previewArcadeRun(level: 5, seconds: 60, levelBeforeResume: 5, deathBar: nil)
+        XCTAssertNil(store.pendingSeasonRank, "a preview celebrates nothing")
+        reward = store.recordArcadeRun(level: 5, seconds: 60, levelBeforeResume: 5)
+        XCTAssertEqual(store.pendingSeasonRank?.name, "Gold I")
+        XCTAssertTrue(store.claimReward(3))
+        XCTAssertFalse(store.claimReward(3), "once only")
+        XCTAssertFalse(store.claimReward(4), "not reached")
     }
 
     func testTheMonthEndsWithAMedalAndASoftReset() {
@@ -325,12 +342,12 @@ final class ProgressStoreTests: XCTestCase {
         clock = date("2027-02-01 00:05")
         store.refresh()
         XCTAssertEqual(store.season.month, "2027-02")
-        XCTAssertEqual(store.season.tier, .silver, "Two tiers down from Diamond")
+        XCTAssertEqual(store.season.tier, .gold, "Two ranks down from Diamond")
         XCTAssertEqual(store.season.wins, 0)
         XCTAssertEqual(store.medals.map(\.month), ["2027-01"])
         XCTAssertEqual(store.medals.first?.tier, .diamond)
         XCTAssertEqual(store.pendingRecap?.tier, .diamond)
-        XCTAssertEqual(notices.filter { $0.kind == .seasonEnded }.map(\.name), ["Diamond"])
+        XCTAssertEqual(notices.filter { $0.kind == .seasonEnded }.map(\.name), ["Diamond I"])
         XCTAssertEqual(store.facts.points, careerBefore + CareerPoints.seasonEnd(.diamond))
 
         // Opening the app again gives nothing twice.
@@ -339,7 +356,7 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertEqual(store.facts.points, careerBefore + CareerPoints.seasonEnd(.diamond))
     }
 
-    func testAMonthAwayStartsInBronzeAndTheCareerStays() {
+    func testAMonthAwayStartsInSilverAndTheCareerStays() {
         let store = store()
         store.debugSet {
             $0.facts.points = 9_000
@@ -348,7 +365,7 @@ final class ProgressStoreTests: XCTestCase {
         let rank = store.rank
         clock = date("2027-04-10 09:00")
         store.refresh()
-        XCTAssertEqual(store.season.tier, .bronze)
+        XCTAssertEqual(store.season.tier, .silver)
         XCTAssertGreaterThanOrEqual(store.rank, rank, "The career never goes down")
     }
 
@@ -361,14 +378,14 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertEqual(store.season.points, 35)
     }
 
-    func testRewardStepsAreClaimedOnce() {
+    func testRewardsAreClaimedOnce() {
         let store = store()
         store.debugSet { $0.season = self.season("2027-01", points: 700) }
-        let reached = store.season.stepsReached
-        XCTAssertGreaterThanOrEqual(reached, 5)
-        XCTAssertTrue(store.claimStep(1))
-        XCTAssertFalse(store.claimStep(1))
-        XCTAssertFalse(store.claimStep(reached + 1))
+        let reached = store.season.rewardsReached
+        XCTAssertEqual(reached, 3, "Silver II, Silver III and Gold I")
+        XCTAssertTrue(store.claimReward(1))
+        XCTAssertFalse(store.claimReward(1))
+        XCTAssertFalse(store.claimReward(reached + 1))
     }
 
     // MARK: Unlocking
@@ -402,10 +419,10 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertEqual(store.skillPointsEarned, before + 2, "once a day")
 
         store.debugSet { $0.season?.points = 2_100 }
-        XCTAssertEqual(store.season.tier, .gold)
-        XCTAssertEqual(store.skillPointsEarned, before + 2 + 4, "Silver and Gold, 2 each")
+        XCTAssertEqual(store.season.tier, .platinum)
+        XCTAssertEqual(store.skillPointsEarned, before + 2 + 4, "Gold and Platinum, 2 each")
         store.debugSet { $0.season?.points = 2_200 }
-        XCTAssertEqual(store.skillPointsEarned, before + 6, "a tier pays once")
+        XCTAssertEqual(store.skillPointsEarned, before + 6, "a rank pays once")
     }
 
     func testANewMonthDoesNotPayTheTierItOpensIn() {
@@ -414,10 +431,10 @@ final class ProgressStoreTests: XCTestCase {
         let before = store.book.bonusPoints
         clock = date("2027-02-01 09:00")
         store.refresh()
-        XCTAssertEqual(store.season.tier, .silver, "two tiers down from Diamond")
-        XCTAssertEqual(store.book.bonusPoints, before, "the opening tier pays nothing")
+        XCTAssertEqual(store.season.tier, .gold, "two ranks down from Diamond")
+        XCTAssertEqual(store.book.bonusPoints, before, "the opening rank pays nothing")
         store.debugSet { $0.season?.points = 2_000 }
-        XCTAssertEqual(store.book.bonusPoints, before + 2, "Gold, earned again this month")
+        XCTAssertEqual(store.book.bonusPoints, before + 2, "Platinum, earned again this month")
     }
 
     func testGemsBuyAtMostTwoLevelsOfAnAbility() {

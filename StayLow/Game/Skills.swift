@@ -410,15 +410,15 @@ enum Ability: String, CaseIterable, Codable {
 
 /// Where Skill points come from. They are earned by play only.
 enum SkillPoints {
-    /// For each career step, Novice I included: 21 steps in all.
+    /// For each career number, the first included: 21 in all.
     static let perCareerStep = 3
     static let perSeasonTier = 2
     static let landingsPerPoint = 100
     static let dailyMissions = 1
 
-    /// Career steps reached so far, 1 for Novice I up to 21 for Legend III.
+    /// The career number, 1 to 21.
     static func steps(_ rank: CareerRank) -> Int {
-        (CareerTitle.allCases.firstIndex(of: rank.title) ?? 0) * 3 + min(3, max(1, rank.step))
+        rank.number
     }
 }
 
@@ -749,7 +749,7 @@ enum MatchBars {
     /// Steps of 20 bars over which the share grows.
     static let rampLevels = 3
 
-    /// One player's part, as their title and tier numbers (Novice and Bronze are 0).
+    /// One player's part, as their title and tier numbers (the lowest are 0).
     /// Older versions send none.
     struct Player: Equatable {
         var career: Int

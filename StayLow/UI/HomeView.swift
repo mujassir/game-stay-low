@@ -139,6 +139,7 @@ struct HomeColors {
 struct HomePlayer: Equatable {
     let name: String
     let avatar: String?
+    var photo: UIImage?
 }
 
 struct HomeView: View {
@@ -476,7 +477,7 @@ private struct HomePlayerKey: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if player != nil { SeasonTrophy(tier: store.season.tier, size: 20) }
+                if player != nil { CareerBadge(number: store.rank.number, size: 20) }
                 Text(player?.name ?? "Add your name")
                     .font(.gameLabel(14.5))
                     .lineLimit(1)
@@ -484,12 +485,12 @@ private struct HomePlayerKey: View {
                     .foregroundStyle(player == nil ? HomeColors.ink : .white)
             }
         }
-        .buttonStyle(HomePlayerStyle(player: player, rank: player == nil ? nil : store.rank, layout: layout, drops: drops))
+        .buttonStyle(HomePlayerStyle(player: player, rank: player == nil ? nil : store.season.rank, layout: layout, drops: drops))
         // Once each time Home opens, when nothing covers it.
         .onChange(of: isCovered, initial: true) { _, isCovered in
             if !isCovered, !reduceMotion, drops == 0 { drops = 1 }
         }
-        .accessibilityLabel(player.map { "Your profile, \($0.name), \(store.rank.name), \(store.season.tier.name) season" } ?? "Make a profile")
+        .accessibilityLabel(player.map { "Your profile, \($0.name), \(store.season.rank.name), \(store.rank.name)" } ?? "Make a profile")
     }
 }
 
@@ -516,8 +517,8 @@ private struct HomeRankShield: View {
 
 private struct HomePlayerStyle: ButtonStyle {
     let player: HomePlayer?
-    /// The career shield on the corner of the picture.
-    let rank: CareerRank?
+    /// The season shield on the corner of the picture.
+    let rank: SeasonRank?
     let layout: HomeLayout
     let drops: Int
 
@@ -533,7 +534,7 @@ private struct HomePlayerStyle: ButtonStyle {
                 .overlay(alignment: .bottomTrailing) {
                     if let rank {
                         // Clear of the bar, which covers the foot of the ball.
-                        RankShield(rank: rank, size: layout.ballSize * 0.4)
+                        RankShield(rank: rank, size: layout.ballSize * 0.5)
                             .alignmentGuide(.trailing) { $0[HorizontalAlignment.center] + layout.ballSize * 0.03 }
                             .padding(.bottom, layout.ballSize * 0.1)
                     }
@@ -604,9 +605,9 @@ private struct HomeBall: View {
 
     @ViewBuilder
     private func picture(_ side: CGFloat) -> some View {
-        if let player, PlayerAvatar.known(player.avatar) != nil {
+        if let player, player.photo != nil || PlayerAvatar.known(player.avatar) != nil {
             // Some pictures have clear corners.
-            AvatarView(avatar: player.avatar, name: player.name, size: side)
+            AvatarView(avatar: player.avatar, name: player.name, size: side, photo: player.photo)
                 .background { Circle().fill(Color(hex: 0xD9F6FF)) }
         } else {
             // The first letter, on the color of the player's own ball.

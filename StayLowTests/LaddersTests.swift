@@ -20,9 +20,9 @@ final class LaddersTests: XCTestCase {
     func testPointsAloneMoveStepsButNotTitle() {
         var f = CareerFacts()
         f.points = 600
-        XCTAssertEqual(CareerLadder.rank(for: f).name, "Novice II")
+        XCTAssertEqual(CareerLadder.rank(for: f).name, "Career 2")
         f.points = 50_000
-        XCTAssertEqual(CareerLadder.rank(for: f).name, "Novice III", "no column done, so still Novice")
+        XCTAssertEqual(CareerLadder.rank(for: f).name, "Career 3", "no column done, so still Novice")
     }
 
     func testRookieNeedsAnyOneColumn() {
@@ -63,7 +63,7 @@ final class LaddersTests: XCTestCase {
         XCTAssertEqual(CareerLadder.title(for: f), .striker, "needs a win in all three groups")
         f.groupsWon.insert("team")
         XCTAssertEqual(CareerLadder.title(for: f), .veteran)
-        XCTAssertEqual(CareerLadder.rank(for: f).name, "Veteran I")
+        XCTAssertEqual(CareerLadder.rank(for: f).name, "Career 10")
     }
 
     func testLegendNeedsEverything() {
@@ -81,7 +81,7 @@ final class LaddersTests: XCTestCase {
         f.modesWon = Set((1...8).map { "m\($0)" })
         XCTAssertEqual(CareerLadder.title(for: f), .master, "8 of 9 versus modes")
         f.modesWon.insert("m9")
-        XCTAssertEqual(CareerLadder.rank(for: f).name, "Legend III")
+        XCTAssertEqual(CareerLadder.rank(for: f).name, "Career 21")
         XCTAssertEqual(CareerLadder.progress(for: f).fraction, 1)
     }
 
@@ -218,73 +218,148 @@ final class LaddersTests: XCTestCase {
 
     // MARK: Season tiers
 
-    func testTiersByPoints() {
+    func testRanksAndStepsByPoints() {
         var s = Season(month: "2027-01")
-        XCTAssertEqual(s.tier, .bronze)
-        s.points = 600
-        XCTAssertEqual(s.tier, .silver)
-        s.points = 2_000
-        XCTAssertEqual(s.tier, .gold)
-        s.points = 5_000
-        XCTAssertEqual(s.tier, .diamond)
+        XCTAssertEqual(s.rank.name, "Silver I")
+        for (points, name) in [(199, "Silver I"), (200, "Silver II"), (400, "Silver III"), (600, "Gold I"), (1_500, "Gold III"),
+                               (2_000, "Platinum I"), (5_000, "Diamond I"), (7_500, "Ace I"), (9_100, "Ace III")] {
+            s.points = points
+            XCTAssertEqual(s.rank.name, name, "\(points) points")
+        }
     }
 
-    func testPlatinumAndAceNeedWinsAndSkill() {
+    func testTheLadderHasNineteenRanksInOrder() {
+        XCTAssertEqual(SeasonTier.allCases.map(\.name), ["Silver", "Gold", "Platinum", "Diamond", "Ace", "Master", "Legend"])
+        XCTAssertEqual(SeasonRank.all.count, 19)
+        XCTAssertEqual(SeasonRank.all.map(\.place), Array(0...18))
+        XCTAssertEqual(SeasonRank.all, SeasonRank.all.sorted())
+        XCTAssertEqual(SeasonRank.all.map(\.points), SeasonRank.all.map(\.points).sorted())
+        XCTAssertEqual(SeasonRank.all.last?.name, "Legend", "no steps at the top")
+        XCTAssertNil(SeasonRank.all.last?.next)
+    }
+
+    func testMasterAndLegendNeedWinsAndSkill() {
         var s = Season(month: "2027-01")
         s.points = 20_000
-        XCTAssertEqual(s.tier, .diamond, "single player only stops at Diamond")
+        XCTAssertEqual(s.rank.name, "Ace III", "single player only stops at Ace")
+        XCTAssertEqual(s.fraction, 1, "the points are done, the wins aren't")
         s.wins = 5
-        XCTAssertEqual(s.tier, .platinum)
-        s.wins = 20
-        XCTAssertEqual(s.tier, .platinum, "Ace also needs a run to level 25")
+        XCTAssertEqual(s.rank.name, "Master III")
+        s.wins = 10
+        XCTAssertEqual(s.tier, .master, "Legend also needs a run to level 25")
         s.bestLevel = 25
-        XCTAssertEqual(s.tier, .ace)
+        XCTAssertEqual(s.rank.name, "Legend")
         XCTAssertEqual(s.fraction, 1)
     }
 
-    func testRewardSteps() {
+    func testFractionRunsToTheNextStep() {
         var s = Season(month: "2027-01")
-        XCTAssertEqual(s.stepsReached, 0)
-        s.points = 120
-        XCTAssertEqual(s.stepsReached, 1)
+        s.points = 800
+        XCTAssertEqual(s.fraction, 0.5, accuracy: 0.001, "halfway from Gold I, 600, to Gold II, 1,000")
+    }
+
+    func testOneRewardForEachStepUp() {
+        var s = Season(month: "2027-01")
+        XCTAssertEqual(s.rewardsReached, 0)
+        s.points = 200
+        XCTAssertEqual(s.rewardsReached, 1)
         s.points = 600
-        XCTAssertEqual(s.stepsReached, 5)
-        s.points = 2_000
-        XCTAssertEqual(s.stepsReached, 10)
-        s.points = 13_000 + 5_000
-        XCTAssertEqual(s.stepsReached, 30)
+        XCTAssertEqual(s.rewardsReached, 3)
+        s.points = 13_000
+        s.wins = 10
+        s.bestLevel = 25
+        XCTAssertEqual(s.rewardsReached, 18)
+        // As much in all as the 30 steps before paid.
+        let all = (1...Season.rewardCount).map(Season.reward)
+        XCTAssertEqual(all.reduce(0) { $0 + $1.rings }, 10_800)
+        XCTAssertEqual(all.reduce(0) { $0 + $1.gems }, 21)
+    }
+
+    func testCareerIsANumberFrom1To21() {
+        let all = CareerTitle.allCases.flatMap { title in (1...3).map { CareerRank(title: title, step: $0) } }
+        XCTAssertEqual(all.map(\.number), Array(1...21))
+        XCTAssertEqual(CareerRank(title: .elite, step: 2).name, "Career 14")
+        XCTAssertEqual(CareerTitle.veteran.name, "Career 10")
+    }
+
+    // MARK: Saves from 1.5.5 and before
+
+    func testOldMedalsGetTheRankTheirPointsReachNow() throws {
+        func medal(_ tier: Int, _ points: Int, wins: Int = 0, level: Int = 0) throws -> SeasonMedal {
+            let json = #"{"month":"2026-12","tier":\#(tier),"points":\#(points),"wins":\#(wins),"bestLevel":\#(level),"daysPlayed":4}"#
+            return try JSONDecoder().decode(SeasonMedal.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try medal(0, 100).rank.name, "Silver I", "was Bronze")
+        XCTAssertEqual(try medal(1, 1_420).rank.name, "Gold II", "was Silver")
+        XCTAssertEqual(try medal(2, 2_000).rank.name, "Platinum I", "was Gold")
+        XCTAssertEqual(try medal(3, 5_400).rank.name, "Diamond I", "was Diamond")
+        XCTAssertEqual(try medal(4, 9_000, wins: 5).rank.name, "Ace II", "was Platinum")
+        XCTAssertEqual(try medal(5, 13_000, wins: 20, level: 25).rank.name, "Legend", "was Ace")
+    }
+
+    func testAMedalKeepsItsRankAndStaysReadableForOldVersions() throws {
+        let medal = SeasonMedal(month: "2027-01", tier: .legend, points: 13_500, wins: 11, bestLevel: 26, daysPlayed: 20)
+        let data = try JSONEncoder().encode(medal)
+        XCTAssertEqual(try JSONDecoder().decode(SeasonMedal.self, from: data), medal)
+        let old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(old["tier"] as? Int, 5, "the old versions know 0 to 5")
+    }
+
+    func testAnOldSeasonKeepsItsPointsAndNeverPaysARewardTwice() throws {
+        let json = #"{"month":"2027-01","points":2340,"wins":6,"bestLevel":12,"played":true,"daysPlayed":9,"tierPaid":2,"stepsClaimed":[1,2,3,4,5],"day":"2027-01-09","singleToday":40,"matchToday":60,"firstRunPaid":true,"firstMatchPaid":true,"missionsPaid":false,"winsToday":{}}"#
+        var s = try JSONDecoder().decode(Season.self, from: Data(json.utf8))
+        XCTAssertEqual(s.rank.name, "Platinum I")
+        XCTAssertNil(s.tierPaid, "the old number isn't read as a new rank")
+        XCTAssertEqual(s.claimed, [1, 2, 3], "five old steps reached 600 points: up to Gold I")
+        XCTAssertEqual(s.rewardsReached, 6)
+        s.stepsClaimed = []
+        XCTAssertEqual(s.claimed, [])
+        s.rewardsClaimed = [1]
+        XCTAssertEqual(try JSONDecoder().decode(Season.self, from: JSONEncoder().encode(s)), s)
     }
 
     // MARK: New month
 
-    func testNewMonthStartsTwoTiersDown() {
+    func testNewMonthStartsTwoRanksDown() {
         var s = Season(month: "2026-12")
         _ = s.addRun(level: 25, seconds: 300, at: date("2026-12-05"))
-        s.points = 9_500
+        s.points = 10_500
         s.wins = 6
         let next = Season.current(from: s, at: date("2027-01-01"))
-        XCTAssertEqual(next.ended?.tier, .platinum)
+        XCTAssertEqual(next.ended?.tier, .master)
         XCTAssertEqual(next.ended?.month, "2026-12")
         XCTAssertEqual(next.season.month, "2027-01")
-        XCTAssertEqual(next.season.tier, .gold)
-        XCTAssertEqual(next.season.points, 2_000)
+        XCTAssertEqual(next.season.rank.name, "Diamond I")
+        XCTAssertEqual(next.season.points, 5_000)
         XCTAssertEqual(next.season.wins, 0)
     }
 
-    func testGoldDropsToBronzeAndNeverBelow() {
+    func testEveryRankReallyStartsTwoDownWithNoWinsYet() {
+        for tier in SeasonTier.allCases {
+            var s = Season(month: "2026-12")
+            s.played = true
+            s.points = tier.points
+            s.wins = 50
+            s.bestLevel = 50
+            let start = Season.current(from: s, at: date("2027-01-01")).season
+            XCTAssertEqual(start.tier.rawValue, max(0, tier.rawValue - 2), tier.name)
+        }
+    }
+
+    func testGoldDropsToSilverAndNeverBelow() {
         var s = Season(month: "2026-12")
         _ = s.addRun(level: 5, seconds: 60, at: date("2026-12-05"))
-        s.points = 2_500
+        s.points = 1_200
         XCTAssertEqual(Season.current(from: s, at: date("2027-01-02")).season.points, 0)
     }
 
-    func testMissedMonthStartsAtBronze() {
+    func testMissedMonthStartsAtSilver() {
         var s = Season(month: "2026-10")
         _ = s.addRun(level: 5, seconds: 60, at: date("2026-10-05"))
-        s.points = 9_500
+        s.points = 10_500
         s.wins = 6
         let next = Season.current(from: s, at: date("2027-01-03"))
-        XCTAssertEqual(next.ended?.tier, .platinum, "the old medal is still kept")
+        XCTAssertEqual(next.ended?.tier, .master, "the old medal is still kept")
         XCTAssertEqual(next.season.points, 0)
     }
 
@@ -351,20 +426,21 @@ final class LaddersTests: XCTestCase {
     }
 
     func testMatchLevelIsTheAverageRoundedDown() {
-        XCTAssertEqual(MatchBars.level([player(.striker, .gold), player(.veteran, .silver)]), 2)
-        XCTAssertEqual(MatchBars.level([player(.novice, .bronze), player(.novice, .bronze)]), 0)
-        XCTAssertEqual(MatchBars.level([player(.legend, .ace), player(.master, .ace)]), 5)
-        XCTAssertEqual(MatchBars.level([player(.elite, .bronze)]), 2, "Career counts double: (2 × 4 + 0) ÷ 3")
-        XCTAssertEqual(MatchBars.level([player(.rookie, .ace), player(.rookie, .ace), player(.rookie, .ace), player(.elite, .ace)]), 2, "34 thirds over 4 players is 2.8")
+        XCTAssertEqual(MatchBars.level([player(.striker, .platinum), player(.veteran, .gold)]), 2)
+        XCTAssertEqual(MatchBars.level([player(.novice, .silver), player(.novice, .silver)]), 0)
+        XCTAssertEqual(MatchBars.level([player(.legend, .master), player(.master, .master)]), 5)
+        XCTAssertEqual(MatchBars.level([player(.legend, .legend), player(.legend, .legend)]), 5, "Legend counts as the fifth level too")
+        XCTAssertEqual(MatchBars.level([player(.elite, .silver)]), 2, "Career counts double: (2 × 4 + 0) ÷ 3")
+        XCTAssertEqual(MatchBars.level([player(.rookie, .master), player(.rookie, .master), player(.rookie, .master), player(.elite, .master)]), 2, "34 thirds over 4 players is 2.8")
     }
 
     func testMatchLevelIsAtMostOneAboveTheLowestPlayer() {
-        XCTAssertEqual(MatchBars.level([player(.novice, .bronze), player(.master, .gold)]), 1)
-        XCTAssertEqual(MatchBars.level([player(.rookie, .bronze), player(.legend, .ace)]), 1)
+        XCTAssertEqual(MatchBars.level([player(.novice, .silver), player(.master, .platinum)]), 1)
+        XCTAssertEqual(MatchBars.level([player(.rookie, .silver), player(.legend, .master)]), 1)
     }
 
     func testAMatchWithAnOlderVersionIsPlain() {
-        XCTAssertEqual(MatchBars.level([player(.master, .ace), nil]), 0)
+        XCTAssertEqual(MatchBars.level([player(.master, .master), nil]), 0)
         XCTAssertEqual(MatchBars.level([]), 0)
     }
 

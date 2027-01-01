@@ -259,6 +259,7 @@ fun GameOver(game: GameModel, modifier: Modifier) {
                     if (tip != null) Label(tip, Type.text(14, FontWeight.SemiBold), color = ink.softText)
                     ResumeOrFree(game)
                     if (tip != null) TextLink("Go to Practice", { game.leaveRun(Screen.PRACTICE) }, icon = R.drawable.ic_arrow_forward)
+                    TextLink("Share Score", { game.together.share(ShareCard.Score(score, game.hud.level, game.hud.rings, newBest)) }, icon = R.drawable.ic_share)
                 }
             }
         }

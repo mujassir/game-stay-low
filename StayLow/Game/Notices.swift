@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something that happened, kept for the notification list's Earlier part: a new friend, an invite
-/// that ended unanswered, a season's medal, a new career title. What still waits for an answer isn't
+/// that ended unanswered, a season's medal, a new career number. What still waits for an answer isn't
 /// here: that comes from the relay (`PlayerProfile`).
 struct Notice: Codable, Equatable, Identifiable {
     enum Kind: String, Codable {
@@ -13,7 +13,7 @@ struct Notice: Codable, Equatable, Identifiable {
     var kind: Kind
     /// The other player's public ID, for the two about people.
     var player: String?
-    /// The other player's name, the medal's tier or the new title.
+    /// The other player's name, the medal's rank or the career number.
     var name: String
     var avatar: String?
     var detail: String?
@@ -31,7 +31,7 @@ struct Notice: Codable, Equatable, Identifiable {
     /// Read from the start: the recap has just shown it.
     static func seasonEnded(_ medal: SeasonMedal, at: Date) -> Notice {
         Notice(
-            id: "season \(medal.month)", kind: .seasonEnded, player: nil, name: medal.tier.name, avatar: nil,
+            id: "season \(medal.month)", kind: .seasonEnded, player: nil, name: medal.rank.name, avatar: nil,
             detail: "+\(CareerPoints.seasonEnd(medal.tier).formatted()) career points", at: at, isRead: true
         )
     }
@@ -46,7 +46,7 @@ struct Notice: Codable, Equatable, Identifiable {
         case .friends: return "You and \(name) are friends"
         case .missedInvite: return "Missed invite from \(name)"
         case .seasonEnded: return "Season ended: \(name) medal"
-        case .rankUp: return "New career title: \(name)"
+        case .rankUp: return "You reached \(name)"
         }
     }
 }

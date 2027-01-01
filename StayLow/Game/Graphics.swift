@@ -34,6 +34,9 @@ enum Graphics: String, CaseIterable, Identifiable {
     /// Confetti: short, and too fast for 30 a second.
     var confettiInterval: Double { self == .saver ? 1.0 / 30 : 1.0 / 60 }
 
+    /// The light that crosses a rank's shield once.
+    var shineInterval: Double { self == .saver ? 1.0 / 30 : 1.0 / 60 }
+
     var homeMoves: Bool { self != .saver }
 
     /// Low Power Mode saves battery, whatever the player chose.

@@ -547,6 +547,8 @@ class RunShots : Shots() {
             shown = end
             pass(400)
             shot("results-${end.first}")
+            val won = end.first in listOf("survive", "rings", "sprint", "teams")
+            assertEquals(end.first, if (won) 1 else 0, rule.onAllNodes(hasText("Share Win")).fetchSemanticsNodes().size)
         }
     }
     @Test fun mapRun() { run("run-map", 8.0) { startLevel(3) } }

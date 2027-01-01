@@ -102,7 +102,7 @@ final class AccountLinksTests: XCTestCase {
         let asked = Dictionary(uniqueKeysWithValues: try XCTUnwrap(URLComponents(url: ask.url, resolvingAgainstBaseURL: false)?.queryItems).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(asked["code_challenge"], "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
         XCTAssertEqual(asked["nonce"], "relay.challenge")
-        XCTAssertEqual(asked["scope"], "openid email")
+        XCTAssertEqual(asked["scope"], "openid email profile")
         XCTAssertEqual(asked["response_type"], "code")
 
         let back = { URL(string: GoogleSignIn.redirect + "?" + $0)! }
@@ -112,5 +112,17 @@ final class AccountLinksTests: XCTestCase {
         XCTAssertTrue(GoogleSignIn.wasDenied(back("state=s1&error=access_denied")))
         XCTAssertTrue(ask.trade("4/a+b").contains("code=4/a%2Bb"))
         XCTAssertNotEqual(GoogleSignIn.Ask.random(), GoogleSignIn.Ask.random())
+    }
+
+    func testTheGooglePhotoComesFromThisSignInAndFromGoogle() {
+        let token = { (claims: String) in "e30." + GoogleSignIn.Ask.base64URL(Data(claims.utf8)) + ".c2ln" }
+        let photo = { (picture: String) -> String? in GoogleSignIn.photoURL(in: token(#"{"nonce":"n1","picture":"\#(picture)"}"#), nonce: "n1")?.absoluteString }
+        XCTAssertEqual(photo("https://lh3.googleusercontent.com/a/ACg8oc=s96-c"), "https://lh3.googleusercontent.com/a/ACg8oc=s512-c", "a larger one")
+        XCTAssertEqual(photo("https://lh3.googleusercontent.com/a/ACg8oc"), "https://lh3.googleusercontent.com/a/ACg8oc")
+        XCTAssertNil(photo("http://lh3.googleusercontent.com/a/ACg8oc"))
+        XCTAssertNil(photo("https://example.com/googleusercontent.com"))
+        XCTAssertNil(GoogleSignIn.photoURL(in: token(#"{"nonce":"other","picture":"https://lh3.googleusercontent.com/a/b"}"#), nonce: "n1"))
+        XCTAssertNil(GoogleSignIn.photoURL(in: token(#"{"nonce":"n1"}"#), nonce: "n1"), "an account without one")
+        XCTAssertNil(GoogleSignIn.photoURL(in: "nonsense", nonce: "n1"))
     }
 }

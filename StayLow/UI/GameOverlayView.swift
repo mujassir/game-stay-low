@@ -73,7 +73,7 @@ struct GameOverlayView: View {
     @State private var makingProfile = false
     @State private var editingPlayer = false
     /// Which part of the ranks opens, and whether Back returns to the player's own page.
-    @State private var ladderTab: LadderView.Tab = .career
+    @State private var ladderTab: LadderView.Tab = .rank
     @State private var ladderFromProfile = false
     /// A game invite or friend request that came in a run, shown for a moment at the top.
     @State private var runAlert: RunAlert.Ask?
@@ -435,6 +435,11 @@ struct GameOverlayView: View {
                         ViewThatFits(in: .vertical) {
                             Deferred { gameOverPanel }.padding(.bottom, 80)
                             Deferred { gameOverPanel }
+                            // Short phones with every card showing: it scrolls.
+                            ScrollView {
+                                Deferred { gameOverPanel }
+                            }
+                            .scrollIndicators(.hidden)
                         }
                         // iPad: the panel and its buttons drawn larger.
                         .modifier(MenuScale(scale: session.menuScale))
@@ -552,7 +557,15 @@ struct GameOverlayView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(58)
             }
-            if session.state == .title || session.state == .dead, session.matchMode == nil, let rank = ladders.pendingTitle {
+            if session.state == .title || session.state == .dead, session.matchMode == nil, let rank = ladders.pendingSeasonRank {
+                Color.black.opacity(0.5).ignoresSafeArea().zIndex(62)
+                NewSeasonRankPopup(rank: rank) { ladders.pendingSeasonRank = nil }
+                    .environment(\.appTheme, .menu(menuTime))
+                    .padding(.horizontal, 28)
+                    .modifier(MenuScale(scale: session.menuScale))
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .zIndex(63)
+            } else if session.state == .title || session.state == .dead, session.matchMode == nil, let rank = ladders.pendingTitle {
                 Color.black.opacity(0.5).ignoresSafeArea().zIndex(62)
                 NewTitlePopup(rank: rank) { ladders.pendingTitle = nil }
                     .environment(\.appTheme, .menu(menuTime))
@@ -562,7 +575,7 @@ struct GameOverlayView: View {
                     .zIndex(63)
             } else if session.state == .title, let medal = ladders.pendingRecap {
                 Color.black.opacity(0.5).ignoresSafeArea().zIndex(62)
-                SeasonRecapPopup(medal: medal, newTier: ladders.season.tier) { ladders.pendingRecap = nil }
+                SeasonRecapPopup(medal: medal, newRank: ladders.season.rank, career: ladders.rank) { ladders.pendingRecap = nil }
                     .environment(\.appTheme, .menu(menuTime))
                     .padding(.horizontal, 28)
                     .modifier(MenuScale(scale: session.menuScale))
@@ -590,6 +603,7 @@ struct GameOverlayView: View {
         }
         .animation(.easeOut(duration: 0.25), value: runAlert)
         .animation(.easeOut(duration: 0.25), value: skillNote)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: ladders.pendingSeasonRank)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: ladders.pendingTitle)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: ladders.pendingRecap)
         .onChange(of: session.newBar) { _, bar in
@@ -1481,7 +1495,7 @@ struct GameOverlayView: View {
         // Simulator checks: `-ladderDemo` shows the name bar and its badges without a profile.
         if profile.needsProfile, UserDefaults.standard.string(forKey: "ladderDemo") != nil { return HomePlayer(name: "Player", avatar: nil) }
         #endif
-        return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar)
+        return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar, photo: profile.photo)
     }
 
     private var home: some View {
@@ -1563,7 +1577,7 @@ struct GameOverlayView: View {
                 menuScreen = .arcade
             },
             onLadder: {
-                ladderTab = .career
+                ladderTab = .rank
                 ladderFromProfile = false
                 menuScreen = .ladder
             },
@@ -2541,6 +2555,12 @@ struct GameOverlayView: View {
                     session.requestContinueFromDeath()
                 }
                 .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
+
+                ShareLine(
+                    title: "Share Score",
+                    result: .score(session.finalScore, level: session.level, rings: session.rings, isNewBest: isNewBest)
+                )
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 3))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }

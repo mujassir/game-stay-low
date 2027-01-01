@@ -148,10 +148,12 @@ struct ProfilesView: View {
 private struct PlayerCard: View {
     @Environment(\.appTheme) private var theme
     let player: PhoneProfile
+    @State private var photo: UIImage?
 
     var body: some View {
         VStack(spacing: 10) {
-            AvatarView(avatar: player.avatar, name: player.name, size: 150)
+            AvatarView(avatar: player.avatar, name: player.name, size: 150, photo: photo)
+                .onAppear { photo = OwnPhoto.read(from: PlayerPlace.defaults(of: player.id))?.image }
             Text(player.name)
                 .font(.gameDisplay(24))
                 .foregroundStyle(theme.controlLabel)
@@ -166,8 +168,9 @@ private struct PlayerCard: View {
                 fact("Gems", player.gems, icon: "home-gem")
             }
             .padding(.top, 8)
-            if !player.rank.isEmpty {
-                Text("\(player.rank) · \(player.season)")
+            // Saved before the career was a number: shown again once they play.
+            if player.rank.hasPrefix("Career") {
+                Text("\(player.season) · \(player.rank)")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(theme.controlLabel)
                     .lineLimit(1)
@@ -216,6 +219,7 @@ struct NewProfileView: View {
 
     @State private var name = PlayerName.random()
     @State private var avatar = PlayerAvatar.groups.first?.avatars.randomElement()?.id
+    @State private var photo: OwnPhoto?
     @State private var busy = false
     @State private var problem: String?
     /// Who has no account, once Create found someone.
@@ -271,7 +275,7 @@ struct NewProfileView: View {
     }
 
     @ViewBuilder private var form: some View {
-        AvatarKey(avatar: $avatar, name: trimmed)
+        AvatarKey(avatar: $avatar, photo: $photo, name: trimmed)
             .disabled(busy)
         FormCard(title: "Name", note: "Starts from level 1. Nothing is shared with the other profiles on this phone.") {
             TextField("", text: $name, prompt: Text("Your name").foregroundStyle(FieldWell.hint))
@@ -302,24 +306,24 @@ struct NewProfileView: View {
     @ViewBuilder
     private func linkOne(_ other: PhoneProfile) -> some View {
         if let draft {
-            intro(draft.me.name, draft.me.avatar, "\(other.name) has no account, so \(draft.me.name) needs one.")
+            intro(draft.me.name, draft.me.avatar, photo?.image, "\(other.name) has no account, so \(draft.me.name) needs one.")
             LinkedAccounts(links: draft.links) { start(linked: true) }
                 .disabled(busy)
         } else if other.id == PhonePlayers.shared.playing, other.playerID != nil {
-            intro(other.name, other.avatar, "Only one profile on a phone can go without an account. Link \(other.name), and \(trimmed) can start right away.")
+            intro(other.name, other.avatar, PlayerProfile.shared.photo, "Only one profile on a phone can go without an account. Link \(other.name), and \(trimmed) can start right away.")
             LinkedAccounts(links: .shared) { start(linked: false) }
                 .disabled(busy)
             MenuButton(title: busy ? "Wait…" : "Link \(trimmed) instead", isEnabled: !busy, action: linkNewOne)
         } else {
             // Only the one playing can be linked from here.
-            intro(trimmed, avatar, "Only one profile on a phone can go without an account, and that is \(other.name). Link \(trimmed) to start.")
+            intro(trimmed, avatar, photo?.image, "Only one profile on a phone can go without an account, and that is \(other.name). Link \(trimmed) to start.")
             MenuButton(title: busy ? "Wait…" : "Link \(trimmed)", style: .primary, isEnabled: !busy, action: linkNewOne)
         }
     }
 
-    private func intro(_ name: String, _ avatar: String?, _ text: String) -> some View {
+    private func intro(_ name: String, _ avatar: String?, _ photo: UIImage?, _ text: String) -> some View {
         VStack(spacing: 14) {
-            AvatarView(avatar: avatar, name: name, size: 88)
+            AvatarView(avatar: avatar, name: name, size: 88, photo: photo)
             Text(text)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(theme.controlLabel)
@@ -356,6 +360,8 @@ struct NewProfileView: View {
     private func add(linked: Bool) async throws {
         let new: ProfileDraft
         if let draft { new = draft } else { new = try await ProfileDraft.make(name: trimmed, avatar: avatar) }
+        // Else it may have one from the Google account just linked.
+        if let photo { new.setPhoto(photo) }
         guard !PhonePlayers.shared.add(new, linked: linked) else { return }
         await new.drop()
         draft = nil
