@@ -33,7 +33,7 @@ final class PhonePlayers: ObservableObject {
         player.rings = LocalLeaderboard.shared.totalRings
         player.gems = LocalLeaderboard.shared.totalGems
         player.rank = ProgressStore.shared.rank.name
-        player.season = ProgressStore.shared.season.tier.name
+        player.season = ProgressStore.shared.season.rank.name
     }
 
     private func save(_ list: PhoneProfiles) {

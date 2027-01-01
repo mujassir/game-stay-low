@@ -189,7 +189,7 @@ struct MakeProfileView: View {
                     }
 
                     if let onRanks {
-                        RankCards(onOpen: onRanks)
+                        RankCard { onRanks(.rank) }
                             .disabled(saving)
                     }
 

@@ -48,6 +48,19 @@ final class BatteryTests: XCTestCase {
         XCTAssertNotEqual(scene.debugState, .countdown)
     }
 
+    func testTheShieldsLightCrossesOnceAndEnds() {
+        XCTAssertEqual(ShieldShine.sweep(at: 0), 0)
+        XCTAssertEqual(ShieldShine.sweep(at: ShieldShine.time / 2), 0.5, accuracy: 0.001)
+        XCTAssertEqual(ShieldShine.sweep(at: ShieldShine.time + 1), 1)
+        XCTAssertEqual(ShieldShine.sparkle(at: 1), 0, "not before the light is nearly across")
+        XCTAssertEqual(ShieldShine.sparkle(at: ShieldShine.length(.sparkle) - 0.52), 1, accuracy: 0.01)
+        XCTAssertEqual(ShieldShine.sparkle(at: ShieldShine.length(.sparkle)), 0, accuracy: 0.001)
+        // Half the frames to save battery, never more than 60 a second.
+        XCTAssertEqual(Graphics.saver.shineInterval, 1.0 / 30)
+        XCTAssertEqual(Graphics.balanced.shineInterval, 1.0 / 60)
+        XCTAssertEqual(Graphics.best.shineInterval, 1.0 / 60)
+    }
+
     func testANewSizeOrLookIsDrawnWhileResting() {
         frames(1)
         scene.size = CGSize(width: 874, height: 402)

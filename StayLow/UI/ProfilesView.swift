@@ -166,8 +166,9 @@ private struct PlayerCard: View {
                 fact("Gems", player.gems, icon: "home-gem")
             }
             .padding(.top, 8)
-            if !player.rank.isEmpty {
-                Text("\(player.rank) · \(player.season)")
+            // Saved before the career was a number: shown again once they play.
+            if player.rank.hasPrefix("Career") {
+                Text("\(player.season) · \(player.rank)")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(theme.controlLabel)
                     .lineLimit(1)

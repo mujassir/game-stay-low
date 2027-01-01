@@ -101,7 +101,7 @@ final class NoticesTests: XCTestCase {
         notices.add(.friends("AAA111", name: "Sara", avatar: nil, at: clock))
         notices.add(.rankUp(CareerRank(title: .rookie, step: 1), at: clock))
         notices.forgetPlayers()
-        XCTAssertEqual(notices.list.map(\.text), ["New career title: Rookie"])
+        XCTAssertEqual(notices.list.map(\.text), ["You reached Career 4"])
         // A new profile's first list says nothing.
         notices.heard(friends: [friend("AAA111")], of: "ME0001")
         XCTAssertEqual(notices.list.count, 1)
@@ -110,7 +110,7 @@ final class NoticesTests: XCTestCase {
     func testSeasonAndTitleAreReadFromTheStart() {
         let medal = Notice.seasonEnded(SeasonMedal(month: "2027-01", tier: .silver, points: 0, wins: 0, bestLevel: 0, daysPlayed: 0), at: clock)
         XCTAssertTrue(medal.isRead)
-        XCTAssertEqual(medal.text, "Season ended: Silver medal")
+        XCTAssertEqual(medal.text, "Season ended: Silver I medal")
         XCTAssertEqual(medal.detail, "+\(CareerPoints.seasonEnd(.silver).formatted()) career points")
         XCTAssertTrue(Notice.rankUp(CareerRank(title: .striker, step: 1), at: clock).isRead)
     }

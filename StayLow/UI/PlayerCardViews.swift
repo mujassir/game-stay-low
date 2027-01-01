@@ -228,7 +228,7 @@ struct EditPlayerView: View {
     @State private var loggingOut: Bool?
     @State private var problem: String?
 
-    /// Career or Season was tapped: closes this page and opens that one.
+    /// The rank card was tapped: closes this page and opens that one.
     var onRanks: (LadderView.Tab) -> Void = { _ in }
 
     private enum Page {
@@ -274,7 +274,7 @@ struct EditPlayerView: View {
                         .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Player ID " + id.map(String.init).joined(separator: " "))
                     }
-                    RankCards { open(.ranks($0)) }
+                    RankCard { open(.ranks(.rank)) }
                         .disabled(saving)
                     nameCard
                     // Not where the relay links none. Shown until it says so: with no answer, the page says why.

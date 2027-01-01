@@ -717,11 +717,11 @@ final class MultiplayerMatchTests: XCTestCase {
 
     func testB1_TheMatchLevelComesFromEveryonesCareerAndSeason() {
         let team = lab.team("Ana", "Bo")
-        team[0].ladder = ladder(.striker, .gold)
-        team[1].ladder = ladder(.veteran, .silver)
+        team[0].ladder = ladder(.striker, .platinum)
+        team[1].ladder = ladder(.veteran, .gold)
         let again = [lab.phone("Cy"), lab.phone("Dee")]
-        again[0].ladder = ladder(.striker, .gold)
-        again[1].ladder = ladder(.veteran, .silver)
+        again[0].ladder = ladder(.striker, .platinum)
+        again[1].ladder = ladder(.veteran, .gold)
         again[0].match.matchmaker.createGame()
         lab.settle()
         lab.join(again[1], again[0])
@@ -737,7 +737,7 @@ final class MultiplayerMatchTests: XCTestCase {
 
     func testB2_AnOlderVersionKeepsTheMatchPlain() {
         let team = [lab.phone("Ana"), lab.phone("Bo")]
-        team[0].ladder = ladder(.master, .ace)
+        team[0].ladder = ladder(.master, .master)
         team[1].ladder = nil
         team[0].match.matchmaker.createGame()
         lab.settle()
@@ -749,7 +749,7 @@ final class MultiplayerMatchTests: XCTestCase {
 
     func testB3_BothGamesGetTheSameSpecialBars() {
         let team = [lab.phone("Ana"), lab.phone("Bo")]
-        team.forEach { $0.ladder = ladder(.legend, .ace) }
+        team.forEach { $0.ladder = ladder(.legend, .legend) }
         team[0].match.matchmaker.createGame()
         lab.settle()
         lab.join(team[1], team[0])

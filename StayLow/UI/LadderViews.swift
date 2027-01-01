@@ -6,36 +6,25 @@ import SwiftUI
 // MARK: - Colors
 
 extension CareerTitle {
-    var tint: TitleTint {
-        switch self {
-        case .novice: return TitleTint(0xB9C4DE, 0x8E9BBD, 0x5F6C8F)
-        case .rookie: return .green
-        case .striker: return .blue
-        case .veteran: return .red
-        case .elite: return TitleTint(0xA97BFA, 0x7A3CF0, 0x45199C)
-        case .master: return .gold
-        case .legend: return TitleTint(0x4A3F8C, 0x1B1440, 0x0A0722)
-        }
-    }
-
-    /// What the title gives: a higher top level for abilities, and for two of them a ball weight.
+    /// What reaching this part gives besides a higher top level for abilities.
     var weight: BallWeight? { BallWeight.allCases.first { $0.title == self && $0 != .standard } }
 }
 
 extension SeasonTier {
     var tint: TitleTint {
         switch self {
-        case .bronze: return TitleTint(0xE3A772, 0xC9803E, 0x8A5220)
         case .silver: return TitleTint(0xE2E8F4, 0xB8C2D6, 0x7C879F)
         case .gold: return .gold
-        case .diamond: return TitleTint(0x9BE2FF, 0x4FC8FF, 0x1C81B5)
         case .platinum: return TitleTint(0xC9F3EC, 0x8FDCCF, 0x3E9E90)
-        case .ace: return TitleTint(0x4A3F8C, 0x1B1440, 0x0A0722)
+        case .diamond: return TitleTint(0x9BE2FF, 0x4FC8FF, 0x1C81B5)
+        case .ace: return .red
+        case .master: return TitleTint(0xA97BFA, 0x7A3CF0, 0x45199C)
+        case .legend: return TitleTint(0x4A3F8C, 0x1B1440, 0x0A0722)
         }
     }
 
-    /// For big letters: navy does not read as a title, so Ace is written in gold like Legend.
-    var titleTint: TitleTint { self == .ace ? .gold : tint }
+    /// For big letters: navy does not read as a title, so Legend is written in gold.
+    var titleTint: TitleTint { self == .legend ? .gold : tint }
 }
 
 extension BarKind {
@@ -61,30 +50,8 @@ extension Season {
 
 // MARK: - Badges
 
-/// The colors of one badge: the shine on top, the body, the dark inset and the bottom edge.
-private struct BadgeInk {
-    let light: Color
-    let main: Color
-    let inset: Color
-    let shadow: Color
-    var rim: Color = .white
-    var mark: Color = .white
-    var wing: Color?
-    var wingMid: Color?
-
-    init(_ light: UInt32, _ main: UInt32, _ inset: UInt32, _ shadow: UInt32) {
-        self.light = Color(hex: light)
-        self.main = Color(hex: main)
-        self.inset = Color(hex: inset)
-        self.shadow = Color(hex: shadow)
-    }
-}
-
-/// Shapes the shield and the trophy share. Units: the shield's body is 52 tall, around (0, 0).
+/// The shield's shapes. Units: the shield's body is 52 tall, around (0, 0).
 private enum BadgeArt {
-    static let gold = Color(hex: 0xFFC52E)
-    static let mirror = CGAffineTransform(scaleX: -1, y: 1)
-
     static func polygon(_ points: [CGFloat]) -> Path {
         Path { path in
             for index in stride(from: 0, to: points.count, by: 2) {
@@ -105,65 +72,26 @@ private enum BadgeArt {
         }
         return polygon(corners)
     }
-
-    /// The path and its mirror image.
-    static func both(_ path: Path) -> Path {
-        var pair = path
-        pair.addPath(path.applying(mirror))
-        return pair
-    }
-
-    /// Wing feathers on the right side, top first.
-    static let feathers = [
-        polygon([20, -16, 40, -27, 36, -12, 22, -4]),
-        polygon([21, -7, 41, -10, 35, 2, 22, 5]),
-        polygon([21, 3, 36, 6, 29, 15, 20, 13]),
-    ]
-    static let blade = polygon([22, -10, 32, -17, 31, 0, 23, 7])
-    static let crown = polygon([-13, -27, -15, -41, -7, -34, 0, -45, 7, -34, 15, -41, 13, -27])
-    static let smallStar = star(points: 5, outer: 9, inner: 4.4)
-
-    /// A filled shape with a rim around it.
-    static func plate(_ context: GraphicsContext, _ path: Path, fill: Color, rim: Color = .white, width: CGFloat) {
-        context.stroke(path, with: .color(rim), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-        context.fill(path, with: .color(fill))
-    }
-
-    static func wings(_ context: GraphicsContext, count: Int, tip: Color, mid: Color, shift: CGAffineTransform = .identity, rim: CGFloat) {
-        for index in stride(from: count - 1, through: 0, by: -1) {
-            plate(context, both(feathers[index].applying(shift)), fill: index == 1 ? mid : tip, width: rim)
-        }
-    }
 }
 
-extension CareerTitle {
-    fileprivate var ink: BadgeInk {
+extension SeasonTier {
+    /// The 3D picture, made by `Docs/season-shields/render.py`. It fills `box`.
+    fileprivate var picture: String {
         switch self {
-        case .novice: return BadgeInk(0xC9D3EA, 0x8E9BBD, 0x5F6C8F, 0x47526F)
-        case .rookie: return BadgeInk(0x8FE89B, 0x3CB85A, 0x1F7A36, 0x145A27)
-        case .striker: return BadgeInk(0x7CCBFF, 0x2F93EE, 0x1B5FA8, 0x134680)
-        case .veteran: return BadgeInk(0xFF9EA0, 0xF24F52, 0xA8262A, 0x7D171B)
-        case .elite: return BadgeInk(0xC4A4FF, 0x7A3CF0, 0x45199C, 0x2F0F70)
-        case .master:
-            var ink = BadgeInk(0xFFF0A8, 0xFFCB2E, 0x9A5B00, 0x7A4600)
-            ink.mark = Color(hex: 0xFFE27A)
-            ink.wing = Color(hex: 0xFFE27A)
-            ink.wingMid = Color(hex: 0xFFB400)
-            return ink
-        case .legend:
-            var ink = BadgeInk(0x5A4DA8, 0x2A2060, 0x0F0A2E, 0x05030F)
-            ink.rim = BadgeArt.gold
-            ink.mark = BadgeArt.gold
-            ink.wing = BadgeArt.gold
-            ink.wingMid = BadgeArt.gold
-            return ink
+        case .silver: return "rank-silver"
+        case .gold: return "rank-gold"
+        case .platinum: return "rank-platinum"
+        case .diamond: return "rank-diamond"
+        case .ace: return "rank-ace"
+        case .master: return "rank-master"
+        case .legend: return "rank-legend"
         }
     }
 
-    /// The shield's own outline: it gains points, blades and wings with the title.
+    /// The shield's own outline: it gains points, blades and wings with the rank.
     fileprivate var body: Path {
         switch self {
-        case .novice:
+        case .silver:
             return Path { path in
                 path.move(to: CGPoint(x: -16, y: -18))
                 path.addLine(to: CGPoint(x: 16, y: -18))
@@ -172,7 +100,7 @@ extension CareerTitle {
                 path.addQuadCurve(to: CGPoint(x: -16, y: 0), control: CGPoint(x: -16, y: 14))
                 path.closeSubpath()
             }
-        case .rookie:
+        case .gold:
             return Path { path in
                 path.move(to: CGPoint(x: 0, y: -26))
                 path.addLine(to: CGPoint(x: 20, y: -19))
@@ -197,281 +125,145 @@ extension CareerTitle {
         }
     }
 
-    /// The lighter band across the top of the body.
-    fileprivate var shine: Path {
-        switch self {
-        case .novice:
-            return Path { path in
-                path.move(to: CGPoint(x: -16, y: -18))
-                path.addLine(to: CGPoint(x: 16, y: -18))
-                path.addLine(to: CGPoint(x: 16, y: -9))
-                path.addQuadCurve(to: CGPoint(x: -16, y: -9), control: CGPoint(x: 0, y: -14))
-                path.closeSubpath()
-            }
-        case .rookie:
-            return Path { path in
-                path.move(to: CGPoint(x: 0, y: -26))
-                path.addLine(to: CGPoint(x: 20, y: -19))
-                path.addLine(to: CGPoint(x: 20, y: -10))
-                path.addQuadCurve(to: CGPoint(x: -20, y: -10), control: CGPoint(x: 0, y: -16))
-                path.addLine(to: CGPoint(x: -20, y: -19))
-                path.closeSubpath()
-            }
-        default:
-            return Path { path in
-                path.move(to: CGPoint(x: 0, y: -26))
-                path.addLine(to: CGPoint(x: 14, y: -20))
-                path.addLine(to: CGPoint(x: 25, y: -27))
-                path.addLine(to: CGPoint(x: 24, y: -12))
-                path.addQuadCurve(to: CGPoint(x: -24, y: -12), control: CGPoint(x: 0, y: -18))
-                path.addLine(to: CGPoint(x: -25, y: -27))
-                path.addLine(to: CGPoint(x: -14, y: -20))
-                path.closeSubpath()
-            }
-        }
-    }
-
     /// How far the drawing reaches from (0, 0): half its width, its top and its bottom.
     fileprivate var box: (half: CGFloat, top: CGFloat, bottom: CGFloat) {
         switch self {
-        case .novice: return (19, -21, 28)
-        case .rookie: return (23, -29, 33)
-        case .striker: return (28, -30, 33)
-        case .veteran: return (35, -30, 33)
-        case .elite: return (43, -30, 33)
+        case .silver: return (19, -21, 28)
+        case .gold: return (23, -29, 33)
+        case .platinum: return (28, -30, 33)
+        case .diamond: return (35, -30, 33)
+        case .ace: return (44, -30, 33)
         case .master: return (44, -45, 33)
-        case .legend: return (44, -48, 33)
+        case .legend: return (44, -49, 33)
         }
     }
 }
 
-/// The career shield: its shape and color are the title, its chevrons the step.
+/// The season shield: its shape and color are the rank, its chevrons the step.
 struct RankShield: View {
-    let rank: CareerRank
+    let rank: SeasonRank
     /// The height of a plain shield. Wings, a star or a crown reach beyond it.
     var size: CGFloat = 44
+    /// Light that crosses it once, each time it appears.
+    var shine: ShieldShine.Kind?
 
     var body: some View {
-        let box = rank.title.box
+        let box = rank.tier.box
         let scale = size / 62
-        Canvas { context, _ in
-            context.scaleBy(x: scale, y: scale)
-            context.translateBy(x: box.half, y: -box.top)
-            draw(in: context, detail: size >= 28, rim: max(4, 2 / scale))
+        ZStack(alignment: .topLeading) {
+            Image(rank.tier.picture).resizable().interpolation(.high)
+            // One chevron for each step, where they are big enough to read. They are 24 by 30.
+            if rank.hasSteps, size >= 28 {
+                Image("rank-step-\(rank.step)").resizable().interpolation(.high)
+                    .frame(width: 24 * scale, height: 30 * scale)
+                    .offset(x: (box.half - 12) * scale, y: (-box.top - 15) * scale)
+            }
         }
         .frame(width: box.half * 2 * scale, height: (box.bottom - box.top) * scale)
+        .overlay {
+            if let shine { ShieldShine(tier: rank.tier, scale: scale, kind: shine) }
+        }
         .accessibilityElement()
         .accessibilityLabel(rank.name)
     }
-
-    private func draw(in context: GraphicsContext, detail: Bool, rim: CGFloat) {
-        let title = rank.title
-        let ink = title.ink
-        let body = title.body
-
-        switch title {
-        case .veteran: BadgeArt.plate(context, BadgeArt.both(BadgeArt.blade), fill: ink.light, width: rim)
-        case .elite: BadgeArt.wings(context, count: 2, tip: ink.light, mid: ink.main, rim: rim)
-        case .master, .legend: BadgeArt.wings(context, count: 3, tip: ink.wing ?? ink.light, mid: ink.wingMid ?? ink.main, rim: rim)
-        default: break
-        }
-
-        BadgeArt.plate(context, body.offsetBy(dx: 0, dy: 4), fill: ink.shadow, rim: ink.shadow, width: rim)
-        BadgeArt.plate(context, body, fill: ink.main, rim: ink.rim, width: rim)
-        context.fill(title.shine, with: .color(ink.light))
-
-        if detail {
-            if title == .master {
-                context.stroke(body.applying(CGAffineTransform(scaleX: 0.9, y: 0.9)), with: .color(Color(hex: 0xE09A00)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
-            }
-            let lift: CGFloat = title == .novice ? 0 : -1
-            let inset = body.applying(CGAffineTransform(translationX: 0, y: lift).scaledBy(x: 0.68, y: 0.68))
-            context.fill(inset, with: .color(ink.inset))
-            context.stroke(inset, with: .color(ink.light), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-
-            // One chevron for each step.
-            let steps = min(max(rank.step, 1), 3)
-            let top = [-3.5, -7, -10.5][steps - 1] + (title == .novice ? 1 : 0)
-            var chevrons = Path()
-            for index in 0..<steps {
-                let y = top + CGFloat(index) * 7
-                chevrons.move(to: CGPoint(x: -7, y: y + 5))
-                chevrons.addLine(to: CGPoint(x: 0, y: y))
-                chevrons.addLine(to: CGPoint(x: 7, y: y + 5))
-            }
-            context.stroke(chevrons, with: .color(ink.mark), style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
-
-            if title == .veteran {
-                for x in [-17.0, 17.0] {
-                    context.fill(Path(ellipseIn: CGRect(x: x - 1.8, y: -20.8, width: 3.6, height: 3.6)), with: .color(.white))
-                }
-            }
-        }
-
-        if title == .master {
-            BadgeArt.plate(context, BadgeArt.star(points: 5, outer: 9.6, inner: 4.6, center: CGPoint(x: 0, y: -32.5)), fill: ink.light, width: rim)
-        }
-        if title == .legend {
-            BadgeArt.plate(context, BadgeArt.crown, fill: BadgeArt.gold, width: rim)
-            if detail {
-                context.fill(Path(ellipseIn: CGRect(x: -2.2, y: -34.2, width: 4.4, height: 4.4)), with: .color(Color(hex: 0xF24F52)))
-            }
-        }
-    }
 }
 
-extension SeasonTier {
-    fileprivate var ink: BadgeInk {
-        switch self {
-        case .bronze: return BadgeInk(0xF0BE90, 0xC9803E, 0x8A5220, 0x633A14)
-        case .silver: return BadgeInk(0xF1F4FA, 0xB8C2D6, 0x7C879F, 0x59637A)
-        case .gold: return BadgeInk(0xFFF0A8, 0xFFCB2E, 0xB87400, 0x7A4600)
-        case .diamond: return BadgeInk(0xC2EEFF, 0x4FC8FF, 0x1C81B5, 0x125E86)
-        case .platinum: return BadgeInk(0xDDF8F3, 0x8FDCCF, 0x3E9E90, 0x2A7468)
-        case .ace:
-            // The top tier wears the top title's navy and gold.
-            var ink = BadgeInk(0xFFC52E, 0x2A2060, 0x0F0A2E, 0x05030F)
-            ink.rim = BadgeArt.gold
-            ink.mark = BadgeArt.gold
-            return ink
-        }
-    }
+/// A slow band of light from left to right across a shield's body, and for a new rank a sparkle
+/// where it leaves. Once only; not at all with Reduce Motion. Nothing is drawn before or after it.
+struct ShieldShine: View {
+    enum Kind { case sweep, sparkle }
 
-    /// How far the drawing reaches from (0, 0): half its width, its top and its bottom.
-    fileprivate var box: (half: CGFloat, top: CGFloat, bottom: CGFloat) {
-        switch self {
-        case .bronze: return (24, -33, 29)
-        case .silver: return (34, -33, 29)
-        case .gold: return (34, -33, 36)
-        case .diamond: return (34, -49, 36)
-        case .platinum: return (40, -49, 36)
-        case .ace: return (40, -56, 36)
-        }
-    }
-}
+    /// Seconds for the light to cross.
+    static let time = 2.6
+    private static let sparkleStart = time * 0.75
 
-/// The season trophy: the cup gains handles, a star, a lid and wings with the tier.
-struct SeasonTrophy: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.graphics) private var graphics
     let tier: SeasonTier
-    /// The height of a plain cup. A lid or a crown reaches beyond it.
-    var size: CGFloat = 40
+    let scale: CGFloat
+    let kind: Kind
+
+    /// Nil while there is nothing to draw.
+    @State private var start: Date?
 
     var body: some View {
-        let box = tier.box
-        let scale = size / 64
-        Canvas { context, _ in
-            context.scaleBy(x: scale, y: scale)
-            context.translateBy(x: box.half, y: -box.top)
-            draw(in: context, detail: size >= 28, rim: max(5.5, 2.4 / scale))
+        // The sparkle reaches past the shield.
+        let reach = 12 * scale
+        ZStack {
+            if let start {
+                TimelineView(.animation(minimumInterval: graphics.shineInterval)) { timeline in
+                    let seconds = timeline.date.timeIntervalSince(start)
+                    Canvas { context, _ in
+                        context.translateBy(x: reach, y: reach)
+                        context.scaleBy(x: scale, y: scale)
+                        context.translateBy(x: tier.box.half, y: -tier.box.top)
+                        draw(in: context, seconds: seconds)
+                    }
+                }
+                .padding(-reach)
+            }
         }
-        .frame(width: box.half * 2 * scale, height: (box.bottom - box.top) * scale)
-        .accessibilityElement()
-        .accessibilityLabel(tier.name)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            guard !reduceMotion else { return }
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled else { return }
+            start = .now
+            try? await Task.sleep(for: .seconds(Self.length(kind)))
+            start = nil
+        }
     }
 
-    private func draw(in context: GraphicsContext, detail: Bool, rim: CGFloat) {
-        let ink = tier.ink
-        let level = tier.rawValue
-        let isAce = tier == .ace
-        let thin = rim * 0.4
+    private func draw(in context: GraphicsContext, seconds: Double) {
+        // Across the band, which leans to the right.
+        let middle = -43 + 86 * Self.sweep(at: seconds)
+        let light = Gradient(colors: [.white.opacity(0), .white.opacity(0.75), .white.opacity(0)])
+        context.fill(tier.body, with: .linearGradient(
+            light, startPoint: CGPoint(x: middle - 9, y: -1.6), endPoint: CGPoint(x: middle + 9, y: 1.6)
+        ))
 
-        if isAce {
-            let burst = BadgeArt.star(points: 8, outer: 37, inner: 23, turn: .pi / 8, center: CGPoint(x: 0, y: -8))
-            BadgeArt.plate(context, burst, fill: Color(hex: 0x5A4DA8), rim: BadgeArt.gold, width: thin * 2)
+        let size = kind == .sparkle ? Self.sparkle(at: seconds) : 0
+        if size > 0.01 {
+            // At the shield's top right corner, turning as it grows.
+            let star = BadgeArt.star(points: 4, outer: 13 * size, inner: 3.4 * size, turn: size * .pi / 2, center: CGPoint(x: 24, y: -25))
+            context.fill(star, with: .color(.white))
         }
-        if level >= 4 {
-            BadgeArt.wings(
-                context, count: 3, tip: isAce ? BadgeArt.gold : ink.light, mid: isAce ? Color(hex: 0xFFE27A) : ink.main,
-                shift: CGAffineTransform(translationX: -4, y: -5), rim: thin * 2
-            )
-        } else if level >= 1 {
-            let handles = BadgeArt.both(Path { path in
-                path.move(to: CGPoint(x: 16, y: -20))
-                path.addQuadCurve(to: CGPoint(x: 28, y: -7), control: CGPoint(x: 32, y: -21))
-                path.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 25, y: 2))
-            })
-            context.stroke(handles, with: .color(.white), style: StrokeStyle(lineWidth: 4.5 + thin * 2, lineCap: .round))
-            context.stroke(handles, with: .color(ink.inset), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
-        }
+    }
 
-        // From the base up, so each part covers the one below.
-        var parts: [(Path, Color)] = []
-        func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ radius: CGFloat) -> Path {
-            Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: radius)
-        }
-        if level >= 2 {
-            parts.append((bar(-17, 24, 34, 8, 2), ink.shadow))
-            parts.append((bar(-17, 20, 34, 8, 2), ink.inset))
-        } else {
-            parts.append((bar(-12, 18, 24, 7, 2), ink.shadow))
-        }
-        parts.append((bar(-12, 14, 24, 7, 2), ink.main))
-        parts.append((BadgeArt.polygon([-4, 5, 4, 5, 5, 15, -5, 15]), ink.inset))
-        parts.append((Path(ellipseIn: CGRect(x: -7, y: 6.7, width: 14, height: 5.6)), ink.main))
-        if tier == .diamond || tier == .platinum {
-            parts.append((Path { path in
-                path.move(to: CGPoint(x: -14, y: -27))
-                path.addQuadCurve(to: CGPoint(x: 14, y: -27), control: CGPoint(x: 0, y: -41))
-                path.closeSubpath()
-            }, ink.main))
-        }
-        parts.append((Path { path in
-            path.move(to: CGPoint(x: -18, y: -24))
-            path.addLine(to: CGPoint(x: 18, y: -24))
-            path.addQuadCurve(to: CGPoint(x: 5, y: 6), control: CGPoint(x: 17, y: -2))
-            path.addLine(to: CGPoint(x: -5, y: 6))
-            path.addQuadCurve(to: CGPoint(x: -18, y: -24), control: CGPoint(x: -17, y: -2))
-            path.closeSubpath()
-        }, ink.main))
-        parts.append((bar(-20, -29, 40, 6.5, 3.2), ink.light))
+    static func length(_ kind: Kind) -> Double { kind == .sparkle ? sparkleStart + 0.9 : time }
 
-        for (path, _) in parts {
-            BadgeArt.plate(context, path, fill: ink.rim, rim: ink.rim, width: rim)
-        }
-        for (path, color) in parts {
-            context.fill(path, with: .color(color))
-        }
+    /// How far the light has come, 0 to 1: slow at both ends.
+    static func sweep(at seconds: Double) -> CGFloat {
+        let part = min(max(seconds / time, 0), 1)
+        return part * part * (3 - 2 * part)
+    }
 
-        // The lower half of the bowl is in shade.
-        context.fill(Path { path in
-            path.move(to: CGPoint(x: -15.6, y: -9))
-            path.addQuadCurve(to: CGPoint(x: 15.6, y: -9), control: CGPoint(x: 0, y: -3))
-            path.addQuadCurve(to: CGPoint(x: 5, y: 6), control: CGPoint(x: 12, y: 2))
-            path.addLine(to: CGPoint(x: -5, y: 6))
-            path.addQuadCurve(to: CGPoint(x: -15.6, y: -9), control: CGPoint(x: -12, y: 2))
-            path.closeSubpath()
-        }, with: .color(ink.inset))
+    /// The sparkle's size: up, a moment, and away.
+    static func sparkle(at seconds: Double) -> CGFloat {
+        let since = seconds - sparkleStart
+        let size = min(since / 0.35, (0.9 - since) / 0.5, 1)
+        return size <= 0 ? 0 : size * (2 - size)
+    }
+}
 
-        if detail {
-            let gloss = Path { path in
-                path.move(to: CGPoint(x: -13, y: -19))
-                path.addQuadCurve(to: CGPoint(x: -8, y: -2), control: CGPoint(x: -13, y: -8))
+/// The career number on a plain round badge, so it never looks like a second rank.
+struct CareerBadge: View {
+    let number: Int
+    var size: CGFloat = 24
+
+    var body: some View {
+        Text("\(number)")
+            .font(.system(size: size * 0.5, weight: .black, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background {
+                Circle().fill(Color(hex: 0x2B3768))
+                    .overlay { Circle().strokeBorder(.white, lineWidth: max(1.5, size * 0.07)) }
             }
-            context.stroke(gloss, with: .color(isAce ? Color(hex: 0x8F84D8) : .white.opacity(0.75)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-            if level >= 2 {
-                context.fill(bar(-7, 22, 14, 3.6, 1.8), with: .color(ink.light))
-            }
-        }
-        if tier == .diamond || tier == .platinum {
-            BadgeArt.plate(context, BadgeArt.polygon([0, -45, 6, -39, 0, -31, -6, -39]), fill: ink.light, width: thin * 2)
-        }
-        if isAce {
-            BadgeArt.plate(context, BadgeArt.crown.offsetBy(dx: 0, dy: -8), fill: BadgeArt.gold, width: thin * 2)
-            if detail {
-                context.fill(Path(ellipseIn: CGRect(x: -2.2, y: -42.2, width: 4.4, height: 4.4)), with: .color(Color(hex: 0xF24F52)))
-                // An "A" on the bowl.
-                let letter = Path { path in
-                    path.move(to: CGPoint(x: -5.5, y: -4))
-                    path.addLine(to: CGPoint(x: 0, y: -17))
-                    path.addLine(to: CGPoint(x: 5.5, y: -4))
-                    path.move(to: CGPoint(x: -3.4, y: -9))
-                    path.addLine(to: CGPoint(x: 3.4, y: -9))
-                }
-                context.stroke(letter, with: .color(BadgeArt.gold), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
-            }
-        } else if level >= 2, detail {
-            context.fill(BadgeArt.smallStar.applying(CGAffineTransform(translationX: 0, y: -11).scaledBy(x: 0.85, y: 0.85)), with: .color(.white))
-        }
+            .accessibilityElement()
+            .accessibilityLabel("Career \(number)")
     }
 }
 
@@ -501,78 +293,61 @@ struct BarSwatch: View {
 
 // MARK: - The player's own page
 
-/// Career and season side by side, each with how far the next step is. A tap opens its page.
-struct RankCards: View {
-    @ObservedObject private var store = ProgressStore.shared
-    let onOpen: (LadderView.Tab) -> Void
-
-    var body: some View {
-        let rank = store.rank
-        let season = store.season
-        let points = store.facts.points
-        let career = CareerLadder.progress(for: store.facts)
-        let isTop = career.fraction >= 1 && rank.title.next == nil
-        HStack(spacing: 12) {
-            RankCard(tab: .career, name: rank.name, points: points, target: isTop ? nil : career.target, fraction: career.fraction, onOpen: onOpen) {
-                RankShield(rank: rank, size: 44)
-            }
-            RankCard(tab: .season, name: season.tier.name, points: season.points, target: season.tier.next?.points, fraction: season.fraction, onOpen: onOpen) {
-                SeasonTrophy(tier: season.tier, size: 42)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct RankCard<Badge: View>: View {
+/// The season rank and how far the next step is, with the career number small below. A tap opens the rank page.
+struct RankCard: View {
     @Environment(\.appTheme) private var theme
-    let tab: LadderView.Tab
-    let name: String
-    let points: Int
-    /// Points for the next step; nil at the top.
-    let target: Int?
-    let fraction: Double
-    let onOpen: (LadderView.Tab) -> Void
-    @ViewBuilder let badge: Badge
+    @ObservedObject private var store = ProgressStore.shared
+    let onOpen: () -> Void
 
     var body: some View {
+        let season = store.season
+        let rank = season.rank
         Button {
             Haptics.ui()
-            onOpen(tab)
+            onOpen()
         } label: {
-            VStack(spacing: 6) {
-                HStack {
-                    CardTitle(text: tab.rawValue)
-                    Spacer(minLength: 0)
+            VStack(spacing: 10) {
+                HStack(spacing: 14) {
+                    RankShield(rank: rank, size: 58)
+                        .frame(minWidth: 62)
+                    VStack(alignment: .leading, spacing: 4) {
+                        CardTitle(text: "\(Season.monthName(season.month)) season")
+                        Text(rank.name)
+                            .font(.gameDisplay(24))
+                            .foregroundStyle(theme.game.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        BallTrack(fraction: season.fraction)
+                            .frame(height: 22)
+                        Text(rank.next.map { "\(season.points.formatted()) / \($0.points.formatted())" } ?? "\(season.points.formatted()) points")
+                            .font(.system(size: 13, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.mutedText)
+                    }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .heavy))
                         .foregroundStyle(theme.mutedText)
                 }
-                badge.frame(height: 54)
-                Text(name)
-                    .font(.gameDisplay(18))
-                    .foregroundStyle(theme.game.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                BallTrack(fraction: target == nil ? 1 : fraction)
-                    .frame(height: 22)
-                Text(target.map { "\(min(points, $0).formatted()) / \($0.formatted())" } ?? "\(points.formatted()) points")
-                    .font(.system(size: 13, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.mutedText)
-                    .lineLimit(1)
+                Divider()
+                HStack(spacing: 8) {
+                    Text("Career")
+                        .font(.gameLabel(13))
+                        .foregroundStyle(theme.mutedText)
+                    CareerBadge(number: store.rank.number, size: 26)
+                    Spacer(minLength: 0)
+                }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
             .background { GameCard() }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.rawValue)
-        .accessibilityValue("\(name), " + (target.map { "\(min(points, $0)) of \($0) points" } ?? "\(points) points"))
+        .accessibilityLabel("Rank")
+        .accessibilityValue("\(rank.name), " + (rank.next.map { "\(season.points) of \($0.points) points" } ?? "\(season.points) points") + ", \(store.rank.name)")
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("ranks-\(tab.rawValue.lowercased())")
+        .accessibilityIdentifier("rank-card")
     }
 }
 
@@ -580,7 +355,7 @@ private struct RankCard<Badge: View>: View {
 
 struct LadderView: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case career = "Career", season = "Season", skills = "Abilities"
+        case rank = "Rank", skills = "Abilities"
         var id: String { rawValue }
     }
 
@@ -589,7 +364,7 @@ struct LadderView: View {
     @ObservedObject private var bank = LocalLeaderboard.shared
     /// Ability points and gems on their way out of the balance, as they are spent.
     @StateObject private var stage = SpendStage()
-    @State var tab: Tab = .career
+    @State var tab: Tab = .rank
     let playerName: String
     let onBack: () -> Void
     /// Starts practice on one bar; the page closes first.
@@ -597,8 +372,7 @@ struct LadderView: View {
 
     private var tint: TitleTint {
         switch tab {
-        case .career: return store.rank.title == .legend ? .gold : store.rank.title.tint
-        case .season: return store.season.tier.titleTint
+        case .rank: return store.season.tier.titleTint
         case .skills: return .sky
         }
     }
@@ -639,8 +413,9 @@ struct LadderView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
                     switch tab {
-                    case .career: CareerPage(store: store)
-                    case .season: SeasonPage(store: store)
+                    case .rank:
+                        SeasonPage(store: store)
+                        CareerPage(store: store)
                     case .skills: SkillsPage(store: store, stage: stage, onPractice: onPractice)
                     }
                 }
@@ -662,7 +437,7 @@ struct LadderView: View {
 
     private var shareText: String {
         let season = store.season
-        return "\(playerName): \(store.rank.name) in Stay Low. \(Season.monthName(season.month)) season: \(season.tier.name), \(season.wins) wins. https://staylow.io"
+        return "\(playerName): \(season.rank.name) in Stay Low, \(Season.monthName(season.month)) season, \(season.wins) wins. \(store.rank.name). https://staylow.io"
     }
 }
 
@@ -722,6 +497,7 @@ private struct ConditionRow: View {
 
 // MARK: Career
 
+/// At the bottom of the rank page: the number that only grows, what the next part asks, and what each gives.
 private struct CareerPage: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var store: ProgressStore
@@ -731,11 +507,11 @@ private struct CareerPage: View {
         let facts = store.facts
         let progress = CareerLadder.progress(for: facts)
         LadderCard {
-            HStack(spacing: 14) {
-                RankShield(rank: rank, size: 76)
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                CareerBadge(number: rank.number, size: 46)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(rank.name)
-                        .font(.gameDisplay(26))
+                        .font(.gameDisplay(20))
                         .foregroundStyle(theme.game.text)
                         .accessibilityIdentifier("career-rank")
                     Text("\(facts.points.formatted()) career points")
@@ -752,16 +528,16 @@ private struct CareerPage: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(theme.mutedText)
             }
-            Text("Your career never goes down.")
+            Text("Grows with everything you play, and never goes down.")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.mutedText)
         }
 
         if let next = rank.title.next {
             let need = CareerLadder.requirement(for: next)
-            LadderCard(outline: next.tint.main) {
+            LadderCard {
                 HStack {
-                    CardTitle(text: "To become \(next.name)")
+                    CardTitle(text: "For \(next.name)")
                     Spacer()
                     Text(need.columnsNeeded == 3 ? "All 3 parts" : "Any \(need.columnsNeeded) of 3 parts")
                         .font(.gameLabel(12))
@@ -790,22 +566,15 @@ private struct CareerPage: View {
         }
 
         LadderCard {
-            CardTitle(text: "Titles")
+            CardTitle(text: "What your career opens")
             ForEach(CareerTitle.allCases, id: \.self) { title in
                 HStack(spacing: 10) {
-                    RankShield(rank: CareerRank(title: title, step: title == rank.title ? rank.step : 1), size: 32)
-                        // The widest shield, so the names line up.
-                        .frame(width: 46)
+                    CareerBadge(number: title.firstNumber, size: 30)
                         .opacity(title <= rank.title ? 1 : 0.45)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(title.name)
-                            .font(.gameLabel(16))
+                        Text(gives(title))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.game.text)
-                        if let gives = gives(title) {
-                            Text(gives)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(theme.mutedText)
-                        }
                     }
                     Spacer(minLength: 4)
                     if title == rank.title {
@@ -833,10 +602,10 @@ private struct CareerPage: View {
             return "\(left.formatted()) points to \(next.name)"
         }
         guard let next = rank.title.next else { return "The top of the ladder" }
-        return left > 0 ? "\(left.formatted()) points to \(next.name), and the parts below" : "Points done. Finish the parts below for \(next.name)"
+        return left > 0 ? "\(left.formatted()) points to \(next.name), and the goals below" : "Points done. Finish the goals below for \(next.name)"
     }
 
-    private func gives(_ title: CareerTitle) -> String? {
+    private func gives(_ title: CareerTitle) -> String {
         var parts: [String] = []
         parts.append("Abilities to level \(Ability.cap(title: title))")
         if let weight = title.weight { parts.append("\(weight.name) ball") }
@@ -873,11 +642,12 @@ private struct SeasonPage: View {
     var body: some View {
         let season = store.season
         let tier = season.tier
+        let rank = season.rank
         LadderCard {
             HStack(spacing: 14) {
-                SeasonTrophy(tier: tier, size: 72)
+                RankShield(rank: rank, size: 76, shine: .sweep)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tier.name)
+                    Text(rank.name)
                         .font(.gameDisplay(26))
                         .foregroundStyle(theme.game.text)
                         .accessibilityIdentifier("season-tier")
@@ -891,18 +661,18 @@ private struct SeasonPage: View {
                         .foregroundStyle(theme.game.text)
                 }
             }
-            if let next = tier.next {
+            if let next = rank.next {
                 BallTrack(fraction: season.fraction)
                     .frame(height: 22)
                 ConditionRow(text: "Points for \(next.name)", have: season.points, need: next.points)
-                if next.winsNeeded > 0 {
-                    ConditionRow(text: "Online wins this month", have: season.wins, need: next.winsNeeded)
+                if next.tier > tier, next.tier.winsNeeded > 0 {
+                    ConditionRow(text: "Online wins this month", have: season.wins, need: next.tier.winsNeeded)
                 }
-                if next.levelNeeded > 0 {
-                    ConditionRow(text: "Arcade level this month", have: season.bestLevel, need: next.levelNeeded)
+                if next.tier > tier, next.tier.levelNeeded > 0 {
+                    ConditionRow(text: "Arcade level this month", have: season.bestLevel, need: next.tier.levelNeeded)
                 }
             } else {
-                Text("The top tier. Hold it to the end of the month.")
+                Text("The top rank, yours to the end of the month.")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(theme.mutedText)
             }
@@ -921,24 +691,29 @@ private struct SeasonPage: View {
         }
 
         LadderCard {
-            CardTitle(text: "Tiers")
+            CardTitle(text: "Ranks")
             HStack(spacing: 0) {
                 ForEach(SeasonTier.allCases, id: \.self) { item in
                     VStack(spacing: 4) {
-                        SeasonTrophy(tier: item, size: 30)
-                            // The tallest trophy, so the cups stand on one line.
-                            .frame(height: 44, alignment: .bottom)
+                        // Too small for chevrons: these are whole ranks.
+                        RankShield(rank: SeasonRank(tier: item), size: 27)
+                            // The tallest shield, so they stand on one line.
+                            .frame(height: 38, alignment: .bottom)
                             .opacity(item <= tier ? 1 : 0.4)
                         Text(item.name)
-                            .font(.gameLabel(10.5))
+                            .font(.gameLabel(10))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(item == tier ? theme.game.text : theme.mutedText)
+                            .padding(.horizontal, 2)
                     }
                     .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.name)
+                    .accessibilityAddTraits(item == tier ? .isSelected : [])
                 }
             }
-            Text("A new season starts each month, two tiers below where you ended.")
+            Text("A new season starts each month, two ranks below where you ended.")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -949,13 +724,13 @@ private struct SeasonPage: View {
                 CardTitle(text: "Medals")
                 ForEach(store.medals.reversed()) { medal in
                     HStack(spacing: 10) {
-                        SeasonTrophy(tier: medal.tier, size: 30)
-                            .frame(width: 38)
+                        RankShield(rank: medal.rank, size: 32)
+                            .frame(width: 46)
                         Text("\(Season.monthName(medal.month)) \(String(medal.month.prefix(4)))")
                             .font(.gameLabel(15))
                             .foregroundStyle(theme.game.text)
                         Spacer()
-                        Text("\(medal.tier.name) · \(medal.wins) wins")
+                        Text("\(medal.rank.name) · \(medal.wins) wins")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.mutedText)
                     }
@@ -967,9 +742,10 @@ private struct SeasonPage: View {
 
     @ViewBuilder
     private func rewards(_ season: Season) -> some View {
-        let reached = season.stepsReached
-        let waiting = (1...max(1, reached)).filter { $0 <= reached && !season.stepsClaimed.contains($0) }
-        let total = Season.stepsPerTier * SeasonTier.allCases.count
+        let reached = season.rewardsReached
+        let claimed = season.claimed
+        let waiting = (1...max(1, reached)).filter { $0 <= reached && !claimed.contains($0) }
+        let total = Season.rewardCount
         LadderCard(outline: waiting.isEmpty ? .clear : theme.game.gold) {
             HStack {
                 CardTitle(text: "Rewards")
@@ -979,13 +755,19 @@ private struct SeasonPage: View {
                     .monospacedDigit()
                     .foregroundStyle(theme.mutedText)
             }
-            // Five steps a tier.
-            let from = min(max(0, (reached / Season.stepsPerTier)) * Season.stepsPerTier, total - Season.stepsPerTier)
+            // The last one reached, then what comes next.
+            let from = min(max(0, reached - 1), total - 4)
             HStack(spacing: 6) {
-                ForEach(from + 1...from + Season.stepsPerTier, id: \.self) { step in
-                    let pay = Season.stepReward(step)
+                ForEach(from + 1...from + 4, id: \.self) { step in
+                    let pay = Season.reward(step)
+                    let name = SeasonRank.all[step].name
                     let isReached = step <= reached
                     VStack(spacing: 3) {
+                        Text(name)
+                            .font(.gameLabel(11))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(theme.mutedText)
                         Image(pay.gems > 0 ? "home-gem" : "home-ring")
                             .resizable()
                             .frame(width: 22, height: 22)
@@ -993,22 +775,23 @@ private struct SeasonPage: View {
                             .font(.system(size: 13, weight: .heavy))
                             .monospacedDigit()
                             .foregroundStyle(theme.game.text)
-                        Image(systemName: season.stepsClaimed.contains(step) ? "checkmark.circle.fill" : isReached ? "gift.fill" : "lock.fill")
+                        Image(systemName: claimed.contains(step) ? "checkmark.circle.fill" : isReached ? "gift.fill" : "lock.fill")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(isReached ? theme.game.accentInk : theme.mutedText.opacity(0.6))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 66)
+                    .padding(.horizontal, 3)
+                    .frame(maxWidth: .infinity, minHeight: 84)
                     .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.secondaryStrongFill.opacity(isReached ? 1 : 0.5)) }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Step \(step): \(pay.gems > 0 ? "\(pay.gems) gems" : "\(pay.rings) rings"), \(season.stepsClaimed.contains(step) ? "claimed" : isReached ? "ready" : "locked")")
+                    .accessibilityLabel("\(name): \(pay.gems > 0 ? "\(pay.gems) gems" : "\(pay.rings) rings"), \(claimed.contains(step) ? "claimed" : isReached ? "ready" : "locked")")
                 }
             }
             if !waiting.isEmpty {
                 MenuButton(title: waiting.count == 1 ? "Claim reward" : "Claim \(waiting.count) rewards", style: .primary) {
                     Haptics.celebrate()
                     var rings = 0, gems = 0
-                    for step in waiting where store.claimStep(step) {
-                        let pay = Season.stepReward(step)
+                    for step in waiting where store.claimReward(step) {
+                        let pay = Season.reward(step)
                         rings += pay.rings
                         gems += pay.gems
                     }
@@ -1086,11 +869,11 @@ private struct SkillsPage: View {
         let title = store.rank.title
         LadderCard {
             CardTitle(text: "How to earn Ability points")
-            Text("Each rank step +\(SkillPoints.perCareerStep), a new season tier +\(SkillPoints.perSeasonTier), \(SkillPoints.landingsPerPoint) landings on a special bar +1, all daily missions +\(SkillPoints.dailyMissions)")
+            Text("Each career number +\(SkillPoints.perCareerStep), a new season rank +\(SkillPoints.perSeasonTier), \(SkillPoints.landingsPerPoint) landings on a special bar +1, all daily missions +\(SkillPoints.dailyMissions)")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("\(title.name): abilities go up to level \(store.levelCap)")
+            Text("\(store.rank.name): abilities go up to level \(store.levelCap)")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(theme.game.text)
         }
@@ -1308,7 +1091,7 @@ private struct SkillsPage: View {
                         .foregroundStyle(theme.mutedText)
                 }
             } else if let next = title.next {
-                Text("Level \(cap) is the top for \(title.name). Reach \(next.name) for level \(Ability.cap(title: next))")
+                Text("Level \(cap) is the top for now. Reach \(next.name) for level \(Ability.cap(title: next))")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(theme.mutedText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1393,7 +1176,7 @@ private struct SkillsPage: View {
 
 // MARK: - Game Over
 
-/// Both ladders after a run: what it gave, and how far along each bar is now.
+/// After a run: the season rank with its bar, and small below it what the career got.
 struct LadderRewardRows: View {
     @Environment(\.appTheme) private var theme
     let reward: LadderReward
@@ -1401,16 +1184,22 @@ struct LadderRewardRows: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            row(
-                badge: AnyView(RankShield(rank: reward.rankAfter, size: 30)),
-                name: reward.rankAfter.name, points: reward.careerPoints,
-                fraction: reward.careerFraction, up: reward.rankedUp, id: "career"
-            )
-            row(
-                badge: AnyView(SeasonTrophy(tier: reward.tierAfter, size: 28)),
-                name: "\(reward.tierAfter.name) season", points: reward.seasonPoints,
-                fraction: reward.seasonFraction, up: reward.newTier, id: "season"
-            )
+            seasonRow
+            HStack(spacing: 7) {
+                CareerBadge(number: reward.rankAfter.number, size: 22)
+                Text("Career")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.mutedText)
+                if reward.rankedUp { upChip }
+                Spacer(minLength: 4)
+                Text("+\(reward.careerPoints.formatted())")
+                    .font(.system(size: 13, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.mutedText)
+                    .accessibilityIdentifier("gameover-career-points")
+            }
+            .padding(.horizontal, 14)
+            .accessibilityElement(children: .combine)
             if reward.skillPoints > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "bolt.fill")
@@ -1434,31 +1223,34 @@ struct LadderRewardRows: View {
         }
     }
 
-    private func row(badge: AnyView, name: String, points: Int, fraction: Double, up: Bool, id: String) -> some View {
+    private var upChip: some View {
+        Text("UP")
+            .font(.gameLabel(10))
+            .foregroundStyle(theme.game.onAccent)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background { Capsule().fill(theme.game.accent) }
+    }
+
+    private var seasonRow: some View {
         HStack(spacing: 10) {
-            badge.frame(width: 30)
+            RankShield(rank: reward.seasonAfter, size: 36)
+                .frame(minWidth: 36)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(name)
-                        .font(.gameLabel(14))
+                    Text(reward.seasonAfter.name)
+                        .font(.gameLabel(16))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(theme.game.text)
-                    if up {
-                        Text("UP")
-                            .font(.gameLabel(10))
-                            .foregroundStyle(theme.game.onAccent)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background { Capsule().fill(theme.game.accent) }
-                    }
+                    if reward.seasonUp { upChip }
                     Spacer(minLength: 4)
-                    Text("+\(points.formatted())")
+                    Text("+\(reward.seasonPoints.formatted())")
                         .font(.system(size: 15, weight: .heavy))
                         .monospacedDigit()
-                        .foregroundStyle(points > 0 ? theme.game.accentInk : theme.mutedText)
-                        .accessibilityIdentifier("gameover-\(id)-points")
+                        .foregroundStyle(reward.seasonPoints > 0 ? theme.game.accentInk : theme.mutedText)
+                        .accessibilityIdentifier("gameover-season-points")
                 }
-                BallTrack(fraction: shown ? fraction : 0, ball: 14, height: 8)
+                BallTrack(fraction: shown ? reward.seasonFraction : 0, ball: 14, height: 8)
                     .frame(height: 16)
                     .animation(.easeOut(duration: 0.7), value: shown)
             }
@@ -1568,11 +1360,11 @@ private struct WalletBar: View {
                 .font(.gameLabel(17))
                 .monospacedDigit()
                 .contentTransition(.numericText(value: Double(count)))
-                .foregroundStyle(theme.game.text)
+                .foregroundStyle(theme.game.onKey)
             if !gem {
                 Text("points")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.mutedText)
+                    .foregroundStyle(theme.game.onKey.opacity(0.65))
             }
         }
         .padding(.horizontal, 12)
@@ -1766,38 +1558,29 @@ struct RunSkillNote: View {
 
 // MARK: - Popups
 
-/// A new career title: the shield, and what it gives.
-struct NewTitlePopup: View {
-    @Environment(\.appTheme) private var theme
-    let rank: CareerRank
+/// A new season rank (Gold, not Gold II): its shield, and what it gives.
+struct NewSeasonRankPopup: View {
+    let rank: SeasonRank
     let onClose: () -> Void
 
     @State private var shown = false
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("New title")
-                .font(.gameLabel(15))
-                .textCase(.uppercase)
-                .foregroundStyle(theme.mutedText)
-            RankShield(rank: rank, size: 120)
+            PopupHeading(text: "New rank")
+            RankShield(rank: rank, size: 120, shine: .sparkle)
                 .scaleEffect(shown ? 1 : 0.4)
                 .rotationEffect(.degrees(shown ? 0 : -18))
-            GameTitle(text: rank.title.name, size: 38, tint: rank.title == .legend ? .gold : rank.title.tint)
-            VStack(spacing: 8) {
-                gift(
-                    "Abilities up to level \(Ability.cap(title: rank.title))",
-                    "+\(SkillPoints.perCareerStep) Ability points to spend in Abilities"
-                )
-                if let weight = rank.title.weight {
-                    gift("New ball: \(weight.name)", weight.summary)
-                }
-            }
+            GameTitle(text: rank.name, size: 38, tint: rank.tier.titleTint)
+            PopupGift(
+                title: "+\(SkillPoints.perSeasonTier) Ability points",
+                text: "And a reward of \(Season.reward(rank.place).gems) \(Season.reward(rank.place).gems == 1 ? "gem" : "gems") to claim on the Rank page"
+            )
             MenuButton(title: "Continue", style: .primary) {
                 Haptics.ui()
                 onClose()
             }
-            .accessibilityIdentifier("title-continue")
+            .accessibilityIdentifier("rank-continue")
         }
         .padding(22)
         .frame(maxWidth: 340)
@@ -1806,10 +1589,60 @@ struct NewTitlePopup: View {
             Haptics.celebrate()
             withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { shown = true }
         }
+        .accessibilityIdentifier("rank-popup")
+    }
+}
+
+/// A career number that opens something. Quieter than a new season rank.
+struct NewTitlePopup: View {
+    let rank: CareerRank
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                CareerBadge(number: rank.number, size: 44)
+                PopupHeading(text: "You reached \(rank.name)")
+            }
+            PopupGift(
+                title: "Abilities up to level \(Ability.cap(title: rank.title))",
+                text: "+\(SkillPoints.perCareerStep) Ability points to spend in Abilities"
+            )
+            if let weight = rank.title.weight {
+                PopupGift(title: "New ball: \(weight.name)", text: weight.summary)
+            }
+            MenuButton(title: "Continue", style: .primary) {
+                Haptics.ui()
+                onClose()
+            }
+            .accessibilityIdentifier("title-continue")
+        }
+        .padding(20)
+        .frame(maxWidth: 320)
+        .background { GameCard(radius: 24) }
+        .onAppear { Haptics.celebrate() }
         .accessibilityIdentifier("title-popup")
     }
+}
 
-    private func gift(_ title: String, _ text: String) -> some View {
+private struct PopupHeading: View {
+    @Environment(\.appTheme) private var theme
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.gameLabel(15))
+            .textCase(.uppercase)
+            .foregroundStyle(theme.mutedText)
+    }
+}
+
+private struct PopupGift: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let text: String
+
+    var body: some View {
         VStack(spacing: 2) {
             Text(title)
                 .font(.gameLabel(15))
@@ -1832,7 +1665,8 @@ struct NewTitlePopup: View {
 struct SeasonRecapPopup: View {
     @Environment(\.appTheme) private var theme
     let medal: SeasonMedal
-    let newTier: SeasonTier
+    let newRank: SeasonRank
+    let career: CareerRank
     let onClose: () -> Void
 
     var body: some View {
@@ -1841,8 +1675,8 @@ struct SeasonRecapPopup: View {
                 .font(.gameLabel(15))
                 .textCase(.uppercase)
                 .foregroundStyle(theme.mutedText)
-            SeasonTrophy(tier: medal.tier, size: 110)
-            GameTitle(text: medal.tier.name, size: 38, tint: medal.tier.titleTint)
+            RankShield(rank: medal.rank, size: 110)
+            GameTitle(text: medal.rank.name, size: 38, tint: medal.tier.titleTint)
             HStack(spacing: 8) {
                 stat("Points", medal.points)
                 stat("Wins", medal.wins)
@@ -1852,9 +1686,11 @@ struct SeasonRecapPopup: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.game.text)
                 .multilineTextAlignment(.center)
-            Text("The new season starts in \(newTier.name).")
+            Text("A new race starts at \(newRank.name).\nYou keep \(career.name).")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(theme.mutedText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             MenuButton(title: "Start the season", style: .primary) {
                 Haptics.ui()
                 onClose()

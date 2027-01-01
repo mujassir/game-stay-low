@@ -6,23 +6,16 @@ import Foundation
 
 // MARK: - Career
 
-/// Career titles, lowest first. A title is never lost.
+/// The seven parts of the career, lowest first. Players see only the career number (`CareerRank.number`):
+/// each part is three numbers, and entering one asks for more than points. None is ever lost.
 enum CareerTitle: Int, CaseIterable, Codable, Comparable {
     case novice, rookie, striker, veteran, elite, master, legend
 
     static func < (lhs: CareerTitle, rhs: CareerTitle) -> Bool { lhs.rawValue < rhs.rawValue }
 
-    var name: String {
-        switch self {
-        case .novice: return "Novice"
-        case .rookie: return "Rookie"
-        case .striker: return "Striker"
-        case .veteran: return "Veteran"
-        case .elite: return "Elite"
-        case .master: return "Master"
-        case .legend: return "Legend"
-        }
-    }
+    /// The first career number of this part: 1, 4, 7, 10, 13, 16 or 19.
+    var firstNumber: Int { rawValue * 3 + 1 }
+    var name: String { "Career \(firstNumber)" }
 
     var next: CareerTitle? { CareerTitle(rawValue: rawValue + 1) }
 }
@@ -205,8 +198,9 @@ struct CareerRank: Equatable, Codable, Comparable {
         (lhs.title, lhs.step) < (rhs.title, rhs.step)
     }
 
-    var roman: String { ["I", "II", "III"][min(max(step, 1), 3) - 1] }
-    var name: String { "\(title.name) \(roman)" }
+    /// What players see, 1 to 21.
+    var number: Int { title.rawValue * 3 + min(max(step, 1), 3) }
+    var name: String { "Career \(number)" }
 }
 
 /// Career points for each thing a player does.
@@ -229,12 +223,13 @@ enum CareerPoints {
 
     static func seasonEnd(_ tier: SeasonTier) -> Int {
         switch tier {
-        case .bronze: return 100
-        case .silver: return 250
-        case .gold: return 500
+        case .silver: return 100
+        case .gold: return 250
+        case .platinum: return 500
         case .diamond: return 800
-        case .platinum: return 1_200
-        case .ace: return 2_000
+        case .ace: return 1_200
+        case .master: return 1_600
+        case .legend: return 2_000
         }
     }
 
@@ -272,49 +267,96 @@ struct LadderMatch: Equatable {
 
 // MARK: - Season
 
-/// Season tiers, lowest first. The order is the owner's: Diamond comes before Platinum.
+/// Season ranks, lowest first: the player's main rank.
 enum SeasonTier: Int, CaseIterable, Codable, Comparable {
-    case bronze, silver, gold, diamond, platinum, ace
+    case silver, gold, platinum, diamond, ace, master, legend
 
     static func < (lhs: SeasonTier, rhs: SeasonTier) -> Bool { lhs.rawValue < rhs.rawValue }
 
     var name: String {
         switch self {
-        case .bronze: return "Bronze"
         case .silver: return "Silver"
         case .gold: return "Gold"
-        case .diamond: return "Diamond"
         case .platinum: return "Platinum"
+        case .diamond: return "Diamond"
         case .ace: return "Ace"
+        case .master: return "Master"
+        case .legend: return "Legend"
         }
     }
 
-    var points: Int {
+    /// Points where steps I, II and III begin. Legend has no steps.
+    var stepPoints: [Int] {
         switch self {
-        case .bronze: return 0
-        case .silver: return 600
-        case .gold: return 2_000
-        case .diamond: return 5_000
-        case .platinum: return 9_000
-        case .ace: return 13_000
+        case .silver: return [0, 200, 400]
+        case .gold: return [600, 1_000, 1_500]
+        case .platinum: return [2_000, 3_000, 4_000]
+        case .diamond: return [5_000, 5_800, 6_600]
+        case .ace: return [7_500, 8_300, 9_100]
+        case .master: return [10_000, 11_000, 12_000]
+        case .legend: return [13_000]
         }
     }
 
+    var points: Int { stepPoints[0] }
+
+    /// Online wins needed this season. Low on purpose until matches are easy to find.
     var winsNeeded: Int {
         switch self {
-        case .platinum: return 5
-        case .ace: return 20
+        case .master: return 5
+        case .legend: return 10
         default: return 0
         }
     }
 
     /// Arcade single level needed this season.
-    var levelNeeded: Int { self == .ace ? 25 : 0 }
+    var levelNeeded: Int { self == .legend ? 25 : 0 }
 
     var next: SeasonTier? { SeasonTier(rawValue: rawValue + 1) }
+
+    /// The highest rank these reach; each one below has to be reached too.
+    static func reached(points: Int, wins: Int, bestLevel: Int) -> SeasonTier {
+        var result = SeasonTier.silver
+        for tier in allCases.dropFirst() {
+            guard points >= tier.points, wins >= tier.winsNeeded, bestLevel >= tier.levelNeeded else { break }
+            result = tier
+        }
+        return result
+    }
 }
 
-/// A finished season, kept forever on the career page.
+/// A season rank with its step: Silver I up to Master III, then Legend.
+struct SeasonRank: Equatable, Comparable {
+    var tier: SeasonTier
+    /// 1, 2 or 3; always 1 for Legend.
+    var step = 1
+
+    /// Every rank, lowest first: 19 in all.
+    static let all: [SeasonRank] = SeasonTier.allCases.flatMap { tier in
+        tier.stepPoints.indices.map { SeasonRank(tier: tier, step: $0 + 1) }
+    }
+
+    init(tier: SeasonTier, step: Int = 1) {
+        self.tier = tier
+        self.step = min(max(step, 1), tier.stepPoints.count)
+    }
+
+    /// The step `points` reach inside `tier`.
+    init(tier: SeasonTier, points: Int) {
+        self.init(tier: tier, step: tier.stepPoints.filter { points >= $0 }.count)
+    }
+
+    static func < (lhs: SeasonRank, rhs: SeasonRank) -> Bool { (lhs.tier, lhs.step) < (rhs.tier, rhs.step) }
+
+    var hasSteps: Bool { tier.stepPoints.count > 1 }
+    var name: String { hasSteps ? "\(tier.name) \(["I", "II", "III"][step - 1])" : tier.name }
+    var points: Int { tier.stepPoints[step - 1] }
+    /// Steps up from Silver I: 0 to 18.
+    var place: Int { tier.rawValue * 3 + step - 1 }
+    var next: SeasonRank? { place + 1 < Self.all.count ? Self.all[place + 1] : nil }
+}
+
+/// A finished season, kept forever on the rank page.
 struct SeasonMedal: Codable, Equatable, Identifiable {
     /// "2027-01", by UTC.
     var month: String
@@ -325,6 +367,40 @@ struct SeasonMedal: Codable, Equatable, Identifiable {
     var daysPlayed: Int
 
     var id: String { month }
+    var rank: SeasonRank { SeasonRank(tier: tier, points: points) }
+}
+
+extension SeasonMedal {
+    private enum CodingKeys: String, CodingKey {
+        case month, points, wins, bestLevel, daysPlayed
+        case tier = "rank"
+        /// How versions up to 1.5.5 saved it: 0 to 5, Bronze to Ace.
+        case oldTier = "tier"
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        month = try box.decode(String.self, forKey: .month)
+        points = try box.decode(Int.self, forKey: .points)
+        wins = try box.decode(Int.self, forKey: .wins)
+        bestLevel = try box.decode(Int.self, forKey: .bestLevel)
+        daysPlayed = try box.decode(Int.self, forKey: .daysPlayed)
+        // An old medal gets the rank its points reach now: never a lower place than it had.
+        tier = try box.decodeIfPresent(SeasonTier.self, forKey: .tier)
+            ?? SeasonTier.reached(points: points, wins: wins, bestLevel: bestLevel)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(month, forKey: .month)
+        try box.encode(points, forKey: .points)
+        try box.encode(wins, forKey: .wins)
+        try box.encode(bestLevel, forKey: .bestLevel)
+        try box.encode(daysPlayed, forKey: .daysPlayed)
+        try box.encode(tier, forKey: .tier)
+        // An older version on another of the player's phones can't read the save without it.
+        try box.encode(min(5, tier.rawValue), forKey: .oldTier)
+    }
 }
 
 /// This month's season. Days and months are by UTC, so every player shares one season.
@@ -341,8 +417,8 @@ struct Season: Codable, Equatable {
     static let firstRunOfDay = 20
     static let allDailyMissions = 20
     static let weeklyMission = 15
-    /// Reward steps inside each tier, 30 in all (#29).
-    static let stepsPerTier = 5
+    /// One reward for each step up, Silver II to Legend.
+    static let rewardCount = SeasonRank.all.count - 1
 
     var month: String
     var points = 0
@@ -353,7 +429,9 @@ struct Season: Codable, Equatable {
     var daysPlayed = 0
     /// The highest tier already paid in Skill points this month; nil until the season is first seen.
     var tierPaid: SeasonTier?
-    /// Reward steps already claimed, 1…30.
+    /// Rewards already claimed, 1…18; nil in a save from before the steps (see `claimed`).
+    var rewardsClaimed: Set<Int>?
+    /// Versions up to 1.5.5: 30 reward steps, five in each of six tiers. Only read.
     var stepsClaimed: Set<Int> = []
 
     // Today, by UTC.
@@ -365,7 +443,14 @@ struct Season: Codable, Equatable {
     var missionsPaid = false
     var winsToday: [String: Int] = [:]
 
-    init(month: String, startingAt tier: SeasonTier = .bronze) {
+    private enum CodingKeys: String, CodingKey {
+        case month, points, wins, bestLevel, played, daysPlayed, rewardsClaimed, stepsClaimed
+        /// "tierPaid" was the old tiers' number.
+        case tierPaid = "rankPaid"
+        case day, singleToday, matchToday, firstRunPaid, firstMatchPaid, missionsPaid, winsToday
+    }
+
+    init(month: String, startingAt tier: SeasonTier = .silver) {
         self.month = month
         self.points = tier.points
     }
@@ -401,36 +486,29 @@ struct Season: Codable, Equatable {
         return range.count - utc.component(.day, from: date) + 1
     }
 
-    // MARK: Tier
+    // MARK: Rank
 
-    var tier: SeasonTier {
-        var result = SeasonTier.bronze
-        for tier in SeasonTier.allCases.dropFirst() {
-            guard points >= tier.points, wins >= tier.winsNeeded, bestLevel >= tier.levelNeeded else { break }
-            result = tier
-        }
-        return result
-    }
+    var tier: SeasonTier { SeasonTier.reached(points: points, wins: wins, bestLevel: bestLevel) }
+    var rank: SeasonRank { SeasonRank(tier: tier, points: points) }
 
-    /// Points toward the next tier, 0…1; 1 at Ace.
+    /// Points toward the next step, 0…1; 1 at Legend, and while only wins or a level are missing.
     var fraction: Double {
-        guard let next = tier.next else { return 1 }
-        let from = tier.points
+        guard let next = rank.next else { return 1 }
+        let from = rank.points
         return min(1, max(0, Double(points - from) / Double(next.points - from)))
     }
 
-    /// Reward steps reached so far, 0…30. Five in each tier, spread evenly over its points.
-    var stepsReached: Int {
-        var steps = 0
-        for tier in SeasonTier.allCases {
-            let from = tier.points
-            guard points >= from else { break }
-            let to = tier.next?.points ?? from + 5_000
-            let size = Double(to - from) / Double(Self.stepsPerTier)
-            steps += min(Self.stepsPerTier, Int(Double(points - from) / size))
-            if points < to { break }
-        }
-        return min(steps, Self.stepsPerTier * SeasonTier.allCases.count)
+    /// Rewards reached so far, 0…18: one for each step up.
+    var rewardsReached: Int { rank.place }
+
+    /// Rewards already claimed. Old reward steps count for every new one up to the same points.
+    var claimed: Set<Int> {
+        if let rewardsClaimed { return rewardsClaimed }
+        guard let top = stepsClaimed.max() else { return [] }
+        let starts = [0, 600, 2_000, 5_000, 9_000, 13_000, 18_000]
+        let tier = min(5, (top - 1) / 5)
+        let points = starts[tier] + (starts[tier + 1] - starts[tier]) * ((top - 1) % 5 + 1) / 5
+        return Set((1...Self.rewardCount).filter { SeasonRank.all[$0].points <= points })
     }
 
     // MARK: Earning
@@ -518,16 +596,10 @@ struct Season: Codable, Equatable {
 
     // MARK: New month
 
-    /// What a reward step pays: rings, and gems on the step that reaches a new tier.
-    static func stepReward(_ step: Int) -> (rings: Int, gems: Int) {
-        let tier = (max(1, step) - 1) / stepsPerTier
-        let last = step % stepsPerTier == 0
-        return last ? (0, tier + 1) : (200 + 100 * tier, 0)
-    }
-
-    /// The tier a step belongs to, and its place in it (1 to 5).
-    static func stepTier(_ step: Int) -> SeasonTier {
-        SeasonTier(rawValue: min(SeasonTier.allCases.count - 1, (max(1, step) - 1) / stepsPerTier)) ?? .bronze
+    /// What the `reward`-th step up pays: gems for a new rank, rings for a step inside one.
+    static func reward(_ reward: Int) -> (rings: Int, gems: Int) {
+        let rank = SeasonRank.all[min(max(reward, 1), rewardCount)]
+        return rank.step == 1 ? (0, rank.tier.rawValue) : (400 + 200 * rank.tier.rawValue, 0)
     }
 
     var medal: SeasonMedal {
@@ -535,7 +607,7 @@ struct Season: Codable, Equatable {
     }
 
     /// The season for `date`. When the month has changed, also gives the medal of the one that ended
-    /// (nil if nothing was played in it). A new season starts two tiers down, and at Bronze
+    /// (nil if nothing was played in it). A new season starts two ranks down, and at Silver
     /// after a month with no play.
     static func current(from old: Season?, at date: Date) -> (season: Season, ended: SeasonMedal?) {
         let now = month(of: date)
@@ -544,7 +616,7 @@ struct Season: Codable, Equatable {
         guard now > old.month else { return (old, nil) }
         guard old.played else { return (Season(month: now), nil) }
         let wasLastMonth = monthBefore(now) == old.month
-        let start = wasLastMonth ? SeasonTier(rawValue: max(0, old.tier.rawValue - 2)) ?? .bronze : .bronze
+        let start = wasLastMonth ? SeasonTier(rawValue: max(0, old.tier.rawValue - 2)) ?? .silver : .silver
         return (Season(month: now, startingAt: start), old.medal)
     }
 }
