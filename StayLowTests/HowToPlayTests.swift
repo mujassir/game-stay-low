@@ -98,7 +98,7 @@ final class HowToPlayTests: XCTestCase {
         defaults.removePersistentDomain(forName: "HowToPlayTests")
         let store = HowToPlayStore(defaults: defaults)
         XCTAssertEqual(store.next, .basics)
-        store.markDone([.roll, .drop, .rise])
+        store.markDone([.drop, .stayLow])
         XCTAssertEqual(store.next, .score)
         XCTAssertEqual(HowToPlayStore(defaults: defaults).count, 3)
         defaults.removePersistentDomain(forName: "HowToPlayTests")
@@ -124,57 +124,70 @@ final class HowToPlayTests: XCTestCase {
         scene.setMove(left: dx < -4, right: dx > 4)
     }
 
-    /// Plays the step as its words ask.
+    /// Plays the goal as its card asks.
     private func play(_ scene: GameScene, _ step: LessonStep) {
-        let width = scene.size.width
-        let under = scene.debugBars.map(\.frame).filter { $0.minY > scene.debugBallY + 13 }.sorted { $0.minY < $1.minY }
+        let riding = riding(scene)
         switch step {
-        case .roll, .drop, .combo:
-            scene.setMove(left: false, right: true)
-        case .rings:
-            // Off the inner end, then to the rings at the right.
-            let riding = scene.debugBars.map(\.frame).first { abs($0.minY - scene.debugBallY - 12.1) < 1 }
-            let isOnRings = riding?.minX == 0
-            hold(scene, toward: isOnRings ? width : (riding?.midX ?? 0) > width / 2 ? 0 : width)
-            if riding == nil { hold(scene, toward: width * 0.35) }
+        case .drop, .combo:
+            // Off the end the pale ball shows, and straight down.
+            if let guide = scene.debugLessonGuide, scene.debugBallY < scene.debugPlayHeight * 0.5 {
+                hold(scene, toward: guide.exit)
+            } else if step == .combo, scene.debugIsOnBar, scene.debugBallY < scene.debugPlayHeight * 0.4 {
+                playOn(scene, riding)
+            } else {
+                scene.setMove(left: false, right: false)
+            }
         case .burst:
             scene.setMove(left: false, right: false)
             scene.activateBlast()
-        case .rise:
-            guard let next = under.first else { return }
-            // Over the next bar, off the near end of this one. Just off it still counts as on it:
-            // steering back at once would land on it again, all the way up to the top.
-            let riding = scene.debugBars.map(\.frame).first { (-6...1).contains($0.minY - scene.debugBallY - 12.1) }
-            // Low already: ride up first, or the saw is next. A bar still behind it catches nothing.
-            if riding != nil, scene.debugBallY > scene.debugPlayHeight * 0.6 {
-                scene.setMove(left: false, right: false)
-            } else if let riding, next.minX < riding.maxX, next.maxX > riding.minX {
-                let goesLeft = next.minX < riding.minX - 6
-                hold(scene, toward: goesLeft ? riding.minX - 20 : riding.maxX + 20)
-            } else {
-                hold(scene, toward: next.midX)
-            }
+        case .stayLow, .landLow, .freePlay:
+            playOn(scene, riding)
+        }
+    }
+
+    /// Just off it still counts as on it: steering back at once would land on it again, all the way up to the top.
+    private func riding(_ scene: GameScene) -> CGRect? {
+        scene.debugBars.map(\.frame).first { (-6...1).contains($0.minY - scene.debugBallY - 12.1) }
+    }
+
+    /// Down to the next bar, as in a run.
+    private func playOn(_ scene: GameScene, _ riding: CGRect?) {
+        let under = scene.debugBars.map(\.frame).filter { $0.minY > scene.debugBallY + 13 }.sorted { $0.minY < $1.minY }
+        guard let next = under.first else { return }
+        // Low already: ride up first, or the saw is next. A bar still behind it catches nothing.
+        if riding != nil, scene.debugBallY > scene.debugPlayHeight * 0.6 {
+            scene.setMove(left: false, right: false)
+        } else if let riding, next.minX < riding.maxX, next.maxX > riding.minX {
+            // Off the near end of this one, over the next.
+            let goesLeft = next.minX < riding.minX - 6
+            hold(scene, toward: goesLeft ? riding.minX - 20 : riding.maxX + 20)
+        } else {
+            hold(scene, toward: next.midX)
         }
     }
 
     private func finish(_ steps: [LessonStep], on size: CGSize) {
         let scene = GameScene(size: size)
+        scene.newCourseSeed = { 7 }
         scene.startLesson(steps)
-        XCTAssertEqual(scene.debugLesson?.step, steps.first)
         var done: [LessonStep] = []
-        for _ in 0..<(60 * 120) {
+        var falls = 0
+        for _ in 0..<(60 * 150) {
             guard let lesson = scene.debugLesson, lesson.phase != .finished else { break }
             if done.last != lesson.step { done.append(lesson.step) }
-            if lesson.phase == .doing, let fall = scene.debugLessonGuideFall, fall > 0,
-               let riding = scene.debugBars.map(\.frame.minY).first(where: { abs($0 - scene.debugBallY - 12.1) < 0.01 }) {
-                XCTAssertTrue(scene.debugBarYs.contains { abs($0 - riding - fall) < 0.5 }, "The pale ball lands on no bar: \(lesson.step), riding \(riding), fall \(fall), bars \(scene.debugBarYs), ball \(scene.debugBallX)")
+            switch lesson.phase {
+            case .doing: play(scene, lesson.step)
+            case .fell:
+                falls += 1
+                scene.continueLesson()
+            default: scene.setMove(left: false, right: false)
             }
-            if lesson.phase == .doing { play(scene, lesson.step) } else { scene.setMove(left: false, right: false) }
             step(scene)
             XCTAssertEqual(scene.debugState, .play)
         }
         XCTAssertEqual(scene.debugLesson?.phase, .finished, "\(size), stuck at \(String(describing: scene.debugLesson))")
         XCTAssertEqual(done, steps, "\(size)")
+        XCTAssertLessThan(falls, 4, "\(size): playing as asked should rarely fall")
         scene.returnToTitle()
         XCTAssertNil(scene.debugLesson)
     }
@@ -191,44 +204,110 @@ final class HowToPlayTests: XCTestCase {
         }
     }
 
+    /// Each goal alone, as from Game Over.
+    func testEachGoalCanBePractised() {
+        for goal in LessonStep.allCases { finish([goal], on: CGSize(width: 402, height: 874)) }
+        for tip in [NewPlayerHelp.Tip.drop, .land] { XCTAssertNotEqual(tip.step.target, 0) }
+    }
+
+    private func scene(_ steps: [LessonStep], asksControls: Bool = false) -> GameScene {
+        let scene = GameScene(size: CGSize(width: 402, height: 874))
+        scene.startLesson(steps, asksControls: asksControls)
+        return scene
+    }
+
+    /// Runs until the phase isn't `doing`, or for `seconds`.
+    private func run(_ scene: GameScene, seconds: Double = 40, _ input: () -> Void) {
+        for _ in 0..<Int(seconds * 60) where scene.debugLesson?.phase == .doing {
+            input()
+            step(scene)
+        }
+    }
+
     /// Either side of the first bar lands, with the thumb held all the way down.
     func testEitherWayOffLands() {
         for size in Self.screens {
             for goesLeft in [true, false] {
                 let scene = GameScene(size: size)
                 scene.startLesson([.drop])
-                var frames = 0
-                while scene.debugLesson?.phase == .doing, frames < 600 {
+                for _ in 0..<120 where scene.debugLesson?.count == 0 {
                     scene.setMove(left: goesLeft, right: !goesLeft)
                     step(scene)
-                    frames += 1
                 }
-                XCTAssertNotEqual(scene.debugLesson?.phase, .doing)
-                XCTAssertLessThan(frames, 120, "Landed the first time")
+                XCTAssertEqual(scene.debugLesson?.count, 1, "\(size): landed the first time")
                 scene.returnToTitle()
             }
         }
     }
 
-    /// Rolling off the wrong way starts the step over, and never ends the run.
-    func testAMissStartsTheStepOver() {
-        let scene = GameScene(size: CGSize(width: 402, height: 874))
-        scene.startLesson([.burst])
-        for _ in 0..<600 {
-            scene.setMove(left: true, right: false)
-            step(scene)
-            XCTAssertEqual(scene.debugState, .play)
-        }
-        XCTAssertEqual(scene.debugLesson?.phase, .doing)
-        XCTAssertEqual(scene.debugLesson?.step, .burst)
-    }
-
-    func testNothingRisesBeforeTheLastStep() {
-        let scene = GameScene(size: CGSize(width: 402, height: 874))
-        scene.startLesson()
+    func testNothingRisesBeforeTheFirstDrops() {
+        let scene = scene(LessonProgress.everything)
         let before = scene.debugBarYs
         step(scene, 8)
         XCTAssertEqual(scene.debugBarYs, before)
         XCTAssertEqual(scene.debugLesson, LessonProgress(steps: LessonProgress.everything))
+    }
+
+    func testControlsAreAskedAfterTwoDrops() {
+        let scene = scene(LessonProgress.everything, asksControls: true)
+        for _ in 0..<1200 where scene.debugLesson?.phase != .controls {
+            if scene.debugLesson?.phase == .doing { play(scene, .drop) } else { scene.setMove(left: false, right: false) }
+            step(scene)
+        }
+        XCTAssertEqual(scene.debugLesson?.phase, .controls)
+        XCTAssertEqual(scene.debugLesson?.done, 1)
+        let ball = scene.debugBallY
+        step(scene, 2)
+        XCTAssertEqual(scene.debugBallY, ball, "The game waits for the answer")
+    }
+
+    /// Too high waits behind its card, then goes on with what was done, slower.
+    func testAFallSaysWhyAndGoesOn() {
+        let scene = scene([.stayLow])
+        var seen = 0
+        run(scene) {
+            if scene.debugLesson?.count ?? 0 < 2 { play(scene, .stayLow) } else { scene.setMove(left: false, right: false) }
+            seen = scene.debugLesson?.count ?? 0
+        }
+        XCTAssertEqual(scene.debugLesson?.phase, .fell(atBottom: false))
+        XCTAssertEqual(scene.debugState, .play, "A fall never ends the run")
+        XCTAssertGreaterThanOrEqual(seen, 2)
+        let bars = scene.debugBarYs
+        step(scene, 1)
+        XCTAssertEqual(scene.debugBarYs, bars)
+        scene.continueLesson()
+        XCTAssertEqual(scene.debugLesson?.phase, .doing)
+        XCTAssertEqual(scene.debugLesson?.falls, 1)
+        step(scene)
+        XCTAssertEqual(scene.debugLesson?.count, seen)
+        XCTAssertEqual(scene.debugRiseSpeed, 55 * 0.7, accuracy: 0.01)
+    }
+
+    func testTheSawSaysTooLow() {
+        let scene = scene([.stayLow])
+        scene.debugPlaceBall(x: 200, y: 840)
+        run(scene, seconds: 2) {}
+        XCTAssertEqual(scene.debugLesson?.phase, .fell(atBottom: true))
+    }
+
+    func testOnlyBurstEndsItsGoal() {
+        let scene = scene([.burst])
+        step(scene, 2)
+        XCTAssertEqual(scene.debugLesson?.phase, .doing)
+        scene.activateBlast()
+        step(scene)
+        XCTAssertEqual(scene.debugLesson?.phase, .praise)
+    }
+
+    func testFreePlayLastsTwentySeconds() {
+        let scene = scene([.freePlay])
+        XCTAssertEqual(scene.debugLesson?.secondsLeft, 20)
+        for _ in 0..<(60 * 60) where scene.debugLesson?.phase != .finished {
+            if case .fell = scene.debugLesson?.phase { scene.continueLesson() }
+            playOn(scene, riding(scene))
+            step(scene)
+        }
+        XCTAssertEqual(scene.debugLesson?.phase, .finished)
+        XCTAssertEqual(scene.debugLesson?.secondsLeft, 0)
     }
 }

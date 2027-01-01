@@ -27,10 +27,25 @@ enum NewPlayerHelp {
         /// Fell to the saw: land on a bar on the way down.
         case land
 
+        var title: String {
+            switch self {
+            case .drop: return "Red line trouble?"
+            case .land: return "Saw trouble?"
+            }
+        }
+
         var text: String {
             switch self {
-            case .drop: return "Tip: walk off the edge of a bar to drop down."
-            case .land: return "Tip: land on a bar before you reach the saw."
+            case .drop: return "Roll off the edge sooner."
+            case .land: return "Wait for a bar below, then drop."
+            }
+        }
+
+        /// The goal of Learn by playing that practises it.
+        var step: LessonStep {
+            switch self {
+            case .drop: return .stayLow
+            case .land: return .landLow
             }
         }
     }

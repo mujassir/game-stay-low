@@ -6,14 +6,10 @@ import UIKit
 
 struct TutorialView: View {
     /// Which page is open. Kept by the parent, so a lesson comes back to its chapter.
-    indirect enum Page: Equatable {
-        /// The first launch: what the game is, then the lesson.
-        case welcome
+    enum Page: Equatable {
         case chapters
         case chapter(HowToChapter)
         case bars
-        /// Two thumbs or One thumb, before a lesson that teaches rolling. The lesson comes back to `back`.
-        case controls(steps: [LessonStep], back: Page)
     }
 
     /// Where a chapter's key leads.
@@ -22,18 +18,13 @@ struct TutorialView: View {
     @Binding var page: Page
     let onLearn: ([LessonStep]) -> Void
     let onOpen: (Place) -> Void
-    /// Skip on the first launch, and Back from the chapters.
+    /// Back from the chapters.
     let onClose: () -> Void
 
     @State private var demo: PowerUpDemo?
 
     private func go(_ next: Page) {
         withAnimation(.easeInOut(duration: 0.22)) { page = next }
-    }
-
-    /// Lessons that start with how to roll ask for the controls first.
-    private func learn(_ steps: [LessonStep]) {
-        if steps.contains(.roll) { go(.controls(steps: steps, back: page)) } else { onLearn(steps) }
     }
 
     var body: some View {
@@ -43,27 +34,20 @@ struct TutorialView: View {
 
             Group {
                 switch page {
-                case .welcome:
-                    WelcomePage(onLearn: { learn(LessonProgress.everything) }, onSkip: onClose)
                 case .chapters:
-                    ChaptersPage(onOpen: { go(.chapter($0)) }, onBars: { go(.bars) }, onLearn: { learn(LessonProgress.everything) }, onBack: onClose)
+                    ChaptersPage(onOpen: { go(.chapter($0)) }, onBars: { go(.bars) }, onLearn: { onLearn(LessonProgress.everything) }, onBack: onClose)
                 case .chapter(let chapter):
                     ChapterPage(
                         chapter: chapter,
                         onChapter: { go(.chapter($0)) },
                         onBars: { go(.bars) },
                         onWatch: { chosen in withAnimation(.easeInOut(duration: 0.25)) { demo = chosen } },
-                        onLearn: learn, onOpen: onOpen,
+                        onLearn: onLearn, onOpen: onOpen,
                         onBack: { go(.chapters) }
                     )
                     .id(chapter)
                 case .bars:
                     BarsPage { go(.chapters) }
-                case .controls(let steps, let back):
-                    ControlsPage(
-                        isFirst: back == .welcome, onPick: { onLearn(steps) }, onSkip: onClose,
-                        onBack: { go(back) }
-                    )
                 }
             }
             .transition(.opacity)
@@ -77,126 +61,6 @@ struct TutorialView: View {
                 .zIndex(1)
             }
         }
-    }
-}
-
-// MARK: - First launch
-
-private struct WelcomePage: View {
-    @Environment(\.appTheme) private var theme
-    let onLearn: () -> Void
-    let onSkip: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                SkipKey(action: onSkip)
-            }
-            .padding(.top, 8)
-
-            Spacer(minLength: 8)
-            GameTitle(text: "Stay Low", size: 40, tint: .green)
-            Spacer(minLength: 12)
-            PictureCard {
-                LessonClipView(.drop, .tooHigh, .tooLow)
-            } words: {
-                VStack(spacing: 8) {
-                    Text("Bars carry you up. Drop back down.")
-                        .font(.gameDisplay(19))
-                        .foregroundStyle(theme.game.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Don’t touch the red line at the top or the saw at the bottom.")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(theme.game.softText)
-                }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-            }
-            Spacer(minLength: 12)
-            MenuButton(title: "Learn by Playing", style: .primary, size: 22) {
-                Haptics.ui()
-                onLearn()
-            }
-            .padding(.bottom, 14)
-        }
-        .frame(maxWidth: 420)
-        .padding(.horizontal, 16)
-    }
-}
-
-/// Both ways to steer, each acting itself out. A tap picks one and starts the lesson with it.
-private struct ControlsPage: View {
-    @Environment(\.appTheme) private var theme
-    @ObservedObject private var settings = AppSettings.shared
-    let isFirst: Bool
-    let onPick: () -> Void
-    let onSkip: () -> Void
-    let onBack: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PageHeader(title: "Controls", tint: .sky, onBack: onBack) {
-                if isFirst { SkipKey(action: onSkip) }
-            }
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
-                    Text("How do you want to play?")
-                        .font(.gameDisplay(18))
-                        .foregroundStyle(theme.game.text)
-                    ForEach(ControlStyle.allCases) { card($0) }
-                    Text("You can change it any time in Settings.")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.game.softText)
-                }
-                .multilineTextAlignment(.center)
-                .padding(.top, 6)
-                .padding(.bottom, 16)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .frame(maxWidth: 420)
-        .padding(.horizontal, 16)
-    }
-
-    private func card(_ style: ControlStyle) -> some View {
-        let text = style == .slide ? "Slide it. The ball follows." : "Hold the left or right side of the screen."
-        // A new player hasn't picked yet.
-        let isPicked = !isFirst && settings.controlStyle == style
-        return Button {
-            Haptics.ui()
-            settings.controlStyle = style
-            onPick()
-        } label: {
-            PictureCard {
-                LessonClipView([.roll], controls: style)
-            } words: {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(style.title).font(.gameDisplay(18)).foregroundStyle(theme.game.text)
-                        Text(text).font(.system(size: 15, weight: .medium)).foregroundStyle(theme.game.softText)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 28, weight: .black))
-                        .foregroundStyle(theme.game.accentInk)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if isPicked { MenuIcon("check", size: 30).offset(x: 5, y: -6) }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(style.title). \(text)")
-        .accessibilityHint("Starts the lesson.")
-        .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 }
 
