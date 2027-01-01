@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +52,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,64 +80,24 @@ import com.mujassir.staylow.progression.CareerRequirement
 import com.mujassir.staylow.progression.LadderReward
 import com.mujassir.staylow.progression.Season
 import com.mujassir.staylow.progression.SeasonMedal
+import com.mujassir.staylow.progression.SeasonRank
 import com.mujassir.staylow.progression.SeasonTier
 import java.time.Month
 import java.time.format.TextStyle as MonthStyle
 import java.util.Locale
 
 // Career, season and skills: the page behind Home's rank row, the rows on Game Over, the notes in a run and
-// the two pop-ups. The iPhone's are in StayLow/UI/LadderViews.swift.
+// the pop-ups. The iPhone's are in StayLow/UI/LadderViews.swift.
 
-/** A badge's light top, main colour and side. */
-class LadderTint(light: Long, main: Long, edge: Long) {
-    val light = Color(light)
-    val main = Color(main)
-    val edge = Color(edge)
-}
-
-private val GreenTint = LadderTint(0xFF7DDC6E, 0xFF48BD57, 0xFF23853A)
-private val BlueTint = LadderTint(0xFF5F9FF8, 0xFF2F7BEC, 0xFF1F58B8)
-private val RedTint = LadderTint(0xFFFA8285, 0xFFF04B50, 0xFFBC2C36)
-private val GoldTint = LadderTint(0xFFFFDA6A, 0xFFFFC52E, 0xFFD9950F)
-
-val CareerTitle.tint: LadderTint
-    get() = when (this) {
-        CareerTitle.NOVICE -> LadderTint(0xFFB9C4DE, 0xFF8E9BBD, 0xFF5F6C8F)
-        CareerTitle.ROOKIE -> GreenTint
-        CareerTitle.STRIKER -> BlueTint
-        CareerTitle.VETERAN -> RedTint
-        CareerTitle.ELITE -> LadderTint(0xFFA97BFA, 0xFF7A3CF0, 0xFF45199C)
-        CareerTitle.MASTER -> GoldTint
-        CareerTitle.LEGEND -> LadderTint(0xFF4A3F8C, 0xFF1B1440, 0xFF0A0722)
-    }
-
-/** The nearest colour the page titles come in. */
-private val CareerTitle.titleTint: TitleTint
-    get() = when (this) {
-        CareerTitle.NOVICE, CareerTitle.STRIKER -> TitleTint.BLUE
-        CareerTitle.ROOKIE -> TitleTint.GREEN
-        CareerTitle.VETERAN -> TitleTint.RED
-        CareerTitle.ELITE -> TitleTint.PINK
-        CareerTitle.MASTER, CareerTitle.LEGEND -> TitleTint.GOLD
-    }
-
-val SeasonTier.tint: LadderTint
-    get() = when (this) {
-        SeasonTier.BRONZE -> LadderTint(0xFFE3A772, 0xFFC9803E, 0xFF8A5220)
-        SeasonTier.SILVER -> LadderTint(0xFFE2E8F4, 0xFFB8C2D6, 0xFF7C879F)
-        SeasonTier.GOLD -> GoldTint
-        SeasonTier.DIAMOND -> LadderTint(0xFF9BE2FF, 0xFF4FC8FF, 0xFF1C81B5)
-        SeasonTier.PLATINUM -> LadderTint(0xFFC9F3EC, 0xFF8FDCCF, 0xFF3E9E90)
-        // Navy and gold, as Legend.
-        SeasonTier.ACE -> LadderTint(0xFF4A3F8C, 0xFF1B1440, 0xFF0A0722)
-    }
-
+/** For big letters: navy does not read as a title, so Legend is written in gold. */
 private val SeasonTier.titleTint: TitleTint
     get() = when (this) {
-        SeasonTier.BRONZE -> TitleTint.BROWN
-        SeasonTier.SILVER, SeasonTier.DIAMOND -> TitleTint.SKY
-        SeasonTier.GOLD, SeasonTier.ACE -> TitleTint.GOLD
-        SeasonTier.PLATINUM -> TitleTint.GREEN
+        SeasonTier.SILVER -> TitleTint.SILVER
+        SeasonTier.GOLD, SeasonTier.LEGEND -> TitleTint.GOLD
+        SeasonTier.PLATINUM -> TitleTint.PLATINUM
+        SeasonTier.DIAMOND -> TitleTint.DIAMOND
+        SeasonTier.ACE -> TitleTint.RED
+        SeasonTier.MASTER -> TitleTint.PURPLE
     }
 
 /** The bar's colour in a run. */
@@ -165,7 +125,7 @@ fun monthName(month: String): String {
 
 // MARK: - Badges
 
-// The career shield and the season trophy are in Badges.kt.
+// The season shield and the career number are in Badges.kt.
 
 /** A short bar of the hurdle's colour, as it looks in a run. */
 @Composable
@@ -191,51 +151,44 @@ fun BarSwatch(kind: BarKind, width: Int = 54) = Box(Modifier.width(width.dp).cle
 
 // MARK: - The player's own page
 
-/** Career and season side by side, each with how far the next step is. A tap opens its page. */
+/** The season rank and how far the next step is, with the career number small below. A tap opens the rank page. */
 @Composable
-internal fun RankCards(onOpen: (RanksTab) -> Unit) {
+internal fun RankCard(onOpen: () -> Unit) {
     val game = LocalGame.current
-    val ladders = game.progress.ladders
-    val rank = ladders.rank
+    val career = game.progress.ladders.rank
     val season = game.season
-    val (target, share) = CareerLadder.progress(ladders.facts)
+    val rank = season.rank
+    val next = rank.next
     LaunchedEffect(Unit) { game.profile.refreshLadders() }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RankCard(
-            RanksTab.CAREER, rank.name, ladders.facts.points, target.takeIf { share < 1 || rank.title.next != null }, share.toFloat(),
-            Modifier.weight(1f), onOpen,
-        ) { RankShield(rank, 44) }
-        RankCard(
-            RanksTab.SEASON, season.tier.title, season.points, season.tier.next?.points, season.fraction.toFloat(),
-            Modifier.weight(1f), onOpen,
-        ) { SeasonTrophy(season.tier, 42) }
-    }
-}
-
-/** [target]: points for the next step; null at the top. */
-@Composable
-private fun RankCard(tab: RanksTab, name: String, points: Int, target: Int?, share: Float, modifier: Modifier, onOpen: (RanksTab) -> Unit, badge: @Composable () -> Unit) {
-    val line = if (target == null) "${number(points)} points" else "${number(minOf(points, target))} / ${number(target)}"
-    val spoken = if (target == null) line else "${number(minOf(points, target))} of ${number(target)} points"
+    val spoken = if (next == null) "${number(season.points)} points" else "${number(season.points)} of ${number(next.points)} points"
     GameCard(
-        modifier.fillMaxHeight().press(remember { MutableInteractionSource() }) { onOpen(tab) }
-            .semantics { contentDescription = "${tab.title}, $name, $spoken" },
-        spacing = 6, align = Alignment.CenterHorizontally,
+        Modifier.press(remember { MutableInteractionSource() }, action = onOpen)
+            .semantics { contentDescription = "Rank, ${rank.name}, $spoken, ${career.name}" },
     ) {
-        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            CardTitle(tab.title)
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.widthIn(min = 62.dp), contentAlignment = Alignment.Center) { RankShield(rank, 58) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CardTitle("${monthName(season.month)} season")
+                Label(rank.name, Type.display(24), align = TextAlign.Start, shrinkTo = 0.7f)
+                BallTrack(season.fraction.toFloat(), Modifier.fillMaxWidth())
+                Label(
+                    if (next == null) "${number(season.points)} points" else "${number(season.points)} / ${number(next.points)}",
+                    Type.text(13, FontWeight.Bold), color = ink.mutedText, lines = 1,
+                )
+            }
             Glyph(R.drawable.ic_chevron_right, 16, ink.mutedText)
         }
-        Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) { badge() }
-        Label(name, Type.display(18), Modifier.clearAndSetSemantics {}, lines = 1, shrinkTo = 0.7f)
-        BallTrack(if (target == null) 1f else share, Modifier.fillMaxWidth())
-        Label(line, Type.text(13, FontWeight.Bold), Modifier.clearAndSetSemantics {}, ink.mutedText, lines = 1)
+        Divider()
+        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label("Career", Type.label(13), color = ink.mutedText, lines = 1)
+            CareerBadge(career.number, 26)
+        }
     }
 }
 
 // MARK: - The page
 
-enum class RanksTab(val title: String) { CAREER("Career"), SEASON("Season"), SKILLS("Abilities") }
+enum class RanksTab(val title: String) { RANK("Rank"), SKILLS("Abilities") }
 
 @Composable
 fun RanksPage(safe: SafeArea) {
@@ -251,14 +204,13 @@ fun RanksPage(safe: SafeArea) {
     Page(
         tab.title, safe, onBack = game::leaveRanks,
         tint = when (tab) {
-            RanksTab.CAREER -> rank.title.titleTint
-            RanksTab.SEASON -> season.tier.titleTint
+            RanksTab.RANK -> season.tier.titleTint
             RanksTab.SKILLS -> TitleTint.SKY
         },
         corner = if (tab == RanksTab.SKILLS) null else ({
             IconKey(R.drawable.ic_share, "Share", {
                 val name = game.together.playerName.ifBlank { "Me" }
-                game.together.share("$name: ${rank.name} in Stay Low. ${monthName(season.month)} season: ${season.tier.title}, ${count(season.wins, "win")}. https://staylow.io")
+                game.together.share("$name: ${season.rank.name} in Stay Low, ${monthName(season.month)} season, ${count(season.wins, "win")}. ${rank.name}. https://staylow.io")
             })
         }),
         pinned = {
@@ -268,8 +220,10 @@ fun RanksPage(safe: SafeArea) {
         },
     ) {
         when (tab) {
-            RanksTab.CAREER -> CareerTab(rank, ladders.facts)
-            RanksTab.SEASON -> SeasonTab(game, season)
+            RanksTab.RANK -> {
+                SeasonCards(game, season)
+                CareerCards(rank, ladders.facts)
+            }
             RanksTab.SKILLS -> SkillsTab(game, stage)
         }
     }
@@ -317,15 +271,16 @@ private fun SmallKey(text: String, onClick: () -> Unit) = RaisedKey(onClick, Mod
 
 // MARK: Career
 
+/** At the bottom of the rank page: the number that only grows, what the next part asks, and what each gives. */
 @Composable
-private fun CareerTab(rank: CareerRank, facts: CareerFacts) {
+private fun CareerCards(rank: CareerRank, facts: CareerFacts) {
     val (target, share) = CareerLadder.progress(facts)
     val next = rank.title.next
     GameCard {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            RankShield(rank, 76)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label(rank.name, Type.display(26), align = TextAlign.Start)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CareerBadge(rank.number, 46)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Label(rank.name, Type.display(20), align = TextAlign.Start)
                 Label("${number(facts.points)} career points", Type.text(15, FontWeight.SemiBold), color = ink.mutedText, align = TextAlign.Start)
             }
         }
@@ -336,20 +291,20 @@ private fun CareerTab(rank: CareerRank, facts: CareerFacts) {
                 when {
                     rank.step < 3 -> "${number(left)} points to ${CareerRank(rank.title, rank.step + 1).name}"
                     next == null -> "The top of the ladder"
-                    left > 0 -> "${number(left)} points to ${next.title}, and the parts below"
-                    else -> "Points done. Finish the parts below for ${next.title}"
+                    left > 0 -> "${number(left)} points to ${next.title}, and the goals below"
+                    else -> "Points done. Finish the goals below for ${next.title}"
                 },
                 Type.text(14, FontWeight.SemiBold), color = ink.mutedText, align = TextAlign.Start,
             )
         }
-        Small("Your career never goes down.")
+        Small("Grows with everything you play, and never goes down.")
     }
 
     if (next != null) {
         val need = CareerLadder.requirement(next)
-        GameCard(outline = next.tint.main) {
+        GameCard {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                CardTitle("To become ${next.title}")
+                CardTitle("For ${next.title}")
                 Label(if (need.columnsNeeded == 3) "All 3 parts" else "Any ${need.columnsNeeded} of 3 parts", Type.label(12), lines = 1)
             }
             ConditionRow("Career points", facts.points, need.points)
@@ -365,18 +320,12 @@ private fun CareerTab(rank: CareerRank, facts: CareerFacts) {
     }
 
     GameCard {
-        CardTitle("Titles")
+        CardTitle("What your career opens")
         for (title in CareerTitle.entries) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The widest shield, so the names line up.
-                Box(Modifier.width(46.dp), contentAlignment = Alignment.Center) {
-                    RankShield(CareerRank(title, if (title == rank.title) rank.step else 1), 32, Modifier.alpha(if (title <= rank.title) 1f else 0.45f))
-                }
-                Column(Modifier.weight(1f)) {
-                    Label(title.title, Type.label(16), align = TextAlign.Start)
-                    val gives = listOfNotNull("Abilities to level ${Ability.cap(title)}", title.weight?.let { "${it.title} ball" })
-                    Small(gives.joinToString(" and "))
-                }
+                CareerBadge(title.firstNumber, 30, Modifier.alpha(if (title <= rank.title) 1f else 0.45f))
+                val gives = listOfNotNull("Abilities to level ${Ability.cap(title)}", title.weight?.let { "${it.title} ball" })
+                Label(gives.joinToString(" and "), Type.text(14, FontWeight.SemiBold), Modifier.weight(1f), align = TextAlign.Start)
                 when {
                     title == rank.title -> Tag("You", ink.accent, ink.onAccent)
                     title > rank.title -> Label(number(CareerLadder.requirement(title).points), Type.text(13, FontWeight.Bold), color = ink.mutedText, lines = 1)
@@ -408,26 +357,27 @@ private fun rows(column: CareerColumn, need: CareerRequirement, f: CareerFacts):
 // MARK: Season
 
 @Composable
-private fun SeasonTab(game: GameModel, season: Season) {
+private fun SeasonCards(game: GameModel, season: Season) {
     val tier = season.tier
+    val rank = season.rank
     val daysLeft = game.profile.seasonDaysLeft
     GameCard {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            SeasonTrophy(tier, 72)
+            RankShield(rank, 76, shine = ShieldShine.Kind.SWEEP)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label(tier.title, Type.display(26), align = TextAlign.Start)
+                Label(rank.name, Type.display(26), align = TextAlign.Start, shrinkTo = 0.7f)
                 Label("${number(season.points)} season points", Type.text(15, FontWeight.SemiBold), color = ink.mutedText, align = TextAlign.Start)
-                Small("${monthName(season.month)} · ${count(daysLeft, "day")} left")
+                Label("${monthName(season.month)} · ${count(daysLeft, "day")} left", Type.text(14, FontWeight.Bold), align = TextAlign.Start)
             }
         }
-        val next = tier.next
+        val next = rank.next
         if (next != null) {
             BallTrack(season.fraction.toFloat(), Modifier.fillMaxWidth())
-            ConditionRow("Points for ${next.title}", season.points, next.points)
-            if (next.winsNeeded > 0) ConditionRow("Online wins this month", season.wins, next.winsNeeded)
-            if (next.levelNeeded > 0) ConditionRow("Arcade level this month", season.bestLevel, next.levelNeeded)
+            ConditionRow("Points for ${next.name}", season.points, next.points)
+            if (next.tier > tier && next.tier.winsNeeded > 0) ConditionRow("Online wins this month", season.wins, next.tier.winsNeeded)
+            if (next.tier > tier && next.tier.levelNeeded > 0) ConditionRow("Arcade level this month", season.bestLevel, next.tier.levelNeeded)
         } else {
-            Small("The top tier. Hold it to the end of the month.")
+            Small("The top rank, yours to the end of the month.")
         }
     }
 
@@ -442,19 +392,25 @@ private fun SeasonTab(game: GameModel, season: Season) {
     }
 
     GameCard {
-        CardTitle("Tiers")
+        CardTitle("Ranks")
         Row(Modifier.fillMaxWidth()) {
             for (item in SeasonTier.entries) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // The tallest trophy, so the cups stand on one line.
-                    Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
-                        SeasonTrophy(item, 30, Modifier.alpha(if (item <= tier) 1f else 0.4f))
+                Column(
+                    Modifier.weight(1f).padding(horizontal = 1.dp).clearAndSetSemantics {
+                        contentDescription = item.title
+                        selected = item == tier
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // The tallest shield, so they stand on one line. Too small for chevrons: these are whole ranks.
+                    Box(Modifier.height(38.dp), contentAlignment = Alignment.BottomCenter) {
+                        RankShield(SeasonRank(item), 27, Modifier.alpha(if (item <= tier) 1f else 0.4f))
                     }
-                    Label(item.title, Type.label(11), shrinkTo = 0.7f)
+                    Label(item.title, Type.label(10), color = if (item == tier) ink.text else ink.mutedText, shrinkTo = 0.7f)
                 }
             }
         }
-        Small("A new season starts each month, two tiers below where you ended.")
+        Small("A new season starts each month, two ranks below where you ended.")
     }
 
     val medals = game.progress.ladders.medals
@@ -462,9 +418,9 @@ private fun SeasonTab(game: GameModel, season: Season) {
         CardTitle("Medals")
         for (medal in medals.reversed()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) { SeasonTrophy(medal.tier, 30) }
+                Box(Modifier.width(46.dp), contentAlignment = Alignment.Center) { RankShield(medal.rank, 32) }
                 Label("${monthName(medal.month)} ${medal.month.take(4)}", Type.label(15), Modifier.weight(1f), align = TextAlign.Start)
-                Label("${medal.tier.title} · ${count(medal.wins, "win")}", Type.text(13, FontWeight.SemiBold), color = ink.mutedText, lines = 1)
+                Label("${medal.rank.name} · ${count(medal.wins, "win")}", Type.text(13, FontWeight.SemiBold), color = ink.mutedText, lines = 1)
             }
         }
     }
@@ -472,33 +428,36 @@ private fun SeasonTab(game: GameModel, season: Season) {
 
 @Composable
 private fun Rewards(game: GameModel, season: Season) {
-    val reached = season.stepsReached
-    val waiting = game.profile.seasonStepsToClaim
-    val total = Season.STEPS_PER_TIER * SeasonTier.entries.size
+    val reached = season.rewardsReached
+    val claimed = season.claimed
+    val waiting = game.profile.seasonRewardsToClaim
+    val total = Season.REWARD_COUNT
     GameCard(outline = if (waiting.isEmpty()) Color.Transparent else ink.gold) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             CardTitle("Rewards")
             Label("$reached / $total", Type.text(13, FontWeight.Bold), color = ink.mutedText, lines = 1)
         }
-        // Five steps a tier: the tier being worked on.
-        val from = minOf(reached / Season.STEPS_PER_TIER * Season.STEPS_PER_TIER, total - Season.STEPS_PER_TIER)
+        // The last one reached, then what comes next.
+        val from = (reached - 1).coerceIn(0, total - 4)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (step in from + 1..from + Season.STEPS_PER_TIER) {
-                val (rings, gems) = Season.stepReward(step)
+            for (step in from + 1..from + 4) {
+                val (rings, gems) = Season.reward(step)
+                val name = SeasonRank.all[step].name
                 val isReached = step <= reached
-                val claimed = step in season.stepsClaimed
+                val isClaimed = step in claimed
                 Column(
-                    Modifier.weight(1f).background(ink.well.copy(alpha = if (isReached) 1f else 0.5f), RoundedCornerShape(12.dp)).padding(vertical = 8.dp)
+                    Modifier.weight(1f).background(ink.well.copy(alpha = if (isReached) 1f else 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 3.dp, vertical = 8.dp)
                         .clearAndSetSemantics {
-                            contentDescription = "Step $step: ${if (gems > 0) count(gems, "gem") else count(rings, "ring")}. " +
-                                if (claimed) "Claimed" else if (isReached) "Ready" else "Locked"
+                            contentDescription = "$name: ${if (gems > 0) count(gems, "gem") else count(rings, "ring")}. " +
+                                if (isClaimed) "Claimed" else if (isReached) "Ready" else "Locked"
                         },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    Label(name, Type.label(11), color = ink.mutedText, shrinkTo = 0.7f)
                     MenuIcon(if (gems > 0) R.drawable.ic_home_gem else R.drawable.ic_home_ring, 22, Modifier.alpha(if (isReached) 1f else 0.5f))
                     Label(if (gems > 0) "$gems" else "$rings", Type.label(13), lines = 1)
                     when {
-                        claimed -> Glyph(R.drawable.ic_check, 14, ink.accentInk)
+                        isClaimed -> Glyph(R.drawable.ic_check, 14, ink.accentInk)
                         isReached -> MenuIcon(R.drawable.ic_menu_gift, 14)
                         else -> Glyph(R.drawable.ic_lock, 14, ink.mutedText)
                     }
@@ -507,7 +466,7 @@ private fun Rewards(game: GameModel, season: Season) {
         }
         if (waiting.isNotEmpty()) MenuButton(if (waiting.size == 1) "Claim reward" else "Claim ${waiting.size} rewards", {
             game.haptics.play(HapticCue.CELEBRATE)
-            for (step in waiting) game.profile.claimSeasonStep(step)
+            for (reward in waiting) game.profile.claimSeasonReward(reward)
         }, primary = true)
     }
 }
@@ -561,10 +520,10 @@ private fun SkillsTab(game: GameModel, stage: SpendStage) {
     GameCard {
         CardTitle("How to earn Ability points")
         Small(
-            "Each rank step +${SkillPoints.PER_CAREER_STEP}, a new season tier +${SkillPoints.PER_SEASON_TIER}, " +
+            "Each career number +${SkillPoints.PER_CAREER_STEP}, a new season rank +${SkillPoints.PER_SEASON_TIER}, " +
                 "${SkillPoints.LANDINGS_PER_POINT} landings on a special bar +1, all daily missions +${SkillPoints.DAILY_MISSIONS}",
         )
-        Label("${title.title}: abilities go up to level ${ladders.levelCap}", Type.text(13, FontWeight.Bold), align = TextAlign.Start)
+        Label("${ladders.rank.name}: abilities go up to level ${ladders.levelCap}", Type.text(13, FontWeight.Bold), align = TextAlign.Start)
     }
 
     game.profile.tasteToday?.let { taste ->
@@ -666,7 +625,7 @@ private fun SkillsTab(game: GameModel, stage: SpendStage) {
                 }
                 else -> title.next?.let { next ->
                     Label(
-                        "Level ${ladders.levelCap} is the top for ${title.title}. Reach ${next.title} for level ${Ability.cap(next)}",
+                        "Level ${ladders.levelCap} is the top for now. Reach ${next.title} for level ${Ability.cap(next)}",
                         Type.text(13, FontWeight.Bold), color = ink.mutedText, align = TextAlign.Start,
                     )
                 }
@@ -924,11 +883,20 @@ private fun ColumnScope.Meter(name: String, value: Double, worn: Boolean) {
 
 // MARK: - Game Over
 
-/** Both ladders after a run: what it gave, and how far along each bar is now. */
+/** After a run: the season rank with its bar, and small below it what the career got. */
 @Composable
 fun LadderRewardRows(reward: LadderReward, shown: Boolean) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    RewardRow({ RankShield(reward.rankAfter, 30) }, reward.rankAfter.name, reward.careerPoints, reward.careerFraction, reward.rankedUp, shown)
-    RewardRow({ SeasonTrophy(reward.tierAfter, 28) }, "${reward.tierAfter.title} season", reward.seasonPoints, reward.seasonFraction, reward.newTier, shown)
+    SeasonRewardRow(reward, shown)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+            .clearAndSetSemantics { contentDescription = "${reward.rankAfter.name}, plus ${number(reward.careerPoints)} points${if (reward.rankedUp) ", up" else ""}" },
+        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CareerBadge(reward.rankAfter.number, 22)
+        Label("Career", Type.text(13, FontWeight.SemiBold), color = ink.mutedText, lines = 1)
+        if (reward.rankedUp) Tag("UP", ink.accent, ink.onAccent)
+        Label("+${number(reward.careerPoints)}", Type.text(13, FontWeight.Bold), Modifier.weight(1f), ink.mutedText, TextAlign.End, lines = 1)
+    }
     if (reward.skillPoints > 0) {
         val name = if (reward.skillPoints == 1) "Ability point" else "Ability points"
         Row(
@@ -944,21 +912,22 @@ fun LadderRewardRows(reward: LadderReward, shown: Boolean) = Column(Modifier.fil
 }
 
 @Composable
-private fun RewardRow(badge: @Composable () -> Unit, name: String, points: Int, fraction: Double, up: Boolean, shown: Boolean) {
-    val share by animateFloatAsState(if (shown) fraction.toFloat() else 0f, tween(700, easing = EaseOut), label = "ladder")
+private fun SeasonRewardRow(reward: LadderReward, shown: Boolean) {
+    val share by animateFloatAsState(if (shown) reward.seasonFraction.toFloat() else 0f, tween(700, easing = EaseOut), label = "ladder")
+    val rank = reward.seasonAfter
     Row(
-        Modifier.fillMaxWidth().background(ink.well, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
-            .clearAndSetSemantics { contentDescription = "$name, plus ${number(points)} points${if (up) ", up" else ""}" },
+        Modifier.fillMaxWidth().background(ink.well, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
+            .clearAndSetSemantics { contentDescription = "${rank.name}, plus ${number(reward.seasonPoints)} points${if (reward.seasonUp) ", up" else ""}" },
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) { badge() }
+        Box(Modifier.widthIn(min = 36.dp), contentAlignment = Alignment.Center) { RankShield(rank, 36) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label(name, Type.label(15), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
-                    if (up) Tag("UP", ink.accent, ink.onAccent)
+                    Label(rank.name, Type.label(16), Modifier.weight(1f, fill = false), align = TextAlign.Start, lines = 1)
+                    if (reward.seasonUp) Tag("UP", ink.accent, ink.onAccent)
                 }
-                Label("+${number(points)}", Type.label(15), Modifier.padding(start = 6.dp), ink.accentInk, lines = 1)
+                Label("+${number(reward.seasonPoints)}", Type.label(15), Modifier.padding(start = 6.dp), if (reward.seasonPoints > 0) ink.accentInk else ink.mutedText, lines = 1)
             }
             BallTrack(share, Modifier.fillMaxWidth(), ball = 14, height = 8)
         }
@@ -1030,15 +999,15 @@ private fun Gift(title: String, text: String) = Column(
     Label(text, Type.text(13, FontWeight.Medium), color = ink.softText)
 }
 
-/** A new career title: the shield, and what it gives. */
+/** A new season rank (Gold, not Gold II): its shield, and what it gives. */
 @Composable
-fun NewTitlePopup(game: GameModel, rank: CareerRank) = Popup(game.profile::closeTitlePopup) {
+fun NewSeasonRankPopup(game: GameModel, rank: SeasonRank) = Popup(game.profile::closeSeasonRankPopup) {
     val pop = remember { Animatable(if (game.reduceMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
         game.haptics.play(HapticCue.CELEBRATE)
         pop.animateTo(1f, swing(0.5f, 0.55f))
     }
-    Label("New title", Type.label(15), color = ink.mutedText, caps = true)
+    Label("New rank", Type.label(15), color = ink.mutedText, caps = true)
     RankShield(
         rank, 120,
         Modifier.graphicsLayer {
@@ -1046,8 +1015,23 @@ fun NewTitlePopup(game: GameModel, rank: CareerRank) = Popup(game.profile::close
             scaleY = scaleX
             rotationZ = -18f * (1 - pop.value)
         },
+        shine = ShieldShine.Kind.SPARKLE,
     )
-    GameTitle(rank.title.title, size = 38, tint = rank.title.titleTint)
+    GameTitle(rank.name, size = 38, tint = rank.tier.titleTint)
+    // The rank's first step pays the gems, also when this run went past it.
+    val gems = Season.reward(SeasonRank(rank.tier).place).second
+    Gift("+${SkillPoints.PER_SEASON_TIER} Ability points", "And a reward of ${count(gems, "gem")} to claim on the Rank page")
+    MenuButton("Continue", game.profile::closeSeasonRankPopup, primary = true)
+}
+
+/** A career number that opens something. Quieter than a new season rank. */
+@Composable
+fun NewTitlePopup(game: GameModel, rank: CareerRank) = Popup(game.profile::closeTitlePopup) {
+    LaunchedEffect(Unit) { game.haptics.play(HapticCue.CELEBRATE) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        CareerBadge(rank.number, 44)
+        Label("You reached ${rank.name}", Type.label(15), color = ink.mutedText, caps = true)
+    }
     Gift("Abilities up to level ${Ability.cap(rank.title)}", "+${SkillPoints.PER_CAREER_STEP} Ability points to spend in Abilities")
     rank.title.weight?.let { Gift("New ball: ${it.title}", it.summary) }
     MenuButton("Continue", game.profile::closeTitlePopup, primary = true)
@@ -1058,14 +1042,14 @@ fun NewTitlePopup(game: GameModel, rank: CareerRank) = Popup(game.profile::close
 fun SeasonRecapPopup(game: GameModel, medal: SeasonMedal) = Popup(game.profile::closeSeasonRecap) {
     LaunchedEffect(Unit) { game.haptics.play(HapticCue.CELEBRATE) }
     Label("${monthName(medal.month)} season", Type.label(15), color = ink.mutedText, caps = true)
-    SeasonTrophy(medal.tier, 110)
-    GameTitle(medal.tier.title, size = 38, tint = medal.tier.titleTint)
+    RankShield(medal.rank, 110)
+    GameTitle(medal.rank.name, size = 38, tint = medal.tier.titleTint)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatTile("Points", number(medal.points), Modifier.weight(1f))
         StatTile("Wins", number(medal.wins), Modifier.weight(1f))
         StatTile("Days", number(medal.daysPlayed), Modifier.weight(1f))
     }
     Label("+${number(CareerPoints.seasonEnd(medal.tier))} career points. Your medal is kept.", Type.text(15, FontWeight.SemiBold))
-    Label("The new season starts in ${game.season.tier.title}.", Type.text(14), color = ink.mutedText)
+    Label("A new race starts at ${game.season.rank.name}.\nYou keep ${game.progress.ladders.rank.name}.", Type.text(14), color = ink.mutedText)
     MenuButton("Start the season", game.profile::closeSeasonRecap, primary = true)
 }

@@ -61,9 +61,9 @@ class LadderProgressTest {
     // MARK: - Runs
 
     @Test
-    fun aNewPlayerStartsAtNoviceInBronze() {
+    fun aNewPlayerStartsAtCareer1InSilver() {
         assertEquals(CareerRank(CareerTitle.NOVICE, 1), profile.rank)
-        assertEquals(SeasonTier.BRONZE, profile.season.tier)
+        assertEquals("Silver I", profile.season.rank.name)
         assertEquals("2027-01", profile.season.month)
         assertEquals(22, profile.seasonDaysLeft)
         assertFalse(profile.ladders.seeded)
@@ -135,7 +135,7 @@ class LadderProgressTest {
         assertEquals(CareerTitle.ROOKIE, reward.rankAfter.title)
         assertEquals(3, reward.skillPoints)
         assertEquals(CareerRank(CareerTitle.ROOKIE, 1), profile.pendingTitle)
-        assertEquals(listOf("rank Rookie"), profile.device.notices.list.map { it.id })
+        assertEquals(listOf("rank Career 4"), profile.device.notices.list.map { it.id })
         assertEquals(3, profile.ladders.levelCap)
         profile.closeTitlePopup()
         assertNull(profile.pendingTitle)
@@ -242,11 +242,11 @@ class LadderProgressTest {
         clock.advance(Duration.ofDays(25))
         profile.refreshLadders()
         assertEquals("2027-02", profile.season.month)
-        // Two tiers down from Diamond.
-        assertEquals(SeasonTier.SILVER, profile.season.tier)
+        // Two ranks down from Diamond.
+        assertEquals(SeasonTier.GOLD, profile.season.tier)
         assertEquals(600, profile.season.points)
         assertEquals(SeasonTier.DIAMOND, profile.pendingRecap?.tier)
-        assertEquals(listOf("Diamond"), profile.device.notices.list.filter { it.kind == NoticeKind.SEASON_ENDED }.map { it.name })
+        assertEquals(listOf("Diamond I"), profile.device.notices.list.filter { it.kind == NoticeKind.SEASON_ENDED }.map { it.name })
         assertEquals(listOf("2027-01"), profile.ladders.medals.map { it.month })
         assertEquals(points + 800, profile.ladders.facts.points)
         // Coming back again in the same month changes nothing.
@@ -257,7 +257,7 @@ class LadderProgressTest {
     }
 
     @Test
-    fun aMonthWithoutPlayStartsInBronzeWithNoMedal() {
+    fun aMonthWithoutPlayStartsInSilverWithNoMedal() {
         clock.advance(Duration.ofDays(40))
         reopen()
         assertEquals("2027-02", profile.season.month)
@@ -266,20 +266,42 @@ class LadderProgressTest {
     }
 
     @Test
-    fun rewardStepsPayOnce() {
+    fun rewardsPayOnce() {
         profile.debugSetLadders { copy(season = Season("2027-01", points = 700, played = true)) }
-        // Bronze is 0 to 600 in five steps; 700 is into Silver's first 280.
-        assertEquals(5, profile.season.stepsReached)
-        assertEquals(listOf(1, 2, 3, 4, 5), profile.seasonStepsToClaim)
+        // Silver II, Silver III and Gold I.
+        assertEquals(listOf(1, 2, 3), profile.seasonRewardsToClaim)
         val rings = profile.progress.rings
         val gems = profile.progress.gems
-        assertTrue(profile.claimSeasonStep(1))
-        assertFalse(profile.claimSeasonStep(1))
-        assertFalse(profile.claimSeasonStep(6))
-        assertTrue(profile.claimSeasonStep(5))
-        assertEquals(rings + 200, profile.progress.rings)
+        assertTrue(profile.claimSeasonReward(1))
+        assertFalse(profile.claimSeasonReward(1))
+        assertFalse(profile.claimSeasonReward(4))
+        assertTrue(profile.claimSeasonReward(3))
+        assertEquals(rings + 400, profile.progress.rings)
         assertEquals(gems + 1, profile.progress.gems)
-        assertEquals(listOf(2, 3, 4), profile.seasonStepsToClaim)
+        reopen()
+        assertEquals(listOf(2), profile.seasonRewardsToClaim)
+    }
+
+    @Test
+    fun onlyAWholeNewRankIsCelebrated() {
+        profile.debugSetLadders { copy(season = Season("2027-01", points = 190, played = true)) }
+        val step = run(level = 5)
+        assertEquals("Silver II", step.seasonAfter.name)
+        assertTrue(step.seasonUp)
+        // A step only shows on Game Over.
+        assertNull(profile.pendingSeasonRank)
+        profile.debugSetLadders { copy(season = season!!.copy(points = 595)) }
+        profile.previewLadderRun(5, 60, 5, emptyMap(), deathBar = null)
+        assertNull(profile.pendingSeasonRank)
+        run(level = 5)
+        assertEquals("Gold I", profile.pendingSeasonRank?.name)
+        profile.closeSeasonRankPopup()
+        assertNull(profile.pendingSeasonRank)
+        // A match does it too, and a win can go past a rank's first step.
+        profile.debugSetLadders { copy(season = season!!.copy(points = 12_000, wins = 4)) }
+        assertEquals("Ace III", profile.season.rank.name)
+        match()
+        assertEquals("Master III", profile.pendingSeasonRank?.name)
     }
 
     @Test
@@ -344,7 +366,7 @@ class LadderProgressTest {
         assertEquals(1, reward.skillPoints)
         assertEquals(before + 1, profile.ladders.skillPointsEarned)
         profile.debugSetLadders { copy(season = season!!.copy(points = 2_100)) }
-        assertEquals(SeasonTier.GOLD, profile.season.tier)
+        assertEquals(SeasonTier.PLATINUM, profile.season.tier)
         assertEquals(before + 1 + 4, profile.ladders.skillPointsEarned)
         profile.debugSetLadders { copy(season = season!!.copy(points = 2_200)) }
         assertEquals(before + 5, profile.ladders.skillPointsEarned)
@@ -449,14 +471,14 @@ class LadderProgressTest {
     fun mergingTwoPhonesGivesTheSameFromEitherSide() {
         val a = LadderState(
             facts = CareerFacts(points = 900, arcadeBestLevel = 7, wins = 2, groupsWon = setOf("survive")),
-            season = Season("2027-01", points = 300, wins = 1, bestLevel = 7, played = true, daysPlayed = 3, stepsClaimed = setOf(1)),
-            medals = listOf(SeasonMedal("2026-12", SeasonTier.SILVER, 900, 1, 5, 4)),
+            season = Season("2027-01", points = 300, wins = 1, bestLevel = 7, played = true, daysPlayed = 3, rewardsClaimed = setOf(1)),
+            medals = listOf(SeasonMedal("2026-12", SeasonTier.GOLD, 900, 1, 5, 4)),
             seeded = true, starsPaid = 10,
         )
         val b = LadderState(
             facts = CareerFacts(points = 700, arcadeBestLevel = 9, wins = 3, groupsWon = setOf("sprint")),
-            season = Season("2027-01", points = 250, wins = 2, bestLevel = 9, played = true, daysPlayed = 5, stepsClaimed = setOf(2)),
-            medals = listOf(SeasonMedal("2026-12", SeasonTier.GOLD, 2_100, 2, 6, 9)),
+            season = Season("2027-01", points = 250, wins = 2, bestLevel = 9, played = true, daysPlayed = 5, rewardsClaimed = setOf(2)),
+            medals = listOf(SeasonMedal("2026-12", SeasonTier.PLATINUM, 2_100, 2, 6, 9)),
             starsPaid = 14,
         )
         val merged = a.merged(b)
@@ -466,9 +488,13 @@ class LadderProgressTest {
         assertEquals(setOf("survive", "sprint"), merged.facts.groupsWon)
         assertEquals(300, merged.season?.points)
         assertEquals(2, merged.season?.wins)
-        assertEquals(setOf(1, 2), merged.season?.stepsClaimed)
-        assertEquals(listOf(SeasonTier.GOLD), merged.medals.map { it.tier })
+        assertEquals(setOf(1, 2), merged.season?.rewardsClaimed)
+        assertEquals(listOf(SeasonTier.PLATINUM), merged.medals.map { it.tier })
         assertEquals(14, merged.starsPaid)
+        // What an older version claimed on the other phone counts: five of its steps reach Gold I.
+        val older = b.copy(season = b.season!!.copy(rewardsClaimed = null, stepsClaimed = setOf(1, 2, 3, 4, 5)))
+        assertEquals(setOf(1, 2, 3), a.merged(older).season?.claimed)
+        assertEquals(a.merged(older), older.merged(a))
         // A later month always wins.
         val later = b.copy(season = Season("2027-02", points = 10))
         assertEquals("2027-02", a.merged(later).season?.month)

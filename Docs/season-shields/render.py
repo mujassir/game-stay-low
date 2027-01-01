@@ -1,4 +1,4 @@
-"""Makes the season shield pictures in the asset catalog from render.html (needs Pillow).
+"""Makes the season shield pictures of both apps from render.html (needs Pillow).
 
 Run from the project folder, open the printed address in a browser, and it ends by itself.
 """
@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from PIL import Image
 
 HERE = pathlib.Path(__file__).parent
+ANDROID = HERE.parent.parent / "android-native" / "app" / "src" / "main" / "res" / "drawable-nodpi"
 ASSETS = HERE.parent.parent / "StayLow" / "Resources" / "Assets.xcassets" / "SeasonShields"
 left = 10
 
@@ -32,6 +33,7 @@ class Handler(BaseHTTPRequestHandler):
         folder = ASSETS / f"{name}.imageset"
         folder.mkdir(parents=True, exist_ok=True)
         image.save(folder / f"{name}.png", optimize=True)
+        image.save(ANDROID / f"{name.replace('-', '_')}.png", optimize=True)
         contents = {"images": [{"filename": f"{name}.png", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}}
         (folder / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n")
         self.send_response(204)

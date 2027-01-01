@@ -65,8 +65,8 @@ class MatchCenterTest {
     @Test
     fun theMatchsBarsComeFromEveryonesCareerAndSeason() = world { world ->
         val phones = listOf(world.phone("Ana", "PHONE000"), world.phone("Bo", "PHONE001"))
-        phones[0].ladder = MatchBars.Player(career = 2, season = 2) // Striker in Gold
-        phones[1].ladder = MatchBars.Player(career = 3, season = 1) // Veteran in Silver
+        phones[0].ladder = MatchBars.Player(career = 2, season = 2) // Career 7 in Platinum
+        phones[1].ladder = MatchBars.Player(career = 3, season = 1) // Career 10 in Gold
         phones[0].center.openPage()
         phones[0].center.shareCode()
         seconds(1.0)

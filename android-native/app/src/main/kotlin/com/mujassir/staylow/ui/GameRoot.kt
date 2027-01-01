@@ -181,13 +181,18 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         AnimatedVisibility(game.tutorial != null && !inRun, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { HowToPlay(menuSafe) }
         // Never over a run in play: they wait for Game Over or the menus.
         val calm = (state == RunState.TITLE || state == RunState.DEAD || state == RunState.CLEARED) && game.tutorial == null && !game.showsGift && release == null
+        val seasonRank = game.newSeasonRank
         val title = game.newTitle
         val recap = game.seasonRecap
         AppearingPanel(calm && recap != null) {
             val shown = remember { recap }
             if (shown != null) SeasonRecapPopup(game, shown)
         }
-        AppearingPanel(calm && recap == null && title != null) {
+        AppearingPanel(calm && recap == null && seasonRank != null) {
+            val shown = remember { seasonRank }
+            if (shown != null) NewSeasonRankPopup(game, shown)
+        }
+        AppearingPanel(calm && recap == null && seasonRank == null && title != null) {
             val shown = remember { title }
             if (shown != null) NewTitlePopup(game, shown)
         }

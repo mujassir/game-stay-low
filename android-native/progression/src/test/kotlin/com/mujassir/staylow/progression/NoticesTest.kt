@@ -79,7 +79,7 @@ class NoticesTest {
     fun deletedProfileKeepsOnlyTheGamesOwn() {
         val log = NoticeLog().heard(emptyList(), "ME0001", start).adding(Notice.friends("AAA111", "Sara", null, start), start)
             .adding(Notice.rankUp(CareerRank(CareerTitle.ROOKIE, 1), start), start).withoutPlayers()
-        assertEquals(listOf("New career title: Rookie"), log.list.map { it.text })
+        assertEquals(listOf("You reached Career 4"), log.list.map { it.text })
         // A new profile's first list says nothing.
         assertEquals(1, log.heard(listOf(friend("AAA111")), "ME0001", start).list.size)
     }
@@ -88,7 +88,7 @@ class NoticesTest {
     fun seasonAndTitleAreReadFromTheStart() {
         val season = Notice.seasonEnded(medal, start)
         assertTrue(season.read)
-        assertEquals("Season ended: Silver medal", season.text)
+        assertEquals("Season ended: Silver I medal", season.text)
         assertEquals("+%,d career points".format(java.util.Locale.US, CareerPoints.seasonEnd(SeasonTier.SILVER)), season.detail)
         assertTrue(Notice.rankUp(CareerRank(CareerTitle.STRIKER, 1), start).read)
     }

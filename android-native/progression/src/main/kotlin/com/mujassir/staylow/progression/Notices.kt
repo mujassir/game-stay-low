@@ -10,7 +10,7 @@ enum class NoticeKind { FRIENDS, MISSED_INVITE, SEASON_ENDED, RANK_UP }
 
 /**
  * Something that happened, kept for the notification list's Earlier part: a new friend, an invite
- * that ended unanswered, a season's medal, a new career title. What still waits for an answer isn't
+ * that ended unanswered, a season's medal, a new career number. What still waits for an answer isn't
  * here: that comes from the relay.
  */
 @Serializable
@@ -20,7 +20,7 @@ data class Notice(
     val kind: NoticeKind,
     /** The other player's public ID, for the two about people. */
     val player: String? = null,
-    /** The other player's name, the medal's tier or the new title. */
+    /** The other player's name, the medal's rank or the career number. */
     val name: String,
     val avatar: String? = null,
     val detail: String? = null,
@@ -32,7 +32,7 @@ data class Notice(
             NoticeKind.FRIENDS -> "You and $name are friends"
             NoticeKind.MISSED_INVITE -> "Missed invite from $name"
             NoticeKind.SEASON_ENDED -> "Season ended: $name medal"
-            NoticeKind.RANK_UP -> "New career title: $name"
+            NoticeKind.RANK_UP -> "You reached $name"
         }
 
     companion object {
@@ -43,7 +43,7 @@ data class Notice(
 
         /** Read from the start: the recap has just shown it. */
         fun seasonEnded(medal: SeasonMedal, at: Long) = Notice(
-            "season ${medal.month}", NoticeKind.SEASON_ENDED, name = medal.tier.title,
+            "season ${medal.month}", NoticeKind.SEASON_ENDED, name = medal.rank.name,
             detail = "+%,d career points".format(Locale.US, CareerPoints.seasonEnd(medal.tier)), at = at, read = true,
         )
 

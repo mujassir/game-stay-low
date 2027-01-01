@@ -148,22 +148,21 @@ class ProfilesTest : Shots() {
     @Test
     fun ranksOpenFromTheProfileAndBackReturnsToIt() {
         val game = start().game
-        assertTrue("not on Home", rule.onAllNodes(hasContentDescription("Career ", substring = true)).fetchSemanticsNodes().isEmpty())
+        assertTrue("not on Home", rule.onAllNodes(hasContentDescription("Rank, ", substring = true)).fetchSemanticsNodes().isEmpty())
         game.openProfile()
         play(300)
-        tap("Season, ", part = true)
+        tap("Rank, ", part = true)
         assertEquals(Screen.RANKS, game.screen)
-        assertEquals(RanksTab.SEASON, game.ranksTab)
+        assertEquals(RanksTab.RANK, game.ranksTab)
         assertNull(game.together.sheet)
         tap("Back")
         assertEquals(Screen.HOME, game.screen)
         assertTrue(game.together.sheet is Sheet.EditPlayer)
         // With a change not saved, it asks first.
         tap("Find me by name")
-        tap("Career, ", part = true)
+        tap("Rank, ", part = true)
         assertTrue(showing("Save your changes?"))
         tap("Don’t Save")
-        assertEquals(RanksTab.CAREER, game.ranksTab)
         assertEquals(Screen.RANKS, game.screen)
         // Opened from elsewhere, Back goes Home alone.
         tap("Back")
@@ -180,7 +179,7 @@ class ProfilesTest : Shots() {
         game.openProfile()
         play(300)
         shot("make-profile-home")
-        tap("Career, ", part = true)
+        tap("Rank, ", part = true)
         assertEquals(Screen.RANKS, game.screen)
         tap("Back")
         assertTrue(game.together.sheet is Sheet.MakeProfile)
@@ -188,7 +187,7 @@ class ProfilesTest : Shots() {
         game.open(Screen.FRIENDS)
         game.together.sheet = Sheet.MakeProfile()
         play(300)
-        assertFalse(rule.onAllNodes(hasContentDescription("Career, ", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        assertFalse(rule.onAllNodes(hasContentDescription("Rank, ", substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -536,7 +535,7 @@ class ProfilesTest : Shots() {
     fun threeAreEnough() {
         places.list.write(
             PhoneProfiles.FILE,
-            PhoneProfiles(all = listOf(PhoneProfile(PhoneProfile.FIRST), PhoneProfile("b", "Nana", "toygrandma", linked = true, level = 4, rings = 1_240, gems = 18, rank = "Novice I", season = "Unranked"), PhoneProfile("c", "Leo the very long name ab", "toyrobot", linked = true))).encoded(),
+            PhoneProfiles(all = listOf(PhoneProfile(PhoneProfile.FIRST), PhoneProfile("b", "Nana", "toygrandma", linked = true, level = 4, rings = 1_240, gems = 18, rank = "Career 5", season = "Gold II"), PhoneProfile("c", "Leo the very long name ab", "toyrobot", linked = true))).encoded(),
         )
         val players = start()
         openCards(players)

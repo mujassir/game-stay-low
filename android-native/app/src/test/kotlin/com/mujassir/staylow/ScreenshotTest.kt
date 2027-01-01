@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -60,6 +62,7 @@ import com.mujassir.staylow.ui.PowerUp
 import com.mujassir.staylow.ui.PowerUpDemo
 import com.mujassir.staylow.ui.Results
 import com.mujassir.staylow.engine.CareerTitle
+import com.mujassir.staylow.ui.RanksTab
 import com.mujassir.staylow.progression.CareerRank
 import com.mujassir.staylow.progression.Notice
 import com.mujassir.staylow.progression.SeasonMedal
@@ -275,7 +278,7 @@ class MenuShots : Shots() {
     fun notifications() {
         val game = testGame {
             experienced()
-            note(Notice.seasonEnded(SeasonMedal("2026-11", SeasonTier.SILVER, 0, 0, 0, 0), nowMs - 3 * 86_400_000L))
+            note(Notice.seasonEnded(SeasonMedal("2026-11", SeasonTier.GOLD, 700, 0, 0, 0), nowMs - 3 * 86_400_000L))
             note(Notice.rankUp(CareerRank(CareerTitle.ROOKIE, 1), nowMs - 26 * 3_600_000L))
             note(Notice.missedInvite("BBBBBBB2", "Bo", null, nowMs - 2 * 3_600_000L))
             note(Notice.friends("CCCCCCC2", "Chidi", null, nowMs - 5 * 60_000L))
@@ -302,6 +305,39 @@ class MenuShots : Shots() {
     @Test @Config(qualifiers = "w320dp-h533dp-xhdpi") fun homeSmall() = homeOf("SkyJumper", "cat", "home-player-small")
     @Test @Config(qualifiers = "w800dp-h1280dp-xhdpi") fun homeTablet() = homeOf("SkyJumper", "cat", "home-player-tablet")
     @Test fun arcade() = friendsPage("arcade")
+
+    /** [at] is how long after the page opens. */
+    private fun ranks(demo: String, name: String, at: Long = 4_000, tab: RanksTab? = RanksTab.RANK) {
+        val game = testGame { experienced(); madeProfile("SkyJumper", "cat") }
+        game.applyLadderDemo(demo)
+        if (tab != null) {
+            game.profile.closeSeasonRankPopup()
+            game.profile.closeTitlePopup()
+            game.openRanks(tab)
+        }
+        show(game, at)
+        shot(name)
+    }
+
+    @Test fun ranksNew() = ranks("fresh", "ranks-new")
+    @Test fun ranksPlatinum() {
+        ranks("striker", "ranks-platinum")
+        // Each text is under the card to see.
+        for ((text, name) in listOf("Grows with everything" to "medals", "Abilities to level" to "end")) {
+            rule.mainClock.autoAdvance = true
+            rule.onAllNodesWithText(text, substring = true).onLast().performScrollTo()
+            rule.mainClock.autoAdvance = false
+            pass(300)
+            shot("ranks-platinum-$name")
+        }
+    }
+    @Test fun ranksLegendShine() = ranks("legend", "ranks-legend-shine", at = 2_000)
+    @Test @Config(qualifiers = "+night") fun ranksNight() = ranks("striker", "ranks-night")
+    @Test @Config(qualifiers = "w320dp-h533dp-xhdpi") fun ranksSmall() = ranks("striker", "ranks-small")
+    @Test fun ranksAbilities() = ranks("striker", "ranks-abilities", tab = RanksTab.SKILLS)
+    @Test fun newRankSparkle() = ranks("newRank", "ranks-popup", at = 3_000, tab = null)
+    @Test fun monthEnd() = ranks("monthEnd", "ranks-month-end", tab = null)
+    @Test fun ranksHome() = ranks("legend", "ranks-home", tab = null)
     @Test fun nearby() = screen(Screen.MULTIPLAYER, "nearby")
     @Test fun whatsNew() = whatsNew("whats-new")
     @Test fun practice() = screen(Screen.PRACTICE)
