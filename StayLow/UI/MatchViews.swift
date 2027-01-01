@@ -553,6 +553,9 @@ struct MatchPanel: View {
                 match.requestRematch()
             }
             lobbyAndExit
+            if outcome == .win {
+                ShareLine(title: "Share Win", result: .win(mode))
+            }
         }
     }
 

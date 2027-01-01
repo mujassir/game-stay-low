@@ -10,6 +10,11 @@ enum PlayerName {
     /// A new profile's name until the player types one, such as "Player4821".
     static func random() -> String { standIn + String(Int.random(in: 1000...9999)) }
 
+    /// "Player", or "Player" and a number: nobody chose it.
+    static func isStandIn(_ name: String) -> Bool {
+        name.hasPrefix(standIn) && name.dropFirst(standIn.count).allSatisfy { ("0"..."9").contains($0) }
+    }
+
     /// `name` cut to length, or "Player" when it's empty or not allowed.
     static func shown(_ name: String) -> String {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLength))

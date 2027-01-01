@@ -419,6 +419,11 @@ struct GameOverlayView: View {
                         ViewThatFits(in: .vertical) {
                             Deferred { gameOverPanel }.padding(.bottom, 80)
                             Deferred { gameOverPanel }
+                            // Short phones with every card showing: it scrolls.
+                            ScrollView {
+                                Deferred { gameOverPanel }
+                            }
+                            .scrollIndicators(.hidden)
                         }
                         // iPad: the panel and its buttons drawn larger.
                         .modifier(MenuScale(scale: session.menuScale))
@@ -2470,6 +2475,12 @@ struct GameOverlayView: View {
                     }
                     .modifier(PopIn(shown: gameOverShows(.buttons), order: 2))
                 }
+
+                ShareLine(
+                    title: "Share Score",
+                    result: .score(session.finalScore, level: session.level, rings: session.rings, isNewBest: isNewBest)
+                )
+                .modifier(PopIn(shown: gameOverShows(.buttons), order: 3))
             }
             .modifier(TouchGuard(shown: gameOverShows(.buttons)))
         }
