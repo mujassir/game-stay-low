@@ -26,6 +26,7 @@ import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.Effect
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.HapticCue
+import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonProgress
 import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.LevelFeats
@@ -35,6 +36,8 @@ import com.mujassir.staylow.engine.MatchAttack
 import com.mujassir.staylow.engine.MatchMode
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MoveInput
+import com.mujassir.staylow.engine.NewPlayerHelp
+import com.mujassir.staylow.progression.ControlStyle
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.engine.SkillBook
@@ -137,6 +140,18 @@ class Hud {
 /** A map level just passed: what the map plays next. */
 class MapPass(val result: LevelResult, val title: MapTitle?, val opensNext: Boolean)
 
+/** What opened a lesson. [LEVEL] and [ARCADE] are a new player's first, before the map's level or the Arcade run they asked for. */
+enum class LessonOrigin {
+    /** Back to the How to Play page it started from. */
+    GUIDE,
+    LEVEL, ARCADE,
+
+    /** Practice on what ended the last runs. */
+    GAME_OVER;
+
+    val isNewPlayer get() = this == LEVEL || this == ARCADE
+}
+
 /** The whole game: the player's data, the run, and which screen shows. Lives as long as the app. */
 @Stable
 class GameModel(
@@ -222,10 +237,17 @@ class GameModel(
     var forgeReturn = Screen.HOME
         private set
 
-    /** How to Play over everything; true on the first launch, false when opened from Home. Stays set during its lessons. */
+    /** True until a new player is done with the first lesson; false with How to Play open from Home, during its lessons too. */
     var tutorial by mutableStateOf<Boolean?>(if (profile.progress.tutorialSeen) null else true)
         private set
-    var howToPage by mutableStateOf(if (tutorial == true) HowToPage.Welcome else HowToPage.Chapters)
+    var howToPage by mutableStateOf<HowToPage>(HowToPage.Chapters)
+
+    /** What opened the lesson, and so where it leads. */
+    var lessonOrigin by mutableStateOf(LessonOrigin.LEVEL)
+        private set
+
+    /** Where the first lesson starts: only emulator checks change it. */
+    private var firstGoal = 0
     var showsGift by mutableStateOf(false)
         private set
     private var giftLaterUntil = 0L
@@ -341,17 +363,10 @@ class GameModel(
         open(screen)
     }
 
-    /** The first one leads straight into a run, and pays the welcome gift once. */
     fun closeTutorial() {
-        val first = tutorial == true
         tutorial = null
-        profile.finishTutorial(claimsBonus = first)
-        when {
-            // Opened from an invite link: that comes first.
-            screen == Screen.MULTIPLAYER || playsOnline -> Unit
-            first -> startArcade()
-            else -> checkGift()
-        }
+        profile.finishTutorial(claimsBonus = false)
+        checkGift()
     }
 
     fun closeWhatsNew() {
@@ -394,8 +409,7 @@ class GameModel(
 
     fun startArcade() {
         if (!progress.tutorialSeen) {
-            howToPage = HowToPage.Welcome
-            tutorial = true
+            startFirstLesson(LessonOrigin.ARCADE)
             return
         }
         begin { session.startArcade(field()) }
@@ -442,6 +456,8 @@ class GameModel(
             if (engine.match != null) return
             leaveRun(Screen.HOME)
         }
+        // A friend's game comes before a new player's lesson. That waits for their first Arcade run, or the next launch.
+        if (tutorial == true) tutorial = null
         showsGift = false
         // Opening Arcade would end a game with players nearby.
         val nearby = together.center.state.value
@@ -465,16 +481,71 @@ class GameModel(
         together.center.joinCode(invite.code, PlayerName.shown(invite.name))
     }
 
-    /** Learn by playing: these steps on the real play screen, with nothing banked. */
-    fun startLesson(steps: List<LessonStep> = LessonStep.entries) = begin { session.startLesson(steps, field()) }
+    // MARK: - Learn by playing
 
-    /** Done or skipped: the first run, or back to the How to Play page it started from. */
+    /** These goals on the real play screen, with nothing banked. The whole lesson asks how to steer, once the player has tried it. */
+    fun startLesson(steps: List<LessonStep> = LessonStep.entries, origin: LessonOrigin = LessonOrigin.GUIDE, at: Int = 0) {
+        lessonOrigin = origin
+        begin { session.startLesson(steps, field(), asksControls = steps == LessonStep.entries, at = at) }
+    }
+
+    /** A new player starts on the play screen itself: once it is laid out, with nothing over it. */
+    fun beginFirstLesson() {
+        if (tutorial == true && runState == RunState.TITLE && together.sheet == null) startFirstLesson(LessonOrigin.LEVEL)
+    }
+
+    private fun startFirstLesson(origin: LessonOrigin) {
+        tutorial = true
+        startLesson(origin = origin, at = firstGoal)
+    }
+
+    /** The lesson's controls question is answered: on to the next goal with them. */
+    fun pickLessonControls(style: ControlStyle) {
+        val lesson = hud.lesson ?: return
+        if (lesson.phase != LessonPhase.CONTROLS) return
+        profile.changeSettings { copy(controls = style) }
+        begin { session.startLesson(lesson.steps, field(), at = lesson.index + 1) }
+    }
+
+    /** After a fall. */
+    fun continueLesson() {
+        engine.continueLesson()
+        publish()
+    }
+
+    /** From Game Over: only the goal that went wrong. */
+    fun practise(tip: NewPlayerHelp.Tip) {
+        screen = Screen.HOME
+        startLesson(listOf(tip.step), LessonOrigin.GAME_OVER)
+    }
+
+    /** Done or skipped. */
     fun leaveLesson(done: Boolean) {
         val lesson = hud.lesson ?: return
-        if (done) profile.markHowToSeen(lesson.steps.map { HowToLesson.taughtBy(it).name })
-        (howToPage as? HowToPage.Controls)?.let { howToPage = it.back }
-        leaveRun(screen)
-        if (tutorial == true) closeTutorial()
+        if (done) profile.markHowToSeen(lesson.steps.flatMap(HowToLesson::taughtBy).map { it.name })
+        when (lessonOrigin) {
+            LessonOrigin.GUIDE -> leaveRun(screen)
+            LessonOrigin.LEVEL, LessonOrigin.ARCADE -> {
+                tutorial = null
+                firstGoal = 0
+                // Pays the welcome gift once.
+                profile.finishTutorial(claimsBonus = true)
+                screen = Screen.HOME
+                if (lessonOrigin == LessonOrigin.LEVEL) startLevel(progress.map.currentLevel) else startArcade()
+            }
+            LessonOrigin.GAME_OVER -> if (done) play() else leaveRun(Screen.HOME)
+        }
+    }
+
+    /** Debug builds: the new player's lesson, from the goal called [name]: drop, stayLow, landLow, combo, burst or freePlay, as on iPhone. */
+    fun applyLessonDemo(name: String) {
+        if (!BuildConfig.DEBUG) return
+        val goal = LessonStep.entries.find { it.name.replace("_", "").equals(name, ignoreCase = true) } ?: return
+        if (runState != RunState.TITLE) leaveRun(Screen.HOME)
+        whatsNew = null
+        showsGift = false
+        firstGoal = goal.ordinal
+        tutorial = true
     }
 
     fun startPractice(options: PracticeOptions) {
@@ -504,6 +575,8 @@ class GameModel(
     }
 
     fun pause() {
+        // The game stands still behind a lesson's card.
+        if (hud.lesson?.isMoving == false) return
         engine.setMove(MoveInput.NONE)
         if (session.pause()) publish()
     }

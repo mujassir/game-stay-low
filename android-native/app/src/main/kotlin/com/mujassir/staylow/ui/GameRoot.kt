@@ -26,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -125,6 +126,11 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
     val state = game.runState
     val inRun = state != RunState.TITLE
     BackActions(game)
+    LaunchedEffect(game.tutorial, state, size, game.together.sheet == null) {
+        // Once the window has its final size: a run keeps the one it starts with.
+        repeat(2) { withFrameNanos {} }
+        game.beginFirstLesson()
+    }
 
     if (inRun) {
         if (state == RunState.PLAY && game.hud.inDanger) {
@@ -137,9 +143,10 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
         }
         val hudSafe = SafeArea(safe.top / size.hudScale, safe.bottom / size.hudScale)
         if (game.hud.hasThumbStrip) ThumbStrip(size, Modifier.align(Alignment.BottomCenter))
-        val lessonOver = game.hud.lesson?.phase == LessonPhase.FINISHED
-        if (lessonOver && state == RunState.PLAY) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).blockTaps())
-        if (state == RunState.PLAY && !lessonOver) TouchPad(game, Modifier.fillMaxSize())
+        // A card of the lesson is up: it takes the touches meant for the game.
+        val hasCard = game.hud.lesson?.isMoving == false
+        if (hasCard && state == RunState.PLAY) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)).blockTaps())
+        if (state == RunState.PLAY && !hasCard) TouchPad(game, Modifier.fillMaxSize())
         Scaled(size.hudScale) {
             // The HUD keeps its size whatever the phone's text size is, so nothing in it moves in a run.
             val density = LocalDensity.current
@@ -177,8 +184,10 @@ private fun BoxScope.Overlay(game: GameModel, size: ScreenSize, safe: SafeArea) 
             val shown = remember { release }
             if (shown != null) WhatsNewPanel(shown, game::closeWhatsNew)
         }
+        // A new player's first lesson is about to start.
+        if (game.tutorial == true && !inRun) Box(Modifier.fillMaxSize().blockTaps()) { MenuPlace() }
         // Away while a lesson from it is played.
-        AnimatedVisibility(game.tutorial != null && !inRun, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { HowToPlay(menuSafe) }
+        AnimatedVisibility(game.tutorial == false && !inRun, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { HowToPlay(menuSafe) }
         // Never over a run in play: they wait for Game Over or the menus.
         val calm = (state == RunState.TITLE || state == RunState.DEAD || state == RunState.CLEARED) && game.tutorial == null && !game.showsGift && release == null
         val seasonRank = game.newSeasonRank
@@ -223,7 +232,13 @@ private fun BackActions(game: GameModel) {
             Screen.ARCADE -> ({ game.together.keepingTeam { game.open(Screen.HOME) } })
             else -> ({ game.open(Screen.HOME) })
         }
-        RunState.PLAY, RunState.COUNTDOWN -> if (game.hud.lesson?.phase == LessonPhase.FINISHED) ({ game.leaveLesson(done = true) }) else game::pause
+        RunState.PLAY, RunState.COUNTDOWN -> when (game.hud.lesson?.phase) {
+            LessonPhase.FINISHED -> ({ game.leaveLesson(done = true) })
+            LessonPhase.TOO_HIGH, LessonPhase.TOO_LOW -> game::continueLesson
+            // Keeps the one in use.
+            LessonPhase.CONTROLS -> ({ game.pickLessonControls(game.progress.settings.controls) })
+            else -> game::pause
+        }
         RunState.PAUSED -> game::unpause
         // The panels answer once their buttons are unlocked.
         RunState.DEAD, RunState.CLEARED -> ({})
@@ -297,7 +312,7 @@ private fun RunPanels(game: GameModel, safe: SafeArea) = CompositionLocalProvide
                 else -> GameOver(game, width)
             }
             RunState.CLEARED -> RoomForText { LevelComplete(game, width) }
-            RunState.PLAY -> game.hud.lesson?.let { if (it.phase == LessonPhase.FINISHED) LessonEnd(game, it, width) }
+            RunState.PLAY -> game.hud.lesson?.let { if (!it.isMoving) LessonCard(game, it, width) }
             RunState.TITLE -> Unit
         }
     }

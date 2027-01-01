@@ -7,6 +7,8 @@ import com.mujassir.staylow.engine.Bar
 import com.mujassir.staylow.engine.GameEngine
 import com.mujassir.staylow.engine.BarKind
 import com.mujassir.staylow.engine.Hurdle
+import com.mujassir.staylow.engine.LessonPhase
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.Lives
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.Look
@@ -17,6 +19,10 @@ import kotlin.random.Random
 
 /** Draws a run. Reads the engine only while drawing, and allocates nothing per frame. Units are game points. */
 class Playfield(private val engine: GameEngine, private val effects: Effects, private val text: FieldText, private val showsOthers: () -> Boolean = { true }) {
+    private companion object {
+        const val HALF_PAYS = "2x points"
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val brush = SpriteBrush()
     private val random = Random(7)
@@ -35,6 +41,7 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         val shake = effects.shake
         if (shake > 0) canvas.translate(random.nextFloat() * 2 * shake - shake, random.nextFloat() * 2 * shake - shake)
 
+        drawGreenHalf(canvas)
         val bars = engine.bars
         for (i in bars.indices) drawBar(canvas, bars[i], part)
         fill(FieldColors.danger, 0.08f)
@@ -92,6 +99,24 @@ class Playfield(private val engine: GameEngine, private val effects: Effects, pr
         paint.style = Paint.Style.FILL
         paint.color = color
         paint.alpha = (paint.alpha * alpha).roundToInt()
+    }
+
+    /** Learn by playing: the lower half, lit while the goal is to land in it, with what it pays. */
+    private fun drawGreenHalf(canvas: Canvas) {
+        val lesson = engine.lesson ?: return
+        if (lesson.step != LessonStep.LAND_LOW || lesson.phase == LessonPhase.FINISHED) return
+        val width = engine.field.width.toFloat()
+        val bottom = engine.field.playHeight.toFloat()
+        val edge = bottom / 2
+        fill(FieldColors.green, 0.26f)
+        canvas.drawRect(0f, edge, width, bottom, paint)
+        fill(FieldColors.green, 1f)
+        var x = 0f
+        while (x < width) {
+            canvas.drawRect(x, edge - 1.5f, x + 12, edge + 1.5f, paint)
+            x += 21
+        }
+        text.draw(canvas, HALF_PAYS, 14 + text.width(HALF_PAYS, 16f) / 2, edge + 20, 16f, FieldColors.ink)
     }
 
     /** A lesson's new bars fade in. */

@@ -6,6 +6,8 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **For testers (Google Play text)**
 
+> New first lesson: you play from the first second, and a fall costs nothing. See it again from How to Play on Home.
+>
 > Up to three profiles on one phone. Tap your picture on Home, then the yellow button.
 >
 > Link your Google account or email to get your player ID, name and friends back on a new phone.
@@ -26,6 +28,9 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 
 **Improvements**
 
+- **Guided Practice: a first lesson you play.** The first launch opens on the play screen, with no pages before it. Six goals, one at a time: drop, stay below the red line, land in the green half, a combo, Burst, then 20 seconds of free play. Two thumbs or One thumb is asked after the first two drops. A fall says what went wrong, and the bars come slower after it. Then comes Level 1; until now it was Arcade. As on iPhone.
+  - **After three quick falls in a row,** Game Over shows what went wrong, Practice This (only that goal), the free resume and Back to Home. A failed map level adds the same card.
+  - **Checked:** tests play the whole lesson and each goal on small phones to tablets, with real taps through the first launch and from Game Over. Pictures of every goal and card too. Not played on a phone yet.
 - **Share your score or a win.** Share Score is at the bottom of Game Over in Arcade, and Share Win at the bottom of a match you or your team won. Both send a picture with your name, profile picture and result, staylow.io and the store icons, and a line of text with the link. Never another player's name. Asked for by the testers. As on iPhone.
 - **New season ranks, with 3D shields.** Silver, Gold, Platinum, Diamond, Ace, Master and Legend, with steps I to III in each but Legend. Same rules, numbers and pictures as iPhone.
   - **Ranks:** Master also needs 5 online wins in the month; Legend needs 10 wins and Arcade level 25. A new month starts two ranks below where the last one ended, never below Silver.

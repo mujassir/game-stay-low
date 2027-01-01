@@ -106,12 +106,13 @@ object NewPlayerHelp {
 
     fun tip(diedAtBottom: Boolean): Tip = if (diedAtBottom) Tip.LAND else Tip.DROP
 
-    enum class Tip(val text: String) {
+    /** [step]: the goal of Learn by playing that practises it. */
+    enum class Tip(val title: String, val text: String, val step: LessonStep) {
         /** Touched the top: drop off a bar instead of riding it up. */
-        DROP("Tip: walk off the edge of a bar to drop down."),
+        DROP("Red line trouble?", "Roll off the edge sooner.", LessonStep.STAY_LOW),
 
         /** Fell to the saw: land on a bar on the way down. */
-        LAND("Tip: land on a bar before you reach the saw."),
+        LAND("Saw trouble?", "Wait for a bar below, then drop.", LessonStep.LAND_LOW),
     }
 }
 
