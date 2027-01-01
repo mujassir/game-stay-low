@@ -335,6 +335,9 @@ class MenuShots : Shots() {
         }
         game.screen = Screen.SETTINGS
         show(game)
+        // The day's gift is over it.
+        rule.press("Decide later")
+        pass(1_200)
         rule.mainClock.autoAdvance = true
         rule.onNode(hasText("Licences")).performScrollTo()
         rule.mainClock.autoAdvance = false
