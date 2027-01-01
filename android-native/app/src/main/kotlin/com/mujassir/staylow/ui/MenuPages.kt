@@ -293,6 +293,8 @@ fun SettingsPage(safe: SafeArea) {
             }
             if (activity != null) {
                 UpdateRow(activity)
+                // The store's page, not Google's prompt: that may not show when asked for by a tap.
+                if (game.profile.showsRateRow) LinkRow("Rate Stay Low") { game.store.openPage(activity) }
                 WhatsNew.current(BuildConfig.VERSION_NAME)?.let { LinkRow("What’s New") { game.whatsNew = it } }
                 LinkRow("Send Feedback") { PlayStore.open(activity, "https://staylow.io/support/") }
                 LinkRow("Privacy Policy") { PlayStore.open(activity, "https://staylow.io/privacy/") }

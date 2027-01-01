@@ -17,6 +17,8 @@ final class UpdateChecker: ObservableObject {
     static let appStoreID = "6841689693"
     /// Used when the lookup fails or gives no link.
     static let appStoreURL = URL(string: "itms-apps://apps.apple.com/app/id\(appStoreID)")!
+    /// The same page with the App Store's Write a Review open.
+    static let writeReviewURL = URL(string: "itms-apps://apps.apple.com/app/id\(appStoreID)?action=write-review")!
 
     @Published private(set) var status: Status = .idle
 
