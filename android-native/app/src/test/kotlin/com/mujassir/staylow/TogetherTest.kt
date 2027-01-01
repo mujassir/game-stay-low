@@ -2,6 +2,7 @@ package com.mujassir.staylow
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.Composer
@@ -183,6 +184,35 @@ class TogetherTest : Shots() {
         tap("Exit")
         assertEquals(RunState.TITLE to Screen.HOME, ana.runState to ana.screen)
         assertEquals(MatchPhase.IDLE, ana.together.match.phase)
+    }
+
+    /** Your own photo, in the team and after the match: there, on your own phone, and nowhere else. */
+    @Test
+    fun yourPhotoIsOnlyOnYourOwnRow() {
+        fun photo(color: Int) = OwnPhoto(OwnPhoto.square(picture(512, 512, color))!!)
+        // The avatar the relay has for both.
+        val ana = start { madeProfile("Ana", "cat") }
+        ana.together.photos.pick(photo(Color.MAGENTA))
+        ana.open(Screen.ARCADE)
+        play(300)
+        shot("photo-arcade")
+        ana.open(Screen.MULTIPLAYER)
+        val bo = player("Bo") { madeProfile("Bo", "cat") }.also { others += it }
+        bo.together.photos.pick(photo(Color.YELLOW))
+        bo.open(Screen.MULTIPLAYER)
+        play(400)
+        tap("Add Bo")
+        bo.acceptInvite()
+        play(400)
+        shot("photo-team")
+        assertEquals("what Bo's phone knows of Ana", "cat", bo.together.match.members.first { it.id == ana.together.match.myId }.avatar)
+        assertEquals("and hers of Bo", "cat", ana.together.match.members.first { it.id == bo.together.match.myId }.avatar)
+        go(ana)
+        play(3_300)
+        bo.exitMatch()
+        wait("the win") { ana.together.match.outcome == MatchOutcome.WIN }
+        play(5_200)
+        shot("photo-match-won")
     }
 
     /** S2: how often parts of the screen are worked out again in a match, and by what. */
@@ -832,14 +862,14 @@ class TogetherTest : Shots() {
     }
 
     @Test
-    fun aLinkBeforeTheFirstRunWaitsForTheTutorial() {
+    fun aLinkComesBeforeTheFirstLesson() {
         val new = GameModel(rule.activity, MemoryStorage(), TestClock(), sounds = null, parts = testParts(air, relay.url))
         game = new
         show(new)
         assertTrue(new.together.openLink("staylow://join?code=ABC-234&from=Zo%C3%AB"))
         assertFalse(new.together.openLink("https://example.com/staylow/join/?code=ABC-234"))
-        new.closeTutorial()
         play(400)
+        assertNull(new.hud.lesson)
         assertEquals(RunState.TITLE to Screen.ARCADE, new.runState to new.screen)
         assertTrue(showing("Zoë invited you to race"))
         assertTrue(new.together.sheet is Sheet.MakeProfile)

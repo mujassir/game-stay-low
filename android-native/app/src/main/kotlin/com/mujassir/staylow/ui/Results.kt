@@ -60,6 +60,7 @@ import com.mujassir.staylow.R
 import com.mujassir.staylow.Screen
 import com.mujassir.staylow.engine.HapticCue
 import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.NewPlayerHelp
 import com.mujassir.staylow.engine.SoundCue
 import com.mujassir.staylow.engine.StarRating
 import com.mujassir.staylow.progression.ControlStyle
@@ -188,10 +189,26 @@ fun ResumeButton(game: GameModel, modifier: Modifier = Modifier, losesStar: Bool
     }
 }
 
-/** A free resume after quick deaths in a row, else the paid one. */
+/** What ended the last runs, and practice on it. */
 @Composable
-private fun ResumeOrFree(game: GameModel, losesStar: Boolean = false) =
-    if (game.session.freeResume) MenuButton("Resume · Free", game::resumeAfterDeath, primary = !losesStar) else ResumeButton(game, losesStar = losesStar)
+private fun PracticeCard(game: GameModel, tip: NewPlayerHelp.Tip) = Column(
+    Modifier.fillMaxWidth().background(ink.sky.copy(alpha = 0.18f), RoundedCornerShape(18.dp)).padding(14.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Label(tip.title, Type.display(18))
+    Label(tip.text, Type.text(16, FontWeight.SemiBold), color = ink.softText)
+    RaisedKey({ game.practise(tip) }, Modifier.fillMaxWidth().heightIn(min = 59.dp), Color(0xFF5CC4F7), Color(0xFF1F7FB8)) {
+        Label("Practice This", Type.display(17), Modifier.padding(horizontal = 10.dp), MenuText, caps = true)
+    }
+}
+
+/** After a few quick deaths in a row: what went wrong with practice on it, and one free resume. Nothing else, so a new player sees what to do. */
+@Composable
+private fun QuickDeathHelp(game: GameModel, tip: NewPlayerHelp.Tip) {
+    PracticeCard(game, tip)
+    MenuButton("Resume · Free", game::resumeAfterDeath, primary = true)
+    TextLink("Back to Home", { game.leaveRun(Screen.HOME) }, color = ink.sky)
+}
 
 @Composable
 fun GameOver(game: GameModel, modifier: Modifier) {
@@ -241,6 +258,11 @@ fun GameOver(game: GameModel, modifier: Modifier) {
                 )
                 toBest(score, game.session.bestBefore)?.let { Label(it, Type.label(16), color = ink.gold) }
             }
+            val tip = game.session.helpTip
+            if (tip != null) {
+                PopIn(stage >= 3) { if (stage >= 3) TouchGuard(onUnlock = { unlocked = true }) { QuickDeathHelp(game, tip) } }
+                return@Panel
+            }
             PopIn(stage >= 2, 0) { Tiles("Level" to "${game.hud.level}", "Rings" to number(game.hud.rings)) }
             // Career and season: what the run gives. Kept when the player leaves this screen.
             val reward = remember { game.session.ladderReward }
@@ -250,15 +272,12 @@ fun GameOver(game: GameModel, modifier: Modifier) {
             PopIn(stage >= 2, 2) { BankPills() }
             PopIn(stage >= 3) {
                 if (stage >= 3) TouchGuard(onUnlock = { unlocked = true }) {
-                    val tip = game.session.helpTip
-                    MenuButton("Play Again", game::startArcade, primary = tip == null)
+                    MenuButton("Play Again", game::startArcade, primary = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         GameTile("Leaderboard", R.drawable.ic_trophy, ink.gold, { game.leaveRun(Screen.LEADERBOARD) }, Modifier.weight(1f), 70)
                         GameTile("Main Menu", R.drawable.ic_home, ink.sky, { game.leaveRun(Screen.HOME) }, Modifier.weight(1f), 70)
                     }
-                    if (tip != null) Label(tip, Type.text(14, FontWeight.SemiBold), color = ink.softText)
-                    ResumeOrFree(game)
-                    if (tip != null) TextLink("Go to Practice", { game.leaveRun(Screen.PRACTICE) }, icon = R.drawable.ic_arrow_forward)
+                    ResumeButton(game)
                     TextLink("Share Score", { game.together.share(ShareCard.Score(score, game.hud.level, game.hud.rings, newBest)) }, icon = R.drawable.ic_share)
                 }
             }
@@ -315,7 +334,8 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
     val visible = entry.value > 0
     Scrim(visible)
     if (!visible) return
-    Panel(modifier.entering(entry.value, game.reduceMotion, rise = 80, from = 1f), stroke = ink.gameOverStroke, spacing = 14) {
+    val tip = game.session.helpTip
+    Panel(modifier.entering(entry.value, game.reduceMotion, rise = 80, from = 1f), stroke = ink.gameOverStroke, spacing = 14, scrolls = tip != null) {
         val passed = game.hud.barsPassed
         val left = max(1, level.goalBars - passed)
         val share = passed / level.goalBars.toFloat()
@@ -333,9 +353,10 @@ fun LevelDeath(game: GameModel, modifier: Modifier) {
         val costsHeart = game.profile.costsHeart(number)
         if (costsHeart) HeartsRow()
         TouchGuard(onUnlock = { unlocked = true }) {
+            if (tip != null) PracticeCard(game, tip)
             PlayButton("Retry", costsHeart) { game.startLevel(number) }
             MenuButton("Map", { game.leaveRun(Screen.MAP) })
-            ResumeOrFree(game, losesStar = true)
+            if (game.session.freeResume) MenuButton("Resume · Free", game::resumeAfterDeath) else ResumeButton(game, losesStar = true)
         }
     }
 }

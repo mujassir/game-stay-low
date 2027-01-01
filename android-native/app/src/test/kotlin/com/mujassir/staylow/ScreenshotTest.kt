@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mujassir.staylow.engine.BarKind
+import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.ArcadeRoom
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonStep
@@ -200,25 +201,6 @@ abstract class Shots {
 
     private fun newPlayer() = GameModel(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
 
-    /** Moves the lesson on by real play until [until]. */
-    private fun GameModel.learn(input: MoveInput, until: GameModel.() -> Boolean) {
-        repeat(200) {
-            if (until()) return
-            engine.setMove(input)
-            pass(33)
-        }
-        error("Stuck at ${hud.lesson}")
-    }
-
-    protected fun welcome(name: String) {
-        val game = newPlayer()
-        show(game)
-        shot(name)
-        game.howToPage = HowToPage.Controls(LessonStep.entries, back = HowToPage.Welcome)
-        pass(1_500)
-        shot("$name-controls")
-    }
-
     protected fun howToPages(name: String, chapters: List<HowToChapter>) {
         val game = testGame { experienced(); markHowToSeen(listOf("ROLL", "DROP", "STAY_LOW", "COMBO")); passLevels(56) }
         show(game, 100)
@@ -235,38 +217,78 @@ abstract class Shots {
         shot("$name-bars")
     }
 
+    /** Passes time, playing the way the lesson shows, until [until]. */
+    private fun GameModel.learn(until: GameModel.() -> Boolean) {
+        val bot = Bot(engine)
+        repeat(1_500) {
+            if (until()) return
+            if (hud.lesson?.phase == LessonPhase.CONTROLS) pickLessonControls(progress.settings.controls)
+            bot.steer()
+            advance(1.0 / 60)
+        }
+        error("Stuck at ${hud.lesson}")
+    }
+
     protected fun lesson(name: String, controls: ControlStyle) {
         val game = newPlayer()
         game.profile.changeSettings { copy(controls = controls) }
         show(game, 300)
-        game.startLesson()
-        fun at(step: LessonStep, phase: LessonPhase = LessonPhase.DOING): GameModel.() -> Boolean = { hud.lesson?.step == step && hud.lesson?.phase == phase }
         // Long enough for the pale ball to show the move.
         pass(1_700)
-        shot("$name-1-roll")
-        game.learn(MoveInput.RIGHT, at(LessonStep.ROLL, LessonPhase.PRAISE))
-        game.learn(MoveInput.NONE, at(LessonStep.DROP))
-        pass(1_500)
-        shot("$name-2-drop")
-        game.learn(MoveInput.RIGHT, at(LessonStep.DROP, LessonPhase.PRAISE))
-        game.learn(MoveInput.NONE, at(LessonStep.RINGS))
-        pass(1_900)
-        shot("$name-3-rings")
-        game.startLesson(listOf(LessonStep.COMBO, LessonStep.BURST))
-        pass(1_600)
-        shot("$name-4-combo")
-        game.learn(MoveInput.RIGHT, at(LessonStep.COMBO, LessonPhase.PRAISE))
-        game.engine.setMove(MoveInput.NONE)
-        pass(400)
-        shot("$name-5-praise")
-        game.learn(MoveInput.NONE, at(LessonStep.BURST))
+        shot("$name-1-drop")
+        game.learn { hud.lesson?.phase == LessonPhase.PRAISE }
+        pass(200)
+        shot("$name-2-praise")
+        game.learnToControls()
         pass(700)
-        shot("$name-6-burst")
+        shot("$name-3-controls")
+        game.pickLessonControls(controls)
+        pass(1_500)
+        shot("$name-4-stay-low")
+        repeat(200) { if (game.hud.lesson?.phase != LessonPhase.TOO_HIGH) pass(100) }
+        pass(700)
+        shot("$name-5-fall")
+        for ((i, step) in listOf(LessonStep.LAND_LOW, LessonStep.COMBO, LessonStep.BURST).withIndex()) {
+            game.startLesson(LessonStep.entries, LessonOrigin.LEVEL, at = step.ordinal)
+            pass(1_500)
+            shot("$name-${6 + i}-${step.name.lowercase().replace('_', '-')}")
+        }
         game.engine.burst()
-        pass(250)
-        shot("$name-7-boom")
-        pass(3_000)
-        shot("$name-8-end")
+        game.learn { hud.lesson?.step == LessonStep.FREE_PLAY && hud.lesson?.secondsLeft == 12 }
+        pass(50)
+        shot("$name-9-free-play")
+        game.learn { hud.lesson?.phase == LessonPhase.FINISHED }
+        pass(1_200)
+        shot("$name-10-end")
+    }
+
+    private fun GameModel.learnToControls() {
+        repeat(300) {
+            if (hud.lesson?.phase == LessonPhase.CONTROLS) return
+            pass(20)
+        }
+        error("Not asked: ${hud.lesson}")
+    }
+
+    /** After the third quick death: Game Over with one thing to do. */
+    protected fun quickDeath(name: String) {
+        val game = testGame { playedABit() }
+        show(game, 100)
+        game.dieQuickly()
+        pass(4_000)
+        shot(name)
+    }
+
+    /** The same on a level. */
+    protected fun quickLevelDeath(name: String) {
+        val game = testGame { playedABit() }
+        show(game, 100)
+        repeat(3) {
+            game.startLevel(1)
+            game.standStillUntilDead()
+        }
+        pass(4_000)
+        shot(name)
     }
 }
 
@@ -442,7 +464,6 @@ class MenuShots : Shots() {
 @Config(qualifiers = "+night")
 class NightShots : Shots() {
     @Test fun howTo() = howToPages("night-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
-    @Test fun welcome() = welcome("night-howto-welcome")
     @Test fun home() = screen(Screen.HOME, "home-night")
     @Test fun arcade() = friendsPage("night-arcade")
     @Test fun practice() = screen(Screen.PRACTICE, "night-practice")
@@ -648,9 +669,10 @@ class RunShots : Shots() {
 }
 
 class TutorialShots : Shots() {
-    @Test fun welcome() = welcome("howto-welcome")
     @Test fun chapters() = howToPages("howto", HowToChapter.entries)
     @Test fun lesson() = lesson("lesson", ControlStyle.TWO_THUMBS)
+    @Test fun quickDeath() = quickDeath("quick-death")
+    @Test fun quickLevelDeath() = quickLevelDeath("quick-death-level")
     @Test fun lessonOneThumb() = lesson("lesson-strip", ControlStyle.ONE_THUMB)
 
     private fun demo(power: PowerUp, vararg at: Long) {
@@ -673,7 +695,6 @@ class TutorialShots : Shots() {
 @Config(qualifiers = "w800dp-h1280dp-xhdpi")
 class TabletShots : Shots() {
     @Test fun howTo() = howToPages("tablet-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
-    @Test fun welcome() = welcome("tablet-howto-welcome")
     @Test fun lesson() = lesson("tablet-lesson", ControlStyle.TWO_THUMBS)
     @Test fun home() = screen(Screen.HOME, "tablet-home")
     @Test fun map() = screen(Screen.MAP, "tablet-map")
@@ -690,8 +711,9 @@ class TabletShots : Shots() {
 @Config(qualifiers = "w360dp-h640dp-xhdpi")
 class SmallShots : Shots() {
     @Test fun howTo() = howToPages("small-howto", listOf(HowToChapter.LEVELS, HowToChapter.RINGS))
-    @Test fun welcome() = welcome("small-howto-welcome")
     @Test fun lesson() = lesson("small-lesson", ControlStyle.TWO_THUMBS)
+    @Test fun quickDeath() = quickDeath("small-quick-death")
+    @Test fun quickLevelDeath() = quickLevelDeath("small-quick-death-level")
     @Test fun lessonOneThumb() = lesson("small-lesson-strip", ControlStyle.ONE_THUMB)
     @Test fun home() = screen(Screen.HOME, "small-home")
     @Test fun shop() = screen(Screen.SHOP, "small-shop")

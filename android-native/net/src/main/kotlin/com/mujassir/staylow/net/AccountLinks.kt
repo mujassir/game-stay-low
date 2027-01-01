@@ -51,7 +51,12 @@ data class LinkCard(
 data class LinkConflict(val provider: String, val found: LinkCard, val mine: LinkCard, val ticket: String)
 
 /** What the player signed in with, for the relay to check: once, and within minutes. */
-class AccountProof internal constructor(val provider: String, internal val fields: List<Pair<String, String>>) {
+class AccountProof internal constructor(
+    val provider: String,
+    internal val fields: List<Pair<String, String>>,
+    /** Where the Google account's photo is, for this phone only. Not among the [fields], which the relay gets. */
+    val photo: String? = null,
+) {
     companion object {
         /** The one-time code Play Games gives an app for its server. */
         fun playGames(code: String) = AccountProof(LinkState.PLAY_GAMES, listOf("serverAuthCode" to code))
@@ -100,14 +105,11 @@ class AccountLinks(private val identity: PlayerIdentity) {
     /** The code from the email. */
     suspend fun linkEmail(code: String): LinkOutcome = link(LinkState.EMAIL, "code" to code)
 
-    /** [ask] shows Google's sheet and gives its token with the nonce in it; null when the player closed it, and so is the answer. */
-    suspend fun linkGoogle(ask: suspend (nonce: String) -> String?): LinkOutcome? = proveGoogle(ask)?.let { link(it) }
-
-    /** Signs in without linking yet: needs no profile. Null when the player closed the sheet. */
+    /** Signs in without linking yet: needs no profile. [ask] shows Google's sheet and gives its token with the nonce in it; null when the player closed it, and so is the answer. */
     suspend fun proveGoogle(ask: suspend (nonce: String) -> String?): AccountProof? {
         val challenge = identity.challenge()
         val token = ask(challenge) ?: return null
-        return AccountProof(LinkState.GOOGLE, listOf("idToken" to token, "challenge" to challenge))
+        return AccountProof(LinkState.GOOGLE, listOf("idToken" to token, "challenge" to challenge), GooglePhoto.address(token, challenge))
     }
 
     suspend fun link(proof: AccountProof): LinkOutcome = link(proof.provider, *proof.fields.toTypedArray())

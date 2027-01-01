@@ -248,9 +248,10 @@ class FakeRelay(id: String = "7KQ4M2XP", name: String = "Ana") {
         path == "/v1/links/email/code" -> "{}"
         path == "/v1/links/resolve" -> {
             links = """{"provider":"google","since":1}"""
-            if (isBlank) profile = """{"id":"FOUND234","name":"Old Me","findable":true,"avatar":"toyking"}"""
+            val found = taken?.let { Regex("\"found\":\\{\"id\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) } ?: "FOUND234"
+            if (isBlank) profile = """{"id":"$found","name":"Old Me","findable":true,"avatar":"toyking"}"""
             isBlank = false
-            """{"linked":true,"profile":{"id":"FOUND234","name":"Old Me","findable":true},"links":[$links],"methods":["email","google"]}"""
+            """{"linked":true,"profile":{"id":"$found","name":"Old Me","findable":true},"links":[$links],"methods":["email","google"]}"""
         }
         path.startsWith("/v1/links") -> {
             val refused = taken

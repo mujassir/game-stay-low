@@ -6,6 +6,7 @@ import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.PlayDelta
 import com.mujassir.staylow.engine.RunResult
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.progression.AutoBurstPack
@@ -31,6 +32,12 @@ class MemoryStorage : Storage {
     override fun read(name: String) = files[name]
     override fun write(name: String, text: String) {
         files[name] = text
+    }
+
+    val pictures = mutableMapOf<String, ByteArray>()
+    override fun readBytes(name: String) = pictures[name]
+    override fun writeBytes(name: String, bytes: ByteArray?) {
+        if (bytes == null) pictures -= name else pictures[name] = bytes
     }
 }
 
@@ -78,4 +85,22 @@ fun GameModel.autoplay(seconds: Double, until: GameModel.() -> Boolean = { false
         if (runState == RunState.PLAY) bot.steer()
         advance(1.0 / 60)
     }
+}
+
+/** Past the gentle first runs. */
+fun Profile.playedABit() = recordPlay(PlayDelta(rounds = 3))
+
+/** Dies at the red line, standing still. */
+fun GameModel.standStillUntilDead() {
+    repeat(40 * 60) {
+        if (runState == RunState.DEAD) return
+        advance(1.0 / 60)
+    }
+    error("Still going at ${hud.score}")
+}
+
+/** The third quick Arcade death in a row, which offers help. Not for a first run: gentle bars take longer than that. */
+fun GameModel.dieQuickly() = repeat(3) {
+    startArcade()
+    standStillUntilDead()
 }

@@ -57,7 +57,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
     /** This death's resume is free: the help after quick deaths in a row. */
     var freeResume = false
         private set
-    var helpTip: String? = null
+    var helpTip: NewPlayerHelp.Tip? = null
         private set
 
     /** The map level just passed, until the next run. */
@@ -150,11 +150,11 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
     }
 
     /** Learn by playing: [steps] on the real play screen. Counts toward nothing, like Practice, whose own choices stay. */
-    fun startLesson(steps: List<LessonStep>, field: FieldSize) {
+    fun startLesson(steps: List<LessonStep>, field: FieldSize, asksControls: Boolean = false, at: Int = 0) {
         settleRun()
         chargedLevel = null
         begin(RunMode.Practice(PracticeOptions()), field, Course.newSeed())
-        engine.startLesson(steps)
+        engine.startLesson(steps, asksControls, at)
     }
 
     /** A match: rings and missions count, but its score stays off the leaderboard. */
@@ -283,7 +283,7 @@ class GameSession(val profile: Profile, private val output: RunOutput = object :
         // A quick death is about how long one life lasts. After a Resume it's the whole run's time, as before.
         val lives = if (engine.livesLost == Lives.START) Lives.START else 1
         freeResume = profile.noteDeath(engine.elapsed / lives)
-        helpTip = if (freeResume) NewPlayerHelp.tip(engine.diedAtBottom).text else null
+        helpTip = if (freeResume) NewPlayerHelp.tip(engine.diedAtBottom) else null
         keepUnfinished()
         // Now, so they can pay for a resume.
         bankRings()

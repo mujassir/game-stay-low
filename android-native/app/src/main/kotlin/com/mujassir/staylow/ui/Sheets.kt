@@ -306,7 +306,8 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         }
     }
     if (picking) {
-        AvatarPage(avatar, name, safe, { picking = false }) { avatar = it }
+        // The photo is kept at once: only this phone has it.
+        AvatarPage(avatar, together.photos.photo, name, safe, { picking = false }, together.photos::pick) { avatar = it }
         return
     }
     FormPage("Edit Player", safe, ::close, problem, corner = if (players == null) null else ({
@@ -317,7 +318,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
             MenuButton(if (saving) "Saving…" else "Save", { save() }, Modifier.weight(1f), primary = true, enabled = !saving && name.isNotBlank())
         }
     }) {
-        AvatarKey(avatar, name, enabled = !saving, Modifier.align(Alignment.CenterHorizontally)) { picking = true }
+        AvatarKey(avatar, together.photos.photo, name, enabled = !saving, Modifier.align(Alignment.CenterHorizontally)) { picking = true }
         SelectionContainer(Modifier.align(Alignment.CenterHorizontally)) {
             Label("ID ${PlayerProfile.formatted(me.id)}", Type.text(16, FontWeight.Bold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.softText)
         }

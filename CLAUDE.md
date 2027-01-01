@@ -28,7 +28,7 @@ How to work with the user, and the lessons to remind them of, are in `~/.claude/
   `./gradlew :engine:test :progression:test :net:test :app:testDebugUnitTest :app:assembleDebug`
 - `NearbyTest` in `net` needs the local network and fails in a sandbox.
 - Every Android change updates `Docs/PlayStore/release-notes.md` in the same commit.
-- Debug option: `adb shell am start -n com.mujassir.staylow/.MainActivity --es ladderDemo <name>`.
+- Debug option: `adb shell am start -n com.mujassir.staylow/.MainActivity --es ladderDemo <name>`, or `--es lessonDemo <goal>`.
 
 ## Rules
 

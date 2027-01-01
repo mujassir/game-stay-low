@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.net.AccountLinks
 import com.mujassir.staylow.net.AccountProof
@@ -19,7 +20,9 @@ import com.mujassir.staylow.progression.Profile
 import com.mujassir.staylow.progression.Storage
 import java.time.Clock
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.withContext
 
 /** Where each player's things are kept. Tests bring their own. */
 interface PlayerPlaces {
@@ -59,6 +62,9 @@ class PhonePlayers(
         saved = next
         places.list.write(PhoneProfiles.FILE, next.encoded())
     }
+
+    /** The own photo of one who isn't playing, for their card. */
+    suspend fun photo(id: String): ImageBitmap? = withContext(Dispatchers.IO) { OwnPhotos.read(places.storage(id)) }
 
     private fun PhoneProfile.asPlayed(game: GameModel): PhoneProfile {
         val me = game.together.player.takeUnless { it.needsProfile }?.me
@@ -114,6 +120,7 @@ class PhonePlayers(
     suspend fun getBack(proof: AccountProof) {
         val together = game.together
         together.profile.getBack(proof, together.links) { taken(it, otherThan = list.playing) }
+        together.photos.takeGoogle(proof, together.google)
         try {
             setLinked(together.links.load().isLinked)
         } catch (_: RelayFailure) {
@@ -133,6 +140,7 @@ class PhonePlayers(
             places.forget(draft.id)
             throw e
         }
+        draft.photos.takeGoogle(proof, game.together.google)
         add(draft, linked = true)
     }
 
@@ -201,6 +209,9 @@ class ProfileDraft internal constructor(places: PlayerPlaces, clock: Clock, phon
         identity, InviteLine(parts.api, identity), parts.secrets, store, { own.device.together.name.trim() }, { name -> own.changeTogether { copy(name = name) } },
     )
     val links = AccountLinks(identity)
+
+    /** For when they play. */
+    val photos = OwnPhotos(storage)
 
     internal suspend fun make(name: String, avatar: String?) {
         // Others find a new player by ID only, until the player says otherwise.

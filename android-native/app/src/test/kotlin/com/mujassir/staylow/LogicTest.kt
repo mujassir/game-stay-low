@@ -4,6 +4,8 @@ import androidx.compose.ui.input.pointer.PointerId
 import com.mujassir.staylow.engine.DoubleSpeedMode
 import com.mujassir.staylow.engine.LevelMap
 import com.mujassir.staylow.engine.MoveInput
+import com.mujassir.staylow.engine.LessonPhase
+import com.mujassir.staylow.engine.LessonStep
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.engine.Tuning
 import com.mujassir.staylow.progression.ControlStyle
@@ -96,14 +98,48 @@ class LogicTest {
         val game = GameModel(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
         assertEquals(true, game.tutorial)
         assertFalse(game.showsGift)
-        game.closeTutorial()
+        game.beginFirstLesson()
+        assertEquals(LessonOrigin.LEVEL, game.lessonOrigin)
+        assertEquals(LessonStep.DROP, game.hud.lesson?.step)
+        game.leaveLesson(done = false)
         assertNull(game.tutorial)
+        assertNull(game.hud.lesson)
         assertEquals(Economy.WELCOME_RINGS, game.progress.rings)
+        assertEquals(1, game.hud.level)
         assertTrue(game.runState != RunState.TITLE)
         game.leaveRun(Screen.HOME)
         game.replayTutorial()
         game.closeTutorial()
         assertEquals("Paid once", Economy.WELCOME_RINGS, game.progress.rings)
+    }
+
+    /** Home's Arcade button before the lesson was seen: the lesson first, then Arcade. */
+    @Test
+    fun arcadeTeachesFirst() {
+        val game = GameModel(androidx.test.core.app.ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
+        game.startArcade()
+        assertEquals(LessonOrigin.ARCADE, game.lessonOrigin)
+        assertEquals(LessonStep.entries, game.hud.lesson?.steps)
+        game.leaveLesson(done = false)
+        assertNull(game.hud.lesson)
+        assertFalse(game.engine.isPractice)
+        assertNull("Arcade, not a level", game.engine.mapLevel)
+        assertEquals(Economy.WELCOME_RINGS, game.progress.rings)
+    }
+
+    /** A lesson's card holds the game still: nothing to pause, and no countdown over it. */
+    @Test
+    fun aLessonCardIsNotPaused() {
+        val game = testGame()
+        game.startLesson(listOf(LessonStep.STAY_LOW))
+        repeat(30 * 60) { if (game.hud.lesson?.phase?.isFall != true) game.advance(1.0 / 60) }
+        assertEquals(LessonPhase.TOO_HIGH, game.hud.lesson?.phase)
+        game.enterBackground()
+        assertEquals(RunState.PLAY, game.runState)
+        game.continueLesson()
+        assertEquals(LessonPhase.DOING, game.hud.lesson?.phase)
+        game.enterBackground()
+        assertEquals(RunState.PAUSED, game.runState)
     }
 
     @Test

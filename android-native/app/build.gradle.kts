@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.compose.ui)

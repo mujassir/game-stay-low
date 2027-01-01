@@ -115,7 +115,7 @@ class LessonClipTest {
         assertEquals(9, HowToBar.all.size)
         assertEquals(listOf(1, 2, 9), listOf(1, 25, 100).map { level -> HowToBar.all.count { it.isFound(level) } })
         assertEquals(HowToChapter.BASICS, HowToChapter.next(emptySet()))
-        assertEquals(HowToChapter.SCORE, HowToChapter.next(HowToChapter.BASICS.steps.map { HowToLesson.taughtBy(it).name }.toSet()))
+        assertEquals(HowToChapter.SCORE, HowToChapter.next(HowToChapter.BASICS.steps.flatMap(HowToLesson::taughtBy).map { it.name }.toSet()))
         assertNull(HowToChapter.next(HowToLesson.entries.map { it.name }.toSet()))
     }
 }
@@ -153,27 +153,69 @@ class HowToPlayTest {
 
     private fun newPlayer() = GameModel(ApplicationProvider.getApplicationContext(), MemoryStorage(), TestClock(), sounds = null)
 
+    /** Rolls off the edge below the ball with a real thumb, until [until]. */
+    private fun roll(game: GameModel, until: () -> Boolean) {
+        repeat(60) {
+            if (until()) return
+            val right = game.hud.lesson?.rollsRight == true
+            rule.onRoot().performTouchInput { down(Offset(width * (if (right) 0.8f else 0.2f), height * 0.6f)) }
+            pass(150)
+            rule.onRoot().performTouchInput { up() }
+            pass(50)
+        }
+        error("Stuck at ${game.hud.lesson}")
+    }
+
+    private fun waitFor(game: GameModel, phase: LessonPhase) {
+        repeat(200) { if (game.hud.lesson?.phase != phase) pass(100) }
+        assertEquals(phase, game.hud.lesson?.phase)
+        pass(500)
+    }
+
+    /** A new player lands on the play screen: two drops, the controls question, a fall, and Skip into Level 1. */
     @Test
     fun theFirstLessonLeadsToTheFirstRun() {
         val game = newPlayer()
         show(game)
-        tap("Learn by Playing")
-        assertNull("Controls come first", game.hud.lesson)
-        tap("Two thumbs. Hold the left or right side of the screen.")
-        assertEquals(LessonStep.ROLL, game.hud.lesson?.step)
-        rule.onNodeWithText("Hold the right side. The ball rolls right.").assertIsDisplayed()
-        // A real thumb on the right side does the first two steps.
-        rule.onRoot().performTouchInput { down(Offset(width * 0.8f, height * 0.6f)) }
-        repeat(40) { if (game.hud.lesson?.step != LessonStep.RINGS) pass(100) }
-        assertEquals(LessonStep.RINGS, game.hud.lesson?.step)
-        rule.onRoot().performTouchInput { up() }
+        assertEquals("No menu before it", LessonStep.DROP, game.hud.lesson?.step)
+        rule.onNodeWithContentDescription("Goal 1 of 6").assertIsDisplayed()
+        roll(game) { game.hud.lesson?.phase == LessonPhase.CONTROLS }
+        pass(500)
+        rule.onNodeWithText("How do you want to play?").assertIsDisplayed()
+        tap("Two thumbs. Hold a side. You’re using this now.")
+        assertEquals(LessonStep.STAY_LOW, game.hud.lesson?.step)
+        // Standing still: the bar carries the ball into the red line.
+        waitFor(game, LessonPhase.TOO_HIGH)
+        rule.onNodeWithText("Too high!").assertIsDisplayed()
+        tap("Continue")
+        assertEquals(LessonPhase.DOING, game.hud.lesson?.phase)
+        // Back answers the card too, instead of pausing under it.
+        waitFor(game, LessonPhase.TOO_HIGH)
+        back()
+        assertEquals(LessonPhase.DOING, game.hud.lesson?.phase)
+        assertEquals(RunState.PLAY, game.runState)
         tap("Skip")
         assertNull(game.hud.lesson)
         assertNull(game.tutorial)
         assertFalse(game.engine.isPractice)
-        assertEquals(RunState.PLAY, game.runState)
+        assertEquals(1, game.engine.mapLevel?.number)
         assertEquals(Economy.WELCOME_RINGS, game.progress.rings)
         assertTrue(game.device.howToSeen.isEmpty())
+    }
+
+    /** Three quick deaths: one thing to practise, then back into a run. */
+    @Test
+    fun quickDeathsLeadToPractice() {
+        val game = testGame { playedABit() }
+        show(game)
+        game.dieQuickly()
+        pass(4_000)
+        rule.onNodeWithText("Red line trouble?").assertIsDisplayed()
+        rule.onNodeWithText("Play Again").assertDoesNotExist()
+        tap("Practice This")
+        assertEquals(listOf(LessonStep.STAY_LOW), game.hud.lesson?.steps)
+        tap("Skip")
+        assertEquals(RunState.TITLE to Screen.HOME, game.runState to game.screen)
     }
 
     @Test
@@ -203,7 +245,7 @@ class HowToPlayTest {
         rule.onNodeWithContentDescription("Burst ready").performTouchInput { down(center); up() }
         repeat(30) { if (game.hud.lesson?.phase != LessonPhase.FINISHED) pass(100) }
         pass(500)
-        tap("Play Again")
+        tap("Practice Again")
         assertEquals(LessonPhase.DOING, game.hud.lesson?.phase)
         rule.onNodeWithContentDescription("Burst ready").performTouchInput { down(center); up() }
         repeat(30) { if (game.hud.lesson?.phase != LessonPhase.FINISHED) pass(100) }
@@ -219,30 +261,31 @@ class HowToPlayTest {
         assertEquals(Screen.HOME, game.screen)
     }
 
-    /** Either way to steer can be picked before the lesson and on the Roll card. */
+    /** One thumb picked at the lesson's question: the strip, the hint and the run after it follow. */
     @Test
     fun theLessonTeachesBothControls() {
         val game = newPlayer()
         show(game)
-        tap("Learn by Playing")
-        back()
-        assertEquals(HowToPage.Welcome, game.howToPage)
-        tap("Learn by Playing")
+        assertFalse(game.hud.hasThumbStrip)
+        roll(game) { game.hud.lesson?.phase == LessonPhase.CONTROLS }
+        pass(500)
         tap("One thumb. Slide it. The ball follows.")
         assertEquals(ControlStyle.ONE_THUMB, game.progress.settings.controls)
         assertTrue(game.hud.hasThumbStrip)
-        assertEquals(LessonStep.ROLL, game.hud.lesson?.step)
-        rule.onNodeWithText("Slide your thumb. The ball follows.").assertIsDisplayed()
+        assertEquals(LessonStep.STAY_LOW, game.hud.lesson?.step)
+        assertEquals("Not asked twice", 1, game.hud.lesson?.index)
         // A real slide in the strip rolls the ball.
+        val from = game.engine.ballX
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.4f, height * 0.93f))
-            repeat(10) { moveBy(Offset(width * 0.04f, 0f)) }
+            repeat(5) { moveBy(Offset(width * 0.04f, 0f)) }
         }
-        repeat(20) { if (game.hud.lesson?.phase == LessonPhase.DOING) pass(100) }
-        assertEquals(LessonPhase.PRAISE, game.hud.lesson?.phase)
+        pass(200)
         rule.onRoot().performTouchInput { up() }
+        assertTrue(game.engine.ballX > from)
         tap("Skip")
         assertTrue("The first run keeps the choice", game.hud.hasThumbStrip)
+        pass(4_000)
         game.pause()
         pass(300)
         game.leaveRun(Screen.HOME)

@@ -4,12 +4,11 @@ Built 2026-12-28 for iPhone and Android from the three ideas below, together: th
 
 ## What was built
 
-- **First launch (Android):** a welcome page, then the controls, then **Learn by Playing**. Skip is always there. Finishing or skipping gives the welcome gift and starts the first Arcade run. The iPhone has Guided Practice instead, below.
+- **First launch and Learn by playing:** Guided Practice, below.
 - **Guidebook:** six chapters with 22 cards. A card counts as seen after 1.2 seconds on screen, or once its step is done in a lesson.
-- **Learn by playing (Android):** six steps on the real play screen: roll, drop, rings, combo, Burst, then five rising bars. A pale ball shows the move until the player touches the screen. A miss starts the step again; nothing ends the lesson, and nothing in it is banked.
 - **Try It:** Basics, Score and Power-ups each start only their own steps. Levels, Friends and Rings open the map, Play with Friends and the Forge.
 - **Bars:** nine bars, found by reaching their zone on the map.
-- **Controls (Android):** Two thumbs or One thumb is asked before the lesson, with a moving picture of each, and can be picked on the Roll card too. It is the same choice as in Settings; the words, hints and pictures follow it.
+- **Controls:** Two thumbs or One thumb can be picked on the Roll card too. It is the same choice as in Settings; the words, hints and pictures follow it.
 
 Every moving picture is a small run of the game with its real speeds, bars and points, so it can't show something the game doesn't do. With Reduce Motion on, each picture stands still at its most telling moment.
 
@@ -21,9 +20,9 @@ Every moving picture is a small run of the game with its real speeds, bars and p
 | The lesson's steps | `Game/Lesson.swift`, `Game/GameScene.swift` | `engine/Lesson.kt`, `engine/GameEngine.kt` |
 | Words and hints over the game | `UI/LessonOverlay.swift` | `ui/LessonOverlay.kt` |
 
-# Guided Practice (iPhone, 2027-01-01)
+# Guided Practice (2027-01-01)
 
-Learn by playing rebuilt after feedback that it wasn't interactive or helpful, modelled on Practice: the game runs for real and a fall costs nothing. Android still has the six steps above.
+Learn by playing rebuilt after feedback that it wasn't interactive or helpful, modelled on Practice: the game runs for real and a fall costs nothing. The same on iPhone and Android.
 
 ![Guided Practice: ten screens](how-to-play/d-guided-practice.png)
 
@@ -42,7 +41,7 @@ Learn by playing rebuilt after feedback that it wasn't interactive or helpful, m
 - **Done by chance:** a combo made earlier counts for its goal. Low landings count too, but at least one is left to do with the half lit.
 - **Try It** starts only its chapter's goals.
 - **After three quick falls in a real run**, Game Over shows what went wrong, Practice This (only that goal), the free resume and Back to Home. A failed map level adds the same card.
-- **Debug:** `-lessonDemo drop|stayLow|landLow|combo|burst|freePlay` starts at that goal.
+- **Debug:** `-lessonDemo drop|stayLow|landLow|combo|burst|freePlay` starts at that goal. On Android: `adb shell am start -n com.mujassir.staylow/.MainActivity --es lessonDemo <goal>`.
 
 # The three ideas
 
