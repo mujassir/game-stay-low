@@ -71,6 +71,9 @@ struct GameOverlayView: View {
     @State private var skillNote: RunSkillNote.Kind?
     /// The player's own bar on Home: makes a profile, or edits it.
     @State private var makingProfile = false
+    /// The card that greets a player without a profile, the first time on Home.
+    @State private var showingWelcome = false
+    @State private var gettingBack = false
     @State private var editingPlayer = false
     /// Which part of the ranks opens, and whether Back returns to the player's own page.
     @State private var ladderTab: LadderView.Tab = .rank
@@ -486,6 +489,13 @@ struct GameOverlayView: View {
                     .zIndex(45)
             }
 
+            if showingWelcome, isHome {
+                Deferred { welcomeOverlay }
+                    .environment(\.appTheme, theme)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(42)
+            }
+
             if openingLesson {
                 GameBackdrop()
                     .ignoresSafeArea()
@@ -655,10 +665,13 @@ struct GameOverlayView: View {
         .task(id: ownReport) {
             if let ownReport { await profile.report(ownReport.status) }
         }
+        .onChange(of: invitePlace, initial: true) { _, place in
+            if place == .multiplayer { profile.wake() }
+        }
         // The line came or went: look at once, for what was missed. With it the place doesn't matter.
         .task(id: profile.invitesLive ? nil : invitePlace) {
             while !Task.isCancelled {
-                let answered = await profile.checkInvites()
+                let answered = await profile.lookForInvites()
                 try? await Task.sleep(for: PlayerProfile.inviteWait(invitePlace, answered: answered, slow: profile.invitesSlow, live: profile.invitesLive))
             }
         }
@@ -719,6 +732,12 @@ struct GameOverlayView: View {
         .task(id: homeIsQuiet) {
             await askForReviewIfNeeded()
         }
+        .task(id: mayWelcome) {
+            // Home first, then the card.
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled, mayWelcome else { return }
+            withAnimation(.easeOut(duration: 0.22)) { showingWelcome = true }
+        }
         .onChange(of: menuScreen) { oldScreen, newScreen in
             if oldScreen == .forge, newScreen == .root {
                 presentWelcomeBackIfNeeded()
@@ -759,6 +778,7 @@ struct GameOverlayView: View {
               dailyGiftDeferredUntil.map({ Date() >= $0 }) ?? true,
               welcomeBackOffer == nil,
               whatsNewRelease == nil,
+              !showingWelcome,
               !showTutorial else { return }
         withAnimation(.easeOut(duration: 0.22)) {
             welcomeBackOffer = claim
@@ -776,7 +796,39 @@ struct GameOverlayView: View {
 
     /// Home with nothing over it: no What's New, daily gift or tutorial.
     private var homeIsQuiet: Bool {
-        isHome && whatsNewRelease == nil && welcomeBackOffer == nil && !showTutorial
+        isHome && whatsNewRelease == nil && welcomeBackOffer == nil && !showTutorial && !showingWelcome
+    }
+
+    /// The welcome card's turn: after the daily gift, a new rank and the questions of others.
+    private var mayWelcome: Bool {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "ladderDemo") != nil { return false }
+        #endif
+        return profile.wantsWelcome && homeIsQuiet && !openingLesson && askPrompt == nil
+            && !makingProfile && !editingPlayer && !players.isPicking
+            && ladders.pendingSeasonRank == nil && ladders.pendingTitle == nil && ladders.pendingRecap == nil
+    }
+
+    private var welcomeOverlay: some View {
+        ZStack {
+            // Taps beside the card do nothing.
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .accessibilityHidden(true)
+            WelcomeCard(onGetBack: { gettingBack = true }, onClose: closeWelcome)
+                .modifier(MenuScale(scale: session.menuScale))
+                .padding(.horizontal, 24)
+        }
+        .sheet(isPresented: $gettingBack) {
+            GetBackView(onDone: closeWelcome).environment(\.appTheme, theme)
+        }
+    }
+
+    private func closeWelcome() {
+        profile.skipWelcome()
+        withAnimation(.easeOut(duration: 0.18)) { showingWelcome = false }
+        presentWelcomeBackIfNeeded()
     }
 
     /// Asks for an App Store rating after a happy moment, once Home has been quiet for a
@@ -1445,7 +1497,12 @@ struct GameOverlayView: View {
     private func playLast() {
         switch LastPlayed.mode {
         case .map:
-            startLevel(mapStore.progress.currentLevel)
+            if settings.hasSeenTutorial {
+                startLevel(mapStore.progress.currentLevel)
+            } else {
+                // Came by an invite link, before the lesson.
+                startFirstLesson(then: .map)
+            }
         case .arcade:
             startArcade()
         }
@@ -1495,6 +1552,8 @@ struct GameOverlayView: View {
         // Simulator checks: `-ladderDemo` shows the name bar and its badges without a profile.
         if profile.needsProfile, UserDefaults.standard.string(forKey: "ladderDemo") != nil { return HomePlayer(name: "Player", avatar: nil) }
         #endif
+        // Said yes on the welcome card, but the server couldn't be reached yet.
+        if profile.needsProfile, let name = profile.wantedName { return HomePlayer(name: name, avatar: nil) }
         return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar, photo: profile.photo)
     }
 
@@ -1537,6 +1596,11 @@ struct GameOverlayView: View {
         // The one who played was deleted or logged out: who plays now?
         .sheet(isPresented: $players.isPicking) {
             ProfilesView().environment(\.appTheme, theme)
+        }
+        // A profile the relay hasn't made yet, or one to get after a reinstall.
+        .task(id: homeIsQuiet) {
+            guard homeIsQuiet else { return }
+            await profile.settle()
         }
         // Game Center links by itself; if it already has another profile, the player chooses.
         .task(id: homeIsQuiet && profile.me != nil && gameCenter.isAuthenticated) {

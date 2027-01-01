@@ -393,6 +393,9 @@ final class AccountLinks: ObservableObject {
         !tried && signedIn && !turnedOff && methods.contains(Provider.gamecenter.rawValue) && !links.contains(Provider.gamecenter.rawValue)
     }
 
+    /// Before a profile is made on the welcome card, which says nothing of accounts: the Account page still links it.
+    static func stayUnlinked(in defaults: UserDefaults) { defaults.set(true, forKey: quietOffKey) }
+
     /// A player signed in to Game Center gets it linked without asking: nothing to tap, and a new
     /// phone finds the profile by itself. Quiet: a problem is no news. If the account already has
     /// another profile, `found` is set for Home to ask, unless the player said Not Now to that one.

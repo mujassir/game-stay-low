@@ -268,7 +268,7 @@ final class GameSession: ObservableObject {
     }
 }
 
-/// What Home's Play button starts: the mode played last (Arcade until a map level is played).
+/// What Home's Play button starts: the mode played last, and the map until then.
 /// Kept in iCloud too, so a reinstall picks up where the player left off.
 @MainActor
 enum LastPlayed {
@@ -286,8 +286,7 @@ enum LastPlayed {
             if PlayerPlace.isFirst, let cloud = NSUbiquitousKeyValueStore.default.string(forKey: key).flatMap(Mode.init) {
                 return cloud
             }
-            // A reinstall before iCloud says: map progress means the map was being played.
-            return MapProgressStore.shared.progress.levelsPassed > 0 ? .map : .arcade
+            return .map
         }
         set {
             UserDefaults.player.set(newValue.rawValue, forKey: key)

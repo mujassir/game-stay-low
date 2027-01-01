@@ -7,12 +7,30 @@ enum PlayerName {
     static let maxLength = 24
     static let standIn = "Player"
 
-    /// A new profile's name until the player types one, such as "Player4821".
-    static func random() -> String { standIn + String(Int.random(in: 1000...9999)) }
+    /// The two words of a new name: every pair is friendly, and allowed.
+    static let firstWords = [
+        "Swift", "Brave", "Happy", "Lucky", "Sunny", "Clever", "Mighty", "Jolly", "Speedy", "Calm", "Bright", "Cosmic",
+        "Bouncy", "Nimble", "Gentle", "Turbo", "Zippy", "Merry", "Bold", "Quick", "Snowy", "Golden", "Royal", "Magic"
+    ]
+    static let secondWords = [
+        "Fox", "Otter", "Panda", "Tiger", "Koala", "Falcon", "Dolphin", "Rabbit", "Penguin", "Turtle", "Eagle", "Lion",
+        "Owl", "Bear", "Wolf", "Gecko", "Puffin", "Badger", "Lynx", "Hedgehog", "Kitten", "Sparrow", "Robin", "Seal"
+    ]
+    /// Two digits, without the ones people read something into.
+    static let numbers = (10...99).filter { ![14, 18, 69, 88].contains($0) }
 
-    /// "Player", or "Player" and a number: nobody chose it.
+    /// A new profile's name until the player types one, such as "SwiftFox48". Not unique: the player ID is.
+    static func random() -> String {
+        firstWords.randomElement()! + secondWords.randomElement()! + String(numbers.randomElement()!)
+    }
+
+    /// "Player", "Player" and a number (until 1.5.5), or one of `random`: nobody chose it.
     static func isStandIn(_ name: String) -> Bool {
-        name.hasPrefix(standIn) && name.dropFirst(standIn.count).allSatisfy { ("0"..."9").contains($0) }
+        let words = name.prefix { !("0"..."9").contains($0) }
+        let digits = name.dropFirst(words.count)
+        guard digits.allSatisfy({ ("0"..."9").contains($0) }) else { return false }
+        if words == standIn { return true }
+        return digits.count == 2 && firstWords.contains { words.hasPrefix($0) && secondWords.contains(String(words.dropFirst($0.count))) }
     }
 
     /// `name` cut to length, or "Player" when it's empty or not allowed.
