@@ -17,6 +17,8 @@ class MatchSessionTest {
         val files = HashMap<String, String>()
         override fun read(name: String) = files[name]
         override fun write(name: String, text: String) { files[name] = text }
+        override fun readBytes(name: String): ByteArray? = null
+        override fun writeBytes(name: String, bytes: ByteArray?) = error("no pictures here")
     }
 
     private class Heard : MatchRun {

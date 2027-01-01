@@ -33,6 +33,12 @@ class MemoryStorage : Storage {
     override fun write(name: String, text: String) {
         files[name] = text
     }
+
+    val pictures = mutableMapOf<String, ByteArray>()
+    override fun readBytes(name: String) = pictures[name]
+    override fun writeBytes(name: String, bytes: ByteArray?) {
+        if (bytes == null) pictures -= name else pictures[name] = bytes
+    }
 }
 
 /** A player who has seen the tutorial, with whatever [setUp] adds. */

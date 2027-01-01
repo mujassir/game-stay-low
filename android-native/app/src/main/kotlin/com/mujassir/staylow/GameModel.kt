@@ -191,7 +191,7 @@ class GameModel(
     val artist = Artist(fieldText)
     val hud = Hud()
     val steering = Steering(this)
-    val together = Together(this, context, parts)
+    val together = Together(this, context, parts, OwnPhotos(storage))
 
     var runState by mutableStateOf(RunState.TITLE)
         private set

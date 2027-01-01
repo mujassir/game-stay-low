@@ -202,10 +202,10 @@ private fun picture(@DrawableRes id: Int): ImageBitmap? {
     }.value
 }
 
-/** The chosen picture, or the name's first letter. */
+/** The chosen picture, or the name's first letter. [photo] is the player's own, on their own phone: shown instead. */
 @Composable
-fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Modifier, isOnline: Boolean = false) = Box(modifier) {
-    Picture(avatar, name, size)
+fun AvatarView(avatar: String?, name: String, size: Int, modifier: Modifier = Modifier, isOnline: Boolean = false, photo: ImageBitmap? = null) = Box(modifier) {
+    if (photo != null) Image(photo, null, Modifier.size(size.dp).clip(CircleShape)) else Picture(avatar, name, size)
     if (isOnline) {
         Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).background(Color.White, CircleShape).padding(2.dp).size((size * 0.27f).coerceAtLeast(11f).dp).background(onlineGreen, CircleShape))
     }

@@ -1,12 +1,20 @@
 package com.mujassir.staylow
 
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTextInput
+import androidx.core.net.toUri
+import com.mujassir.staylow.device.GoogleAccount
 import com.mujassir.staylow.device.GoogleSheet
+import com.mujassir.staylow.device.NoGoogleAccount
 import com.mujassir.staylow.device.PhoneParts
 import com.mujassir.staylow.device.PlayGamesAccount
 import com.mujassir.staylow.progression.Graphics
@@ -17,6 +25,7 @@ import com.mujassir.staylow.progression.Storage
 import com.mujassir.staylow.ui.GameRoot
 import com.mujassir.staylow.ui.RanksTab
 import java.time.Duration
+import java.util.Base64
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +35,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+private const val PHOTO_AT = "https://lh3.googleusercontent.com/a/ACg8oc"
 
 /** Several players on one phone, each with their own relay identity. */
 class ProfilesTest : Shots() {
@@ -38,8 +49,15 @@ class ProfilesTest : Shots() {
     /** What Google's sheet gives; null: the player closed it. */
     private var googleToken: String? = "token"
 
+    /** The photo of that Google account; null when it has none. */
+    @Volatile private var googlePhoto: ByteArray? = null
+
     /** The next player added meets their relay for the first time, and their account has a profile. */
     private var nextIsBlank = false
+    private var nextTaken: String? = null
+
+    /** The phone has no Google account. */
+    private var noGoogle = false
 
     /** How often Google's sheet was opened. */
     @Volatile private var googleAsked = 0
@@ -52,12 +70,21 @@ class ProfilesTest : Shots() {
             val relay = if (relays.isEmpty()) FakeRelay() else FakeRelay("NEWPLA${relays.size + 1}Y", "Player")
             if (nextIsBlank) {
                 relay.isBlank = true
-                relay.taken = oldMe
+                relay.taken = nextTaken
             }
             relays += relay
-            testParts(air, relay.url, google = { _, nonce ->
-                googleAsked++
-                googleToken?.let { "$it for $nonce" }
+            testParts(air, relay.url, google = object : GoogleAccount {
+                override suspend fun token(activity: Activity, nonce: String): String? {
+                    googleAsked++
+                    if (noGoogle) throw NoGoogleAccount()
+                    if (googlePhoto != null) return "e30." + Base64.getUrlEncoder().withoutPadding().encodeToString("""{"nonce":"$nonce","picture":"$PHOTO_AT=s96-c"}""".toByteArray()) + ".c2ln"
+                    return googleToken?.let { "$it for $nonce" }
+                }
+
+                override suspend fun download(address: String): ByteArray {
+                    assertEquals("$PHOTO_AT=s512-c", address)
+                    return googlePhoto!!
+                }
             }, playGames = if (relays.size == 1) PlayGamesAccount { "games-code" } else null)
         }
 
@@ -428,6 +455,7 @@ class ProfilesTest : Shots() {
         assertFalse("the first player's only", showing("Sign in with Play Games"))
         shot("back-new-profile")
         nextIsBlank = true
+        nextTaken = oldMe
         tap("Sign in with Google")
         wait("the old one plays") { players.list.playing != PhoneProfile.FIRST }
         assertEquals("Old Me", players.list.current.name)
@@ -517,6 +545,204 @@ class ProfilesTest : Shots() {
         assertEquals(1, players.list.all.size)
         assertEquals("who plays now?", Sheet.Profiles, players.game.together.sheet)
         assertNotNull(players.game.together.player.me)
+    }
+
+    // MARK: - Your own photo
+
+    private val GameModel.photo get() = together.photos.photo?.asAndroidBitmap()?.getPixel(256, 256)
+    private fun isText(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+    private fun isShown(name: String) = rule.onAllNodes(hasContentDescription(name)).fetchSemanticsNodes().isNotEmpty()
+    private fun calls() = synchronized(relays[0].calls) { relays[0].calls.filter { it.startsWith("POST") || it.startsWith("PUT") }.toList() }
+
+    /** Chooses in Android's photo picker. */
+    private fun upload(picture: ByteArray) {
+        tap("Upload a photo")
+        val asked = shadowOf(rule.activity).nextStartedActivityForResult
+        assertTrue("the system's picker: ${asked.intent}", asked.intent.action in listOf(MediaStore.ACTION_PICK_IMAGES, Intent.ACTION_OPEN_DOCUMENT) && asked.intent.type == "image/*")
+        val at = "content://photos/1".toUri()
+        shadowOf(rule.activity.contentResolver).registerInputStream(at, picture.inputStream())
+        shadowOf(rule.activity).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(at))
+        play(100)
+        wait("the photo is read") { !showing("One moment") }
+    }
+
+    private fun near(color: Int, actual: Int?) = actual != null && listOf(Color::red, Color::green, Color::blue).all { kotlin.math.abs(it(color) - it(actual)) < 24 }
+
+    @Test
+    fun yourOwnPhotoFromThePhone() {
+        val players = start()
+        val ana = players.game
+        ana.together.sheet = Sheet.EditPlayer
+        play(300)
+        tap("Change avatar")
+        assertTrue(showing("Your photo") && showing("Only you see it, on this phone.") && showing("Avatar other players see"))
+        assertFalse(isText("You see") || isText("Others see") || showing("Remove photo"))
+        shot("photo-1-none")
+        val before = calls()
+
+        upload("no picture".toByteArray())
+        assertTrue(showing("Couldn’t open that photo"))
+        assertNull(ana.photo)
+        upload(picture(900, 600, Color.MAGENTA))
+        assertFalse(showing("Couldn’t open that photo"))
+        assertTrue(near(Color.MAGENTA, ana.photo))
+        assertTrue(isText("You see") && isText("Others see") && showing("Remove photo"))
+        shot("photo-2-picked")
+        tap("Done")
+        shot("photo-3-edit")
+        // The photo is no change to save.
+        tap("Cancel")
+        play(3_000)
+        shot("photo-4-home")
+        assertEquals("the relay hears nothing of it", before, calls())
+        assertEquals("others get the avatar", "toyhero", ana.together.avatar)
+        openCards(players)
+        shot("photo-5-card")
+
+        assertTrue("also after the game is opened again", near(Color.MAGENTA, players().game.photo))
+        ana.together.sheet = Sheet.EditPlayer
+        play(300)
+        tap("Change avatar")
+        tap("Remove photo")
+        assertNull(ana.photo)
+        assertFalse(isText("You see"))
+        assertEquals(emptySet<String>(), storages[PhoneProfile.FIRST]!!.pictures.keys)
+    }
+
+    @Test
+    fun yourOwnPhotoFromGoogle() {
+        val players = start()
+        googleToken = null
+        players.game.together.sheet = Sheet.EditPlayer
+        play(300)
+        tap("Change avatar")
+        tap("Use my Google photo")
+        wait("the sheet closed") { googleAsked == 1 && !showing("One moment") }
+        assertNull(players.game.photo)
+        noGoogle = true
+        tap("Use my Google photo")
+        wait("no account") { isText("No Google account on this phone. Add one in the phone’s settings.") }
+        noGoogle = false
+        googleToken = "token"
+        tap("Use my Google photo")
+        wait("none there") { showing("That Google account has no photo.") }
+        googlePhoto = picture(512, 512, Color.CYAN)
+        tap("Use my Google photo")
+        wait("the photo") { near(Color.CYAN, players.game.photo) }
+        assertFalse("nothing is linked", called(0, "POST /v1/links/google"))
+        assertFalse(players.list.current.linked)
+    }
+
+    @Test
+    fun linkingGoogleBringsItsPhotoWhenThereIsNone() {
+        googlePhoto = picture(512, 512, Color.CYAN)
+        val players = start()
+        val photos = players.game.together.photos
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Google") }
+        tap("Link Google")
+        wait("linked") { isShown("Remove Google") }
+        assertTrue(near(Color.CYAN, players.game.photo))
+        play(300)
+        shot("photo-6-account")
+        tap("Remove Google")
+        wait("taken off") { showing("Link Google") }
+        assertNull("not in the list of accounts", photos.google)
+        assertTrue("but theirs until they remove it", near(Color.CYAN, players.game.photo))
+
+        photos.pick(OwnPhoto(OwnPhoto.square(picture(512, 512, Color.MAGENTA))!!))
+        tap("Link Google")
+        wait("linked again") { isShown("Remove Google") }
+        assertTrue("never instead of one they picked", near(Color.MAGENTA, players.game.photo))
+        assertTrue(near(Color.CYAN, photos.google?.asAndroidBitmap()?.getPixel(256, 256)))
+    }
+
+    @Test
+    fun anotherProfileHereBringsItsOwnPhoto() {
+        googlePhoto = picture(512, 512, Color.CYAN)
+        val players = start()
+        players.game.together.photos.pick(OwnPhoto(OwnPhoto.square(picture(512, 512, Color.MAGENTA))!!))
+        relays[0].taken = """{"linked":false,"found":{"id":"FOUND234","name":"Old Me","avatar":"toyking","friends":3},"mine":{"id":"7KQ4M2XP","name":"Ana","friends":2,"goes":true},"ticket":"t"}"""
+        players.game.together.sheet = Sheet.Account
+        play(300)
+        wait("the choices") { showing("Link Google") }
+        tap("Link Google")
+        wait("the choice") { showing("already has a profile: Old Me") }
+        assertTrue("nothing yet", near(Color.MAGENTA, players.game.photo))
+        assertNull(players.game.together.photos.google)
+        tap("Use Old Me")
+        wait("moved, and not with Ana's photo") { near(Color.CYAN, players.game.photo) }
+    }
+
+    @Test
+    fun gettingAProfileBackBringsTheGooglePhoto() {
+        googlePhoto = picture(512, 512, Color.CYAN)
+        val players = start(hasProfile = false)
+        relays[0].isBlank = true
+        relays[0].taken = oldMe
+        tap("Make a profile")
+        tap("Sign in with Google")
+        wait("back") { players.game.together.player.me?.id == "FOUND234" && players.game.together.sheet == null }
+        assertTrue(near(Color.CYAN, players.game.photo))
+
+        // One more player, from another phone.
+        players.game.together.sheet = Sheet.NewProfile
+        play(300)
+        nextIsBlank = true
+        googlePhoto = picture(512, 512, Color.YELLOW)
+        nextTaken = oldMe.replace("FOUND234", "FOUND567")
+        tap("Sign in with Google")
+        wait("the other one plays") { players.list.playing != PhoneProfile.FIRST }
+        assertTrue(near(Color.YELLOW, players.game.photo))
+        assertEquals("each their own", setOf(2), storages.values.map { it.pictures.size }.toSet())
+    }
+
+    @Test
+    fun eachProfileHasItsOwnPhotoAndDeletingTakesItAlong() {
+        val players = start()
+        val ana = players.game
+        ana.together.photos.pick(OwnPhoto(OwnPhoto.square(picture(512, 512, Color.MAGENTA))!!))
+        relays[0].links = """{"provider":"email","since":1}"""
+        ana.together.sheet = Sheet.NewProfile
+        play(300)
+        tap("Change avatar")
+        assertFalse("not Ana's", showing("Remove photo"))
+        upload(picture(600, 900, Color.YELLOW))
+        tap("Done")
+        shot("photo-7-new-profile")
+        assertTrue("Ana keeps hers", near(Color.MAGENTA, ana.photo))
+        tap("Create")
+        wait("the new one plays") { players.game !== ana }
+        play(600)
+        assertTrue(near(Color.YELLOW, players.game.photo))
+        val gone = players.list.playing
+        players.game.closeTutorial()
+        players.game.leaveRun(Screen.HOME)
+        openCards(players)
+        tap("Show Ana")
+        play(600)
+        wait("Ana's card") { true }
+        shot("photo-8-other-card")
+
+        players.game.together.sheet = Sheet.EditPlayer
+        play(300)
+        tap("Delete Profile")
+        tap("Delete")
+        wait("Ana plays") { players.list.playing == PhoneProfile.FIRST }
+        assertEquals(listOf(gone), forgotten)
+        assertTrue("Ana still has hers", near(Color.MAGENTA, players.game.photo))
+
+        // The last one's things stay on the phone, but not the photo.
+        players.game.together.photos.takeGoogle(OwnPhoto.square(picture(512, 512, Color.CYAN)))
+        players.game.together.sheet = Sheet.EditPlayer
+        play(300)
+        tap("Delete Profile")
+        tap("Delete")
+        wait("no profile") { players.game.together.player.needsProfile }
+        assertNull(players.game.photo)
+        assertNull(players.game.together.photos.google)
+        assertEquals(emptySet<String>(), storages[PhoneProfile.FIRST]!!.pictures.keys)
     }
 
     @Test

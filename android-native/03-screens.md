@@ -1214,7 +1214,16 @@ Can't be dismissed while saving.
 
 ### 12.3 Edit Player (sheet)
 
-`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name." and, under a line, **Find me by name**; Avatars in three groups, **3D** (30), **2D** (32) and **Objects** (16), 4 per row; **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
+`UI/PlayerCardViews.swift`. Avatar 88; Name with "Other players see this name." and, under a line, **Find me by name**; a pencil on the picture opens Choose Avatar (below); **Cancel** and **Save** ("Saving…"). Tapping the chosen avatar again clears it, leaving the name's first letter.
+
+**Choose Avatar** (`AvatarPage` in `ui/Profiles.kt`), top to bottom:
+
+1. The avatar, 88. With an own photo, "You see" (the photo) and "Others see" (the avatar) side by side.
+2. **Your photo:** "Use my Google photo", "Upload a photo" (Android's photo picker, no permission) and, with one set, "Remove photo". Under them "Only you see it, on this phone." Kept at once, without Save.
+3. **Avatar other players see:** three groups, **3D** (30), **2D** (32) and **Objects** (16), 4 per row.
+4. **Done**.
+
+The photo (`OwnPhoto.kt`) is a 512 × 512 JPEG among that player's own files. It never goes to the relay or to other players, no backup includes it, and it goes with the profile. Signing in with Google brings that account's photo only when there is none.
 
 3D and 2D are square pictures cut to a circle, in `drawable-nodpi`, copied from the iPhone's `Avatars` in `Assets.xcassets`. `Avatar` in `Players.kt` lists their IDs and names. Warrior girl and Demon boss are out of the picker, but still drawn for players who have them. Objects:
 

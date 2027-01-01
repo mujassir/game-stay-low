@@ -37,6 +37,8 @@ private class MemoryStorage : Storage {
     val files = mutableMapOf<String, String>()
     override fun read(name: String) = files[name]
     override fun write(name: String, text: String) { files[name] = text }
+    override fun readBytes(name: String): ByteArray? = null
+    override fun writeBytes(name: String, bytes: ByteArray?) = error("no pictures here")
     override fun setAside(name: String) { files["$name.unreadable"] = files.remove(name)!! }
 }
 
@@ -505,6 +507,14 @@ class SessionTest {
             files.setAside("a.json")
             assertNull(files.read("a.json"))
             assertEquals(listOf("a.json.unreadable"), folder.list()!!.toList())
+
+            val picture = ByteArray(3_000) { it.toByte() }
+            files.writeBytes("b.jpg", picture)
+            assertTrue(picture.contentEquals(files.readBytes("b.jpg")))
+            files.writeBytes("b.jpg", null)
+            files.writeBytes("never there.jpg", null)
+            assertNull(files.readBytes("b.jpg"))
+            assertEquals("taken away", listOf("a.json.unreadable"), folder.list()!!.toList())
         } finally {
             folder.deleteRecursively()
         }

@@ -6,10 +6,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 
-/** Named text files. */
+/** Named files: text, and the odd picture. */
 interface Storage {
     fun read(name: String): String?
     fun write(name: String, text: String)
+    fun readBytes(name: String): ByteArray?
+
+    /** Null takes the file away. */
+    fun writeBytes(name: String, bytes: ByteArray?)
 
     /** Keeps an unreadable file's text aside instead of overwriting it. */
     fun setAside(name: String) {}
@@ -17,19 +21,24 @@ interface Storage {
 
 /**
  * Files in [folder], written on a background thread. Each write goes to a temporary file first, so a phone that
- * dies halfway keeps the old one. Only the newest text waiting for a file is written.
+ * dies halfway keeps the old one. Only the newest content waiting for a file is written.
  */
 class FileStorage(private val folder: File) : Storage {
-    private val waiting = ConcurrentHashMap<String, String>()
+    private class Content(val bytes: ByteArray?)
+
+    private val waiting = ConcurrentHashMap<String, Content>()
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "storage").apply { isDaemon = true } }
 
-    override fun read(name: String): String? {
+    override fun read(name: String): String? = readBytes(name)?.decodeToString()
+    override fun write(name: String, text: String) = writeBytes(name, text.toByteArray())
+
+    override fun readBytes(name: String): ByteArray? {
         flush()
-        return runCatching { File(folder, name).takeIf { it.exists() }?.readText() }.getOrNull()
+        return runCatching { File(folder, name).takeIf { it.exists() }?.readBytes() }.getOrNull()
     }
 
-    override fun write(name: String, text: String) {
-        if (waiting.put(name, text) == null) writer.execute { save(name) }
+    override fun writeBytes(name: String, bytes: ByteArray?) {
+        if (waiting.put(name, Content(bytes)) == null) writer.execute { save(name) }
     }
 
     override fun setAside(name: String) {
@@ -43,12 +52,13 @@ class FileStorage(private val folder: File) : Storage {
     }
 
     private fun save(name: String) {
-        val text = waiting.remove(name) ?: return
+        val content = waiting.remove(name) ?: return
         runCatching {
+            val bytes = content.bytes ?: return@runCatching check(File(folder, name).run { !exists() || delete() })
             folder.mkdirs()
             val temporary = File(folder, "$name.new")
             temporary.outputStream().use {
-                it.write(text.toByteArray())
+                it.write(bytes)
                 it.fd.sync()
             }
             check(temporary.renameTo(File(folder, name)))

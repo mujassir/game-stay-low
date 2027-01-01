@@ -115,7 +115,13 @@ class Choice(val text: String, val icon: Int, val isDanger: Boolean = false, val
 
 /** Games with others: the match, the player's profile and friends, and voice chat, joined to the rest of the game. */
 @Stable
-class Together(private val game: GameModel, private val context: Context, parts: PhoneParts) : MatchStage, MatchRun, ProfileStore, OwnCodes, GameInvites {
+class Together(
+    private val game: GameModel,
+    private val context: Context,
+    parts: PhoneParts,
+    /** Only for this player's own eyes: what goes to others is [avatar]. */
+    val photos: OwnPhotos,
+) : MatchStage, MatchRun, ProfileStore, OwnCodes, GameInvites {
     /** Work here ends with the app. One failure doesn't stop the rest. */
     val scope = MainScope()
     val clock = parts.clock
@@ -160,6 +166,7 @@ class Together(private val game: GameModel, private val context: Context, parts:
         scope.launch { snapshotFlow { acceptedInvite }.collect { it?.let(game::join) } }
         // In another game now.
         scope.launch { snapshotFlow { canBeInvited }.collect { if (!it) profile.stopAsking() } }
+        profile.onLeft = photos::forget
         profile.onSent = center::heard
         profile.onAdded = notifications::offer
         // The notification list's Earlier part.
