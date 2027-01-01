@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The picture that goes with a shared score or win: the player, the result, staylow.io and the
-/// stores. Android: ui/ShareCard.kt, the same places. Never another player.
+/// What goes with a shared score or win: the player, the result, staylow.io and the stores. A score is a
+/// moving picture (`ScoreCard`), a win a still one. Android: ui/ShareCard.kt, the same places. Never another player.
 struct ShareCard {
     enum Result {
-        case score(Int, level: Int, rings: Int, isNewBest: Bool)
+        /// `bars` were cleared in this run; `rank` is the season's, now.
+        case score(Int, bars: Int, rank: SeasonRank, isNewBest: Bool)
         case win(MatchMode)
     }
 
@@ -24,27 +25,46 @@ struct ShareCard {
 
     var text: String {
         switch result {
-        case let .score(score, level, _, isNewBest): return ShareText.score(score, level: level, isNewBest: isNewBest)
+        case let .score(score, bars, _, isNewBest): return ShareText.score(score, bars: bars, isNewBest: isNewBest)
         case let .win(mode): return ShareText.win(mode)
         }
     }
 
-    @MainActor func picture() -> UIImage? {
-        let renderer = ImageRenderer(content: ShareCardView(card: self).environment(\.appTheme, .menuDay))
-        renderer.scale = 1
-        renderer.isOpaque = true
+    /// A GIF's file for a score, a picture for a win.
+    @MainActor func picture() async -> Any? {
+        switch result {
+        case let .score(score, bars, rank, isNewBest):
+            guard let card = ScoreCard(name: name, avatar: avatar, score: score, bars: bars, rank: rank, isNewBest: isNewBest) else { return nil }
+            return await Task.detached(priority: .userInitiated) { () -> URL? in
+                guard let gif = card.gif() else { return nil }
+                // One file, replaced each time. Apps read it while they send it.
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("stay-low.gif")
+                do { try gif.write(to: file, options: .atomic) } catch { return nil }
+                return file
+            }.value
+        case let .win(mode):
+            return Self.image(WinCardView(name: name, avatar: avatar, mode: mode), scale: 1, isOpaque: true)
+        }
+    }
+
+    @MainActor static func image(_ content: some View, scale: CGFloat, isOpaque: Bool) -> UIImage? {
+        let renderer = ImageRenderer(content: content.frame(width: size.width, height: size.height).clipped().environment(\.appTheme, .menuDay))
+        renderer.scale = scale
+        renderer.isOpaque = isOpaque
         return renderer.uiImage
     }
 
     /// This player's result: its picture with its text. Just the text if the picture can't be made.
-    @MainActor static func share(_ result: Result) {
-        guard let host = GameCenterManager.shared.topViewController(), !(host is UIActivityViewController) else { return }
+    /// Nothing if the task was cancelled meanwhile.
+    @MainActor static func share(_ result: Result) async {
         let profile = PlayerProfile.shared
         let card = ShareCard(
             name: NearbyMatch.shared.displayName, avatar: profile.needsProfile ? nil : profile.me?.avatar, result: result
         )
         var items: [Any] = [card.text]
-        if let picture = card.picture() { items.insert(picture, at: 0) }
+        if let picture = await card.picture() { items.insert(picture, at: 0) }
+        guard !Task.isCancelled,
+              let host = GameCenterManager.shared.topViewController(), !(host is UIActivityViewController) else { return }
         let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
         // Save Image needs the photos permission, which Stay Low doesn't ask for.
         sheet.excludedActivityTypes = [.saveToCameraRoll, .assignToContact]
@@ -55,13 +75,59 @@ struct ShareCard {
     }
 }
 
+// MARK: - Pieces of both cards
+
+/// The avatar, or the name's first letter, with a white edge around its `size`.
+struct ShareFace: View {
+    let name: String
+    let avatar: String?
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle().fill(.white).frame(width: size * 1.125, height: size * 1.125)
+            if PlayerAvatar.known(avatar) != nil {
+                AvatarView(avatar: avatar, name: name, size: size)
+            } else {
+                Circle().fill(Color(hex: 0xE6F0FA)).frame(width: size, height: size)
+                Text(name.prefix(1).uppercased()).font(.gameLabel(size * 0.475)).foregroundStyle(Color(hex: 0x1B1440))
+            }
+        }
+    }
+}
+
+struct ShareStores: View {
+    var body: some View {
+        HStack(spacing: 26) {
+            store("share-app-store", "App Store")
+            store("share-google-play", "Google Play")
+        }
+    }
+
+    private func store(_ icon: String, _ name: String) -> some View {
+        HStack(spacing: 14) {
+            Image(icon).resizable().frame(width: 54, height: 54)
+            Text(name).font(.gameLabel(32)).foregroundStyle(Color(hex: 0x1B1440)).fixedSize()
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 28)
+        .frame(height: 78)
+        .background {
+            RoundedRectangle(cornerRadius: 24).fill(Color(hex: 0xA9CFE6)).offset(y: 6)
+            RoundedRectangle(cornerRadius: 24).fill(.white)
+        }
+    }
+}
+
+// MARK: - A win
+
 /// Everything has its place on 1080 × 1350.
-struct ShareCardView: View {
-    let card: ShareCard
+struct WinCardView: View {
+    let name: String?
+    let avatar: String?
+    let mode: MatchMode
 
     private let ink = Color(hex: 0x1B1440)
-    private let muted = Color(hex: 0x5A5578)
-    private let tile = Color(hex: 0xE6F0FA)
     private let middle = ShareCard.size.width / 2
     /// Inside the panel.
     private let room: CGFloat = 740
@@ -72,23 +138,12 @@ struct ShareCardView: View {
             RaisedTitle(text: "Stay Low", size: 74, tint: .blue).position(x: middle, y: 92)
             RoundedRectangle(cornerRadius: 60).fill(Color(hex: 0xCFE0EE)).frame(width: 840, height: 790).position(x: middle, y: 657)
             RoundedRectangle(cornerRadius: 60).fill(.white).frame(width: 840, height: 790).position(x: middle, y: 645)
-            if let name = card.name { face(name) }
+            if let name { ShareFace(name: name, avatar: avatar, size: 160).position(x: middle, y: 254) }
             result
-            line(isScore ? "Can you beat it?" : "Play me!", y: 974, font: .gameLabel(40), color: Color(hex: 0x23853A))
+            line("Play me!", y: 974, font: .gameLabel(40), color: Color(hex: 0x23853A))
             line("staylow.io", y: 1124, font: .gameDisplay(56), color: ink)
-            HStack(spacing: 26) {
-                store("share-app-store", "App Store")
-                store("share-google-play", "Google Play")
-            }
-            .position(x: middle, y: 1212)
+            ShareStores().position(x: middle, y: 1212)
         }
-        .frame(width: ShareCard.size.width, height: ShareCard.size.height)
-        .clipped()
-    }
-
-    private var isScore: Bool {
-        if case .score = card.result { return true }
-        return false
     }
 
     // MARK: - Around the panel
@@ -138,68 +193,20 @@ struct ShareCardView: View {
         }
     }
 
-    private func store(_ icon: String, _ name: String) -> some View {
-        HStack(spacing: 14) {
-            Image(icon).resizable().frame(width: 54, height: 54)
-            Text(name).font(.gameLabel(32)).foregroundStyle(ink).fixedSize()
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 28)
-        .frame(height: 78)
-        .background {
-            RoundedRectangle(cornerRadius: 24).fill(Color(hex: 0xA9CFE6)).offset(y: 6)
-            RoundedRectangle(cornerRadius: 24).fill(.white)
-        }
-    }
-
     // MARK: - In the panel
-
-    private func face(_ name: String) -> some View {
-        ZStack {
-            Circle().fill(.white).frame(width: 180, height: 180)
-            if PlayerAvatar.known(card.avatar) != nil {
-                AvatarView(avatar: card.avatar, name: name, size: 160)
-            } else {
-                Circle().fill(tile).frame(width: 160, height: 160)
-                Text(name.prefix(1).uppercased()).font(.gameLabel(76)).foregroundStyle(ink)
-            }
-        }
-        .position(x: middle, y: 254)
-    }
 
     /// The name, then the result, in the middle of the room there is.
     private var result: some View {
-        let top: CGFloat = card.name == nil ? 280 : 352
-        let nameHeight: CGFloat = card.name == nil ? 0 : 74
-        let start = top + (940 - top - nameHeight - (isScore ? 457 : 423)) / 2
+        let top: CGFloat = name == nil ? 280 : 352
+        let nameHeight: CGFloat = name == nil ? 0 : 74
+        let start = top + (940 - top - nameHeight - 423) / 2
         let y = start + nameHeight
         return ZStack {
-            if let name = card.name { line(name, y: start + 30, font: .gameLabel(46), color: ink) }
-            switch card.result {
-            case let .score(score, level, rings, isNewBest):
-                RaisedTitle(text: isNewBest ? "New Best!" : "Game Over", size: 70, tint: isNewBest ? .gold : .red)
-                    .position(x: middle, y: y + 45)
-                line("SCORE", y: y + 132, font: .gameLabel(30), color: muted)
-                line(score.formatted(), y: y + 234, font: .gameDisplay(150), color: ink)
-                stat("LEVEL", level, x: 359, y: y + 395)
-                stat("RINGS", rings, x: 721, y: y + 395)
-            case let .win(mode):
-                RaisedTitle(text: mode.isTeam ? "We Won!" : "I Won!", size: 96, tint: .gold).position(x: middle, y: y + 61)
-                PlaceTrophy(place: 1, size: 200).position(x: middle, y: y + 245)
-                line("\(mode.optionTitle) match", y: y + 395, font: .gameLabel(42), color: muted)
-            }
+            if let name { line(name, y: start + 30, font: .gameLabel(46), color: ink) }
+            RaisedTitle(text: mode.isTeam ? "We Won!" : "I Won!", size: 96, tint: .gold).position(x: middle, y: y + 61)
+            PlaceTrophy(place: 1, size: 200).position(x: middle, y: y + 245)
+            line("\(mode.optionTitle) match", y: y + 395, font: .gameLabel(42), color: Color(hex: 0x5A5578))
         }
-    }
-
-    private func stat(_ title: String, _ value: Int, x: CGFloat, y: CGFloat) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.gameLabel(26)).foregroundStyle(muted)
-            Text(value.formatted()).font(.gameDisplay(46)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.4)
-        }
-        .padding(.horizontal, 18)
-        .frame(width: 338, height: 124)
-        .background(tile, in: RoundedRectangle(cornerRadius: 28))
-        .position(x: x, y: y)
     }
 
     private func line(_ text: String, y: CGFloat, font: Font, color: Color) -> some View {
@@ -220,13 +227,20 @@ struct ShareLine: View {
     let title: String
     let result: ShareCard.Result
 
+    /// A score's picture moves, so it takes a moment to make.
+    @State private var making: Task<Void, Never>?
+
     var body: some View {
         Button {
+            guard making == nil else { return }
             Haptics.ui()
-            ShareCard.share(result)
+            making = Task {
+                await ShareCard.share(result)
+                making = nil
+            }
         } label: {
             HStack(spacing: 6) {
-                Text(title)
+                Text(making == nil ? title : "Making your picture…")
                     .font(.gameLabel(14))
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 13, weight: .bold))
@@ -237,5 +251,10 @@ struct ShareLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Play Again was quicker: no share sheet over the new run.
+        .onDisappear {
+            making?.cancel()
+            making = nil
+        }
     }
 }

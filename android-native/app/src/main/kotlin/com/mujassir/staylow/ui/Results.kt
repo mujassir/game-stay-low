@@ -278,7 +278,11 @@ fun GameOver(game: GameModel, modifier: Modifier) {
                         GameTile("Main Menu", R.drawable.ic_home, ink.sky, { game.leaveRun(Screen.HOME) }, Modifier.weight(1f), 70)
                     }
                     ResumeButton(game)
-                    TextLink("Share Score", { game.together.share(ShareCard.Score(score, game.hud.level, game.hud.rings, newBest)) }, icon = R.drawable.ic_share)
+                    // The picture moves, so it takes a moment to make.
+                    TextLink(
+                        if (game.together.sharing) "Making your picture…" else "Share Score",
+                        { game.together.share(ShareCard.Score(score, game.hud.bars, game.season.rank, newBest)) }, icon = R.drawable.ic_share,
+                    )
                 }
             }
         }

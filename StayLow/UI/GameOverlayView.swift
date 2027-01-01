@@ -2622,7 +2622,7 @@ struct GameOverlayView: View {
 
                 ShareLine(
                     title: "Share Score",
-                    result: .score(session.finalScore, level: session.level, rings: session.rings, isNewBest: isNewBest)
+                    result: .score(session.finalScore, bars: session.barsCleared, rank: ProgressStore.shared.season.rank, isNewBest: isNewBest)
                 )
                 .modifier(PopIn(shown: gameOverShows(.buttons), order: 3))
             }

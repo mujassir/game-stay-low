@@ -1,6 +1,7 @@
 package com.mujassir.staylow.ui
 
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -112,6 +114,29 @@ private val loaded = HashMap<Int, ImageBitmap>()
 private fun shieldPicture(resources: Resources, @DrawableRes id: Int): ImageBitmap = loaded.getOrPut(id) {
     // Mipmaps keep it smooth on Home and in lists, a fraction of its size.
     BitmapFactory.decodeResource(resources, id).apply { setHasMipMap(true) }.asImageBitmap()
+}
+
+/** A shield for drawing on a picture, with its chevrons. Units: see the top of this file. Off the main thread. */
+internal class ShieldArt(resources: Resources, rank: SeasonRank) {
+    private val box = rank.tier.box
+    val half = box.half
+    val top = box.top
+    val bottom = box.bottom
+
+    /** The light stays inside it. */
+    val body: android.graphics.Path = rank.tier.body().asAndroidPath()
+    val picture: Bitmap = BitmapFactory.decodeResource(resources, rank.tier.picture, BitmapFactory.Options().apply { inMutable = true; inScaled = false })
+
+    init {
+        if (rank.hasSteps) {
+            val step = BitmapFactory.decodeResource(resources, chevrons[rank.step - 1])
+            val unit = picture.width / (half * 2)
+            val x = (half - 12) * unit
+            val y = (-top - 15) * unit
+            android.graphics.Canvas(picture).drawBitmap(step, null, android.graphics.RectF(x, y, x + 24 * unit, y + 30 * unit), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            step.recycle()
+        }
+    }
 }
 
 /** How wide the shield of [tier] is at [size], in dp. */

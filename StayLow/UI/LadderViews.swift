@@ -168,6 +168,33 @@ struct RankShield: View {
     }
 }
 
+/// A shield for drawing on a picture, with its chevrons. Units: see `BadgeArt`.
+struct ShieldArt {
+    let picture: UIImage
+    /// The light stays inside it.
+    let body: CGPath
+    let half: CGFloat
+    let top: CGFloat
+    let bottom: CGFloat
+
+    init?(rank: SeasonRank) {
+        guard let plain = UIImage(named: rank.tier.picture) else { return nil }
+        let box = rank.tier.box
+        half = box.half
+        top = box.top
+        bottom = box.bottom
+        body = rank.tier.body.cgPath
+        let unit = plain.size.width / (box.half * 2)
+        picture = UIGraphicsImageRenderer(size: plain.size).image { _ in
+            plain.draw(at: .zero)
+            guard rank.hasSteps else { return }
+            UIImage(named: "rank-step-\(rank.step)")?.draw(in: CGRect(
+                x: (box.half - 12) * unit, y: (-box.top - 15) * unit, width: 24 * unit, height: 30 * unit
+            ))
+        }
+    }
+}
+
 /// A slow band of light from left to right across a shield's body, and for a new rank a sparkle
 /// where it leaves. Once only; not at all with Reduce Motion. Nothing is drawn before or after it.
 struct ShieldShine: View {

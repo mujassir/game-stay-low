@@ -29,6 +29,10 @@ class GameEngine(private val host: RunHost) {
         private set
     var barsCleared = 0
         private set
+
+    /** Cleared in this run, without the ones a later start level skips. */
+    val barsInRun: Int get() = barsCleared - skippedBars
+    private var skippedBars = 0
     var countdownRemaining = 0.0
         private set
     var diedAtBottom = false
@@ -306,6 +310,7 @@ class GameEngine(private val host: RunHost) {
         elapsed = 0.0
         score = 0
         barsCleared = 0
+        skippedBars = 0
         countdownRemaining = 0.0
         diedAtBottom = false
         riseSpeed = Tuning.BASE_RISE
@@ -393,7 +398,8 @@ class GameEngine(private val host: RunHost) {
     }
 
     private fun startAtLevel(level: Int) {
-        barsCleared = (level - 1) * Tuning.BARS_PER_LEVEL
+        skippedBars = (level - 1) * Tuning.BARS_PER_LEVEL
+        barsCleared = skippedBars
         headStartSpeed = (level - 1) * Tuning.SPEED_PER_LEVEL
     }
 
@@ -447,6 +453,7 @@ class GameEngine(private val host: RunHost) {
         score = 0
         elapsed = 0.0
         barsCleared = 0
+        skippedBars = 0
         ringsCollected = 0
         bonusRings = 0
         ringsBanked = 0

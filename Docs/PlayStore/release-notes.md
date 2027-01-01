@@ -2,6 +2,16 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
+## 1.0.5 (9): not uploaded yet
+
+**Improvements**
+
+- **Share Score sends a moving picture.** The season shield turns and shines with gold rings going out behind it, in the rank's own colour. Below it are the score and how many bars were cleared, and your avatar asks "Can you beat it?". It no longer says Game Over, and the level and rings are gone. A record says New Best!. The line of text names the bars in place of the level. As on iPhone.
+  - **A GIF of about 1.5 MB, 3 seconds, which loops.** Its first picture already shows everything, for apps that only show that one. While it is made the link says "Making your picture…".
+  - **Bars** are the ones cleared in the run: a Head start's skipped bars don't count.
+  - **Share Win** is as before.
+  - **Checked:** tests draw all seven ranks, with and without a name, and read each GIF back. Not tried yet: sending one from a real phone, such as to WhatsApp.
+
 ## 1.0.4 (8): in Play Console since 2027-01-01
 
 **For testers (Google Play text)**

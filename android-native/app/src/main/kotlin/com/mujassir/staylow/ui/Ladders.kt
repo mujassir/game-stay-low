@@ -90,7 +90,7 @@ import java.util.Locale
 // the pop-ups. The iPhone's are in StayLow/UI/LadderViews.swift.
 
 /** For big letters: navy does not read as a title, so Legend is written in gold. */
-private val SeasonTier.titleTint: TitleTint
+internal val SeasonTier.titleTint: TitleTint
     get() = when (this) {
         SeasonTier.SILVER -> TitleTint.SILVER
         SeasonTier.GOLD, SeasonTier.LEGEND -> TitleTint.GOLD

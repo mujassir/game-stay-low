@@ -82,6 +82,8 @@ final class GameScene: SKScene {
     private var elapsed: TimeInterval = 0
     private var score: Int = 0
     private var barsCleared: Int = 0
+    /// The part of `barsCleared` that a later start level skipped.
+    private var skippedBars = 0
     private var ringsCollected: Int = 0
     private var blastCharge: Int = 0
     /// Times Burst has been used this run — drives 50 / 100 / 150 fill cost.
@@ -1706,6 +1708,7 @@ final class GameScene: SKScene {
         elapsed = 0
         score = 0
         barsCleared = 0
+        skippedBars = 0
         ringsCollected = 0
         ringsBanked = 0
         bonusRings = 0
@@ -2452,6 +2455,7 @@ final class GameScene: SKScene {
         elapsed = 0
         score = 0
         barsCleared = 0
+        skippedBars = 0
         ringsCollected = 0
         ringsBanked = 0
         bonusRings = 0
@@ -2514,7 +2518,8 @@ final class GameScene: SKScene {
         if let playground {
             // Playground: its own start level; Shop boosts and the gentle start stay unused.
             let startLevel = max(1, playground.startLevel)
-            barsCleared = (startLevel - 1) * Constants.barsPerLevel
+            skippedBars = (startLevel - 1) * Constants.barsPerLevel
+            barsCleared = skippedBars
             headStartSpeed = CGFloat(startLevel - 1) * Constants.speedPerLevel
             if playground.burstAlwaysFull {
                 blastCharge = blastCapacity
@@ -2530,7 +2535,8 @@ final class GameScene: SKScene {
         if let headStart = ShopStore.shared.takeHeadStart() {
             // A head start replaces the gentle start.
             gentleRun = false
-            barsCleared = (headStart.level - 1) * Constants.barsPerLevel
+            skippedBars = (headStart.level - 1) * Constants.barsPerLevel
+            barsCleared = skippedBars
             headStartSpeed = CGFloat(headStart.level - 1) * Constants.speedPerLevel
             spawnComboPopup(
                 "Head start: Level \(headStart.level)",
@@ -4357,7 +4363,7 @@ final class GameScene: SKScene {
         let publishedElapsed = gameState == .play ? elapsed.rounded(.down) : elapsed
         let publishedScore = score
         let publishedLevel = level
-        let publishedBars = barsCleared
+        let publishedBars = barsCleared - skippedBars
         let publishedRings = ringsEarned
         let publishedBlast = blastCharge
         let publishedBlastCapacity = blastCapacity

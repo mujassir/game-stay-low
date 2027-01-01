@@ -31,6 +31,7 @@ final class GameSession: ObservableObject {
     @Published var score: Int = 0
     @Published var finalScore: Int = 0
     @Published var level: Int = 1
+    /// In this run, without the ones a later start level skips.
     @Published var barsCleared: Int = 0
     /// Race Sprints: rings collected or bars cleared toward the target.
     @Published var matchProgress: Int = 0
