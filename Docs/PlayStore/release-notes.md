@@ -21,10 +21,19 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 > Graphics in Settings: Battery saver, Balanced or Best.
 >
 > Share your score or a win.
+>
+> New season ranks, Silver to Legend, each with its own shield and rewards to claim. Your career is now a number.
 
 **Improvements**
 
 - **Share your score or a win.** Share Score is at the bottom of Game Over in Arcade, and Share Win at the bottom of a match you or your team won. Both send a picture with your name, profile picture and result, staylow.io and the store icons, and a line of text with the link. Never another player's name. Asked for by the testers. As on iPhone.
+- **New season ranks, with 3D shields.** Silver, Gold, Platinum, Diamond, Ace, Master and Legend, with steps I to III in each but Legend. Same rules, numbers and pictures as iPhone.
+  - **Ranks:** Master also needs 5 online wins in the month; Legend needs 10 wins and Arcade level 25. A new month starts two ranks below where the last one ended, never below Silver.
+  - **Rewards:** 18 a month, one for each new step, in place of 30: 10,800 rings and 21 gems in all. Claim them on the Rank page.
+  - **Career is a number, 1 to 21,** in place of titles. What it asks for and what it opens are as before.
+  - **One Rank page** has the season on top and the career below; Abilities is the other tab. A new rank has its own pop-up. Home, the player's page and Game Over show the shield and the career number.
+  - **Old saves:** points, career and medals are kept. A medal shows the new rank its points reach, never a lower place than it had.
+  - **Checked:** tests of the rules, rewards, old saves and joined profiles, and pictures of the pages, small phone and dark look too. Not tried on a phone yet.
 - **Rate Stay Low in Settings,** above What's New, once you have played on 3 different days. It opens the game's page on Google Play. As on iPhone, where it opens Write a Review on the App Store.
 - **Graphics in Settings, and less battery use:** Battery saver, Balanced (the default) or Best. Home and the menus' moving pictures are drawn 30 times a second, 60 with Best, and Home stands still with Battery saver. Runs are drawn 60 times a second, up to 120 with Best, and never under 60; until now a fast screen drew everything as often as it could. The rules and the look of a run are the same with each. While the phone's own battery saver is on, the game uses Battery saver. The choice belongs to the phone. As on iPhone.
 - **Up to three profiles on one phone.** A yellow button at the top right of Edit Player opens a card for each player, with Play as, and a last card with a big + to add one. Each profile has its own player ID, friends, levels, rings, gems, hearts and ranks, and starts from level 1. Sound, look, controls and notification choices belong to the phone.

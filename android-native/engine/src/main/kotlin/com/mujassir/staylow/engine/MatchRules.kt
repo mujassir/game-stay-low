@@ -166,7 +166,7 @@ data class MatchPlayer(
     /** Their picked avatar. Older versions don't send it. */
     val avatar: String? = null,
     /**
-     * Their career title and season tier as numbers (Novice and Bronze are 0), for the match's bars.
+     * Their career title and season tier as numbers (the lowest are 0), for the match's bars.
      * Older versions don't send them, and a match with one of those has plain bars.
      */
     val career: Int? = null,

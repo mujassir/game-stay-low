@@ -239,7 +239,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
 
     Box(Modifier.offset(y = layout.playerTop.dp).width(layout.width.dp), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = layout.nameWidth.dp).press(source) { game.openProfile() }.semantics { contentDescription = if (hasProfile) "Your profile, $name, ${game.progress.ladders.rank.name}, ${game.season.tier.title} season" else "Make a profile" },
+            Modifier.widthIn(max = layout.nameWidth.dp).press(source) { game.openProfile() }.semantics { contentDescription = if (hasProfile) "Your profile, $name, ${game.season.rank.name}, ${game.progress.ladders.rank.name}" else "Make a profile" },
             horizontalAlignment = Alignment.CenterHorizontally,
             // The bar's top edge covers the foot of the ball.
             verticalArrangement = Arrangement.spacedBy((-2).dp),
@@ -255,13 +255,13 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
             ) {
                 PlayerFace(if (hasProfile) name else null, player.me?.avatar, layout.ballSize)
                 if (hasProfile) {
-                    // The career shield on the corner of the picture, clear of the bar that covers the ball's foot.
-                    val rank = game.progress.ladders.rank
-                    val shield = (layout.ballSize * 0.4f).toInt()
+                    // The season shield on the corner of the picture, clear of the bar that covers the ball's foot.
+                    val rank = game.season.rank
+                    val shield = (layout.ballSize * 0.5f).toInt()
                     RankShield(
                         rank, shield,
                         Modifier.align(Alignment.BottomEnd)
-                            .offset(x = (rankShieldWidth(rank.title, shield) / 2 - layout.ballSize * 0.03f).dp, y = (-layout.ballSize * 0.1f).dp),
+                            .offset(x = (rankShieldWidth(rank.tier, shield) / 2 - layout.ballSize * 0.03f).dp, y = (-layout.ballSize * 0.1f).dp),
                     )
                 }
             }
@@ -281,7 +281,7 @@ private fun PlayerKey(layout: HomeLayout, isCovered: Boolean) {
                     .clearAndSetSemantics {},
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasProfile) SeasonTrophy(game.season.tier, 20)
+                if (hasProfile) CareerBadge(game.progress.ladders.rank.number, 20)
                 Label(name, Type.label(14), color = if (hasProfile) Color.White else HomeInk, lines = 1)
             }
         }

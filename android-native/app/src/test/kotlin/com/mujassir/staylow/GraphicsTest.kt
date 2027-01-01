@@ -3,6 +3,7 @@ package com.mujassir.staylow
 import com.mujassir.staylow.game.HomeGame
 import com.mujassir.staylow.progression.Graphics
 import com.mujassir.staylow.ui.FramePace
+import com.mujassir.staylow.ui.ShieldShine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,5 +55,19 @@ class GraphicsTest {
         assertEquals(fast.seconds, slow.seconds, 0.01f)
         assertEquals(fast.ballX, slow.ballX, 1f)
         assertEquals(fast.ballY, slow.ballY, 1f)
+    }
+
+    @Test
+    fun theShieldsLightCrossesOnceAndEnds() {
+        assertEquals(0f, ShieldShine.sweep(0f), 0f)
+        assertEquals(0.5f, ShieldShine.sweep(ShieldShine.TIME / 2), 0.001f)
+        assertEquals(1f, ShieldShine.sweep(ShieldShine.TIME + 1), 0f)
+        // Not before the light is nearly across.
+        assertEquals(0f, ShieldShine.sparkle(1f), 0f)
+        val length = ShieldShine.length(ShieldShine.Kind.SPARKLE)
+        assertEquals(1f, ShieldShine.sparkle(length - 0.52f), 0.01f)
+        assertEquals(0f, ShieldShine.sparkle(length), 0.001f)
+        // Half the frames to save battery, never more than 60 a second.
+        assertEquals(listOf(30, 60, 60), Graphics.entries.map { it.shineFrames })
     }
 }

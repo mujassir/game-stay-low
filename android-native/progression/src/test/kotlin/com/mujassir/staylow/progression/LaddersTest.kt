@@ -60,7 +60,7 @@ class LaddersTest {
     @Test
     fun stepsAndProgress() {
         val facts = CareerFacts(points = 12_520, arcadeBestLevel = 12, arcadeBestSeconds = 140, matches = 24, wins = 7)
-        assertEquals("Striker I", CareerLadder.rank(facts).name)
+        assertEquals("Career 7", CareerLadder.rank(facts).name)
         val (target, fraction) = CareerLadder.progress(facts)
         assertEquals(14_000, target)
         assertEquals(0.63, fraction, 0.001)
@@ -99,37 +99,126 @@ class LaddersTest {
     }
 
     @Test
-    fun tiersNeedWinsAndALevel() {
-        assertEquals(SeasonTier.DIAMOND, Season("2027-01", points = 20_000, wins = 2, bestLevel = 30).tier)
-        assertEquals(SeasonTier.PLATINUM, Season("2027-01", points = 20_000, wins = 25, bestLevel = 10).tier)
-        assertEquals(SeasonTier.ACE, Season("2027-01", points = 20_000, wins = 25, bestLevel = 25).tier)
+    fun careerIsANumberFrom1To21() {
+        val all = CareerTitle.entries.flatMap { title -> (1..3).map { CareerRank(title, it) } }
+        assertEquals((1..21).toList(), all.map { it.number })
+        assertEquals("Career 14", CareerRank(CareerTitle.ELITE, 2).name)
+        assertEquals("Career 10", CareerTitle.VETERAN.title)
     }
 
     @Test
-    fun rewardSteps() {
-        assertEquals(0, Season("2027-01").stepsReached)
-        assertEquals(5, Season("2027-01", points = 600).stepsReached)
-        assertEquals(10, Season("2027-01", points = 2_340).stepsReached)
-        assertEquals(30, Season("2027-01", points = 99_000, wins = 30, bestLevel = 30).stepsReached)
-        assertEquals(200 to 0, Season.stepReward(1))
-        assertEquals(0 to 1, Season.stepReward(5))
-        assertEquals(300 to 0, Season.stepReward(6))
-        assertEquals(0 to 6, Season.stepReward(30))
+    fun ranksAndStepsByPoints() {
+        val names = mapOf(
+            0 to "Silver I", 199 to "Silver I", 200 to "Silver II", 400 to "Silver III", 600 to "Gold I", 1_500 to "Gold III",
+            2_000 to "Platinum I", 5_000 to "Diamond I", 7_500 to "Ace I", 9_100 to "Ace III",
+        )
+        for ((points, name) in names) assertEquals("$points points", name, Season("2027-01", points = points).rank.name)
     }
 
     @Test
-    fun aNewMonthStartsTwoTiersDownWithAMedal() {
+    fun theLadderHasNineteenRanksInOrder() {
+        assertEquals(listOf("Silver", "Gold", "Platinum", "Diamond", "Ace", "Master", "Legend"), SeasonTier.entries.map { it.title })
+        assertEquals((0..18).toList(), SeasonRank.all.map { it.place })
+        assertEquals(SeasonRank.all.sorted(), SeasonRank.all)
+        assertEquals(SeasonRank.all.map { it.points }.sorted(), SeasonRank.all.map { it.points })
+        assertEquals("Legend", SeasonRank.all.last().name)
+        assertNull(SeasonRank.all.last().next)
+    }
+
+    @Test
+    fun masterAndLegendNeedWinsAndALevel() {
+        val season = Season("2027-01", points = 20_000)
+        assertEquals("Ace III", season.rank.name)
+        // The points are done, the wins aren't.
+        assertEquals(1.0, season.fraction, 0.0)
+        assertEquals("Master III", season.copy(wins = 5).rank.name)
+        assertEquals(SeasonTier.MASTER, season.copy(wins = 10).tier)
+        assertEquals("Legend", season.copy(wins = 10, bestLevel = 25).rank.name)
+        assertEquals(1.0, season.copy(wins = 10, bestLevel = 25).fraction, 0.0)
+        // Halfway from Gold I, 600, to Gold II, 1,000.
+        assertEquals(0.5, Season("2027-01", points = 800).fraction, 0.001)
+    }
+
+    @Test
+    fun oneRewardForEachStepUp() {
+        assertEquals(0, Season("2027-01").rewardsReached)
+        assertEquals(1, Season("2027-01", points = 200).rewardsReached)
+        assertEquals(3, Season("2027-01", points = 600).rewardsReached)
+        assertEquals(18, Season("2027-01", points = 13_000, wins = 10, bestLevel = 25).rewardsReached)
+        assertEquals(400 to 0, Season.reward(1))
+        assertEquals(0 to 1, Season.reward(3))
+        assertEquals(0 to 6, Season.reward(18))
+        // As much in all as the 30 steps before paid.
+        val all = (1..Season.REWARD_COUNT).map(Season::reward)
+        assertEquals(10_800, all.sumOf { it.first })
+        assertEquals(21, all.sumOf { it.second })
+    }
+
+    @Test
+    fun aNewMonthStartsTwoRanksDownWithAMedal() {
         val old = Season("2027-01", points = 5_400, wins = 9, bestLevel = 14, played = true)
         val (season, medal) = Season.current(old, LocalDate.parse("2027-02-01"))
         assertEquals("2027-02", season.month)
-        assertEquals(SeasonTier.SILVER, season.tier)
+        assertEquals("Gold I", season.rank.name)
         assertEquals(SeasonTier.DIAMOND, medal?.tier)
-        // A month away: Bronze. A clock moved back: nothing changes. Nothing played: no medal.
-        assertEquals(SeasonTier.BRONZE, Season.current(old, LocalDate.parse("2027-04-10")).first.tier)
+        // A month away: Silver. A clock moved back: nothing changes. Nothing played: no medal.
+        assertEquals(SeasonTier.SILVER, Season.current(old, LocalDate.parse("2027-04-10")).first.tier)
         assertEquals(old to null, Season.current(old, LocalDate.parse("2026-12-30")))
         assertNull(Season.current(old.copy(played = false), LocalDate.parse("2027-02-01")).second)
         assertEquals(12, Season.daysLeft(LocalDate.parse("2027-01-20")))
         assertEquals("2026-12", Season.monthBefore("2027-01"))
+        // Two down from every rank, with no wins yet, and never below Silver.
+        for (tier in SeasonTier.entries) {
+            val start = Season.current(Season("2027-01", points = tier.points, wins = 50, bestLevel = 50, played = true), LocalDate.parse("2027-02-01")).first
+            assertEquals(tier.title, maxOf(0, tier.ordinal - 2), start.tier.ordinal)
+        }
+    }
+
+    // MARK: - Saves from before the season shields
+
+    @Test
+    fun oldMedalsGetTheRankTheirPointsReachNow() {
+        fun medal(tier: String, points: Int, wins: Int = 0, level: Int = 0) = json.decodeFromString<SeasonMedal>(
+            """{"month":"2026-12","tier":"$tier","points":$points,"wins":$wins,"bestLevel":$level,"daysPlayed":4}""",
+        ).rank.name
+        assertEquals("Silver I", medal("BRONZE", 100))
+        assertEquals("Gold II", medal("SILVER", 1_420))
+        assertEquals("Platinum I", medal("GOLD", 2_000))
+        assertEquals("Diamond I", medal("DIAMOND", 5_400))
+        assertEquals("Ace II", medal("PLATINUM", 9_000, wins = 5))
+        assertEquals("Legend", medal("ACE", 13_000, wins = 20, level = 25))
+    }
+
+    @Test
+    fun aMedalKeepsItsRankAndStaysReadableForOldVersions() {
+        val old = listOf("BRONZE", "SILVER", "GOLD", "DIAMOND", "PLATINUM", "ACE", "ACE")
+        for (tier in SeasonTier.entries) {
+            // Fewer wins than the rank asks: what was saved counts, not the points.
+            val medal = SeasonMedal("2027-01", tier, tier.points, 0, 0, 20)
+            val text = json.encodeToString(SeasonMedal.serializer(), medal)
+            assertEquals(medal, json.decodeFromString<SeasonMedal>(text))
+            assertTrue(text, "\"tier\":\"${old[tier.ordinal]}\"" in text)
+        }
+    }
+
+    @Test
+    fun anOldSeasonKeepsItsPointsAndNeverPaysARewardTwice() {
+        val season = json.decodeFromString<Season>(
+            """{"month":"2027-01","points":2340,"wins":6,"bestLevel":12,"played":true,"daysPlayed":9,"stepsClaimed":[1,2,3,4,5],"tierPaid":"GOLD","day":"2027-01-09","singleToday":40}""",
+        )
+        assertEquals("Platinum I", season.rank.name)
+        // The old tier isn't read as a new rank.
+        assertNull(season.tierPaid)
+        // Five old steps reached 600 points: up to Gold I.
+        assertEquals(setOf(1, 2, 3), season.claimed)
+        assertEquals(6, season.rewardsReached)
+        assertEquals(emptySet<Int>(), season.copy(stepsClaimed = emptySet()).claimed)
+        val now = season.copy(rewardsClaimed = setOf(1), tierPaid = SeasonTier.PLATINUM)
+        assertEquals(now, json.decodeFromString<Season>(json.encodeToString(Season.serializer(), now)))
+        // Opening it pays no Ability points for ranks reached before.
+        val state = LadderState(season = season)
+        assertEquals(state.skillPointsEarned, state.settled().skillPointsEarned)
+        assertEquals(SeasonTier.PLATINUM, state.settled().season?.tierPaid)
     }
 
     @Test

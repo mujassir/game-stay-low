@@ -135,8 +135,9 @@ private fun PlayerCard(player: PhoneProfile) = GameCard(
             Fact("Rings", number(player.rings), Token.RING, Modifier.weight(1.2f))
             Fact("Gems", number(player.gems), Token.GEM, Modifier.weight(1f))
         }
-        if (player.rank.isNotEmpty()) Label(
-            "${player.rank} · ${player.season}", Type.text(14, FontWeight.Bold), Modifier.padding(top = 6.dp).background(ink.well, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), lines = 1,
+        // Saved before the career was a number: shown again once they play.
+        if (player.rank.startsWith("Career")) Label(
+            "${player.season} · ${player.rank}", Type.text(14, FontWeight.Bold), Modifier.padding(top = 6.dp).background(ink.well, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), lines = 1,
         )
     }
 }

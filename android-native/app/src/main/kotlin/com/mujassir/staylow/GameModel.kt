@@ -197,9 +197,11 @@ class GameModel(
     var screen by mutableStateOf(Screen.HOME)
 
     /** Career, season and skills. */
-    var ranksTab by mutableStateOf(RanksTab.CAREER)
+    var ranksTab by mutableStateOf(RanksTab.RANK)
 
-    /** A new career title and a season that ended, each waiting for its pop-up. */
+    /** A new season rank, a career number that opens something and a season that ended, each waiting for its pop-up. */
+    var newSeasonRank by mutableStateOf(profile.pendingSeasonRank)
+        private set
     var newTitle by mutableStateOf(profile.pendingTitle)
         private set
     var seasonRecap by mutableStateOf(profile.pendingRecap)
@@ -245,6 +247,7 @@ class GameModel(
             val before = progress
             progress = profile.progress
             device = profile.device
+            newSeasonRank = profile.pendingSeasonRank
             newTitle = profile.pendingTitle
             seasonRecap = profile.pendingRecap
             together.notifications.planHearts()
@@ -303,7 +306,7 @@ class GameModel(
     /** The ranks were opened from the player's own page, so Back goes there. */
     private var ranksFromProfile = false
 
-    fun openRanks(tab: RanksTab = RanksTab.CAREER, fromProfile: Boolean = false) {
+    fun openRanks(tab: RanksTab = RanksTab.RANK, fromProfile: Boolean = false) {
         ranksTab = tab
         ranksFromProfile = fromProfile
         if (fromProfile) together.sheet = null
@@ -668,7 +671,7 @@ class GameModel(
 
     val bestScore: Int get() = maxOf(progress.bestScore, progress.boardBests[Board.HIGH_SCORE] ?: 0)
 
-    /** Debug builds: sets up a player for checks. fresh, striker, almostRookie or monthEnd, as on iPhone. */
+    /** Debug builds: sets up a player for checks. fresh, striker, almostRookie, monthEnd, newRank or legend, as on iPhone. */
     /** Emulator checks: Home shows the name bar and its badges without a profile. Only `applyLadderDemo` sets it. */
     var showsDemoPlayer by mutableStateOf(false)
         private set
@@ -697,7 +700,7 @@ class GameModel(
                         leveled = true,
                     ),
                     season = Season(month, points = 2_340, wins = 6, bestLevel = 12, played = true, daysPlayed = 9),
-                    medals = listOf(SeasonMedal(Season.monthBefore(month), SeasonTier.SILVER, 1_420, 3, 10, 11)),
+                    medals = listOf(SeasonMedal(Season.monthBefore(month), SeasonTier.GOLD, 1_420, 3, 10, 11)),
                     seeded = true,
                 )
                 "almostRookie" -> LadderState(
@@ -709,10 +712,20 @@ class GameModel(
                     season = Season(Season.monthBefore(month), points = 5_400, wins = 9, bestLevel = 14, played = true, daysPlayed = 17),
                     seeded = true,
                 )
+                "newRank", "legend" -> LadderState(
+                    facts = CareerFacts(
+                        points = 12_520, mapLevelsPassed = 34, mapStars = 82, arcadeBestLevel = 12, arcadeBestSeconds = 140,
+                        matches = 24, wins = 7, bestWinStreak = 2,
+                    ),
+                    season = Season(month, points = if (name == "legend") 14_250 else 1_990, wins = 12, bestLevel = 26, played = true),
+                    seeded = true,
+                )
                 else -> LadderState(seeded = true)
             }
         }
         profile.refreshLadders()
+        // A short run takes them over the line, from Gold III to Platinum I.
+        if (name == "newRank") profile.recordLadderRun(5, 60, 5, emptyMap(), deathBar = null)
     }
 
     companion object {

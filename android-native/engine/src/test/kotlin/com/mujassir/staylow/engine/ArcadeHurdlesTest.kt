@@ -242,6 +242,8 @@ class ArcadeHurdlesTest {
         assertEquals(2, MatchBars.level(listOf(player(CareerTitle.STRIKER, 2), player(CareerTitle.VETERAN, 1))))
         assertEquals(0, MatchBars.level(listOf(player(CareerTitle.NOVICE, 0), player(CareerTitle.NOVICE, 0))))
         assertEquals(5, MatchBars.level(listOf(player(CareerTitle.LEGEND, 5), player(CareerTitle.MASTER, 5))))
+        // The Legend season rank is number 6, and counts as the fifth level too.
+        assertEquals(5, MatchBars.level(listOf(player(CareerTitle.LEGEND, 6), player(CareerTitle.LEGEND, 6))))
         // Career counts double: (2 × 4 + 0) ÷ 3.
         assertEquals(2, MatchBars.level(listOf(player(CareerTitle.ELITE, 0))))
         val rookie = player(CareerTitle.ROOKIE, 5)

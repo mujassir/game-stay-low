@@ -4,11 +4,17 @@ import kotlinx.serialization.Serializable
 
 // Arcade hurdles, abilities and ball weights. The same rules as the iPhone app: StayLow/Game/Skills.swift.
 
-/** The career ladder: never goes down. */
+/**
+ * The seven parts of the career, lowest first. Players see only the career number: each part is three numbers,
+ * and entering one asks for more than points. None is ever lost.
+ */
 @Serializable
-enum class CareerTitle(val title: String) {
-    NOVICE("Novice"), ROOKIE("Rookie"), STRIKER("Striker"), VETERAN("Veteran"),
-    ELITE("Elite"), MASTER("Master"), LEGEND("Legend");
+enum class CareerTitle {
+    NOVICE, ROOKIE, STRIKER, VETERAN, ELITE, MASTER, LEGEND;
+
+    /** The first career number of this part: 1, 4, 7, 10, 13, 16 or 19. */
+    val firstNumber: Int get() = ordinal * 3 + 1
+    val title: String get() = "Career $firstNumber"
 
     val next: CareerTitle? get() = entries.getOrNull(ordinal + 1)
 }
@@ -141,7 +147,7 @@ object MatchBars {
     /** Steps of 20 bars over which the share grows. */
     const val RAMP_LEVELS = 3
 
-    /** One player's part, as their title and tier numbers (Novice and Bronze are 0). Older versions send none. */
+    /** One player's part, as their title and tier numbers (the lowest are 0). Older versions send none. */
     data class Player(val career: Int, val season: Int) {
         /** Three times the bar level: the career counts double, since the season starts over each month. */
         val thirds: Int get() = 2 * career.coerceIn(0, MAX_LEVEL) + season.coerceIn(0, MAX_LEVEL)
@@ -230,13 +236,13 @@ enum class Ability(val title: String, val summary: String, val masteryBar: BarKi
 
 /** Where Skill points come from. They are earned by play only. */
 object SkillPoints {
-    /** For each career step, Novice I included: 21 steps in all. */
+    /** For each career number, the first included: 21 in all. */
     const val PER_CAREER_STEP = 3
     const val PER_SEASON_TIER = 2
     const val LANDINGS_PER_POINT = 100
     const val DAILY_MISSIONS = 1
 
-    /** Career steps reached so far, 1 for Novice I up to 21 for Legend III. */
+    /** The career number, 1 to 21. */
     fun steps(title: CareerTitle, step: Int): Int = title.ordinal * 3 + step.coerceIn(1, 3)
 }
 

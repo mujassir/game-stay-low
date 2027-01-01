@@ -66,7 +66,7 @@ class PhonePlayers(
             name = me?.name ?: game.together.typedName.ifBlank { "Player" }, avatar = me?.avatar, playerId = me?.id,
             linked = linked && me != null,
             level = game.progress.map.currentLevel, rings = game.progress.rings, gems = game.progress.gems,
-            rank = game.progress.ladders.rank.name, season = game.season.tier.title,
+            rank = game.progress.ladders.rank.name, season = game.season.rank.name,
         )
     }
 

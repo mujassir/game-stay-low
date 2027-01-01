@@ -9,7 +9,12 @@ import com.mujassir.staylow.engine.SkillBook
 import com.mujassir.staylow.engine.SkillPoints
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 // Career and season rules. The same numbers as the iPhone app: StayLow/Game/Ladders.swift.
 // Pure rules: nothing here saves, draws or reads the clock.
@@ -76,8 +81,9 @@ data class CareerRequirement(
 }
 
 data class CareerRank(val title: CareerTitle, val step: Int) : Comparable<CareerRank> {
-    val roman: String get() = listOf("I", "II", "III")[step.coerceIn(1, 3) - 1]
-    val name: String get() = "${title.title} $roman"
+    /** What players see, 1 to 21. */
+    val number: Int get() = SkillPoints.steps(title, step)
+    val name: String get() = "Career $number"
 
     override fun compareTo(other: CareerRank): Int = compareValuesBy(this, other, { it.title }, { it.step })
 }
@@ -164,12 +170,13 @@ object CareerPoints {
         if (seconds < MIN_RUN_SECONDS) 0 else minOf(RUN_LIMIT, maxOf(0, level) * PER_LEVEL)
 
     fun seasonEnd(tier: SeasonTier): Int = when (tier) {
-        SeasonTier.BRONZE -> 100
-        SeasonTier.SILVER -> 250
-        SeasonTier.GOLD -> 500
+        SeasonTier.SILVER -> 100
+        SeasonTier.GOLD -> 250
+        SeasonTier.PLATINUM -> 500
         SeasonTier.DIAMOND -> 800
-        SeasonTier.PLATINUM -> 1_200
-        SeasonTier.ACE -> 2_000
+        SeasonTier.ACE -> 1_200
+        SeasonTier.MASTER -> 1_600
+        SeasonTier.LEGEND -> 2_000
     }
 
     /** Given once to a player who already had progress when ranks arrived. */
@@ -199,16 +206,58 @@ data class LadderMatch(
     }
 }
 
-/** The season ladder: a new one each month. */
+/**
+ * Season ranks, lowest first: the player's main rank, new each month. [stepPoints] is where steps I, II and III
+ * begin; Legend has no steps. The wins and the Arcade level are this season's. The wins are low on purpose until
+ * matches are easy to find.
+ */
 @Serializable
-enum class SeasonTier(val title: String, val points: Int, val winsNeeded: Int = 0, val levelNeeded: Int = 0) {
-    BRONZE("Bronze", 0), SILVER("Silver", 600), GOLD("Gold", 2_000), DIAMOND("Diamond", 5_000),
-    PLATINUM("Platinum", 9_000, winsNeeded = 5), ACE("Ace", 13_000, winsNeeded = 20, levelNeeded = 25);
+enum class SeasonTier(val title: String, val stepPoints: List<Int>, val winsNeeded: Int = 0, val levelNeeded: Int = 0) {
+    SILVER("Silver", listOf(0, 200, 400)),
+    GOLD("Gold", listOf(600, 1_000, 1_500)),
+    PLATINUM("Platinum", listOf(2_000, 3_000, 4_000)),
+    DIAMOND("Diamond", listOf(5_000, 5_800, 6_600)),
+    ACE("Ace", listOf(7_500, 8_300, 9_100)),
+    MASTER("Master", listOf(10_000, 11_000, 12_000), winsNeeded = 5),
+    LEGEND("Legend", listOf(13_000), winsNeeded = 10, levelNeeded = 25);
 
-    val next: SeasonTier? get() = entries.getOrNull(ordinal + 1)
+    val points: Int get() = stepPoints[0]
+
+    companion object {
+        /** The highest rank these reach; each one below has to be reached too. */
+        fun reached(points: Int, wins: Int, bestLevel: Int): SeasonTier {
+            var result = SILVER
+            for (tier in entries.drop(1)) {
+                if (points < tier.points || wins < tier.winsNeeded || bestLevel < tier.levelNeeded) break
+                result = tier
+            }
+            return result
+        }
+    }
 }
 
-@Serializable
+/** A season rank with its step, 1 to 3: Silver I up to Master III, then Legend, whose step is always 1. */
+data class SeasonRank(val tier: SeasonTier, val step: Int = 1) : Comparable<SeasonRank> {
+    val hasSteps: Boolean get() = tier.stepPoints.size > 1
+    val name: String get() = if (hasSteps) "${tier.title} ${listOf("I", "II", "III")[step - 1]}" else tier.title
+    val points: Int get() = tier.stepPoints[step - 1]
+    /** Steps up from Silver I: 0 to 18. */
+    val place: Int get() = tier.ordinal * 3 + step - 1
+    val next: SeasonRank? get() = all.getOrNull(place + 1)
+
+    override fun compareTo(other: SeasonRank): Int = place.compareTo(other.place)
+
+    companion object {
+        /** Every rank, lowest first: 19 in all. */
+        val all: List<SeasonRank> = SeasonTier.entries.flatMap { tier -> tier.stepPoints.indices.map { SeasonRank(tier, it + 1) } }
+
+        /** The step [points] reach inside [tier]. */
+        fun at(tier: SeasonTier, points: Int) = SeasonRank(tier, maxOf(1, tier.stepPoints.count { points >= it }))
+    }
+}
+
+/** A finished season, kept forever on the rank page. */
+@Serializable(with = SeasonMedalSerializer::class)
 data class SeasonMedal(
     /** "2027-01", by UTC. */
     val month: String,
@@ -217,7 +266,42 @@ data class SeasonMedal(
     val wins: Int,
     val bestLevel: Int,
     val daysPlayed: Int,
+) {
+    val rank: SeasonRank get() = SeasonRank.at(tier, points)
+}
+
+/** A medal as it is saved. */
+@Serializable
+private class SavedMedal(
+    val month: String,
+    val points: Int,
+    val wins: Int,
+    val bestLevel: Int,
+    val daysPlayed: Int,
+    /** Null in a medal from before the ranks had steps. */
+    val rank: SeasonTier? = null,
+    /** How older versions saved it. They can't read a player's save without it. */
+    val tier: String = "",
 )
+
+internal object SeasonMedalSerializer : KSerializer<SeasonMedal> {
+    /** The old tiers, lowest first. Most names are also a new rank's, but not at the same place. */
+    private val oldTiers = listOf("BRONZE", "SILVER", "GOLD", "DIAMOND", "PLATINUM", "ACE")
+
+    override val descriptor: SerialDescriptor = SavedMedal.serializer().descriptor
+
+    override fun serialize(encoder: Encoder, value: SeasonMedal) = encoder.encodeSerializableValue(
+        SavedMedal.serializer(),
+        SavedMedal(value.month, value.points, value.wins, value.bestLevel, value.daysPlayed, value.tier, oldTiers[minOf(value.tier.ordinal, oldTiers.lastIndex)]),
+    )
+
+    override fun deserialize(decoder: Decoder): SeasonMedal {
+        val saved = decoder.decodeSerializableValue(SavedMedal.serializer())
+        // An old medal gets the rank its points reach now: never a lower place than it had.
+        val tier = saved.rank ?: SeasonTier.reached(saved.points, saved.wins, saved.bestLevel)
+        return SeasonMedal(saved.month, tier, saved.points, saved.wins, saved.bestLevel, saved.daysPlayed)
+    }
+}
 
 /** One month's season. Every change gives a new copy. `day` is the UTC day, passed in. */
 @Serializable
@@ -228,9 +312,12 @@ data class Season(
     val bestLevel: Int = 0,
     val played: Boolean = false,
     val daysPlayed: Int = 0,
+    /** Rewards already claimed, 1…18; null in a save from before the steps (see [claimed]). */
+    val rewardsClaimed: Set<Int>? = null,
+    /** Older versions: 30 reward steps, five in each of six tiers. Only read. */
     val stepsClaimed: Set<Int> = emptySet(),
-    /** The highest tier already paid in Skill points this month; null until the season is first seen. */
-    val tierPaid: SeasonTier? = null,
+    /** The highest tier already paid in Skill points this month; null until the season is first seen. "tierPaid" was the old tiers' name. */
+    @SerialName("rankPaid") val tierPaid: SeasonTier? = null,
     val day: String = "",
     val singleToday: Int = 0,
     val matchToday: Int = 0,
@@ -239,36 +326,29 @@ data class Season(
     val missionsPaid: Boolean = false,
     val winsToday: Map<String, Int> = emptyMap(),
 ) {
-    val tier: SeasonTier
-        get() {
-            var result = SeasonTier.BRONZE
-            for (tier in SeasonTier.entries.drop(1)) {
-                if (points < tier.points || wins < tier.winsNeeded || bestLevel < tier.levelNeeded) break
-                result = tier
-            }
-            return result
-        }
+    val tier: SeasonTier get() = SeasonTier.reached(points, wins, bestLevel)
+    val rank: SeasonRank get() = SeasonRank.at(tier, points)
 
-    /** Points toward the next tier, 0…1; 1 at Ace. */
+    /** Points toward the next step, 0…1; 1 at Legend, and while only wins or a level are missing. */
     val fraction: Double
         get() {
-            val next = tier.next ?: return 1.0
-            return ((points - tier.points).toDouble() / (next.points - tier.points)).coerceIn(0.0, 1.0)
+            val from = rank
+            val next = from.next ?: return 1.0
+            return ((points - from.points).toDouble() / (next.points - from.points)).coerceIn(0.0, 1.0)
         }
 
-    /** Reward steps reached so far, 0…30: five in each tier, spread evenly over its points. */
-    val stepsReached: Int
+    /** Rewards reached so far, 0…18: one for each step up. */
+    val rewardsReached: Int get() = rank.place
+
+    /** Rewards already claimed. Old reward steps count for every new one up to the same points. */
+    val claimed: Set<Int>
         get() {
-            var steps = 0
-            for (tier in SeasonTier.entries) {
-                val from = tier.points
-                if (points < from) break
-                val to = tier.next?.points ?: (from + 5_000)
-                val size = (to - from).toDouble() / STEPS_PER_TIER
-                steps += minOf(STEPS_PER_TIER, ((points - from) / size).toInt())
-                if (points < to) break
-            }
-            return minOf(steps, STEPS_PER_TIER * SeasonTier.entries.size)
+            rewardsClaimed?.let { return it }
+            val top = stepsClaimed.maxOrNull() ?: return emptySet()
+            val starts = listOf(0, 600, 2_000, 5_000, 9_000, 13_000, 18_000)
+            val tier = ((top - 1) / 5).coerceIn(0, 5)
+            val paidTo = starts[tier] + (starts[tier + 1] - starts[tier]) * ((top - 1) % 5 + 1) / 5
+            return (1..REWARD_COUNT).filterTo(LinkedHashSet()) { SeasonRank.all[it].points <= paidTo }
         }
 
     val medal: SeasonMedal get() = SeasonMedal(month, tier, points, wins, bestLevel, daysPlayed)
@@ -338,7 +418,8 @@ data class Season(
         const val FIRST_RUN_OF_DAY = 20
         const val ALL_DAILY_MISSIONS = 20
         const val WEEKLY_MISSION = 15
-        const val STEPS_PER_TIER = 5
+        /** One reward for each step up, Silver II to Legend. */
+        val REWARD_COUNT = SeasonRank.all.size - 1
 
         fun month(day: LocalDate): String = YearMonth.from(day).toString()
 
@@ -353,17 +434,17 @@ data class Season(
             return full + (raw - full) / OVER_LIMIT_DIVISOR
         }
 
-        /** What a reward step pays: rings, and gems on the step that reaches a new tier. */
-        fun stepReward(step: Int): Pair<Int, Int> {
-            val tier = (maxOf(1, step) - 1) / STEPS_PER_TIER
-            return if (step % STEPS_PER_TIER == 0) 0 to tier + 1 else 200 + 100 * tier to 0
+        /** What the [reward]-th step up pays, as rings and gems: gems for a new rank, rings for a step inside one. */
+        fun reward(reward: Int): Pair<Int, Int> {
+            val rank = SeasonRank.all[reward.coerceIn(1, REWARD_COUNT)]
+            return if (rank.step == 1) 0 to rank.tier.ordinal else 400 + 200 * rank.tier.ordinal to 0
         }
 
-        fun starting(month: String, tier: SeasonTier = SeasonTier.BRONZE) = Season(month = month, points = tier.points)
+        fun starting(month: String, tier: SeasonTier = SeasonTier.SILVER) = Season(month = month, points = tier.points)
 
         /**
          * The season for `today` (UTC). When the month has changed, also the medal of the one that ended
-         * (null if nothing was played in it). A new season starts two tiers down, and at Bronze after a
+         * (null if nothing was played in it). A new season starts two ranks down, and at Silver after a
          * month with no play. A clock moved back never reopens an older month.
          */
         fun current(old: Season?, today: LocalDate): Pair<Season, SeasonMedal?> {
@@ -371,7 +452,7 @@ data class Season(
             if (old == null) return starting(now) to null
             if (now <= old.month) return old to null
             if (!old.played) return starting(now) to null
-            val start = if (monthBefore(now) == old.month) SeasonTier.entries[maxOf(0, old.tier.ordinal - 2)] else SeasonTier.BRONZE
+            val start = if (monthBefore(now) == old.month) SeasonTier.entries[maxOf(0, old.tier.ordinal - 2)] else SeasonTier.SILVER
             return starting(now, start) to old.medal
         }
     }
@@ -383,8 +464,8 @@ data class LadderReward(
     val seasonPoints: Int = 0,
     val rankBefore: CareerRank = CareerRank(CareerTitle.NOVICE, 1),
     val rankAfter: CareerRank = CareerRank(CareerTitle.NOVICE, 1),
-    val tierBefore: SeasonTier = SeasonTier.BRONZE,
-    val tierAfter: SeasonTier = SeasonTier.BRONZE,
+    val seasonBefore: SeasonRank = SeasonRank(SeasonTier.SILVER),
+    val seasonAfter: SeasonRank = SeasonRank(SeasonTier.SILVER),
     val newBestLevel: Boolean = false,
     /** The win counted for the ladders (online, with an opponent, within the daily limit). */
     val winCounted: Boolean = false,
@@ -399,7 +480,7 @@ data class LadderReward(
 ) {
     val rankedUp: Boolean get() = rankAfter != rankBefore
     val newTitle: Boolean get() = rankAfter.title != rankBefore.title
-    val newTier: Boolean get() = tierAfter != tierBefore
+    val seasonUp: Boolean get() = seasonAfter > seasonBefore
 }
 
 /**
@@ -466,6 +547,7 @@ data class LadderState(
                 best.copy(
                     wins = maxOf(a.wins, b.wins), bestLevel = maxOf(a.bestLevel, b.bestLevel),
                     played = a.played || b.played, daysPlayed = maxOf(a.daysPlayed, b.daysPlayed),
+                    rewardsClaimed = if (a.rewardsClaimed == null && b.rewardsClaimed == null) null else a.claimed + b.claimed,
                     stepsClaimed = a.stepsClaimed + b.stepsClaimed,
                     tierPaid = listOfNotNull(a.tierPaid, b.tierPaid).maxOrNull(),
                 )
@@ -533,8 +615,8 @@ data class LadderState(
             seasonPoints = season,
             rankBefore = before,
             rankAfter = now,
-            tierBefore = seasonOn(today).tier,
-            tierAfter = after.seasonOn(today).tier,
+            seasonBefore = seasonOn(today).rank,
+            seasonAfter = after.seasonOn(today).rank,
             skillPoints = maxOf(0, after.skillPointsEarned - skillPointsEarned),
             unlockedWeights = BallWeight.entries.filter { it.careerTitle > before.title && it.careerTitle <= now.title },
             careerFraction = CareerLadder.progress(after.facts).second,
@@ -623,10 +705,10 @@ data class LadderState(
 
     fun withWeeklyMission(today: LocalDate): LadderState = copy(season = seasonOn(today).withWeeklyMission()).settled()
 
-    /** A reward step claimed; null when it isn't reached yet or was claimed before. */
-    fun withStepClaimed(step: Int, today: LocalDate): LadderState? {
+    /** A reward claimed; null when it isn't reached yet or was claimed before. */
+    fun withRewardClaimed(reward: Int, today: LocalDate): LadderState? {
         val current = seasonOn(today)
-        if (step < 1 || step > current.stepsReached || step in current.stepsClaimed) return null
-        return copy(season = current.copy(stepsClaimed = current.stepsClaimed + step))
+        if (reward < 1 || reward > current.rewardsReached || reward in current.claimed) return null
+        return copy(season = current.copy(rewardsClaimed = current.claimed + reward))
     }
 }

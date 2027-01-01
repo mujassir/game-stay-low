@@ -222,7 +222,7 @@ private fun MakeProfile(together: Together, sheet: Sheet.MakeProfile, safe: Safe
         }
         if (players != null) GetBackCard(together, together.playGames, enabled = !saving) { proof -> finish { players.getBack(proof) } }
         // From Home: ranks don't need a profile, and this is the way to them.
-        if (sheet.next == null && game.screen == Screen.HOME) RankCards { tab -> if (!saving) game.openRanks(tab, fromProfile = true) }
+        if (sheet.next == null && game.screen == Screen.HOME) RankCard { if (!saving) game.openRanks(fromProfile = true) }
         GameCard(spacing = 12) {
             Fact(R.drawable.ic_visibility, "Players in your online games see your name, avatar and player ID.")
             Fact(R.drawable.ic_dns, "Our server keeps your profile, friends, blocks and who you played with in the last 30 days.")
@@ -321,7 +321,7 @@ private fun EditPlayer(together: Together, safe: SafeArea) {
         SelectionContainer(Modifier.align(Alignment.CenterHorizontally)) {
             Label("ID ${PlayerProfile.formatted(me.id)}", Type.text(16, FontWeight.Bold), Modifier.semantics { contentDescription = "Player ID " + me.id.toList().joinToString(" ") }, ink.softText)
         }
-        RankCards { tab -> asking { game.openRanks(tab, fromProfile = true) } }
+        RankCard { asking { game.openRanks(fromProfile = true) } }
         GameCard(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), spacing = 0) {
             NameField(name) { name = it }
             Label("Other players see this name.", Type.text(13), color = ink.mutedText)

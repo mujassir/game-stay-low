@@ -41,7 +41,11 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     var lastReward: LadderReward? = null
         private set
 
-    /** A new title to celebrate; cleared when its popup closes. */
+    /** A new season rank to celebrate (Gold, not Gold II); cleared when its popup closes. */
+    var pendingSeasonRank: SeasonRank? = null
+        private set
+
+    /** A career number that unlocks something; cleared when its popup closes. */
     var pendingTitle: CareerRank? = null
         private set
 
@@ -393,6 +397,11 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     val abilities: Set<Ability> get() = ladders.abilities
     val seasonDaysLeft: Int get() = Season.daysLeft(ladderDay)
 
+    fun closeSeasonRankPopup() {
+        pendingSeasonRank = null
+        onChange()
+    }
+
     fun closeTitlePopup() {
         pendingTitle = null
         onChange()
@@ -401,6 +410,13 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
     fun closeSeasonRecap() {
         pendingRecap = null
         onChange()
+    }
+
+    private fun noteSeasonRank(reward: LadderReward) {
+        if (reward.seasonAfter.tier > reward.seasonBefore.tier) {
+            pendingSeasonRank = reward.seasonAfter
+            onChange()
+        }
     }
 
     private fun noteTitle(before: CareerRank) {
@@ -441,6 +457,7 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         val (next, reward) = ladders.withArcadeRun(level, seconds, levelBeforeResume, landings, deathBar, ladderDay)
         lastReward = reward
         update { copy(ladders = next) }
+        noteSeasonRank(reward)
         noteTitle(before)
         return reward
     }
@@ -459,20 +476,21 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         lastReward = result.reward
         updateDevice { copy(winStreak = result.winStreak) }
         update { copy(ladders = result.state) }
+        noteSeasonRank(result.reward)
         noteTitle(before)
         return result.reward
     }
 
-    /** Claims a reward step of the season and pays it. False when it isn't reached yet or was claimed before. */
-    fun claimSeasonStep(step: Int): Boolean {
-        val next = ladders.withStepClaimed(step, ladderDay) ?: return false
-        val (rings, gems) = Season.stepReward(step)
+    /** Claims a reward of the season and pays it. False when it isn't reached yet or was claimed before. */
+    fun claimSeasonReward(reward: Int): Boolean {
+        val next = ladders.withRewardClaimed(reward, ladderDay) ?: return false
+        val (rings, gems) = Season.reward(reward)
         update { copy(ladders = next).earning(rings, gems) }
         return true
     }
 
-    /** Reward steps reached and not claimed yet. */
-    val seasonStepsToClaim: List<Int> get() = season.let { s -> (1..s.stepsReached).filter { it !in s.stepsClaimed } }
+    /** Rewards reached and not claimed yet. */
+    val seasonRewardsToClaim: List<Int> get() = season.let { s -> (1..s.rewardsReached).filter { it !in s.claimed } }
 
     /** Hurdles and handling for a single Arcade run that starts now. Uses up the day's free taste. */
     fun beginArcadeRun(): RunSkills {
