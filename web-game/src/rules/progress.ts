@@ -38,10 +38,12 @@ export function lockReason(map: MapStars, n: number): string | null {
   if (isUnlocked(map, n)) return null;
   const z = zone(zoneNumber(n));
   if (isZoneOpen(map, z.number)) return `Pass level ${n - 1} first`;
+  if (n !== z.first) return `Open Zone ${z.number} first`;
   const before = z.number - 1;
-  if (!isZoneOpen(map, before)) return `Open Zone ${before} first`;
-  if (!zonePassed(map, before)) return `Pass every level of Zone ${before} to open this zone`;
-  return `Earn ${z.starsToEnter - zoneStars(map, before)} more ★ in Zone ${before} to open this zone`;
+  if (!zonePassed(map, before)) return `Finish Zone ${before} first`;
+  // Enough stars there, but that zone itself is still closed.
+  const more = z.starsToEnter - zoneStars(map, before);
+  return more > 0 ? `${more} more ★ from Zone ${before}` : `Open Zone ${before} first`;
 }
 
 /** The first open level not passed yet; with none, the last open one. */

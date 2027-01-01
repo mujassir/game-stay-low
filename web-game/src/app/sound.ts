@@ -1,7 +1,7 @@
 /* Sounds and music. A browser lets a page play only after a first touch or key. */
 import type { Cue } from "../engine/types";
 
-const FILES = { pickup: "sfx_pickup", burst: "sfx_burst", death: "sfx_death", deathBottom: "sfx_death_bottom" } as const;
+const FILES = { pickup: "sfx_pickup", burst: "sfx_burst", death: "sfx_death", deathBottom: "sfx_death_bottom", star1: "sfx_star1", star2: "sfx_star2", star3: "sfx_star3", win: "sfx_win" } as const;
 type Clip = keyof typeof FILES;
 const MUSIC_VOLUME = 0.22;
 
@@ -49,7 +49,7 @@ export class Sound {
     else this.music?.pause();
   }
 
-  play(cue: Cue): void {
+  play(cue: Cue | Clip): void {
     const clip = this.clips[cue === "lifeLost" ? "death" : cue];
     const { audio } = this;
     if (!this.settings.sound || !audio || !clip) return;
@@ -57,7 +57,7 @@ export class Sound {
     if (cue === "pickup") {
       if (audio.currentTime - this.lastPickup < 0.05) return;
       this.lastPickup = audio.currentTime;
-    } else if (this.music) {
+    } else if (this.music && !cue.startsWith("star")) {
       // The music steps back for the loud ones.
       this.music.volume = 0.08;
       setTimeout(() => (this.music!.volume = MUSIC_VOLUME), 2000);

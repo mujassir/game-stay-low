@@ -27,7 +27,13 @@ export interface LevelFeats {
 }
 export const noFeats = (): LevelFeats => ({ combos: [], lowCombos: [], fullBars: 0, landings: {}, wentHigh: false });
 
+/** The picture beside a goal. */
+export type StarIcon = "combo" | "ring" | "landing" | "no-resume";
+
 export interface StarGoal {
+  icon: StarIcon;
+  /** A few words, beside the picture: "land on 5 icy bars". */
+  short: string;
   /** "land on 5 icy bars": what ★★★ needs besides the rings. */
   text: string;
   isMet(f: LevelFeats): boolean;
@@ -45,6 +51,8 @@ const goal = (g: Omit<StarGoal, "isLost"> & Partial<StarGoal>): StarGoal => ({ i
 
 /** Combos at least this big, largest first, each from its own drop. */
 const combos = (...sizes: number[]): StarGoal => goal({
+  icon: "combo",
+  short: `${sizes.map((n) => `${n}x`).join(" + ")} ${sizes.length === 1 ? "combo" : "combos"}`,
   text: sizes.map((n) => `a ${n}x combo`).join(" and "),
   isMet: (f) => {
     const got = [...f.combos].sort((a, b) => b - a);
@@ -54,18 +62,24 @@ const combos = (...sizes: number[]): StarGoal => goal({
   shortfall: (f) => best(f.combos),
 });
 const lowCombo = (size: number): StarGoal => goal({
+  icon: "combo",
+  short: `${size}x combo from low down`,
   text: `a ${size}x combo from the lower half`,
   isMet: (f) => atLeast(f.lowCombos, size) > 0,
   chip: () => `Low ${size}x`,
   shortfall: (f) => best(f.lowCombos),
 });
 const combosOf = (count: number, size: number): StarGoal => goal({
+  icon: "combo",
+  short: `${count} combos of ${size}x`,
   text: `${count} combos of ${size}x or more`,
   isMet: (f) => atLeast(f.combos, size) >= count,
   chip: (f) => `${size}x+ ${Math.min(count, atLeast(f.combos, size))}/${count}`,
   shortfall: (f) => `you landed ${atLeast(f.combos, size)}`,
 });
 const fullBars = (count: number): StarGoal => goal({
+  icon: "ring",
+  short: `all rings on ${count} bars`,
   text: `every ring on ${count} bars`,
   isMet: (f) => f.fullBars >= count,
   chip: (f) => `Full ${Math.min(count, f.fullBars)}/${count}`,
@@ -76,6 +90,8 @@ const landOn = (hurdle: Hurdle | null, count: number): StarGoal => {
   const title = hurdle ? HURDLE_TEXT[hurdle].title : "Special bars";
   const ghost = hurdle === "blinking";
   return goal({
+    icon: "landing",
+    short: `${ghost ? "fall through" : "land on"} ${count} ${title.toLowerCase()}`,
     text: `${ghost ? "falling through" : "landing on"} ${count} ${title.toLowerCase()}`,
     isMet: (f) => landed(f) >= count,
     chip: (f) => `${title.replace(" bars", "")} ${Math.min(count, landed(f))}/${count}`,
@@ -83,6 +99,8 @@ const landOn = (hurdle: Hurdle | null, count: number): StarGoal => {
   });
 };
 const stayLow = goal({
+  icon: "landing",
+  short: "keep out of the top",
   text: "staying out of the top quarter",
   isMet: (f) => !f.wentHigh,
   isLost: (f) => f.wentHigh,
@@ -107,6 +125,15 @@ export function missedReason(level: number, share: number, usedResume: boolean, 
   if (usedResume) return "★★★ needs no resume: you resumed";
   const g = starGoal(level);
   return g && !g.isMet(feats) ? `★★★ needs ${g.text}: ${g.shortfall(feats)}` : null;
+}
+
+/** The next star's first thing to do differently, after "Next time: "; null when all three were earned. */
+export function missing(level: number, share: number, usedResume: boolean, feats: LevelFeats): { icon: StarIcon; text: string } | null {
+  if (share < 0.5) return { icon: "ring", text: "50% of the rings" };
+  if (share < threeStarShare(level) - 1e-9) return { icon: "ring", text: `${threeStarPercent(level)}% of the rings` };
+  if (usedResume) return { icon: "no-resume", text: "no resume" };
+  const g = starGoal(level);
+  return g && !g.isMet(feats) ? { icon: g.icon, text: g.short } : null;
 }
 
 /** A boss's gems for three stars on the first pass. */

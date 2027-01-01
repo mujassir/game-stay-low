@@ -3,16 +3,15 @@
 import { drawDecor, fillHills, ZONES } from "../draw/scene";
 import { type Ctx, shade } from "../draw/shapes";
 import { picture, reducedMotion } from "../draw/view";
-import { swatch } from "../draw/swatch";
 import { HURDLE_TEXT } from "../rules/hurdles";
 import { HURDLES, type Hurdle, level as mapLevel, LEVEL_COUNT, zoneNumber } from "../rules/levels";
 import {
-  costsHeart, HEART_REFILL, HEART_REFILL_GEMS, fullHearts, isUnlocked, isZoneOpen, levelsPassed, lockReason, MAX_HEARTS, settleHearts,
-  totalStars, zone, ZONE_COUNT, zoneLevels, zonePassed, zoneStars,
+  costsHeart, HEART_REFILL_GEMS, fullHearts, isUnlocked, isZoneOpen, levelsPassed, lockReason, MAX_HEARTS,
+  totalStars, zone, ZONE_COUNT, zoneLevels, zoneStars,
 } from "../rules/progress";
-import { bonusGems, starGoal, threeStarPercent } from "../rules/stars";
 import type { App } from "./app";
-import { button, clock, h, icon, stars } from "./dom";
+import { button, h, icon, type Icon } from "./dom";
+import { bossGoals, everySecond, extraGoal, goalTiles, heartPrice, heartsText, menuIcon, setIcon, starGoals } from "./parts";
 
 const WIDTH = 390;
 /** Above a zone's first level. Zone 1 also leaves room for the bar at the top of the page. */
@@ -49,6 +48,10 @@ export interface MapArrival {
   from: number;
   /** Open the next level's card after the walk. */
   open: boolean;
+  /** A zone that opened with the pass. */
+  zone?: number;
+  /** What a last level or a last star made of the player. */
+  title?: "Champion" | "Legend";
 }
 
 export function mapScreen(app: App, arrival?: MapArrival): { el: HTMLElement; ready(): void; stop(): void } {
@@ -117,7 +120,7 @@ export function mapScreen(app: App, arrival?: MapArrival): { el: HTMLElement; re
     const label = `${l.boss ? "Boss, level" : "Level"} ${n}${got ? `, passed, ${got} of 3 stars` : state === "current" ? ", next to play" : open ? "" : ", locked"}`;
     const node = h("button", { type: "button", class: `node node--${state} ${l.boss ? "node--boss" : ""}`, style: { left: `${x}px`, top: `${y}px` }, aria: { label }, onclick: () => levelCard(app, n) },
       got ? icon("tick", 24) : state === "locked" ? icon("lock", 13) : null,
-      !got && h("b", {}, n), l.boss && !got && h("small", {}, "BOSS"),
+      !got && h("b", {}, n), l.boss && !got && h("small", {}, "BOSS"), l.boss && !got && h("span", { class: "node__crown" }, menuIcon("crown", 26)),
       got > 0 && h("span", { class: "node__stars", aria: { hidden: "true" } }, ...[1, 2, 3].map((i) => h("i", { class: i <= got ? "on" : "" }, "★"))));
     nodes.set(n, node);
     world.append(node);
@@ -138,11 +141,20 @@ export function mapScreen(app: App, arrival?: MapArrival): { el: HTMLElement; re
     h("header", { class: "bar bar--map" },
       h("button", { type: "button", class: "iconkey", aria: { label: "Back" }, onclick: () => app.go("home") }, icon("back")),
       h("div", {}, h("h1", {}, "Map"), h("small", {}, `${levelsPassed(map)} / ${LEVEL_COUNT} passed`)),
-      h("span", { class: "pill pill--ring", role: "img", aria: { label: `${totalStars(map)} of ${LEVEL_COUNT * 3} stars` } }, `★ ${totalStars(map)} / ${LEVEL_COUNT * 3}`)),
+      h("span", { class: "pill pill--ring", role: "img", aria: { label: `${totalStars(map)} of ${LEVEL_COUNT * 3} stars` } }, menuIcon("star", 20), `${totalStars(map)} / ${LEVEL_COUNT * 3}`)),
     isZoneOpen(map, 2) && heartsBadge(app),
     h("button", { type: "button", class: "iconkey map__here", aria: { label: "Go to current level" }, onclick: () => show(current, true) }, icon("target")));
 
   const timers: number[] = [];
+  /** After the walk: a new zone opens, then a title is earned or the next level's card comes up. */
+  const arrive = async (to: MapArrival): Promise<void> => {
+    if (to.zone) await zoneMoment(app, el, to.zone);
+    if (!el.isConnected || app.hasPanel) return;
+    if (to.title) {
+      scroller.scrollTo({ top: ROAD_END, behavior: reducedMotion() ? "auto" : "smooth" });
+      timers.push(window.setTimeout(() => titleCard(app, to.title!), reducedMotion() ? 0 : 1300));
+    } else if (to.open) levelCard(app, current);
+  };
   return {
     el,
     ready() {
@@ -157,7 +169,7 @@ export function mapScreen(app: App, arrival?: MapArrival): { el: HTMLElement; re
           show(current, true);
         }, 350));
       }
-      if (arrival?.open) timers.push(window.setTimeout(() => levelCard(app, current), walks ? 1400 : 250));
+      if (arrival) timers.push(window.setTimeout(() => void arrive(arrival), walks ? 1400 : 250));
     },
     stop() {
       timers.forEach((t) => clearTimeout(t));
@@ -200,14 +212,47 @@ function banner(app: App, z: number): HTMLElement {
   const before = z - 1;
   const hurdle = zoneHurdle(z);
   const news = hurdle && zoneLevels(z).find((n) => mapLevel(n).newHurdle === hurdle);
-  const need = info.starsToEnter;
-  const text = !open
-    ? zonePassed(map, before) ? `Needs ★ ${need} from Zone ${before}: ${need - zoneStars(map, before)} more to go`
-      : `Pass every level of Zone ${before}, and earn ★ ${need} there (${zoneStars(map, before)} so far)`
-    : z === 1 ? "Learn the ropes. No bosses here." : news ? `New at level ${news}: ${HURDLE_TEXT[hurdle].title}` : "Every boss again: faster, with more bars";
+  const text = !open ? `To open: Zone ${before}` : news ? `New at level ${news}: ${HURDLE_TEXT[hurdle].title}` : z === ZONE_COUNT ? "Every boss again, faster" : "Learn the ropes";
+  // A tick takes the picture's place once it is enough.
+  const count = (pic: "ball" | "star", have: number, of: number, tick = false): HTMLElement => {
+    const done = tick && have >= of;
+    return h("span", { class: `banner__count ${done ? "is-done" : ""}`, role: "img", aria: { label: `${pic === "ball" ? "Levels" : "Stars"} ${have} of ${of}` } }, menuIcon(done ? "check" : pic, 20), `${have} / ${of}`);
+  };
+  const counts = open ? [count("star", zoneStars(map, z), zoneLevels(z).length * 3)]
+    : [count("ball", zoneLevels(before).filter((n) => map[n]).length, zoneLevels(before).length, true), count("star", zoneStars(map, before), info.starsToEnter, true)];
   return h("div", { class: `banner ${open ? "" : "is-locked"}`, style: { top: `${zoneTop(z) + header(z) - 130}px` } },
-    h("h2", { style: open ? { background: ZONES[z - 1].ribbon ?? ZONES[z - 1].ground } : {} }, !open && icon("lock", 16), `Zone ${z} · ${ZONES[z - 1].name}`),
-    h("p", {}, h("b", {}, `★ ${zoneStars(map, z)} / ${zoneLevels(z).length * 3}`), h("br"), text));
+    h("h2", { style: open ? { background: ZONES[z - 1].ribbon ?? ZONES[z - 1].ground } : {} }, icon(open ? "flag" : "lock", 16), `Zone ${z} · ${ZONES[z - 1].name}`),
+    h("div", { class: "banner__card" }, h("p", {}, text), h("div", {}, ...counts)));
+}
+
+/** The lock rattles and the zone opens over the whole map. Two seconds, or until a tap. */
+function zoneMoment(app: App, map: HTMLElement, z: number): Promise<void> {
+  const look = ZONES[z - 1];
+  app.sound.play("win");
+  return new Promise((done) => {
+    const el = h("button", { type: "button", class: "zoneopen", aria: { label: `Zone ${z} unlocked: ${look.name}` }, style: { background: `linear-gradient(${look.top}, ${look.bottom})` } },
+      h("span", { class: "zoneopen__pictures" }, menuIcon("lock", 110), menuIcon("map", 130)), h("span", { class: "zoneopen__name" }, `Zone ${z}: ${look.name}`));
+    const end = (): void => {
+      clearTimeout(timer);
+      el.remove();
+      done();
+    };
+    const timer = setTimeout(end, 2400);
+    el.onclick = end;
+    map.append(el);
+    el.focus({ preventScroll: true });
+  });
+}
+
+function titleCard(app: App, title: "Champion" | "Legend"): void {
+  const legend = title === "Legend";
+  app.sound.play("win");
+  app.openPanel(`You are ${legend ? "a" : "the"} ${title}`, [
+    h("div", { class: "trophy" }, icon("trophy", 84)),
+    h("h2", { class: "is-gold" }, legend ? "You are a Legend!" : "You are the Champion!"),
+    h("p", {}, legend ? `All ${LEVEL_COUNT} levels with all ${LEVEL_COUNT * 3} ★. Nobody plays it better.` : `You passed all ${LEVEL_COUNT} levels. Earn all ${LEVEL_COUNT * 3} ★ to become a Legend.`),
+    button({ text: "Continue", kind: "go", run: () => app.closePanel() }),
+  ], { confetti: true, close: () => app.closePanel() });
 }
 
 function finale(app: App): HTMLElement {
@@ -220,26 +265,19 @@ function finale(app: App): HTMLElement {
   return h("div", { class: `finale ${champion ? "is-won" : ""}`, style: { top: `${ROAD_END}px`, height: `${FINALE}px` } }, icon("trophy", 92), h("div", {}, h("h2", {}, title), h("p", {}, text)));
 }
 
-/** Hearts and the time to the next one, kept up to date while shown. */
-function heartsText(app: App): { count: number; next: string | null } {
-  const now = Date.now();
-  const hearts = settleHearts(app.save.hearts, now);
-  return { count: hearts.count, next: hearts.since === null ? null : clock(Math.ceil((hearts.since + HEART_REFILL - now) / 1000)) };
-}
-function everySecond(el: HTMLElement, update: () => void): void {
-  update();
-  const timer = setInterval(() => (el.isConnected ? update() : clearInterval(timer)), 1000);
-}
 function heartsBadge(app: App): HTMLElement {
   const el = h("button", { type: "button", class: "hearts", onclick: () => heartsSheet(app) });
-  // Not in the page yet on the first update, so the timer starts a moment later.
-  const update = (): void => {
+  const heart = menuIcon("heart", 22);
+  const number = h("b");
+  const time = h("small");
+  el.append(heart, number, time);
+  everySecond(el, () => {
     const { count, next } = heartsText(app);
-    el.replaceChildren(icon("heart", 20), h("b", {}, count), ...(next ? [h("small", {}, next)] : []));
+    setIcon(heart, count ? "heart" : "heart-off");
+    number.textContent = String(count);
+    time.textContent = next ?? "";
     el.ariaLabel = `${count} of ${MAX_HEARTS} hearts${next ? `, next in ${next}` : ""}`;
-  };
-  update();
-  setTimeout(() => everySecond(el, update), 0);
+  });
   return el;
 }
 
@@ -255,9 +293,9 @@ export function heartsSheet(app: App): void {
       app.go("map");
     },
   });
-  const title = h("h2");
+  const title = h("h2", { class: "is-red" });
   app.openPanel("Hearts", [
-    h("div", { class: "bigheart" }, icon("heart", 44)), title, line,
+    h("div", { class: "bigheart" }, menuIcon("heart", 54)), title, line,
     h("p", { class: "small" }, "New levels from Zone 2 cost a heart. Pass the level and you get it back. Replays are free."),
     refill,
     button({ text: "Play Arcade", run: () => app.playArcade() }),
@@ -271,32 +309,31 @@ export function heartsSheet(app: App): void {
   });
 }
 
+/** One symbol for each kind of special bar, as in the app. */
+const symbol = (name: Icon, color: string, big = false): HTMLElement => h("span", { class: `symbol ${big ? "symbol--big" : ""}`, style: { background: color } }, icon(name, big ? 28 : 19));
+const BLUE = "#2e8fd0";
+
+/** What a level asks for, in pictures. A tap on one explains it (LevelCard). */
 function levelCard(app: App, n: number): void {
   const { map } = app.save;
   const l = mapLevel(n);
   const got = map[n] ?? 0;
   const locked = lockReason(map, n);
-  const goal = starGoal(n);
-  const rule = (name: string, text: string): HTMLElement => h("li", {}, h("b", {}, name), h("span", {}, text));
-  const note = (pic: HTMLElement, title: string, text: string): HTMLElement => h("div", { class: "card card--row" }, pic, h("p", {}, h("b", {}, title), h("br"), text));
-  const hurdles = HURDLES.filter((kind) => l.hurdles[kind]);
+  const costs = !locked && costsHeart(map, n);
   const percent = (v: number): string => `+${Math.round(v * 100)}%`;
+  const news = (pic: HTMLElement, title: string, text: string): HTMLElement => h("div", { class: "news" }, pic, h("p", {}, h("b", {}, title), h("br"), text));
+  const hurdles = HURDLES.filter((kind) => l.hurdles[kind]);
+  const fresh = l.rematchOf !== null
+    ? [news(symbol("again", "#ee4b52", true), `Boss ${l.rematchOf} again`, `${percent(l.extraSpeed)} speed, ${percent(l.extraBars)} bars`),
+      l.sawShare > 0 && news(symbol("gear", "#8f0f1c", true), "Saw bars", "Never land on them. Drop past the open side.")]
+    : l.newHurdle ? [news(symbol(l.newHurdle, BLUE, true), `New: ${HURDLE_TEXT[l.newHurdle].title}`, HURDLE_TEXT[l.newHurdle].hint)]
+    : [hurdles.length > 0 && h("div", { class: "symbols" }, ...hurdles.map((kind) => h("span", { role: "img", title: HURDLE_TEXT[kind].title, aria: { label: HURDLE_TEXT[kind].title } },
+      symbol(kind, BLUE), hurdles.length <= 2 && h("b", {}, HURDLE_TEXT[kind].title))))];
   app.openPanel(`Level ${n}`, [
-    h("h2", { class: l.boss ? "is-flame" : "" }, l.boss ? `Boss · Level ${n}` : `Level ${n}`),
-    h("p", { class: "small" }, `Zone ${l.zone} · ${ZONES[l.zone - 1].name}`),
-    h("p", { class: "near" }, stars(got), ` ${l.goalBars} bars`),
-    l.rematchOf !== null && h("p", { class: "near is-flame" }, `Boss ${mapLevel(l.rematchOf).boss} again: ${percent(l.extraSpeed)} speed, ${percent(l.extraBars)} bars`),
-    l.sawShare > 0 && note(swatch({ kind: "saw" }), "Saw bars", "Never land on them. Drop past the open side."),
-    l.newHurdle ? note(swatch({ hurdle: l.newHurdle }), `New: ${HURDLE_TEXT[l.newHurdle].title}`, HURDLE_TEXT[l.newHurdle].hint)
-      : hurdles.length > 0 && h("div", { class: "swatches", role: "img", aria: { label: hurdles.map((k) => HURDLE_TEXT[k].title).join(", ") } }, ...hurdles.map((hurdle) => swatch({ hurdle }, 40))),
-    h("ul", { class: "card rules" },
-      rule("★", "Pass the level"), rule("★★", "Collect 50% of the rings"),
-      rule("★★★", `${threeStarPercent(n)}% of the rings, no resume${goal ? `, ${goal.text}` : ""}`),
-      l.boss && rule("Boss", "★★ or more doubles the rings and gems you collect"),
-      l.boss && !got && rule("Bonus", `★★★ first try: +${bonusGems(l.boss)} gems`),
-      l.boss && rule("Saw", "The saw rises in waves")),
-    locked ? h("p", { class: "near" }, icon("lock", 16), ` ${locked}`) : button({ text: got ? "Play Again" : "Start", kind: "go", run: () => app.playLevel(n) }),
-    !locked && costsHeart(map, n) && h("p", { class: "small" }, "♥ Costs 1 heart · back when you pass"),
+    h("div", { class: "cardtop" }, h("h2", { class: l.boss ? "is-red" : "" }, `${l.boss ? "Boss" : "Level"} ${n}`), h("span", { class: "barpill" }, menuIcon("ball", 21), `${l.goalBars} bars`)),
+    ...fresh,
+    ...goalTiles([{ goals: starGoals(l, got) }, { goals: bossGoals(l, map), boss: true }], extraGoal(n, got === 3), costs ? "Pass and your heart comes back" : ""),
+    locked ? h("p", { class: "lockline" }, menuIcon("lock", 28), locked)
+      : button({ text: got ? "Play Again" : "Start", kind: "go", extra: costs ? heartPrice() : undefined, run: () => app.playLevel(n) }),
   ], { close: () => app.closePanel(), sheet: true });
 }
-

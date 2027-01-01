@@ -9,6 +9,7 @@ import { LIVES } from "../rules/lives";
 import { ATTACK_TITLE, BOTH_IN_BONUS, isTeam, type MatchMode, MODE } from "../rules/match";
 import { starGoal, stars as starsFor } from "../rules/stars";
 import { clock, fmt, h } from "./dom";
+import { menuIcon, setIcon } from "./parts";
 import type { RunStart } from "./play";
 
 const NOTE_TIME = 3;
@@ -75,9 +76,10 @@ export class Hud {
     this.el = h("div", { class: `hud ${controls.slide ? "hud--right" : ""} ${match ? "hud--match" : ""}` },
       h("div", { class: "hud__left" },
         h("div", { class: "hud__row" }, pause,
-          h("span", { class: "count count--gem" }, picture("gem", 14), this.gems),
-          h("span", { class: "count count--ring" }, picture("ring", 14), this.rings)),
-        !match && this.lives,
+          // On a level they are on the pause and result panels instead.
+          start.type !== "level" && h("span", { class: "count count--gem" }, picture("gem", 14), this.gems),
+          start.type !== "level" && h("span", { class: "count count--ring" }, picture("ring", 14), this.rings)),
+        !match && run.hasLives && this.lives,
         !match && h("div", { class: "hud__timers" }, ...this.timers.map((t) => t.el))),
       start.type === "practice" ? h("div", { class: "hud__score hud__score--word" }, "Practice") : start.type !== "level" && this.score,
       this.middle, this.warning, this.note,
@@ -92,30 +94,39 @@ export class Hud {
     const { run } = this;
     const level = run.mode.type === "level" ? run.mode.level : null;
     if (!level) return;
+    // One bar with the count inside, and the stars a pass would earn now (LevelHUD).
     const bar = h("i");
-    const passed = h("small");
-    const share = h("b");
-    const starRow = h("span", { class: "stars stars--small", aria: { hidden: "true" } }, ...[1, 2, 3].map(() => h("i", {}, "★")));
-    const resumed = h("span", { class: "chip chip--lost", hidden: true }, "↺ resumed");
+    const passed = h("b");
+    const starIcons = [1, 2, 3].map(() => menuIcon("star-off", 27));
     const goal = starGoal(number);
-    const goalChip = h("span", { class: "chip", title: goal ? `Three stars need ${goal.text}` : "" });
-    this.middle.append(
-      h("div", { class: `hud__level ${level.boss ? "is-boss" : ""}` }, level.boss ? `Boss · ${number}` : `Level ${number}`),
-      h("div", { class: "hud__bars" }, h("span", { class: "meter" }, bar), passed),
-      h("div", { class: "hud__chips" }, h("span", { class: "chip" }, picture("ring", 11), share, starRow), resumed, goal && goalChip));
+    const goalIcon = menuIcon(goal?.icon ?? "check", 18);
+    const goalText = h("span");
+    const goalChip = h("span", { class: "goalchip" }, goalIcon, goalText);
+    const row = h("div", { class: `hud__progress ${level.boss ? "is-boss" : ""}`, role: "img" }, h("span", { class: "hud__road" }, bar, passed), h("span", { class: "starrow" }, ...starIcons));
+    this.el.classList.add("hud--level");
+    this.middle.append(row, ...(goal ? [goalChip] : []));
+    let best = 1;
     this.more.push(() => {
       const done = Math.min(run.barsPassed, level.goalBars);
-      bar.style.width = `${(100 * done) / level.goalBars}%`;
-      text(passed, `${done}/${level.goalBars}`);
-      text(share, `${Math.floor(run.ringShare * 100)}%`);
-      const met = !goal || goal.isMet(run.feats);
+      bar.style.width = done ? `max(24px, ${(100 * done) / level.goalBars}%)` : "0";
+      text(passed, `${done} / ${level.goalBars}`);
+      const lost = !!goal?.isLost(run.feats);
+      const met = !goal || (goal.isMet(run.feats) && !lost);
       const n = starsFor(number, run.ringShare, run.usedResume, met);
-      [...starRow.children].forEach((star, i) => star.classList.toggle("on", i < n));
-      show(resumed, run.usedResume);
+      const thirdLost = run.usedResume || lost;
+      starIcons.forEach((star, i) => setIcon(star, i < n ? "star" : i === 2 && thirdLost ? "star-lost" : "star-off"));
+      // The share swings while only a few rings have gone by. A star flashes the first time only.
+      if (n > best && done >= 5) {
+        best = n;
+        starIcons[n - 1].classList.add("is-new");
+      }
+      const label = `${level.boss ? "Boss" : "Level"} ${number}, ${done} of ${level.goalBars} bars, ${n} of 3 stars${thirdLost ? ", three stars no longer possible" : goal && !met ? `, three stars need ${goal.text}` : ""}`;
+      if (row.ariaLabel !== label) row.ariaLabel = label;
       if (!goal) return;
-      text(goalChip, `${met ? "✓ " : ""}${goal.chip(run.feats)}`);
-      goalChip.classList.toggle("chip--met", met);
-      goalChip.classList.toggle("chip--lost", goal.isLost(run.feats));
+      setIcon(goalIcon, met ? "check" : goal.icon);
+      text(goalText, goal.chip(run.feats));
+      goalChip.classList.toggle("is-met", met);
+      goalChip.classList.toggle("is-lost", lost);
     });
   }
 
@@ -168,7 +179,7 @@ export class Hud {
     if (run.hasLives && run.lives !== this.livesShown) {
       this.livesShown = run.lives;
       this.lives.replaceChildren(...Array.from({ length: Math.max(run.lives, LIVES.start) }, (_, i) => {
-        const ball = picture("ball", 15);
+        const ball = picture("ball", 13);
         if (i >= run.lives) ball.style.opacity = "0.2";
         return ball;
       }));
