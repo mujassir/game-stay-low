@@ -2,31 +2,25 @@
 
 One entry for each version uploaded to Google Play, newest first. Every improvement or bug fix is added here in the same commit as its code. The version is `versionName (versionCode)`, and each upload needs a higher version code.
 
-## 1.0.3 (7): not uploaded yet
+## 1.0.4 (8): in Play Console since 2027-01-01
 
 **For testers (Google Play text)**
 
-> New first lesson: you play from the first second, and a fall costs nothing. See it again from How to Play on Home.
+> New first lesson: you play from the first second.
 >
 > Up to three profiles on one phone. Tap your picture on Home, then the yellow button.
 >
-> Link your Google account or email to get your player ID, name and friends back on a new phone.
+> Link Google or email to get your player ID, name and friends back on a new phone.
+>
+> New season ranks, Silver to Legend, with rewards to claim. Your career is now a number.
+>
+> Use your own photo. Only you see it.
 >
 > Tap a friend or recent player to see their profile.
 >
-> Saw bars in Arcade from level 32 and in Boss Rush: only one side is open, so drop there.
->
-> Matches no longer have gems, and the other player's ball no longer flickers when it is thrown up.
->
-> Fixed: the ball could fall through a bar at high speed.
->
-> Graphics in Settings: Battery saver, Balanced or Best.
->
 > Share your score or a win.
 >
-> New season ranks, Silver to Legend, each with its own shield and rewards to claim. Your career is now a number.
->
-> Use your own photo instead of your avatar. Only you see it, on your phone.
+> Graphics in Settings: Battery saver, Balanced or Best.
 
 **Improvements**
 
@@ -63,6 +57,19 @@ One entry for each version uploaded to Google Play, newest first. Every improvem
 - **Settings no longer shows the player.** Tap your picture on Home for your name, avatar, linked account, profiles and Delete Profile; it shows your player ID too. Friends are under Play with Friends, and Share My Player ID is in the Friends page's "…" menu.
 - **Players have a profile to look at.** A tap on the picture or name of a friend or a recent player, on Friends and on Play with Friends, opens it; "…" has View Profile too. It shows their picture, name (and your nickname for them), player ID, whether they are online, in a team or in a match, and when you last played together in the last 30 days. From there: Play Together, Nickname, Pin and Remove for a friend, Add Friend, Accept or Cancel Request for others, and Report and Block. As on iPhone. Nothing new is sent to or kept on the server.
 - **Fixed: a recent player you removed as a friend** no longer still counts as one in their "…" menu.
+
+## 1.0.3 (7): not uploaded yet
+
+**For testers (Google Play text)**
+
+> Saw bars in Arcade from level 32 and in Boss Rush: only one side is open, so drop there.
+>
+> Matches no longer have gems, and the other player's ball no longer flickers when it is thrown up.
+>
+> Fixed: the ball could fall through a bar at high speed.
+
+**Improvements**
+
 - **Saw bars, in Arcade from level 32 and in Boss Rush:** a bar with saw blades on top, from one wall across. Landing on it costs a life in Arcade and ends a Boss Rush run; a Shield throws the ball back up. Only one side is open, so look for it and drop there; a bar to land on is always below it. No rings on it, and passing it pays as a skipped bar.
   - **In Boss Rush** about 1 bar in 12 at level 101, up to 1 in 7 at level 116. The level card says so. Levels 1 to 100 are as before, and matches have none.
   - **Fair:** never two in a row, plain bars above and below, and the open side can always be reached from the bar two above, side bars and moving bars included, and a resume never puts one right under the ball. Burst clears them, and Practice on them starts from the Abilities page.
