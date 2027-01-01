@@ -7,12 +7,13 @@ import { Match } from "../engine/match";
 import { type Field, type RunHost, type RunMode, STEP } from "../engine/types";
 import { newSeed } from "../rules/course";
 import { KIND, type SpecialKind } from "../rules/hurdles";
-import { level as mapLevel } from "../rules/levels";
+import { level as mapLevel, LEVEL_COUNT, zoneNumber } from "../rules/levels";
 import { isTeam, MODE } from "../rules/match";
-import { costsHeart, isGentle, noteDeath, refundHeart, resumePrice, settleHearts } from "../rules/progress";
-import { levelReward, missedReason, starGoal, stars as starsFor } from "../rules/stars";
+import { costsHeart, isGentle, isZoneOpen, levelsPassed, noteDeath, refundHeart, resumePrice, totalStars, ZONE_COUNT } from "../rules/progress";
+import { levelReward, missedReason, missing, starGoal, stars as starsFor } from "../rules/stars";
 import type { App } from "./app";
-import { type Action, bank, button, clock, fmt, h, icon, plural, stars, tiles } from "./dom";
+import { type Action, bank, button, clock, fmt, h, icon, plural, tiles } from "./dom";
+import { ballTrack, countUp, gain, heartPrice, heartsRow, menuIcon, pictureKey, ringMeter } from "./parts";
 import { Hud, matchNumber } from "./hud";
 import { Steering } from "./input";
 
@@ -46,6 +47,8 @@ export class Play {
   private watching = false;
   private over = false;
   private stopped = false;
+  /** Sounds of the stars, still to come. */
+  private cues: number[] = [];
   /** With `?bot` on the dev server the run plays itself, to look at what comes after it. */
   private bot: Bot | null = null;
 
@@ -97,6 +100,7 @@ export class Play {
     this.bankRun();
     cancelAnimationFrame(this.frame);
     clearTimeout(this.timer);
+    this.cues.forEach((t) => clearTimeout(t));
     this.off.abort();
     this.steering.stop();
     this.app.hud.replaceChildren();
@@ -190,10 +194,8 @@ export class Play {
 
   private pausePanel(): void {
     const { run, app, start } = this;
-    const last = (): [string, string] => {
-      if (start.type === "level") return ["Bars", `${run.barsPassed}/${mapLevel(start.level).goalBars}`];
-      return start.type === "practice" ? ["Time", clock(run.elapsed)] : ["Score", fmt(run.score)];
-    };
+    const l = start.type === "level" ? mapLevel(start.level) : null;
+    const name = l ? `${l.boss ? "Boss" : "Level"} ${l.number}` : "Paused";
     const sound = h("button", { type: "button", class: "key small" });
     const label = (): void => sound.replaceChildren(icon(app.save.sound ? "sound" : "mute", 20), app.save.sound ? "Sound on" : "Sound off");
     sound.onclick = () => {
@@ -202,8 +204,9 @@ export class Play {
     };
     label();
     app.openPanel("Paused", [
-      h("h2", {}, "Paused"),
-      tiles(["Level", start.type === "level" ? String(start.level) : String(run.level)], ["Rings", fmt(run.rings)], last()),
+      h("h2", { class: l?.boss ? "is-red" : "" }, name),
+      tiles(l ? ["Bars", fmt(run.barsPassed), "sky"] : ["Level", String(run.level), "sky"], ["Rings", fmt(run.rings), "gold"],
+        start.type === "practice" ? ["Time", clock(run.elapsed)] : ["Score", fmt(run.score)]),
       button({ text: "Resume", kind: "go", run: () => this.unpause() }),
       button(this.exit()),
       sound,
@@ -262,14 +265,15 @@ export class Play {
   }
 
   /** Three quick deaths in a row: once a day it is free. */
-  private resumeKey(free: boolean): HTMLElement {
+  private resumeKey(free: boolean, losesStar = false): HTMLElement {
     const { app } = this;
     if (free) return button({ text: "Resume · Free", run: () => this.comeBack() });
+    const extra = losesStar ? h("span", { class: "starprice", role: "img", aria: { label: "rules out 3 stars" } }, menuIcon("star-lost", 26)) : undefined;
     const { tier, cost } = resumePrice(app.save.resumes, this.resumes);
     const kind = tier === "rings" ? "ring" : "gem";
     const short = cost - (kind === "ring" ? app.save.rings : app.save.gems);
     return button({
-      text: "Resume", price: { kind, cost }, off: short > 0 && `Need ${plural(short, `more ${kind}`)}`,
+      text: "Resume", kind, price: { kind, cost }, extra, off: short > 0 && `Need ${plural(short, `more ${kind}`)}`,
       run: () => {
         app.change((s) => {
           if (kind === "ring") s.rings -= cost;
@@ -297,7 +301,7 @@ export class Play {
     }
     if (!help) return null;
     const [title, text] = run.diedAtBottom ? ["Saw trouble?", "Wait for a bar below, then drop."] : ["Red line trouble?", "Roll off the edge sooner."];
-    return h("div", { class: "card" }, h("p", {}, h("b", {}, title), h("br"), text));
+    return h("div", { class: "card card--help" }, h("b", {}, title), h("p", {}, text));
   }
 
   // What comes after
@@ -310,18 +314,30 @@ export class Play {
     const near = !this.bestBefore || run.score < this.bestBefore * 0.8 ? null
       : gap > 0 ? `Congrats! ${fmt(gap)} over your old best` : gap === 0 ? "You matched your best" : `${fmt(-gap)} to beat your best`;
     const share = `${record ? `New best in Stay Low: ${fmt(run.score)}, level ${run.level}!` : `I scored ${fmt(run.score)} in Stay Low and reached level ${run.level}!`} Can you beat it? https://staylow.io`;
-    app.openPanel("Game Over", [
+    const score = h("output", { aria: { label: fmt(run.score) } });
+    const top = [
       h("h2", { class: record ? "is-gold" : "is-red" }, record ? "New Best!" : "Game Over"),
-      h("p", { class: "result" }, h("small", {}, "Score"), h("output", {}, fmt(run.score))),
+      h("p", { class: "result" }, h("small", {}, "Score"), score),
       near && h("p", { class: "near" }, near),
-      tiles(["Level", String(run.level)], ["Rings", fmt(run.rings)]),
+    ];
+    const options = { tone: "red", guard: true, confetti: record, steps: true } as const;
+    // After a few quick deaths: what went wrong and one free resume. Nothing else, so a new player sees what to do.
+    if (help) {
+      app.openPanel("Game Over", [...top, this.tip(true), button({ text: "Resume · Free", kind: "go", run: () => this.comeBack() }), h("button", { type: "button", class: "link", onclick: () => app.go("home") }, "Back to Home")], options);
+      countUp(score, 0, run.score, 350);
+      return;
+    }
+    app.openPanel("Game Over", [
+      ...top,
+      tiles(["Level", String(run.level), "sky"], ["Rings", fmt(run.rings), "gold"]),
       bank(save.rings, save.gems),
-      this.tip(help),
+      this.tip(false),
       button({ text: "Play Again", kind: "go", run: () => app.play({ type: "arcade" }) }),
-      this.resumeKey(help),
       button({ text: "Main Menu", run: () => app.go("home") }),
+      this.resumeKey(false),
       this.shareLink("Share Score", share),
-    ], { tone: "red", guard: true, confetti: record });
+    ], options);
+    countUp(score, 0, run.score, 350);
   }
 
   private shareLink(title: string, text: string): HTMLElement {
@@ -343,20 +359,21 @@ export class Play {
     if (start.type !== "level") return;
     const l = mapLevel(start.level);
     const done = Math.min(run.barsPassed, l.goalBars);
+    const share = done / l.goalBars;
+    const left = Math.max(1, l.goalBars - done);
+    const close = share >= 0.8;
     const costs = costsHeart(app.save.map, l.number);
-    const hearts = settleHearts(app.save.hearts, Date.now()).count;
-    const best = app.save.map[l.number];
-    app.openPanel(`Level ${l.number} ended`, [
-      h("h2", { class: "is-red" }, l.boss ? `Boss · Level ${l.number}` : `Level ${l.number}`),
-      h("p", { class: "result" }, h("output", { class: "is-mid" }, `${done} / ${l.goalBars} bars`)),
-      h("span", { class: "meter meter--wide" }, h("i", { style: { width: `${(100 * done) / l.goalBars}%` } })),
-      costs && h("p", { class: "near is-flame" }, hearts ? `♥ ${plural(hearts, "heart")} left` : "No hearts left"),
-      best && h("p", { class: "near" }, "Best ", stars(best)),
-      this.tip(help),
-      button({ text: "Retry", kind: "go", run: () => app.playLevel(l.number) }),
+    const bar = run.deathBar;
+    app.openPanel(`${l.boss ? "Boss" : "Level"} ${l.number} ended`, [
+      h("h2", { class: close ? "is-orange" : "is-red" }, close ? "So close!" : `${l.boss ? "Boss" : "Level"} ${l.number}`),
+      h("div", { class: "howfar" },
+        h("output", {}, close ? `Just ${plural(left, "bar")} to go` : `${done} / ${l.goalBars} bars`),
+        bar && h("p", {}, KIND[bar].deathLine), ballTrack(share)),
+      costs && heartsRow(app),
+      help && !bar && this.tip(true),
+      button({ text: "Retry", kind: "go", extra: costs ? heartPrice() : undefined, run: () => app.playLevel(l.number) }),
       button({ text: "Map", run: () => app.go("map") }),
-      this.resumeKey(help),
-      h("p", { class: "small" }, "Resuming rules out ★★★"),
+      this.resumeKey(help, true),
     ], { tone: "red", guard: true });
   }
 
@@ -371,37 +388,51 @@ export class Play {
     const got = starsFor(l.number, share, run.usedResume, !goal || goal.isMet(run.feats));
     const reward = levelReward(l, { stars: got, before, rings: run.rings, gems: run.gemsFound });
     const from = app.currentLevel;
+    const banked = { rings: app.save.rings, gems: app.save.gems };
+    const nextZone = zoneNumber(l.number) + 1;
+    const wasOpen = nextZone > ZONE_COUNT || isZoneOpen(app.save.map, nextZone);
     app.change((s) => {
       s.map[l.number] = Math.max(before, got);
       s.rings += reward.extraRings + reward.newStarRings;
       s.gems += reward.extraGems + reward.bonusGems;
       if (start.paidHeart) s.hearts = refundHeart(s.hearts, Date.now());
     });
-    const row = (name: string, value: string): HTMLElement => h("li", {}, h("span", {}, name), h("b", {}, value));
-    const both = [reward.extraRings && `+${plural(reward.extraRings, "ring")}`, reward.extraGems && `+${plural(reward.extraGems, "gem")}`].filter(Boolean).join(", ");
-    const rows = [
-      l.boss !== null && got >= 2 && row("Boss ×2", both || "nothing collected"),
-      reward.bonusGems > 0 && row("Bonus", `+${plural(reward.bonusGems, "gem")}`),
-      reward.newStarRings > 0 && row("New stars", `+${plural(reward.newStarRings, "ring")}`),
-    ].filter((r): r is HTMLElement => !!r);
+    const { map } = app.save;
+    const zone = !wasOpen && isZoneOpen(map, nextZone) ? nextZone : undefined;
+    const title = got > before && totalStars(map) === LEVEL_COUNT * 3 ? "Legend" : !before && levelsPassed(map) === LEVEL_COUNT ? "Champion" : undefined;
+    const rings = reward.extraRings + reward.newStarRings;
+    const gems = reward.extraGems + reward.bonusGems;
+    const doubled = reward.extraRings > 0 || reward.extraGems > 0;
+    const next = missing(l.number, share, run.usedResume, run.feats);
     const why = missedReason(l.number, share, run.usedResume, run.feats);
-    app.openPanel(`Level ${l.number} passed`, [
+    const great = got === 3 || l.boss !== null;
+    const pills = bank(app.save.rings, app.save.gems);
+    app.openPanel(l.boss ? "Boss beaten" : `Level ${l.number} passed`, [
+      l.boss !== null && h("div", { class: "crowned" }, menuIcon("crown", 78)),
       h("h2", { class: l.boss ? "is-flame" : "is-lime" }, l.boss ? "Boss beaten!" : `Level ${l.number} passed`),
-      h("div", { class: "bigstars" }, stars(got)),
-      h("p", { class: "near" }, `Rings ${Math.floor(share * 100)}%`),
-      why && h("p", { class: "small" }, why),
-      rows.length > 0 && h("ul", { class: "card rewards" }, ...rows),
-      bank(app.save.rings, app.save.gems),
-      button({ text: "Next", kind: "go", run: () => app.showMap({ from, open: true }) }),
-      h("div", { class: "pair" }, button({ text: "Replay", run: () => app.playLevel(l.number) }), button({ text: "Map", run: () => app.showMap({ from, open: false }) })),
-    ], { guard: true, confetti: got === 3 });
+      h("div", { class: `bigstars ${great ? "is-great" : ""}`, role: "img", aria: { label: `${got} of 3 stars` } },
+        ...[1, 2, 3].map((i) => h("span", {}, menuIcon("star-off", i === 2 ? 98 : 80), i <= got && menuIcon("star", i === 2 ? 98 : 80)))),
+      ringMeter(l.number, share),
+      next && h("p", { class: "nexttime", title: why ?? "" }, menuIcon(next.icon, 26), `Next time: ${next.text}`),
+      (rings > 0 || gems > 0) && h("div", { class: "gains" }, rings > 0 && gain("ring", rings), gems > 0 && gain("gem", gems), doubled && h("b", { class: "times" }, "×2")),
+      pills,
+      h("div", { class: "trio" },
+        pictureKey("replay", "Replay", () => app.playLevel(l.number)),
+        button({ text: "Next", kind: "go", run: () => app.showMap({ from, open: true, zone, title }) }),
+        pictureKey("map", "Map", () => app.showMap({ from, open: false, zone, title }))),
+    ], { guard: true, confetti: great });
+    const [ringCount, gemCount] = pills.querySelectorAll("b");
+    countUp(ringCount, banked.rings, app.save.rings, 1400);
+    countUp(gemCount, banked.gems, app.save.gems, 1400);
+    for (let i = 1; i <= got; i++) this.cues.push(window.setTimeout(() => app.sound.play(`star${i as 1 | 2 | 3}`), 150 + 250 * i));
+    if (great) this.cues.push(window.setTimeout(() => app.sound.play("win"), 400 + 250 * got));
   }
 
   private practiceDeath(): void {
     const { run, app } = this;
     app.openPanel("Practice", [
       h("h2", {}, "Practice"),
-      tiles(["Time", clock(run.elapsed)], ["Deaths", String(run.deaths)]),
+      tiles(["Time", clock(run.elapsed)], ["Deaths", String(run.deaths), "flame"]),
       this.tip(false),
       button({ text: "Continue", kind: "go", run: () => this.comeBack() }),
       button({ text: "End Practice", run: () => app.go("practice") }),

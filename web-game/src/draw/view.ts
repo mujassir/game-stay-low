@@ -85,7 +85,10 @@ export class RunView {
         this.popups.push({ text: effect.text, size: effect.size, fill: TONE[effect.tone], stroke: "#ffffff", x: effect.x, y: effect.y, t: 0, big: false });
         break;
       case "burst":
-        for (const bar of effect.bars) if (bar.y < height + 20) this.shatter(bar, effect.x, effect.y, GOLD);
+        for (const bar of effect.bars) if (bar.y < height + 20) {
+          this.shatter(bar, effect.x, effect.y, GOLD);
+          this.scatterRings(bar, effect.x, effect.y);
+        }
         this.wave(effect.x, effect.y, "#ffd62e", 16);
         this.wave(effect.x, effect.y, "#ff8c1f", 8, 0.09);
         this.rays(effect.x, effect.y);
@@ -207,6 +210,18 @@ export class RunView {
         c.fillStyle = colors[i % colors.length];
         c.fillRect(-w / 2, -BAR_H / 2, w, BAR_H);
       }, away / 1500);
+    }
+  }
+  /** A burst bar's rings fly up and fade. */
+  private scatterRings(bar: Bar, fromX: number, fromY: number): void {
+    const delay = Math.hypot(bar.x + bar.w / 2 - fromX, bar.y + BAR_H / 2 - fromY) / 1500;
+    for (const ring of bar.rings) {
+      const dx = between(-60, 60);
+      const dy = between(20, 90);
+      this.bit(0.5, (c, t) => {
+        c.globalAlpha = 1 - t;
+        drawRing(c, bar.x + ring + dx * t, bar.y - HOVER - dy * t, 14 * (1 - 0.9 * t));
+      }, delay);
     }
   }
   private rocks(bar: Bar, count: number, breaking: boolean): void {
@@ -391,7 +406,9 @@ export class RunView {
       c.globalAlpha = Math.min(1, t / 0.08) * (1 - clamp((t - (p.big ? 0.9 : 0.5)) / 0.35, 0, 1));
       c.font = `900 ${p.size}px ${FONT}`;
       const half = Math.min(width / 2 - 8, c.measureText(p.text).width * 0.55);
-      c.translate(clamp(p.x, half + 8, width - half - 8), Math.max(70, p.y - 22 - up));
+      // Clear of the Burst and 2× keys on the left.
+      const least = Math.min(half + (p.big ? 8 : 64), width - half - 8);
+      c.translate(clamp(p.x, least, width - half - 8), Math.max(70, p.y - 22 - up));
       c.scale(size, size);
       c.textAlign = "center";
       c.textBaseline = "middle";

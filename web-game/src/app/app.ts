@@ -5,6 +5,7 @@ import { GameEngine } from "../engine/engine";
 import { type Field, STEP } from "../engine/types";
 import { costsHeart, currentLevel, isUnlocked, levelsPassed, spendHeart } from "../rules/progress";
 import { h, icon } from "./dom";
+import { loadIcons } from "./parts";
 import { heartsSheet, type MapArrival, mapScreen } from "./map";
 import { homePage, howPage, matchPage, practicePage, settingsPage } from "./pages";
 import { Play, type RunStart } from "./play";
@@ -29,6 +30,8 @@ export interface PanelOptions {
   close?(): void;
   /** Comes up from the bottom. */
   sheet?: boolean;
+  /** Its parts pop in one after another. */
+  steps?: boolean;
 }
 
 export class App {
@@ -50,6 +53,7 @@ export class App {
   constructor(private readonly root: HTMLElement) {
     root.replaceChildren(this.stage);
     this.sound.set(this.save);
+    loadIcons();
     this.fit();
     addEventListener("resize", () => this.resized());
     addEventListener("hashchange", () => this.route());
@@ -240,12 +244,13 @@ export class App {
     return !this.panel.hidden;
   }
   openPanel(label: string, content: (Node | string | null | undefined | false | 0)[], options: PanelOptions = {}): void {
-    const { tone, guard, confetti, close, sheet } = options;
-    const dialog = h("div", { class: `dialog ${tone ? `dialog--${tone}` : ""} ${sheet ? "dialog--sheet" : ""}`, role: "dialog", tabIndex: -1, aria: { modal: "true", label } },
+    const { tone, guard, confetti, close, sheet, steps } = options;
+    const dialog = h("div", { class: `dialog ${tone ? `dialog--${tone}` : ""} ${sheet ? "dialog--sheet" : ""} ${steps ? "dialog--steps" : ""}`, role: "dialog", tabIndex: -1, aria: { modal: "true", label } },
       close && h("button", { type: "button", class: "iconkey dialog__close", aria: { label: "Close" }, onclick: close }, icon("close", 20)),
       ...content.map((c) => c || null));
     this.closing = close;
     this.panel.replaceChildren(dialog, ...(confetti && !reducedMotion() ? [this.confetti()] : []));
+    this.panel.classList.toggle("is-sheet", !!sheet);
     this.panel.hidden = false;
     this.screen.inert = this.hud.inert = true;
     const ready = (): void => {

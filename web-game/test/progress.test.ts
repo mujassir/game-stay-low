@@ -16,11 +16,11 @@ describe("the map", () => {
   });
   it("opens a zone with enough stars", () => {
     expect(isZoneOpen(passed(20, 2), 2)).toBe(false);
-    expect(lockReason(passed(20, 2), 21)).toBe("Earn 5 more ★ in Zone 1 to open this zone");
+    expect(lockReason(passed(20, 2), 21)).toBe("5 more ★ from Zone 1");
     expect(isZoneOpen(passed(20), 2)).toBe(true);
     expect(currentLevel(passed(20, 2))).toBe(20);
     expect(currentLevel(passed(20))).toBe(21);
-    expect(lockReason(passed(20), 45)).toBe("Open Zone 3 first");
+    expect(lockReason(passed(20), 45)).toBe("Open Zone 4 first");
     expect(currentLevel(passed(116))).toBe(116);
   });
 });
