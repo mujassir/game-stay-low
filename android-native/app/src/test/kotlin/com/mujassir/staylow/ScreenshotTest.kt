@@ -39,6 +39,7 @@ import com.mujassir.staylow.engine.MatchPlayer
 import com.mujassir.staylow.engine.MatchRules
 import com.mujassir.staylow.engine.MatchRunResult
 import com.mujassir.staylow.engine.MoveInput
+import com.mujassir.staylow.engine.PlayDelta
 import com.mujassir.staylow.engine.RunState
 import com.mujassir.staylow.net.MatchPhase
 import com.mujassir.staylow.net.MatchState
@@ -72,6 +73,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val PHONE = "w393dp-h852dp-xhdpi"
@@ -318,6 +320,29 @@ class MenuShots : Shots() {
         rule.onNode(hasText("Licences")).performScrollTo()
         rule.mainClock.autoAdvance = false
         shot("settings-end")
+        rule.onNode(hasText("Rate Stay Low")).assertDoesNotExist()
+    }
+
+    /** After 3 days of play, above What's New. It opens the game's page on Google Play. */
+    @Test
+    fun settingsRating() {
+        val clock = TestClock()
+        val game = testGame(clock) {
+            repeat(3) {
+                recordPlay(PlayDelta(seconds = 60.0, rounds = 1))
+                clock.now = clock.now.plusSeconds(86_400)
+            }
+        }
+        game.screen = Screen.SETTINGS
+        show(game)
+        rule.mainClock.autoAdvance = true
+        rule.onNode(hasText("Licences")).performScrollTo()
+        rule.mainClock.autoAdvance = false
+        shot("settings-rating")
+        val top = { text: String -> rule.onNode(hasText(text)).fetchSemanticsNode().positionInRoot.y }
+        assertTrue(top("Rate Stay Low") < top("What’s New"))
+        rule.press("Rate Stay Low")
+        assertEquals("market://details?id=com.mujassir.staylow", shadowOf(rule.activity).nextStartedActivity.dataString)
     }
 
     /** What a tap on the stall opens. */

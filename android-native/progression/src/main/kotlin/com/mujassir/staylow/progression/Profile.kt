@@ -601,6 +601,9 @@ class Profile(private val storage: Storage, private val clock: Clock = Clock.sys
         updateDevice { copy(review = review.copy(milestone = milestone, happyMoment = true)) }
     }
 
+    /** Settings has a Rate Stay Low row once the player has played on enough different days. */
+    val showsRateRow: Boolean get() = progress.missions.playDays >= ReviewState.MIN_PLAY_DAYS
+
     /** Ask only on a quiet Home. */
     fun shouldAskForReview(version: String): Boolean {
         if (!device.review.happyMoment) return false
