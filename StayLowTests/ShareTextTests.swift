@@ -24,6 +24,7 @@ final class ShareTextTests: XCTestCase {
     func testAStandInNameIsLeftOut() {
         XCTAssertNil(ShareCard(name: "Player", avatar: nil, result: .win(.survive)).name)
         XCTAssertNil(ShareCard(name: "Player4821", avatar: nil, result: .win(.survive)).name)
+        XCTAssertNil(ShareCard(name: "SwiftFox48", avatar: nil, result: .win(.survive)).name)
         XCTAssertEqual(ShareCard(name: "Player4821", avatar: "cat", result: .win(.survive)).name, "Player4821")
         XCTAssertEqual(ShareCard(name: "SkyJumper", avatar: nil, result: .win(.survive)).name, "SkyJumper")
     }

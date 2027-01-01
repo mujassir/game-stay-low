@@ -91,12 +91,27 @@ final class PlayerProfileTests: XCTestCase {
         XCTAssertEqual(friends.map(\.state), [.friends, .received])
     }
 
-    func testANewProfilesNameIsPlayerAndFourDigits() {
+    func testANewProfilesNameIsTwoFriendlyWordsAndTwoDigits() {
         for _ in 0..<200 {
             let name = PlayerName.random()
-            XCTAssertNotNil(name.wholeMatch(of: /Player\d{4}/), name)
+            XCTAssertNotNil(name.wholeMatch(of: /[A-Z][a-z]+[A-Z][a-z]+\d{2}/), name)
+            XCTAssertTrue(PlayerName.isStandIn(name), name)
         }
-        for number in 1000...9999 { XCTAssertFalse(PlayerName.isOffensive("Player\(number)"), "\(number)") }
+        for first in PlayerName.firstWords {
+            for second in PlayerName.secondWords {
+                for number in [10, 34, 57] {
+                    let name = "\(first)\(second)\(number)"
+                    XCTAssertEqual(PlayerName.shown(name), name, "allowed, and not too long")
+                }
+            }
+        }
+    }
+
+    func testOnlyNamesNobodyChoseAreStandIns() {
+        for name in ["Player", "Player4821", "SwiftFox48"] { XCTAssertTrue(PlayerName.isStandIn(name), name) }
+        for name in ["", "48", "Swift48", "SwiftFox", "SwiftFox4", "SwiftFox481", "SwiftAna48", "Ana48", "Players", "SwiftFox48x"] {
+            XCTAssertFalse(PlayerName.isStandIn(name), name)
+        }
     }
 
     func testOffensiveNamesShowAsPlayer() {

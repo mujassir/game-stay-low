@@ -221,6 +221,16 @@ final class PlayerProfile: ObservableObject {
     /// Online play and friends wait for `make`.
     var needsProfile: Bool { isDeleted || !hasAgreed }
 
+    /// Home's welcome card was answered or closed: it doesn't come by itself again.
+    @Published private(set) var isWelcomed = UserDefaults.player.bool(forKey: PlayerProfile.welcomedKey)
+    /// The name they said yes to on the card, until the relay has it.
+    @Published private(set) var wantedName = UserDefaults.player.string(forKey: PlayerProfile.wantedKey)
+    private var isMakingWanted = false
+    /// Made on the card, and nothing to do with other players yet: no live line, and a look for
+    /// invites only now and then. Over for good with `wake`.
+    @Published private(set) var isQuiet = UserDefaults.player.bool(forKey: PlayerProfile.quietKey)
+    private var lastQuietLook: Date?
+
     /// Shown to the player instead of their avatar. Never leaves the phone.
     var photo: UIImage? { ownPhoto?.image }
     @Published private(set) var ownPhoto = OwnPhoto.read(from: .player)
@@ -275,6 +285,9 @@ final class PlayerProfile: ObservableObject {
     }
 
     private static let deletedKey = "profile.deleted"
+    private static let welcomedKey = "profile.welcomed"
+    private static let wantedKey = "profile.wantedName"
+    private static let quietKey = "profile.quiet"
     static let savedKey = "profile.me"
     private var secretAccount: String { PlayerPlace.account(Keychain.secret, of: identity.owner) }
 
@@ -318,15 +331,28 @@ final class PlayerProfile: ObservableObject {
     /// Gets the profile, with the name used in multiplayer. Only once the player has made one.
     func load() async {
         guard !needsProfile else { return }
-        await perform { _ = try await self.save(name: NearbyMatch.shared.displayName) }
+        await perform { try await self.fetchMe() }
+    }
+
+    private func fetchMe() async throws {
+        // Installed again: only the relay knows their name.
+        let knowsName = me != nil || NearbyMatch.shared.typedName != nil
+        let mine = try await save(name: knowsName ? NearbyMatch.shared.displayName : nil)
+        if !knowsName { useName(mine.name) }
     }
 
     /// The player said yes on the Make a Profile page. Throws for the page to show.
     func make(name: String, findable: Bool) async throws {
+        try await make(name: name, findable: findable, quiet: false)
+    }
+
+    private func make(name: String, findable: Bool, quiet: Bool) async throws {
         // Before the server hears of it: a refused name would leave a profile called "Player".
         guard !PlayerName.isOffensive(name) else { throw PlayerIdentity.Failure.refused(Self.nameNotAllowed) }
         let made = try await save(name: name, findable: findable)
         setDeleted(false)
+        setWanted(nil)
+        setQuiet(quiet)
         hasAgreed = true
         keep(made)
         useName(made.name)
@@ -335,6 +361,85 @@ final class PlayerProfile: ObservableObject {
     }
 
     static let nameNotAllowed = "That name isn't allowed. Pick another."
+
+    // MARK: - The welcome card
+
+    /// Home asks once, a new player and one from before the card alike. Not after Delete or Log Out.
+    var wantsWelcome: Bool { needsProfile && !isDeleted && !isWelcomed }
+
+    /// Closed without a profile: the player's bar on Home still makes one.
+    func skipWelcome() { setWelcomed() }
+
+    /// Let's Go on the card. False when the relay can't be reached: the name is theirs here already, and
+    /// `settle` tries again. Throws for the card to show.
+    func welcome(as name: String) async throws -> Bool {
+        setWelcomed()
+        setWanted(name)
+        setQuiet(true)
+        useName(name)
+        // They link an account themselves, on the Account page.
+        AccountLinks.stayUnlinked(in: defaults)
+        return try await makeWanted()
+    }
+
+    /// On Home: what the relay should know or tell, and didn't yet. Quiet: the next time may work.
+    func settle() async {
+        if wantedName != nil {
+            _ = try? await makeWanted()
+        } else if me == nil, !needsProfile {
+            try? await fetchMe()
+        }
+    }
+
+    private func makeWanted() async throws -> Bool {
+        guard let name = wantedName, !isMakingWanted else { return false }
+        isMakingWanted = true
+        defer { isMakingWanted = false }
+        do {
+            // Others find a new player by ID only, until the player says otherwise.
+            try await make(name: name, findable: false, quiet: true)
+            return true
+        } catch let failure as PlayerIdentity.Failure where failure != .offline && failure != .server {
+            // Trying again won't help.
+            setWanted(nil)
+            throw failure
+        } catch {
+            return false
+        }
+    }
+
+    /// Multiplayer or Friends was opened, or someone wants something of them: from now on as everyone else.
+    func wake() {
+        if isQuiet { setQuiet(false) }
+    }
+
+    /// The look for invites on the menus and in a run. A quiet player's only now and then.
+    func lookForInvites() async -> Bool {
+        guard isQuiet else { return await checkInvites() }
+        guard Self.isQuietLookDue(last: lastQuietLook, now: .now) else { return true }
+        guard await checkInvites() else { return false }
+        lastQuietLook = .now
+        return true
+    }
+
+    nonisolated static func isQuietLookDue(last: Date?, now: Date) -> Bool {
+        last.map { now.timeIntervalSince($0) >= 10 * 60 } ?? true
+    }
+
+    private func setWelcomed() {
+        isWelcomed = true
+        defaults.set(true, forKey: Self.welcomedKey)
+    }
+
+    private func setWanted(_ name: String?) {
+        wantedName = name
+        defaults.set(name, forKey: Self.wantedKey)
+    }
+
+    private func setQuiet(_ quiet: Bool) {
+        isQuiet = quiet
+        defaults.set(quiet, forKey: Self.quietKey)
+    }
 
     /// The same name in games, nearby ones too.
     private func useName(_ name: String) {
@@ -377,6 +482,8 @@ final class PlayerProfile: ObservableObject {
     private func clear() {
         setDeleted(true)
         hasAgreed = false
+        setWanted(nil)
+        setQuiet(false)
         keep(nil)
         people = []
         recent = []
@@ -402,6 +509,8 @@ final class PlayerProfile: ObservableObject {
     func moved(to me: Me) async {
         // Also for a player who had none, or deleted theirs.
         setDeleted(false)
+        setWanted(nil)
+        setQuiet(false)
         hasAgreed = true
         keep(me)
         useName(me.name)
@@ -475,6 +584,7 @@ final class PlayerProfile: ObservableObject {
         struct Reply: Decodable { let friends: [Friend] }
         let reply: Reply = try await identity.call("GET", "v1/friends")
         if people != reply.friends { people = reply.friends }
+        if !people.isEmpty { wake() }
         if !friendsLoaded { friendsLoaded = true }
         if let me { notices.heard(friends: friends.map { ($0.id, $0.shownName, $0.avatar) }, of: me.id) }
     }
@@ -515,7 +625,8 @@ final class PlayerProfile: ObservableObject {
 
     private func refresh(recent withRecent: Bool) async {
         struct RecentReply: Decodable { let players: [Recent] }
-        guard me != nil, !needsProfile else { return }
+        // A quiet player has no friends to follow.
+        guard me != nil, !needsProfile, !isQuiet else { return }
         try? await fetchFriends()
         if withRecent, let reply: RecentReply = try? await identity.call("GET", "v1/recent"), reply.players != recent {
             recent = reply.players
@@ -591,7 +702,7 @@ final class PlayerProfile: ObservableObject {
             self.saidOnLine += 1
             Task { await self.take(waiting) }
         }
-        await inviteLine.run { self.me != nil && !self.needsProfile }
+        await inviteLine.run { self.me != nil && !self.needsProfile && !self.isQuiet }
     }
 
     /// The invites to show. One answered and gone from the relay is forgotten: asked into the same
@@ -604,6 +715,7 @@ final class PlayerProfile: ObservableObject {
     private func take(_ waiting: Waiting) async {
         // Someone else plays by now.
         guard me != nil, !needsProfile, self === Self.shared else { return }
+        if !waiting.invites.isEmpty || !waiting.requests.isEmpty { wake() }
         // Answered ones left `gameInvites` at once, so what's gone now ended by itself.
         for invite in Notices.missed(gameInvites, now: waiting.invites) {
             notices.add(.missedInvite(invite.id, name: invite.name, avatar: invite.avatar, at: .now))
