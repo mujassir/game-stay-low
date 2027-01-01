@@ -288,9 +288,9 @@ On death: shake 12, flash 0.45, 24 particles, red shockwave, heavy haptic. Pendi
 
 Resume puts the ball on a new 200-wide centred bar near `playHeight × 0.72`: it takes the slot of the nearest bar if one is within 78, else sits exactly there. Bars above it are marked scored so they don't pay as skips. Then a 3 s countdown. Score, rings, `elapsed` and Burst charge are kept.
 
-**New player help:** 3 deaths in a row, each before 20 s, give one free resume and a tip, at most once a day. A run of 20 s or more clears the streak. It applies in Arcade and on map levels, where the free resume still rules out ★★★.
-- Top: "Tip: walk off the edge of a bar to drop down."
-- Bottom: "Tip: land on a bar before you reach the saw."
+**New player help:** 3 deaths in a row, each before 20 s, give one free resume and practice on what went wrong, at most once a day. A run of 20 s or more clears the streak. It applies in Arcade and on map levels, where the free resume still rules out ★★★.
+- Top: "Red line trouble?" "Roll off the edge sooner." Practice This starts the lesson's goal Stay below the red line.
+- Bottom: "Saw trouble?" "Wait for a bar below, then drop." Practice This starts Land in the green half.
 
 **If the app is killed** on Pause or Game Over, the saved result (`run.unfinished.v1`) is recorded on next launch. Practice, matches and map levels aren't saved this way.
 

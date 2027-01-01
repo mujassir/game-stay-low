@@ -2,6 +2,7 @@ package com.mujassir.staylow.engine
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -190,10 +191,10 @@ class GameEngine(private val host: RunHost) {
 
     private var teaching: LessonRunState? = null
 
-    /** The step being taught; null outside a lesson. A lesson is a Practice run with bars set out one step at a time. */
+    /** The goal being taught; null outside a lesson. A lesson is a Practice run with bars set out for one goal at a time. */
     val lesson: LessonProgress? get() = teaching?.progress
 
-    /** The pale ball that shows the move, while the player waits. */
+    /** The pale ball that shows the move, while the ball stands still. */
     var lessonGuide: LessonGuide? = null
         private set
 
@@ -607,8 +608,8 @@ class GameEngine(private val host: RunHost) {
     }
 
     private fun play(dt: Double) {
-        // Its last words are up: the game stands still behind them.
-        if (lesson?.phase == LessonPhase.FINISHED) return
+        // A card of the lesson is up: the game stands still behind it.
+        if (lesson?.isMoving == false) return
         elapsed += dt
         hurdleTime += dt
         val match = match
@@ -661,7 +662,10 @@ class GameEngine(private val host: RunHost) {
         collectGems()
         collectLivesAndShields()
 
-        if (teaching != null) updateLesson(dt)
+        if (teaching != null) {
+            updateLesson(dt)
+            if (lesson?.isMoving == false) return
+        }
 
         if (ballY + Tuning.BALL_RADIUS >= sawTop) {
             if (shieldRemaining > 0) {
@@ -933,8 +937,9 @@ class GameEngine(private val host: RunHost) {
             completeLevel()
             return
         }
+        val skipPoints = pendingSkipScore
         bankPendingSkips()
-        teaching?.landed = skipStreak
+        noteLessonLanding(bar, skipStreak, skipPoints)
         if (skipStreak > 1) {
             // Green when the drop paid double.
             popup(
@@ -1212,8 +1217,12 @@ class GameEngine(private val host: RunHost) {
         // Map levels have no Burst.
         if (state != RunState.PLAY || isAway || mapLevel != null || !burstReady) return false
         teaching?.let {
-            if (it.progress.step != LessonStep.BURST || it.progress.phase != LessonPhase.DOING) return false
-            it.hasBurst = true
+            if (it.progress.phase != LessonPhase.DOING) return false
+            when (it.progress.step) {
+                LessonStep.BURST -> it.progress = it.progress.copy(count = 1)
+                LessonStep.FREE_PLAY -> Unit
+                else -> return false
+            }
         }
         burstCharge = 0
         burstUses = min(burstUses + 1, Tuning.BURST_COSTS.lastIndex)
@@ -1465,6 +1474,12 @@ class GameEngine(private val host: RunHost) {
         if (teaching?.flows == false) return
         val map = mapLevel
         while (nextBarY < field.height + 200) {
+            val lesson = teaching
+            if (lesson?.progress?.step == LessonStep.COMBO) {
+                addComboBar(lesson, nextBarY)
+                nextBarY += Tuning.BAR_GAP
+                continue
+            }
             if (map != null) {
                 if (finishSpawned) break
                 if (courseBarIndex >= map.goalBars) {
@@ -1477,7 +1492,9 @@ class GameEngine(private val host: RunHost) {
                 makeBar(nextBarY, map.minBarWidth, map.maxBarWidth)
             } else {
                 val difficulty = if (match != null) Course.matchDifficulty(courseBarIndex) else min(1.0, elapsed / 60)
-                makeBar(nextBarY, 110 - difficulty * 25, 200 - difficulty * 40)
+                // A lesson's are wider after a fall.
+                val extra = min(lesson?.progress?.falls ?: 0, 2) * 25
+                makeBar(nextBarY, 110 - difficulty * 25 + extra, 200 - difficulty * 40 + extra)
             }
             nextBarY += Tuning.BAR_GAP + lerp(-6.0, 10.0, lastGapRoll)
         }
@@ -1515,6 +1532,7 @@ class GameEngine(private val host: RunHost) {
 
     /** Tests: the ball in the air at a place, falling. */
     internal fun testPlaceBall(x: Double, y: Double) {
+        onBar = null
         placeBall(x, y)
         ballVY = 200.0
     }
@@ -1573,7 +1591,7 @@ class GameEngine(private val host: RunHost) {
 
     private fun die(atBottom: Boolean) {
         if (teaching != null) {
-            retryLessonStep()
+            fallInLesson(atBottom)
             return
         }
         // A full Auto Burst fires instead of either death. Practice has its own, free.
@@ -1613,10 +1631,21 @@ class GameEngine(private val host: RunHost) {
 
     // MARK: - Learn by playing
 
-    /** Teaches [steps] in the Practice run just started. */
-    fun startLesson(steps: List<LessonStep>) {
-        if (steps.isEmpty() || !isPractice || state != RunState.PLAY) return
-        teaching = LessonRunState(LessonProgress(steps))
+    /**
+     * Teaches [steps] in the Practice run just started. It starts at a later goal, [at], once the controls are
+     * picked: the thumb strip may have changed the field.
+     */
+    fun startLesson(steps: List<LessonStep>, asksControls: Boolean = false, at: Int = 0) {
+        if (at !in steps.indices || !isPractice || state != RunState.PLAY) return
+        teaching = LessonRunState(LessonProgress(steps, at, asksControls = asksControls))
+        beginLessonStep(fresh = true)
+    }
+
+    /** Continue, after a fall: the same goal with what was done so far, and slower bars. */
+    fun continueLesson() {
+        val lesson = teaching ?: return
+        if (!lesson.progress.phase.isFall || state != RunState.PLAY) return
+        lesson.progress = lesson.progress.copy(phase = LessonPhase.DOING)
         beginLessonStep(fresh = true)
     }
 
@@ -1625,176 +1654,244 @@ class GameEngine(private val host: RunHost) {
         lessonGuide = null
     }
 
-    /** How far down the ball's bar waits: high up for the long drop, low for Burst. */
-    private val lessonBarY
-        get() = playHeight * when (lesson?.step) {
-            LessonStep.COMBO -> 0.3
-            LessonStep.BURST -> 0.64
-            LessonStep.RISE -> 0.55
-            else -> 0.4
-        }
-
     private val lessonRiseSpeed: Double
         get() {
-            val lesson = lesson
-            if (lesson == null || lesson.phase != LessonPhase.DOING) return 0.0
-            if (lesson.step == LessonStep.RISE) return LessonRunState.RISE_SPEED
-            // Bring the ball's bar up to where the next move starts.
-            val riding = onBar ?: return 0.0
-            return if (riding.y > lessonBarY + 1) min(420.0, (riding.y - lessonBarY) * 5 + 30) else 0.0
+            val lesson = teaching ?: return 0.0
+            val riding = onBar
+            // A breather while it says well done; a ball in the air still needs its bar.
+            if (lesson.progress.phase == LessonPhase.PRAISE && riding != null) return 0.0
+            val factor = LessonProgress.speedFactor(lesson.progress.falls)
+            return when (lesson.progress.step) {
+                // Bring the ball's bar up to where the next drop starts.
+                LessonStep.DROP -> if (riding == null || riding.y <= playHeight * 0.4 + 1) 0.0 else min(420.0, (riding.y - playHeight * 0.4) * 5 + 30)
+                LessonStep.STAY_LOW -> 55 * factor
+                LessonStep.LAND_LOW -> 50 * factor
+                // Room for the long drop: quicker up from the bottom, slower near the top.
+                LessonStep.COMBO -> when {
+                    riding == null -> 30.0
+                    riding.y > playHeight * 0.45 -> min(180.0, (riding.y - playHeight * 0.45) * 3 + 30)
+                    else -> (if (riding.y < playHeight * 0.3) 14 else 24) * factor
+                }
+                LessonStep.BURST -> 20.0
+                // As a new player's first run.
+                LessonStep.FREE_PLAY -> {
+                    val seconds = LessonStep.FREE_PLAY_SECONDS - lesson.timeLeft
+                    (Tuning.BASE_RISE + seconds * Tuning.RISE_PER_SECOND) * NewPlayerHelp.GENTLE_RISE_FACTOR * factor
+                }
+            }
         }
 
     /**
-     * Sets out the bars for the step. [fresh] also puts the ball on a bar of its own: the first
-     * step, and after a miss. Otherwise it goes on from the bar it is on.
+     * Sets out the bars for the goal. [fresh] also puts the ball on a bar of its own: the first goal, and
+     * after a fall. Otherwise it goes on from the bar it is on.
      */
     private fun beginLessonStep(fresh: Boolean) {
         val lesson = teaching ?: return
         val step = lesson.progress.step
-        val width = field.width
         discardPendingSkips()
         lessonGuide = null
-        if (fresh) {
+        if (fresh) moveInput = MoveInput.NONE
+        val starts = fresh || onBar == null
+        if (starts) {
             clearBars()
-            val y = lessonBarY
-            when (step) {
-                LessonStep.ROLL, LessonStep.DROP, LessonStep.RISE -> seatForLesson(width / 2 - 100, y, 200.0, width / 2)
-                LessonStep.RINGS -> seatForLesson(width / 2, y, width / 2 - 20, width * 0.72)
-                LessonStep.COMBO -> seatForLesson(0.0, y, width - 80, width / 2)
-                LessonStep.BURST -> seatForLesson(width - 190, y, 188.0, width - 96)
-            }
-        } else {
-            for (bar in barList) bar.scored = true
+            val y = playHeight * if (step == LessonStep.DROP || step == LessonStep.COMBO) 0.4 else 0.55
+            onBar = addLessonBar(field.width / 2 - 100, y, 200.0, scored = true)
+            placeBall(field.width / 2, y - Tuning.BALL_RADIUS)
         }
         val riding = onBar ?: return
-        val y = riding.y
-        // Bars under the ball from the step before are done with.
-        if (step != LessonStep.DROP || fresh) barList.removeAll { it.y > y + 1 } else for (bar in barList) if (bar.y > y + 1) bar.scored = false
-        val kept = barList.size
-        lesson.startX = ballX
-        lesson.landed = null
-        lesson.ringBar = null
-        lesson.hasBurst = false
-        lesson.barsAtStart = barsCleared
         lesson.idle = 0.0
-
-        val gap = Tuning.BAR_GAP
-        val pastEnd = riding.x + riding.w + 14
-        lesson.move = null
+        lesson.barsAtStart = barsCleared - lesson.progress.count
         when (step) {
-            LessonStep.ROLL, LessonStep.DROP -> {
-                if (step == LessonStep.ROLL || fresh) {
-                    // One on each side, out to the wall: either way off lands, thumb held or not.
-                    addLessonBar(0.0, y + gap * 1.3, width / 2 - 10)
-                    addLessonBar(width / 2, y + gap * 2.1, width / 2)
-                }
-                lesson.move = if (step == LessonStep.ROLL) LessonRunState.Move(ballX + 70, 0.0, ballX + 70)
-                else LessonRunState.Move(pastEnd, barList.maxOf { it.y } - y, pastEnd)
-            }
-            LessonStep.RINGS -> {
-                val w = width - 80
-                val bar = addLessonBar(0.0, y + gap * 1.5, w)
-                // At the far end, to roll through.
-                for (i in 0 until Tuning.MAX_RINGS_PER_BAR) bar.rings.add(Ring(w - 14 - i * Tuning.RING_SPACING, i))
-                bar.sweepable = true
-                lesson.ringBar = bar
-                // Off the end nearer the middle.
-                val exit = if (riding.x + riding.w / 2 > width / 2) riding.x - 14 else pastEnd
-                lesson.move = LessonRunState.Move(exit, bar.y - y, w - 24)
-            }
+            LessonStep.DROP -> addDropBars(riding)
             LessonStep.COMBO -> {
-                // Short screens: the same drop, a little closer together.
-                val drop = min(gap, (playHeight - Tuning.SAW_HEIGHT - 40 - lessonBarY) / (LessonStep.BARS_TO_SKIP + 1))
-                for (i in 1..LessonStep.BARS_TO_SKIP) addLessonBar(12.0 + i % 2 * 14, y + drop * i, width * 0.42)
-                val landing = addLessonBar(width - 190, y + drop * (LessonStep.BARS_TO_SKIP + 1), 188.0)
-                lesson.move = LessonRunState.Move(pastEnd, landing.y - y, pastEnd)
+                clearBarsUnder(riding)
+                lesson.comboLeft = riding.x
+                lesson.comboRight = riding.x + riding.w
+                lesson.comboGoesRight = riding.x + riding.w / 2 <= field.width / 2
+                lesson.comboPlace = 0
+                nextBarY = riding.y + Tuning.BAR_GAP
             }
-            LessonStep.BURST -> {
-                if (fresh) for (i in 1..3) addLessonBar(20 + i % 2 * width * 0.35, y - gap * i, 130.0, scored = true)
-                burstCharge = burstCost
+            LessonStep.STAY_LOW -> {
+                clearBarsUnder(riding)
+                nextBarY = riding.y + Tuning.BAR_GAP
             }
-            LessonStep.RISE -> {
-                nextBarY = y + gap
-                ensureBars()
-            }
+            LessonStep.LAND_LOW, LessonStep.BURST, LessonStep.FREE_PLAY -> if (starts) nextBarY = riding.y + Tuning.BAR_GAP
         }
-        for (i in kept until barList.size) barList[i].appearsAt = animTime
+        if (step == LessonStep.BURST) burstCharge = burstCost
+        ensureBars()
     }
 
-    private fun seatForLesson(x: Double, y: Double, w: Double, ball: Double) {
-        onBar = addLessonBar(x, y, w, scored = true)
-        placeBall(ball, y - Tuning.BALL_RADIUS)
+    private fun clearBarsUnder(riding: Bar) = barList.removeAll { it.y > riding.y + 1 }
+
+    private fun addLessonBar(x: Double, y: Double, w: Double, scored: Boolean = false, rolls: BarRolls = NO_RINGS) = addBar(x, y, w, scored, rolls)
+
+    /** One on each side, out to the wall, meeting in the middle: either way off lands, thumb held or not. */
+    private fun addDropBars(riding: Bar) {
+        clearBarsUnder(riding)
+        val half = field.width / 2 + 10
+        addLessonBar(0.0, riding.y + Tuning.BAR_GAP * 1.3, half).appearsAt = animTime
+        addLessonBar(field.width - half, riding.y + Tuning.BAR_GAP * 2.1, half).appearsAt = animTime
     }
 
-    private fun addLessonBar(x: Double, y: Double, w: Double, scored: Boolean = false) = addBar(x, y, w, scored, rolls = NO_RINGS)
+    /** Two short bars under the closed end, then a wide one that catches a ball off the open end. */
+    private fun addComboBar(lesson: LessonRunState, y: Double) {
+        val width = field.width
+        val right = lesson.comboGoesRight
+        if (lesson.comboPlace < LessonStep.BARS_TO_SKIP) {
+            val w = max(60.0, (if (right) lesson.comboRight else width - lesson.comboLeft) - 12)
+            addLessonBar(if (right) 0.0 else width - w, y, w)
+            lesson.comboPlace += 1
+        } else {
+            val w = max(150.0, (if (right) width - lesson.comboRight else lesson.comboLeft) + 24)
+            val x = if (right) width - w else 0.0
+            // Rings say where the gap leads.
+            addLessonBar(x, y, w, rolls = BarRolls.NONE)
+            lesson.comboLeft = x
+            lesson.comboRight = x + w
+            lesson.comboGoesRight = !right
+            lesson.comboPlace = 0
+        }
+    }
 
-    /** Fell to the saw, or landed short: the step starts over. */
-    private fun retryLessonStep() {
-        if (lesson?.phase != LessonPhase.DOING) {
-            // Down after it was done: on to the next one, on a bar of its own.
+    /** Fell: says why until Continue. While being told well done, it's on to the next goal instead. */
+    private fun fallInLesson(atBottom: Boolean) {
+        val lesson = teaching ?: return
+        discardPendingSkips()
+        lessonGuide = null
+        moveInput = MoveInput.NONE
+        if (lesson.progress.phase != LessonPhase.DOING) {
             nextLessonStep(fresh = true)
             return
         }
-        host.haptic(HapticCue.LEAVE_BAR)
-        moveInput = MoveInput.NONE
-        popup("Try again", 22, PopupTone.INK, field.width / 2, playHeight * 0.45)
-        beginLessonStep(fresh = true)
+        host.haptic(HapticCue.DEATH)
+        onBar = null
+        lesson.progress = lesson.progress.copy(falls = lesson.progress.falls + 1, phase = if (atBottom) LessonPhase.TOO_LOW else LessonPhase.TOO_HIGH)
+    }
+
+    /** Landed on [bar] after [skipped] others, which paid [points]. A ball that came back to the bar it left went nowhere. */
+    private fun noteLessonLanding(bar: Bar, skipped: Int, points: Int) {
+        val lesson = teaching ?: return
+        val progress = lesson.progress
+        if (progress.phase != LessonPhase.DOING || bar.scored) return
+        val isLow = inLowerHalf
+        val isCombo = skipped >= LessonStep.BARS_TO_SKIP
+        // Under a combo's own words.
+        fun say(text: String, tone: PopupTone) = popup(text, 22, tone, ballX, bar.y + if (isCombo) 10.0 else -Tuning.RING_HOVER)
+        fun count() { lesson.progress = progress.copy(count = progress.count + 1) }
+        when (progress.step) {
+            LessonStep.DROP -> {
+                count()
+                if (lesson.progress.count < progress.step.target) onBar?.let(::addDropBars)
+            }
+            LessonStep.STAY_LOW -> {
+                if (isLow) lesson.lowLandings += 1
+                if (isCombo) lesson.hasCombo = true
+            }
+            LessonStep.LAND_LOW -> {
+                if (isLow) count()
+                if (isCombo) lesson.hasCombo = true
+                say(if (isLow) "+200" else "+100", if (isLow) PopupTone.GREEN else PopupTone.INK)
+            }
+            LessonStep.COMBO -> if (isCombo) {
+                count()
+                say("+$points", PopupTone.GREEN)
+            } else if (skipped == 1) {
+                say("1 of 2", PopupTone.INK)
+            }
+            LessonStep.BURST, LessonStep.FREE_PLAY -> Unit
+        }
     }
 
     private fun updateLesson(dt: Double) {
         val lesson = teaching ?: return
+        val step = lesson.progress.step
+        lessonGuide?.let { it.risen += riseSpeed * dt }
         if (lesson.progress.phase == LessonPhase.PRAISE) {
             lesson.praiseLeft -= dt
             if (lesson.praiseLeft <= 0 && onBar != null) nextLessonStep(fresh = false)
             return
         }
-        val landed = lesson.landed
-        val isDone = when (lesson.progress.step) {
-            LessonStep.ROLL -> abs(ballX - lesson.startX) >= 55 || landed != null
-            LessonStep.DROP -> landed != null
-            LessonStep.RINGS -> {
-                // On the bar: from here it's only the roll.
-                lesson.move?.let { if (landed != null && it.fall > 0) lesson.move = LessonRunState.Move(it.end, 0.0, it.end) }
-                lesson.ringBar?.rings?.isEmpty() == true
-            }
-            LessonStep.COMBO -> (landed ?: 0) >= LessonStep.BARS_TO_SKIP
-            LessonStep.BURST -> lesson.hasBurst
-            LessonStep.RISE -> barsCleared - lesson.barsAtStart >= LessonStep.BARS_TO_PASS && onBar != null
+        if (step == LessonStep.FREE_PLAY) {
+            lesson.timeLeft = max(0.0, lesson.timeLeft - dt)
+            val seconds = ceil(lesson.timeLeft).toInt()
+            if (seconds != lesson.progress.secondsLeft) lesson.progress = lesson.progress.copy(secondsLeft = seconds)
+            if (lesson.timeLeft <= 0) finishLesson(lesson)
+            return
         }
-        if (isDone) {
+        if (step == LessonStep.STAY_LOW) {
+            val passed = min(step.target, barsCleared - lesson.barsAtStart)
+            if (passed != lesson.progress.count) lesson.progress = lesson.progress.copy(count = passed)
+        }
+        if (lesson.progress.count >= step.target && onBar != null) {
+            lesson.progress = lesson.progress.copy(count = step.target, phase = LessonPhase.PRAISE)
+            lesson.praiseLeft = step.praiseSeconds
             lessonGuide = null
-            praise(lesson)
             host.haptic(HapticCue.START)
             return
         }
-        if (lesson.progress.step == LessonStep.COMBO && landed != null) {
-            retryLessonStep()
-            return
+        // Still on its bar, whatever the thumb does: against a wall counts too.
+        lesson.idle = if (onBar != null && abs(ballVX) < 1) lesson.idle + dt else 0.0
+        if (step == LessonStep.DROP || step == LessonStep.STAY_LOW) {
+            val right = lessonMove()?.let { it.exit > ballX } ?: lesson.progress.rollsRight
+            if (right != lesson.progress.rollsRight) lesson.progress = lesson.progress.copy(rollsRight = right)
         }
-        lesson.idle = if (moveInput == MoveInput.NONE && onBar != null && lessonRiseSpeed == 0.0) lesson.idle + dt else 0.0
-        val move = lesson.move
-        if (lesson.idle == 0.0) lessonGuide = null
-        else if (lesson.idle > 0.5 && lessonGuide == null && move != null) lessonGuide = LessonGuide(ballX, ballY, move, animTime)
-    }
-
-    private fun praise(lesson: LessonRunState) {
-        lesson.progress = lesson.progress.copy(phase = LessonPhase.PRAISE)
-        lesson.praiseLeft = lesson.progress.step.praiseSeconds
+        val isBarSettled = step != LessonStep.DROP || lessonRiseSpeed == 0.0
+        val needsGuide = step == LessonStep.DROP || step == LessonStep.COMBO || (step != LessonStep.BURST && lesson.progress.falls > 0)
+        if (lesson.idle == 0.0 || !isBarSettled) {
+            lessonGuide = null
+        } else if (needsGuide && lesson.idle > 0.5 && lessonGuide == null) {
+            lessonGuide = lessonMove()?.let { LessonGuide(ballX, ballY, it, animTime) }
+        }
     }
 
     private fun nextLessonStep(fresh: Boolean) {
         val lesson = teaching ?: return
         val progress = lesson.progress
         if (progress.index >= progress.steps.lastIndex) {
-            lesson.progress = progress.copy(phase = LessonPhase.FINISHED)
-            moveInput = MoveInput.NONE
-            host.haptic(HapticCue.CELEBRATE)
+            finishLesson(lesson)
             return
         }
-        lesson.progress = LessonProgress(progress.steps, progress.index + 1)
-        // Dropped off while still being told how to roll: that step is done too.
-        val alreadyDropped = progress.step == LessonStep.ROLL && lesson.landed != null
-        if (alreadyDropped && lesson.progress.step == LessonStep.DROP && !fresh) praise(lesson) else beginLessonStep(fresh)
+        if (progress.asksControls && progress.index == 0) {
+            moveInput = MoveInput.NONE
+            lesson.progress = progress.copy(phase = LessonPhase.CONTROLS)
+            return
+        }
+        val next = progress.steps[progress.index + 1]
+        val count = when (next) {
+            // At least one on purpose, now that the half is lit.
+            LessonStep.LAND_LOW -> min(lesson.lowLandings, next.target - 1)
+            LessonStep.COMBO -> if (lesson.hasCombo) 1 else 0
+            else -> 0
+        }
+        if (next == LessonStep.FREE_PLAY) {
+            // Starts like a run: its own score, and Burst to fill.
+            score = 0
+            burstCharge = 0
+            burstUses = 0
+        }
+        lesson.progress = progress.copy(index = progress.index + 1, phase = LessonPhase.DOING, count = count, falls = 0)
+        beginLessonStep(fresh)
+    }
+
+    private fun finishLesson(lesson: LessonRunState) {
+        lesson.progress = lesson.progress.copy(phase = LessonPhase.FINISHED)
+        moveInput = MoveInput.NONE
+        lessonGuide = null
+        host.haptic(HapticCue.CELEBRATE)
+    }
+
+    /** Where the ball can drop off its bar, and how far it then falls; the skip goal needs the long way. */
+    internal fun lessonMove(): LessonRunState.Move? {
+        val step = lesson?.step ?: return null
+        val riding = onBar ?: return null
+        val under = barList.filter { it.y > riding.y + 1 && it.y < sawTop - Tuning.BALL_RADIUS }.sortedBy { it.y }
+        for (exit in listOf(riding.x + riding.w + 14, riding.x - 14)) {
+            if (exit < ballMinX || exit > ballMaxX) continue
+            val i = under.indexOfFirst { exit > it.x && exit < it.x + it.w }
+            if (i < 0 || step == LessonStep.COMBO && i < LessonStep.BARS_TO_SKIP) continue
+            return LessonRunState.Move(exit, under[i].y - riding.y)
+        }
+        return null
     }
 
     // MARK: - Match

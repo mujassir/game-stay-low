@@ -832,14 +832,14 @@ class TogetherTest : Shots() {
     }
 
     @Test
-    fun aLinkBeforeTheFirstRunWaitsForTheTutorial() {
+    fun aLinkComesBeforeTheFirstLesson() {
         val new = GameModel(rule.activity, MemoryStorage(), TestClock(), sounds = null, parts = testParts(air, relay.url))
         game = new
         show(new)
         assertTrue(new.together.openLink("staylow://join?code=ABC-234&from=Zo%C3%AB"))
         assertFalse(new.together.openLink("https://example.com/staylow/join/?code=ABC-234"))
-        new.closeTutorial()
         play(400)
+        assertNull(new.hud.lesson)
         assertEquals(RunState.TITLE to Screen.ARCADE, new.runState to new.screen)
         assertTrue(showing("Zoë invited you to race"))
         assertTrue(new.together.sheet is Sheet.MakeProfile)

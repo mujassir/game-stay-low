@@ -5,6 +5,7 @@ import com.mujassir.staylow.engine.Bot
 import com.mujassir.staylow.engine.FieldSize
 import com.mujassir.staylow.engine.LevelFeats
 import com.mujassir.staylow.engine.LevelMap
+import com.mujassir.staylow.engine.NewPlayerHelp
 import com.mujassir.staylow.engine.PlayDelta
 import com.mujassir.staylow.engine.PracticeOptions
 import com.mujassir.staylow.engine.RunResult
@@ -189,7 +190,7 @@ class SessionTest {
         // Not gentle, so standing still dies within 20 s.
         profile.recordPlay(PlayDelta(rounds = 3))
         assertEquals(listOf(false, false, true), deaths())
-        assertEquals("Tip: walk off the edge of a bar to drop down.", session.helpTip)
+        assertEquals(NewPlayerHelp.Tip.DROP, session.helpTip)
         assertTrue(session.resume())
         assertEquals("free resumes don't raise the price", 0, saved.resumesEver)
         assertEquals(listOf(false, false, false), deaths())

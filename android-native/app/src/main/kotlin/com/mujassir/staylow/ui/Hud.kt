@@ -103,10 +103,10 @@ fun Hud(game: GameModel, safe: SafeArea, stripHeight: Float) {
     if (!playing && !quiet) return
     val lesson = game.hud.lesson
     if (lesson != null) {
-        if (quiet || lesson.phase == LessonPhase.FINISHED) return
+        if (quiet || !lesson.isMoving) return
         Box(Modifier.fillMaxSize()) {
             // Only once there is something to burst.
-            if (lesson.step == LessonStep.BURST && lesson.phase == LessonPhase.DOING) PowerButtons(game, safe, stripHeight)
+            if ((lesson.step == LessonStep.BURST || lesson.step == LessonStep.FREE_PLAY) && lesson.phase == LessonPhase.DOING) PowerButtons(game, safe, stripHeight)
             LessonOverlay(game, lesson, safe, stripHeight)
         }
         return

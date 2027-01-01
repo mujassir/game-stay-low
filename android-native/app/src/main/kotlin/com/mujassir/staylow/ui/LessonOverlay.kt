@@ -1,14 +1,11 @@
 package com.mujassir.staylow.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,16 +27,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -47,9 +44,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mujassir.staylow.GameModel
+import com.mujassir.staylow.LessonOrigin
 import com.mujassir.staylow.R
 import com.mujassir.staylow.engine.LessonPhase
 import com.mujassir.staylow.engine.LessonProgress
@@ -59,10 +61,9 @@ import com.mujassir.staylow.progression.Economy
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 
-// Learn by playing: the words, the hints and the end of a lesson, over the real play screen.
-// The game under it decides when a step is done (GameEngine).
+// Learn by playing: the goal, the hints, what went wrong after a fall and the end of a lesson, over the
+// real play screen. The game under it decides when a goal is done (GameEngine).
 
 private val pale = Color.White.copy(alpha = 0.75f)
 
@@ -71,62 +72,99 @@ private val pale = Color.White.copy(alpha = 0.75f)
 fun LessonOverlay(game: GameModel, lesson: LessonProgress, safe: SafeArea, stripHeight: Float) = CompositionLocalProvider(LocalInk provides MenuDay) {
     val slides = game.progress.settings.controls == ControlStyle.ONE_THUMB
     val isPraise = lesson.phase == LessonPhase.PRAISE
-    val words = if (isPraise) lesson.step.praise else lesson.step.text(slides)
-    // The last step's words leave the way free after a moment.
-    var isAway by remember(lesson) { mutableStateOf(false) }
-    LaunchedEffect(lesson) {
-        if (lesson.step != LessonStep.RISE || isPraise) return@LaunchedEffect
-        delay(4_000)
-        isAway = true
-    }
-    val pointsAtBurst = lesson.step == LessonStep.BURST && !isPraise
+    val isStarting = lesson.step == LessonStep.STAY_LOW && lesson.count < 2
+    if (isStarting && !isPraise) RisingArrows()
+    // The ball is behind the card, near the red line.
+    val cardAlpha by animateFloatAsState(if (game.hud.inDanger && !isPraise) 0.25f else 1f, tween(200), label = "card")
     Box(Modifier.fillMaxSize().padding(top = safe.top.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Steps(lesson)
+                if (lesson.steps.size > 1) Goals(lesson)
                 Spacer(Modifier.weight(1f))
-                val score = number(game.hud.score)
-                Label(
-                    score, Type.label(18),
-                    Modifier.background(pale, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp).clearAndSetSemantics { contentDescription = "Score $score" },
-                )
+                if (lesson.step == LessonStep.FREE_PLAY) {
+                    val score = number(game.hud.score)
+                    Label(
+                        score, Type.label(18),
+                        Modifier.background(pale, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp).clearAndSetSemantics { contentDescription = "Score $score" },
+                    )
+                }
                 SkipKey { game.leaveLesson(done = false) }
             }
-            AnimatedContent(
-                words.takeUnless { isAway || pointsAtBurst }, Modifier.padding(top = 14.dp), label = "words", contentAlignment = Alignment.TopCenter,
-                transitionSpec = { (fadeIn(tween(200)) + scaleIn(tween(200, easing = EaseOut), 0.8f)) togetherWith fadeOut(tween(150)) using SizeTransform(clip = false) },
-            ) { if (it != null) Bubble(it, isPraise = it == lesson.step.praise) }
+            GoalCard(lesson, lesson.step.hint(slides, lesson.rollsRight), Modifier.graphicsLayer { alpha = cardAlpha })
         }
         if (isPraise) return@Box
-        when (lesson.step) {
-            LessonStep.ROLL, LessonStep.DROP -> Hands(slides, if (game.hud.hasThumbStrip) 26f + safe.bottom else 74f + safe.bottom)
-            LessonStep.BURST -> BurstHint(words, game, safe, stripHeight)
-            else -> Unit
-        }
+        if (lesson.step == LessonStep.DROP || isStarting) Hands(slides, lesson.rollsRight, (if (game.hud.hasThumbStrip) 26f else 74f) + safe.bottom)
+        if (lesson.step == LessonStep.BURST) BurstHint(game, safe, stripHeight)
     }
 }
 
 @Composable
-private fun Steps(lesson: LessonProgress) = Row(
+private fun Goals(lesson: LessonProgress) = Row(
     Modifier.background(pale, CircleShape).height(36.dp).padding(horizontal = 9.dp)
-        .clearAndSetSemantics { contentDescription = "Step ${min(lesson.index + 1, lesson.steps.size)} of ${lesson.steps.size}" },
+        .clearAndSetSemantics { contentDescription = "Goal ${min(lesson.index + 1, lesson.steps.size)} of ${lesson.steps.size}" },
     // Close together, so a small phone has room for the score and Skip.
     horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     for (i in lesson.steps.indices) Box(Modifier.size(22.dp), Alignment.Center) {
-        if (i < lesson.done) MenuIcon(R.drawable.ic_home_ring, 22)
-        else Spacer(Modifier.size(14.dp).background(Color(0xFFA9B4CC), CircleShape).padding(2.5.dp).background(Color.White, CircleShape))
+        if (i < lesson.done) MenuIcon(R.drawable.ic_home_ring, 22) else Dot(14, Color.White, Color(0xFFA9B4CC))
     }
 }
 
 @Composable
-private fun Bubble(text: String, isPraise: Boolean) = Label(
-    text, Type.display(17),
-    Modifier.widthIn(max = 310.dp).menuBox(if (isPraise) MenuDay.accent else Color.White, if (isPraise) MenuDay.accentEdge else MenuDay.keyEdge, 20, 5, 0f)
-        .padding(start = 18.dp, top = 13.dp, end = 18.dp, bottom = 18.dp)
-        .semantics { liveRegion = LiveRegionMode.Polite },
-    MenuText,
-)
+private fun Dot(size: Int, fill: Color, rim: Color) =
+    Spacer(Modifier.size(size.dp).background(rim, CircleShape).padding(2.5.dp).background(fill, CircleShape))
+
+/** What to do, and how much of it is done. */
+@Composable
+private fun GoalCard(lesson: LessonProgress, hint: String, modifier: Modifier) {
+    val step = lesson.step
+    val isPraise = lesson.phase == LessonPhase.PRAISE
+    val isTimed = step == LessonStep.FREE_PLAY
+    Column(
+        modifier.widthIn(max = 400.dp).fillMaxWidth()
+            .menuBox(if (isPraise) MenuDay.accent else Color.White, if (isPraise) MenuDay.accentEdge else MenuDay.keyEdge, 20, 5, 0f)
+            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 17.dp)
+            .clearAndSetSemantics {
+                contentDescription = if (isPraise) step.praise else "${step.title}. $hint"
+                stateDescription = if (isTimed) "${lesson.secondsLeft} seconds left" else "${lesson.count} of ${step.target}"
+                // Every second would be read aloud.
+                if (!isTimed) liveRegion = LiveRegionMode.Polite
+            },
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Label(if (isPraise) step.praise else step.title, Type.display(18), color = MenuText, align = TextAlign.Start, shrinkTo = 0.7f)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(hint, Type.text(15, FontWeight.SemiBold), Modifier.weight(1f), MenuText.copy(alpha = 0.8f), TextAlign.Start, shrinkTo = 0.7f)
+            if (isTimed) Label("${lesson.secondsLeft} sec", Type.label(16), color = MenuText, lines = 1)
+            else for (i in 0 until step.target) {
+                if (i < lesson.count) Dot(17, Color(0xFF4CC23A), Color(0xFF2A7A1C)) else Dot(17, Color.White, Color(0xFFA9B4CC))
+            }
+        }
+    }
+}
+
+/** The bars carry the ball up. */
+@Composable
+private fun RisingArrows() {
+    val painter = painterResource(R.drawable.ic_arrow_downward)
+    val time = rememberTime(0.5)
+    Spacer(
+        Modifier.fillMaxSize().drawBehind {
+            val side = 38.dp.toPx()
+            for (i in 0..2) {
+                val share = ((time() / 2.4 + i * 0.37) % 1).toFloat()
+                val x = size.width * arrowPlaces[i]
+                val y = size.height * (0.85f - 0.5f * share)
+                rotate(180f, Offset(x, y)) { icon(painter, x, y, side, ColorFilter.tint(Color.White), 0.9f * sin(share * PI).toFloat()) }
+            }
+        },
+    )
+}
+
+private val arrowPlaces = floatArrayOf(0.12f, 0.88f, 0.5f)
 
 /** Seconds since it came up; [still] with reduced motion. Read it only while drawing. */
 @Composable
@@ -145,13 +183,13 @@ private fun rememberTime(still: Double): () -> Double {
 
 /** Where the thumbs go. Touches pass through to the game. */
 @Composable
-private fun BoxScope.Hands(slides: Boolean, bottom: Float) = Row(
+private fun BoxScope.Hands(slides: Boolean, rollsRight: Boolean, bottom: Float) = Row(
     Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 62.dp).padding(bottom = bottom.dp).clearAndSetSemantics {},
     if (slides) Arrangement.Center else Arrangement.SpaceBetween,
 ) {
     if (slides) Hand(R.drawable.ic_pan_tool_alt, isOn = true, sways = true) else {
-        Hand(R.drawable.ic_arrow_back, isOn = false)
-        Hand(R.drawable.ic_arrow_forward, isOn = true)
+        Hand(R.drawable.ic_arrow_back, isOn = !rollsRight)
+        Hand(R.drawable.ic_arrow_forward, isOn = rollsRight)
     }
 }
 
@@ -176,7 +214,7 @@ private fun Hand(@DrawableRes icon: Int, isOn: Boolean, sways: Boolean = false) 
 
 /** Points at the Burst button, which is in its usual place (Hud). */
 @Composable
-private fun BoxScope.BurstHint(words: String, game: GameModel, safe: SafeArea, stripHeight: Float) {
+private fun BoxScope.BurstHint(game: GameModel, safe: SafeArea, stripHeight: Float) {
     val onRight = game.progress.settings.buttonsOnRight
     val hasStrip = game.hud.hasThumbStrip
     val side = if (onRight) Alignment.End else Alignment.Start
@@ -187,27 +225,123 @@ private fun BoxScope.BurstHint(words: String, game: GameModel, safe: SafeArea, s
             .padding(bottom = if (hasStrip) (stripHeight + 2).dp else (22 + 2 * (BUTTON + 4) + 12 + 6 + safe.bottom).dp),
         horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Bubble(words, isPraise = false)
+        Label(
+            "Full! Tap it", Type.display(17),
+            Modifier.menuBox(Color.White, MenuDay.keyEdge, 18, 5, 0f).padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 15.dp).clearAndSetSemantics {}, MenuText,
+        )
         Box(Modifier.padding(end = if (hasStrip && onRight) (BUTTON + 12).dp else 0.dp).width(BUTTON.dp), Alignment.Center) {
             Glyph(R.drawable.ic_arrow_downward, 34, HomeInk, Modifier.graphicsLayer { translationY = 5.dp.toPx() * sin(time() * 6).toFloat() })
         }
     }
 }
 
-// MARK: - The end
+// MARK: - Cards
 
-/** On the first launch it ends with the welcome gift and leads into a run. */
+/** The game stands still behind it: the controls question, what went wrong, or the end. */
 @Composable
-fun BoxScope.LessonEnd(game: GameModel, lesson: LessonProgress, modifier: Modifier) {
-    val first = game.tutorial == true
-    if (!game.reduceMotion) Confetti()
-    Panel(modifier.align(Alignment.Center), padding = PaddingValues(20.dp), scrolls = true) {
-        GameTitle("You’re ready!", size = 30, tint = TitleTint.GREEN)
-        LessonClipView(LessonClips.combo, Modifier.background(MenuDay.keyEdge, RoundedCornerShape(18.dp)).padding(2.dp).clip(RoundedCornerShape(16.dp)))
-        if (first) WelcomeGift() else Label("Drop often, drop far, and land in the lower half.", Type.text(16), color = ink.softText)
-        MenuButton(if (first) "Let’s Begin" else "Done", { game.leaveLesson(done = true) }, primary = true)
-        if (!first) MenuButton("Play Again", { game.startLesson(lesson.steps) })
+fun BoxScope.LessonCard(game: GameModel, lesson: LessonProgress, modifier: Modifier) {
+    val isOver = lesson.phase == LessonPhase.FINISHED
+    if (isOver && !game.reduceMotion) Confetti()
+    Panel(modifier.align(Alignment.Center), padding = PaddingValues(20.dp), spacing = 15, scrolls = true) {
+        when (lesson.phase) {
+            LessonPhase.CONTROLS -> Controls(game)
+            LessonPhase.TOO_HIGH, LessonPhase.TOO_LOW -> Fell(game, lesson)
+            else -> Finished(game, lesson)
+        }
     }
+}
+
+@Composable
+private fun Say(text: String, size: Int = 17) = Label(text, Type.text(size, FontWeight.SemiBold), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+
+@Composable
+private fun Controls(game: GameModel) {
+    GameTitle("Nice drops!", size = 28, tint = TitleTint.GREEN)
+    Say("How do you want to play?")
+    for (style in ControlStyle.entries) ControlChoice(style, isPicked = game.progress.settings.controls == style) { game.pickLessonControls(style) }
+    Say("You can change it any time in Settings.", 15)
+}
+
+/** Two thumbs or One thumb, with a small picture of each. */
+@Composable
+private fun ControlChoice(style: ControlStyle, isPicked: Boolean, onClick: () -> Unit) {
+    val slides = style == ControlStyle.ONE_THUMB
+    val text = when {
+        slides -> if (isPicked) "Slide it. You’re using this now." else "Slide it. The ball follows."
+        else -> if (isPicked) "Hold a side. You’re using this now." else "Hold the left or right side."
+    }
+    val round = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().press(remember { MutableInteractionSource() }, action = onClick)
+            .semantics { contentDescription = "${style.title}. $text"; selected = isPicked }
+            .background(Color(if (isPicked) 0xFFFFF1B8 else 0xFFEEF4FB), round)
+            .border(2.5.dp, Color(if (isPicked) 0xFFF7B500 else 0xFFA9B4CC), round).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.size(84.dp, 60.dp).background(Color(0xFFBDEBFF), RoundedCornerShape(12.dp)),
+            Arrangement.spacedBy(if (slides) 2.dp else 6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+        ) {
+            if (slides) {
+                Glyph(R.drawable.ic_chevron_left, 22, MenuText)
+                Spacer(Modifier.size(26.dp).background(MenuDay.accent, CircleShape))
+                Glyph(R.drawable.ic_chevron_right, 22, MenuText)
+            } else {
+                Thumb(R.drawable.ic_arrow_back, Color.White)
+                Spacer(Modifier.size(2.dp, 36.dp).background(MenuText.copy(alpha = 0.35f)))
+                Thumb(R.drawable.ic_arrow_forward, MenuDay.accent)
+            }
+        }
+        Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Label(style.title, Type.display(17), color = MenuText, align = TextAlign.Start)
+            Label(text, Type.text(15, FontWeight.SemiBold), color = MenuText.copy(alpha = 0.8f), align = TextAlign.Start)
+        }
+    }
+}
+
+@Composable
+private fun Thumb(@DrawableRes icon: Int, fill: Color) = Box(Modifier.size(27.dp).background(fill, CircleShape), Alignment.Center) { Glyph(icon, 18, MenuText) }
+
+@Composable
+private fun Fell(game: GameModel, lesson: LessonProgress) {
+    val isLow = lesson.phase == LessonPhase.TOO_LOW
+    GameTitle(if (isLow) "Too low!" else "Too high!", size = 32, tint = TitleTint.RED)
+    Say(
+        if (isLow) "You dropped onto the saw. Wait for a bar to rise below you."
+        else "The bar carried you into the red line. Roll off the edge sooner.",
+    )
+    Label(
+        if (lesson.falls < 3) "We’ll slow the bars for you" else "Take your time. Falling is free", Type.text(16, FontWeight.Bold),
+        Modifier.fillMaxWidth().background(Color(0xFFDDF6D3), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp), Color(0xFF1F5E14),
+    )
+    MenuButton("Continue", game::continueLesson, primary = true)
+    TextLink("Skip lesson", { game.leaveLesson(done = false) }, color = Color(0xFF1457B8))
+}
+
+/** What was learned, and on the first launch the welcome gift, before it leads into the game. */
+@Composable
+private fun Finished(game: GameModel, lesson: LessonProgress) {
+    GameTitle(if (LessonStep.FREE_PLAY in lesson.steps) "You’re ready!" else "Well done!", size = 30, tint = TitleTint.GREEN)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (step in lesson.steps) {
+            // All of it: dropping is in every line already.
+            val learned = step.learned.takeIf { step != LessonStep.DROP || lesson.steps.size < 4 } ?: continue
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                MenuIcon(R.drawable.ic_menu_check, 28)
+                Label(learned, Type.text(17, FontWeight.Bold), align = TextAlign.Start)
+            }
+        }
+    }
+    val origin = game.lessonOrigin
+    if (origin.isNewPlayer && !game.progress.welcomeClaimed) WelcomeGift()
+    val next = when (origin) {
+        LessonOrigin.GUIDE -> "Done"
+        LessonOrigin.LEVEL -> "Play Level ${game.progress.map.currentLevel}"
+        LessonOrigin.ARCADE -> "Play Arcade"
+        LessonOrigin.GAME_OVER -> "Play"
+    }
+    MenuButton(next, { game.leaveLesson(done = true) }, primary = true)
+    if (!origin.isNewPlayer) MenuButton("Practice Again", { game.startLesson(lesson.steps, origin) })
 }
 
 @Composable

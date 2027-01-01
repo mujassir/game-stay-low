@@ -138,7 +138,7 @@ Bottom to top (`GameOverlayView.body`, lines 72–358):
 
 (`GameOverlayView`, lines 365–600)
 
-1. **Tutorial never seen:** open it straight away. Skipping or finishing it **starts an Arcade run**. The first time, it also grants the welcome bonus (500 rings and 10 gems). For a brand-new player, the current version's What's New is marked seen.
+1. **Tutorial never seen:** the lesson starts straight away on the play screen ([Guided Practice](../Docs/how-to-play.md#guided-practice-2027-01-01)). Skipping or finishing it **starts Level 1**. The first time, it also grants the welcome bonus (500 rings and 10 gems). For a brand-new player, the current version's What's New is marked seen.
 2. **Otherwise:** show What's New if this version has unseen notes. After Continue, check Welcome Back.
 3. **Welcome Back** needs all of: state `title`, a claim available, not deferred, no What's New, no tutorial. It is checked again on returning to `title`, when the app comes to the foreground, after closing a replayed tutorial, and on leaving the Forge for Home. "Decide later" defers it for 30 minutes, in memory only.
 4. **Rating prompt:** when Home has been quiet (nothing over it) for 1.2 s and `ReviewPrompt.shouldAsk` is true. That needs at least 20 rounds, at least 3 play days, a pending "happy moment", and not having asked in this version. Happy moments: a new best, claiming day 7, or reaching a best-level milestone (every 5 levels).
@@ -518,11 +518,11 @@ Reduce motion: everything fades in together over 0.25 s. TouchGuard still applie
 
 **Confetti** (`UI/ConfettiBurst.swift`): 110 pieces from both bottom corners, speed 1,500–2,150, angle 58–80° inwards, drag 2.2, fluttering. 4.2 s, fading over the last 0.6 s. Colours: accent, gold, sky, gem, flame. Not shown with reduce motion.
 
-**Quick-death help** (`Game/NewPlayerHelp.swift`): after 3 deaths in a row under 20 s each, at most once a day. It replaces the Resume button:
+**Quick-death help** (`Game/NewPlayerHelp.swift`): after 3 deaths in a row under 20 s each, at most once a day. Game Over then shows only the title, the score and this. A failed map level shows the card above its usual buttons:
 
-- "Tip: walk off the edge of a bar to drop down." (died at the top) or "Tip: land on a bar before you reach the saw." (died at the bottom).
+- A card: "Red line trouble?" "Roll off the edge sooner." (died at the top) or "Saw trouble?" "Wait for a bar below, then drop." (died at the bottom), with **Practice This**: only that goal of the lesson, then a new run.
 - "Resume · Free" (primary).
-- Text button "Go to Practice →".
+- Text button "Back to Home".
 
 ### 6.5 Resume button
 

@@ -29,10 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -73,26 +71,16 @@ fun HowToPlay(safe: SafeArea) {
     val game = LocalGame.current
     var demo by remember { mutableStateOf<PowerUp?>(null) }
     val go = { page: HowToPage -> game.howToPage = page }
-    // Lessons that start with how to roll ask for the controls first.
-    val learn = { steps: List<LessonStep> ->
-        if (LessonStep.ROLL in steps) go(HowToPage.Controls(steps, back = game.howToPage)) else game.startLesson(steps)
-    }
+    val learn = { steps: List<LessonStep> -> game.startLesson(steps) }
     BackHandler {
-        when (val page = game.howToPage) {
-            HowToPage.Welcome -> Unit
-            HowToPage.Chapters -> game.closeTutorial()
-            is HowToPage.Controls -> go(page.back)
-            else -> go(HowToPage.Chapters)
-        }
+        if (game.howToPage == HowToPage.Chapters) game.closeTutorial() else go(HowToPage.Chapters)
     }
     Box(Modifier.fillMaxSize().blockTaps()) { MenuPlace() }
     Crossfade(game.howToPage, if (demo != null) Modifier.clearAndSetSemantics {} else Modifier, tween(220), label = "page") { page ->
         when (page) {
-            HowToPage.Welcome -> WelcomePage(safe) { learn(LessonStep.entries) }
             HowToPage.Chapters -> ChaptersPage(safe, { learn(LessonStep.entries) }, go)
             is HowToPage.Chapter -> key(page.chapter) { ChapterPage(page.chapter, safe, isCovered = demo != null, go, learn) { demo = it } }
             HowToPage.Bars -> BarsPage(safe) { go(HowToPage.Chapters) }
-            is HowToPage.Controls -> ControlsPage(page, safe) { go(page.back) }
         }
     }
     AnimatedVisibility(demo != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
@@ -142,71 +130,7 @@ private fun CountPill(text: String, spoken: String, showsRing: Boolean = false) 
 private fun SeenDot(isOn: Boolean) =
     Spacer(Modifier.size(13.dp).background(if (isOn) Color(0xFFD9950F) else Color(0xFFA9B4CC), CircleShape).padding(2.dp).background(if (isOn) Color(0xFFFFC71F) else Color.White, CircleShape))
 
-// MARK: - First launch
-
-@Composable
-private fun WelcomePage(safe: SafeArea, learn: () -> Unit) {
-    val game = LocalGame.current
-    Box(Modifier.fillMaxSize().padding(top = (safe.top + 8).dp, bottom = (safe.bottom + 16).dp), Alignment.TopCenter) {
-        Column(pageWidth.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), Arrangement.End) { SkipKey(game::closeTutorial) }
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
-            ) {
-                RaisedTitle("Stay Low", 40, TitleTint.GREEN)
-                PictureCard(picture = { LessonClipView(remember { listOf(LessonClips.drop, LessonClips.tooHigh, LessonClips.tooLow) }) }) {
-                    Label("Bars carry you up. Drop back down.", Type.display(19), Modifier.fillMaxWidth().semantics { heading() })
-                    Label("Don’t touch the red line at the top or the saw at the bottom.", Type.text(16), Modifier.fillMaxWidth(), ink.softText)
-                }
-            }
-            MenuButton("Learn by Playing", learn, Modifier.padding(top = 12.dp), primary = true)
-        }
-    }
-}
-
-// MARK: - Two thumbs or One thumb
-
-/** Both ways to steer, each acting itself out. A tap picks one and starts the lesson with it. */
-@Composable
-private fun ControlsPage(page: HowToPage.Controls, safe: SafeArea, onBack: () -> Unit) {
-    val game = LocalGame.current
-    val isFirst = page.back == HowToPage.Welcome
-    Page("Controls", safe, onBack, tint = TitleTint.SKY, corner = { if (isFirst) SkipKey(game::closeTutorial) }) {
-        Label("How do you want to play?", Type.display(18), Modifier.fillMaxWidth())
-        for (style in ControlStyle.entries) {
-            // A new player hasn't picked yet.
-            ControlsCard(style, isPicked = !isFirst && game.progress.settings.controls == style) {
-                game.profile.changeSettings { copy(controls = style) }
-                game.startLesson(page.steps)
-            }
-        }
-        Label("You can change it any time in Settings.", Type.text(14, FontWeight.SemiBold), Modifier.fillMaxWidth(), ink.softText)
-    }
-}
-
-@Composable
-private fun ControlsCard(style: ControlStyle, isPicked: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val text = if (style == ControlStyle.ONE_THUMB) "Slide it. The ball follows." else "Hold the left or right side of the screen."
-    Box(
-        Modifier.press(source, action = onClick).semantics {
-            contentDescription = "${style.title}. $text"
-            selected = isPicked
-            onClick("Start the lesson", null)
-        },
-    ) {
-        PictureCard(Modifier.clearAndSetSemantics {}, picture = { LessonClipView(remember { listOf(LessonClips.roll) }, controls = style) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Label(style.title, Type.display(18), align = TextAlign.Start)
-                    Label(text, Type.text(15), color = ink.softText, align = TextAlign.Start)
-                }
-                Box(Modifier.size(30.dp).background(ink.accentInk, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_play_arrow, 22, ink.card) }
-            }
-        }
-        if (isPicked) MenuIcon(R.drawable.ic_menu_check, 30, Modifier.align(Alignment.TopEnd).offset(5.dp, (-6).dp))
-    }
-}
+// MARK: - Controls
 
 /** The same choice as in Settings. */
 @Composable

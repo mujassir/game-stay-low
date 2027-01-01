@@ -8,20 +8,15 @@ import com.mujassir.staylow.progression.Economy
 
 /** The page of How to Play that is open, or that a lesson goes back to. */
 sealed interface HowToPage {
-    /** The first launch: what the game is, then the lesson. */
-    data object Welcome : HowToPage
     data object Chapters : HowToPage
     data class Chapter(val chapter: HowToChapter) : HowToPage
     data object Bars : HowToPage
-
-    /** Two thumbs or One thumb, before a lesson that teaches rolling. The lesson comes back to [back]. */
-    data class Controls(val steps: List<LessonStep>, val back: HowToPage) : HowToPage
 }
 
 /** The chapters of How to Play. iPhone: Game/HowToPlay.swift. [steps] are the steps of Learn by playing that go with it. */
 enum class HowToChapter(val title: String, val summary: String, val card: LessonClip, val tint: TitleTint, val steps: List<LessonStep> = emptyList()) {
-    BASICS("Basics", "Roll, drop, stay low", LessonClips.basicsCard, TitleTint.SKY, listOf(LessonStep.ROLL, LessonStep.DROP, LessonStep.RISE)),
-    SCORE("Score", "Green zone, combos", LessonClips.scoreCard, TitleTint.GOLD, listOf(LessonStep.RINGS, LessonStep.COMBO)),
+    BASICS("Basics", "Roll, drop, stay low", LessonClips.basicsCard, TitleTint.SKY, listOf(LessonStep.DROP, LessonStep.STAY_LOW)),
+    SCORE("Score", "Green zone, combos", LessonClips.scoreCard, TitleTint.GOLD, listOf(LessonStep.LAND_LOW, LessonStep.COMBO)),
     POWER_UPS("Power-ups", "Burst, 2×, Magnet…", LessonClips.powerCard, TitleTint.FIRE, listOf(LessonStep.BURST)),
     LEVELS("Levels", "Stars, hearts, bosses", LessonClips.levelsCard, TitleTint.GREEN),
     FRIENDS("Friends", "${MatchMode.entries.size} ways to play", LessonClips.friendsCard, TitleTint.ORANGE),
@@ -84,12 +79,12 @@ enum class HowToLesson(val chapter: HowToChapter, val title: String, private val
     companion object {
         /** What was done in Learn by playing doesn't need reading again. */
         fun taughtBy(step: LessonStep) = when (step) {
-            LessonStep.ROLL -> ROLL
-            LessonStep.DROP -> DROP
-            LessonStep.RINGS -> SWEEP
-            LessonStep.COMBO -> COMBO
-            LessonStep.BURST -> BURST
-            LessonStep.RISE -> STAY_LOW
+            LessonStep.DROP -> listOf(ROLL, DROP)
+            LessonStep.STAY_LOW -> listOf(STAY_LOW)
+            LessonStep.LAND_LOW -> listOf(LOW_PAYS_DOUBLE)
+            LessonStep.COMBO -> listOf(COMBO)
+            LessonStep.BURST -> listOf(BURST)
+            LessonStep.FREE_PLAY -> emptyList()
         }
     }
 }

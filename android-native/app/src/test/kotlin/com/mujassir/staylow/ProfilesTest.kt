@@ -230,7 +230,7 @@ class ProfilesTest : Shots() {
         assertEquals("others can't find a new one by name", true, synchronized(relays[1].calls) { relays[1].calls.any { "\"findable\":false" in it } })
 
         // What the new one does stays theirs.
-        new.closeTutorial()
+        new.leaveLesson(done = false)
         new.leaveRun(Screen.HOME)
         new.profile.earn(rings = 77, gems = 5)
         val earned = new.progress
@@ -299,7 +299,7 @@ class ProfilesTest : Shots() {
         assertEquals(emptyList<String>(), forgotten)
 
         // The new one can't take the account off while Ana has none.
-        players.game.closeTutorial()
+        players.game.leaveLesson(done = false)
         players.game.leaveRun(Screen.HOME)
         players.game.together.sheet = Sheet.Account
         play(300)
@@ -504,7 +504,7 @@ class ProfilesTest : Shots() {
     fun deletingOneLeavesTheOther() {
         val players = startWithTwo()
         val gone = players.list.playing
-        players.game.closeTutorial()
+        players.game.leaveLesson(done = false)
         players.game.leaveRun(Screen.HOME)
         players.game.together.sheet = Sheet.EditPlayer
         play(300)
