@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Makes the app's season shield pictures</title>
+<!-- Run Docs/season-shields/render.py and open the address it prints. The boxes are SeasonTier.box in LadderViews.swift. -->
+<body style="background:#24307E"><p id="done" style="color:#fff"></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+var band={value:-999},S;
+function mat(col,cx,sh){var m=new THREE.MeshPhongMaterial({color:new THREE.Color(col).convertSRGBToLinear(),shininess:sh||70,specular:sh===20?0x222222:0x666666});
+m.onBeforeCompile=function(s){s.uniforms.uB=band;s.uniforms.uC={value:cx};
+s.vertexShader='varying vec3 vW;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z-=position.x*position.x*.014+position.y*position.y*.007;').replace('#include <project_vertex>','#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
+s.fragmentShader='varying vec3 vW;uniform float uB;uniform float uC;\n'+s.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(normal+vec3((vW.x-uC)*.034,vW.y*.024,0.));').replace('#include <dithering_fragment>','float d=abs(vW.x-uC+vW.y*.3-uB);gl_FragColor.rgb+=vec3(1.,.98,.92)*(smoothstep(15.,0.,d)*.5+smoothstep(4.,0.,d)*.3);\n#include <dithering_fragment>');};return m}
+function poly(a){var s=new THREE.Shape();for(var i=0;i<a.length;i+=2)i?s.lineTo(a[i],-a[i+1]):s.moveTo(a[i],-a[i+1]);s.closePath();return s}
+function body(q){var s=new THREE.Shape(),p=function(x,y){return[x*q,-y*q]};
+function L(x,y){var v=p(x,y);s.lineTo(v[0],v[1])}function Q(a,b,x,y){var c=p(a,b),v=p(x,y);s.quadraticCurveTo(c[0],c[1],v[0],v[1])}
+var v=p(0,-26);s.moveTo(v[0],v[1]);L(14,-20);L(25,-27);L(22,-2);Q(20,16,0,26);Q(-20,16,-22,-2);L(-25,-27);L(-14,-20);s.closePath();return s}
+function gold(q){var s=new THREE.Shape();s.moveTo(0,26*q);s.lineTo(20*q,19*q);s.lineTo(20*q,2*q);s.quadraticCurveTo(20*q,-16*q,0,-26*q);s.quadraticCurveTo(-20*q,-16*q,-20*q,2*q);s.lineTo(-20*q,19*q);s.closePath();return s}
+function ex(s,d,b,m,z){var g=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:b,bevelThickness:b*.5,bevelSegments:6,curveSegments:28});var o=new THREE.Mesh(g,m);o.position.z=z;return o}
+function both(G,a,d,b,m,z){G.add(ex(poly(a),d,b,m,z));var r=[];for(var i=a.length-2;i>=0;i-=2)r.push(-a[i],a[i+1]);G.add(ex(poly(r),d,b,m,z))}
+function ridge(sh,o,M){var g=new THREE.Group(),P=sh.getPoints(28);[1,-1].forEach(function(d){var p=P.filter(function(v){return v.x*d>-.01});
+var G2=new THREE.ShapeGeometry(new THREE.Shape(p)),a=G2.attributes.position;for(var i=0;i<a.count;i++)a.setZ(i,3-Math.abs(a.getX(i))*.1);G2.computeVertexNormals();
+var m=M(d>0?o.inset:o.inset2,20);m.side=THREE.DoubleSide;g.add(new THREE.Mesh(G2,m))});return g}
+function star(r,q){var a=[];for(var i=0;i<10;i++){var t=Math.PI*i/5-Math.PI/2,u=i%2?q:r;a.push(u*Math.cos(t),u*Math.sin(t))}return a}
+function shield(cx,sh,o){var G=new THREE.Group(),M=function(c,s){return mat(c,cx,s)};
+var e=ex(sh(1),.3,1.6,M(o.edge,20),-4);e.position.y=-3;G.add(e);G.add(ex(sh(1),.3,1.6,M(o.rim),-1));G.add(ex(sh(.84),.4,3.8,M(o.main,90),-1));
+var ring=sh(.66);ring.holes.push(new THREE.Path(sh(.56).getPoints(28)));G.add(ex(ring,.6,1.3,M(o.light,110),1.6));
+G.add(ridge(sh(.63),o,M));
+var mk=M(o.mark,20);
+if(o.steps){for(var i=0;i<o.steps;i++){var y=(o.steps-1)*-3.5-3.5+i*7;G.add(ex(poly([-8,y+4.5,0,y-1.5,8,y+4.5,8,y+7.5,0,y+1.8,-8,y+7.5]),1,.9,mk,3.1))}}
+else if(o.star)G.add(ex(poly(star(8,3.8)),1,1.1,mk,3.1));
+if(o.blade)both(G,[22,-10,33,-18,32,1,23,7],1,1.5,M(o.light),-3);
+if(o.wings){both(G,[20,-16,41,-28,37,-12,22,-4],1,1.6,M(o.wing),-2);both(G,[21,-7,42,-10,35,2,22,5],1,1.6,M(o.wing2),-3);if(o.wings>2)both(G,[21,3,36,6,29,15,20,13],1,1.6,M(o.wing),-4)}
+if(o.top){var t=ex(poly(star(9.6,4.6)),1,1.4,M('#FFD95A'),0);t.position.y=32.5;G.add(t)}
+if(o.crown){G.add(ex(poly([-13,-28,-15,-42,-7,-35,0,-46,7,-35,15,-42,13,-28]),1.4,2,M('#FFC52E'),-1));var j=new THREE.Mesh(new THREE.SphereGeometry(2.6,24,16),M('#F24F52',120));j.position.set(0,33,1.4);G.add(j)}
+G.position.x=cx;G.scale.setScalar(1.36);S.add(G);return G}
+
+function silver(q){var s=new THREE.Shape();s.moveTo(-16*q,18*q);s.lineTo(0,18*q);s.lineTo(16*q,18*q);s.lineTo(16*q,0);s.quadraticCurveTo(16*q,-14*q,0,-21*q);s.quadraticCurveTo(-16*q,-14*q,-16*q,0);s.closePath();return s}
+var W='#FFFFFF',T=[
+['silver',silver,[19,-21,28],{rim:W,main:'#B4BFD6',light:'#F1F4FA',inset:'#5F6A85',inset2:'#8792AB',edge:'#59637A'}],
+['gold',gold,[23,-29,33],{rim:'#FFF6CF',main:'#FFC21F',light:'#FFE88A',inset:'#A56400',inset2:'#CF8A10',edge:'#7A4600'}],
+['platinum',body,[28,-30,33],{rim:W,main:'#74D3C4',light:'#DDF8F3',inset:'#2C7D70',inset2:'#46A898',edge:'#2A7468'}],
+['diamond',body,[35,-30,33],{rim:W,main:'#3DBDFA',light:'#BFECFF',inset:'#125F8C',inset2:'#2590C8',edge:'#125E86',blade:1}],
+['ace',body,[44,-30,33],{rim:W,main:'#F24F52',light:'#FFB3B4',inset:'#8E1D21',inset2:'#BC363C',edge:'#7D171B',wings:2,wing:'#FF9EA0',wing2:'#F24F52'}],
+['master',body,[44,-45,33],{rim:W,main:'#7A3CF0',light:'#C4A4FF',inset:'#3A1488',inset2:'#5C2DBC',edge:'#2F0F70',wings:3,wing:'#C4A4FF',wing2:'#8D55F5',top:1}],
+['legend',body,[44,-49,33],{rim:'#FFC52E',main:'#3A2D85',light:'#6A5AC0',inset:'#120B38',inset2:'#2C2068',edge:'#05030F',mark:'#FFC52E',star:1,wings:3,wing:'#FFC52E',wing2:'#FFE27A',crown:1}]];
+var PX=24,K=1.36;
+async function shot(name,box,fill){S=new THREE.Scene();S.add(new THREE.HemisphereLight(0xffffff,0x3a4a90,.62));
+var k=new THREE.DirectionalLight(0xffffff,.85);k.position.set(-110,170,130);S.add(k);var f=new THREE.DirectionalLight(0xaaccff,.3);f.position.set(120,-40,80);S.add(f);
+fill();var h=box[0],t=box[1],b=box[2],R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+R.setPixelRatio(1);R.outputEncoding=THREE.sRGBEncoding;R.setSize(h*2*PX,(b-t)*PX);
+var C=new THREE.OrthographicCamera(-h*K,h*K,-t*K,-b*K,1,1000);C.position.z=345;R.render(S,C);
+var blob=await new Promise(function(r){R.domElement.toBlob(r)});await fetch('/save/'+name,{method:'POST',body:blob});R.dispose();R.forceContextLoss()}
+(async function(){for(var x of T)await shot('rank-'+x[0],x[2],function(){shield(0,x[1],x[3])});
+for(let n=1;n<4;n++)await shot('rank-step-'+n,[12,-15,15],function(){var G=new THREE.Group(),m=mat(W,0,20);for(var i=0;i<n;i++){var y=(n-1)*-3.5-3.5+i*7;G.add(ex(poly([-8,y+4.5,0,y-1.5,8,y+4.5,8,y+7.5,0,y+1.8,-8,y+7.5]),1,.9,m,3.1))}G.scale.setScalar(K);S.add(G)});
+document.getElementById('done').textContent='Done: 10 pictures'})();
+</script>

@@ -18,8 +18,8 @@ struct LadderReward: Equatable {
     var seasonPoints = 0
     var rankBefore = CareerRank(title: .novice, step: 1)
     var rankAfter = CareerRank(title: .novice, step: 1)
-    var tierBefore = SeasonTier.bronze
-    var tierAfter = SeasonTier.bronze
+    var seasonBefore = SeasonRank(tier: .silver)
+    var seasonAfter = SeasonRank(tier: .silver)
     var newBestLevel = false
     /// The win counted for the ladders (online, with an opponent, within the daily limit).
     var winCounted = false
@@ -34,7 +34,7 @@ struct LadderReward: Equatable {
 
     var rankedUp: Bool { rankAfter != rankBefore }
     var newTitle: Bool { rankAfter.title != rankBefore.title }
-    var newTier: Bool { tierAfter != tierBefore }
+    var seasonUp: Bool { seasonAfter > seasonBefore }
 }
 
 /// Everything the ladders keep, on the phone and in iCloud.
@@ -66,6 +66,7 @@ struct LadderSnapshot: CloudMergeable {
                 best.bestLevel = max(a.bestLevel, b.bestLevel)
                 best.played = a.played || b.played
                 best.daysPlayed = max(a.daysPlayed, b.daysPlayed)
+                best.rewardsClaimed = a.rewardsClaimed == nil && b.rewardsClaimed == nil ? nil : a.claimed.union(b.claimed)
                 best.stepsClaimed = a.stepsClaimed.union(b.stepsClaimed)
                 best.tierPaid = [a.tierPaid, b.tierPaid].compactMap { $0 }.max()
                 result.season = best
@@ -94,7 +95,9 @@ final class ProgressStore: ObservableObject {
     @Published private(set) var snapshot: LadderSnapshot
     /// The last finished run or match, for Game Over.
     @Published private(set) var lastReward: LadderReward?
-    /// A new title to celebrate; cleared when its popup closes.
+    /// A new season rank to celebrate (Gold, not Gold II); cleared when its popup closes.
+    @Published var pendingSeasonRank: SeasonRank?
+    /// A career number that unlocks something; cleared when its popup closes.
     @Published var pendingTitle: CareerRank?
     /// A season that just ended; cleared when its recap closes.
     @Published var pendingRecap: SeasonMedal?
@@ -252,8 +255,12 @@ final class ProgressStore: ObservableObject {
         }
     }
 
+    private func noteSeasonRank(from before: SeasonRank) {
+        if season.tier > before.tier { pendingSeasonRank = season.rank }
+    }
+
     private func reward(
-        from before: CareerRank, tier: SeasonTier, skillPoints: Int,
+        from before: CareerRank, seasonRank: SeasonRank, skillPoints: Int,
         career: Int, season: Int
     ) -> LadderReward {
         var reward = LadderReward()
@@ -261,8 +268,8 @@ final class ProgressStore: ObservableObject {
         reward.seasonPoints = season
         reward.rankBefore = before
         reward.rankAfter = rank
-        reward.tierBefore = tier
-        reward.tierAfter = self.season.tier
+        reward.seasonBefore = seasonRank
+        reward.seasonAfter = self.season.rank
         reward.skillPoints = max(0, skillPointsEarned - skillPoints)
         reward.unlockedWeights = BallWeight.allCases.filter { $0.title > before.title && $0.title <= rank.title }
         reward.careerFraction = CareerLadder.progress(for: snapshot.facts).fraction
@@ -286,7 +293,7 @@ final class ProgressStore: ObservableObject {
     ) -> LadderReward {
         refresh()
         let before = rank
-        let tier = season.tier
+        let seasonRank = season.rank
         let earned = skillPointsEarned
         snapshot.seeded = true
         var career = CareerPoints.arcadeRun(level: level, seconds: seconds)
@@ -307,10 +314,11 @@ final class ProgressStore: ObservableObject {
         snapshot.season = current
         addLandings(landings)
         save()
-        var result = reward(from: before, tier: tier, skillPoints: earned, career: career, season: gained)
+        var result = reward(from: before, seasonRank: seasonRank, skillPoints: earned, career: career, season: gained)
         result.newBestLevel = newBest
         result.deathBar = deathBar
         lastReward = result
+        noteSeasonRank(from: seasonRank)
         noteTitle(from: before)
         return result
     }
@@ -318,11 +326,11 @@ final class ProgressStore: ObservableObject {
     /// What `recordArcadeRun` would give, for Game Over: the run isn't recorded until the player
     /// leaves that screen, because a Resume may carry it on.
     func previewArcadeRun(level: Int, seconds: Int, levelBeforeResume: Int, deathBar: BarKind?) -> LadderReward {
-        let kept = (snapshot, lastReward, pendingTitle, pendingRecap)
+        let kept = (snapshot, lastReward, pendingSeasonRank, pendingTitle, pendingRecap)
         previewing = true
         defer {
             previewing = false
-            (snapshot, lastReward, pendingTitle, pendingRecap) = kept
+            (snapshot, lastReward, pendingSeasonRank, pendingTitle, pendingRecap) = kept
         }
         return recordArcadeRun(level: level, seconds: seconds, levelBeforeResume: levelBeforeResume, deathBar: deathBar)
     }
@@ -332,7 +340,7 @@ final class ProgressStore: ObservableObject {
     func recordMatch(_ match: LadderMatch, landings: [BarKind: Int] = [:]) -> LadderReward {
         refresh()
         let before = rank
-        let tier = season.tier
+        let seasonRank = season.rank
         let earned = skillPointsEarned
         var current = season
         let paid = current.addMatch(match, at: now())
@@ -354,9 +362,10 @@ final class ProgressStore: ObservableObject {
         }
         addLandings(landings)
         save()
-        var result = reward(from: before, tier: tier, skillPoints: earned, career: career, season: paid.points)
+        var result = reward(from: before, seasonRank: seasonRank, skillPoints: earned, career: career, season: paid.points)
         result.winCounted = paid.winCounted
         lastReward = result
+        noteSeasonRank(from: seasonRank)
         noteTitle(from: before)
         return result
     }
@@ -399,11 +408,11 @@ final class ProgressStore: ObservableObject {
         save()
     }
 
-    /// Marks a reward step as claimed. False when it isn't reached yet or was claimed before.
-    func claimStep(_ step: Int) -> Bool {
+    /// Marks a reward as claimed. False when it isn't reached yet or was claimed before.
+    func claimReward(_ reward: Int) -> Bool {
         var current = season
-        guard step >= 1, step <= current.stepsReached, !current.stepsClaimed.contains(step) else { return false }
-        current.stepsClaimed.insert(step)
+        guard reward >= 1, reward <= current.rewardsReached, !current.claimed.contains(reward) else { return false }
+        current.rewardsClaimed = current.claimed.union([reward])
         snapshot.season = current
         save()
         return true
@@ -514,10 +523,11 @@ final class ProgressStore: ObservableObject {
     #if DEBUG
     private var demoApplied = false
 
-    /// Simulator checks: `-ladderDemo fresh | striker | almostRookie | monthEnd` sets up a player.
+    /// Simulator checks: `-ladderDemo fresh | striker | almostRookie | monthEnd | newRank | legend` sets up a player.
     private func applyDemoIfAsked() {
         guard !demoApplied, let name = UserDefaults.standard.string(forKey: "ladderDemo") else { return }
         demoApplied = true
+        pendingSeasonRank = nil
         pendingTitle = nil
         pendingRecap = nil
         // `-demoGems 60` tops the gem bank up, to try gem levels.
@@ -544,7 +554,7 @@ final class ProgressStore: ObservableObject {
             demo.book.pointLevels = [Ability.brake.rawValue: 3, Ability.grip.rawValue: 2, Ability.lightFeet.rawValue: 1]
             demo.book.gemSlots = [Ability.grip.rawValue: [3]]
             demo.book.bonusPoints = 4
-            demo.medals = [SeasonMedal(month: Season.monthBefore(month), tier: .silver, points: 1_420, wins: 3, bestLevel: 10, daysPlayed: 11)]
+            demo.medals = [SeasonMedal(month: Season.monthBefore(month), tier: .gold, points: 1_420, wins: 3, bestLevel: 10, daysPlayed: 11)]
         case "almostRookie":
             demo.facts = CareerFacts(points: 2_495, mapLevelsPassed: 20, mapStars: 44, arcadeBestLevel: 4, arcadeBestSeconds: 70)
         case "monthEnd":
@@ -556,12 +566,28 @@ final class ProgressStore: ObservableObject {
             season.played = true
             season.daysPlayed = 17
             demo.season = season
+        case "newRank", "legend":
+            let isLegend = name == "legend"
+            demo.facts = CareerFacts(
+                points: 12_520, mapLevelsPassed: 34, mapStars: 82, arcadeBestLevel: 12, arcadeBestSeconds: 140,
+                matches: 24, wins: 7, bestWinStreak: 2
+            )
+            var season = Season(month: month)
+            season.points = isLegend ? 14_250 : 2_010
+            season.wins = 12
+            season.bestLevel = 26
+            season.played = true
+            demo.season = season
         default:
             break
         }
         snapshot = demo
         save()
         refresh()
+        if name == "newRank" {
+            pendingSeasonRank = season.rank
+            pendingTitle = rank
+        }
     }
 
     /// Test hook: replaces everything, for screenshots and end-to-end checks.
