@@ -115,14 +115,23 @@ struct AccountRows: View {
         }
     }
 
+    /// The Google account's photo, if these are the accounts of the one playing and not a new profile's.
+    private var photo: UIImage? { links === AccountLinks.shared ? PlayerProfile.shared.googlePhoto : nil }
+
     private func row(_ provider: AccountLinks.Provider) -> some View {
         let link = links.link(for: provider)
         return HStack(spacing: 12) {
-            Image(systemName: provider.symbol)
-                .font(.system(size: 19, weight: .bold))
-                .foregroundStyle(theme.controlLabel)
-                .frame(width: 30)
-                .accessibilityHidden(true)
+            Group {
+                if provider == .google, link != nil, let photo {
+                    AvatarView(avatar: nil, name: "", size: 34, photo: photo)
+                } else {
+                    Image(systemName: provider.symbol)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(theme.controlLabel)
+                }
+            }
+            .frame(width: 34)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.title)
                     .font(.gameLabel(16))

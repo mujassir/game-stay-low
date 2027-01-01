@@ -131,6 +131,7 @@ final class PhonePlayers: ObservableObject {
         let links = AccountLinks.shared, profile = PlayerProfile.shared
         if let own = try await links.getBack(proof, refuse: { self.taken($0, besides: links.owner) }) {
             await profile.moved(to: own)
+            await links.showGooglePhoto()
         }
     }
 
@@ -166,7 +167,9 @@ final class ProfileDraft: ObservableObject {
     @Published private(set) var me: PlayerProfile.Me
     private let identity: PlayerIdentity
 
-    private(set) lazy var links = AccountLinks(identity: identity, onMoved: { [weak self] in await self?.moved(to: $0) })
+    private(set) lazy var links = AccountLinks(identity: identity, onMoved: { [weak self] in await self?.moved(to: $0) }, onPhoto: { [weak self] in
+        self?.takeGooglePhoto($0)
+    })
 
     private init(identity: PlayerIdentity, me: PlayerProfile.Me) {
         id = identity.owner
@@ -199,7 +202,10 @@ final class ProfileDraft: ObservableObject {
         let identity = PlayerIdentity(owner: String(UUID().uuidString.prefix(8)))
         let draft = ProfileDraft(identity: identity, me: .init(id: "", name: "", findable: false))
         do {
-            if let own = try await draft.links.getBack(proof, refuse: refuse) { await draft.moved(to: own) }
+            if let own = try await draft.links.getBack(proof, refuse: refuse) {
+                await draft.moved(to: own)
+                await draft.links.showGooglePhoto()
+            }
             return draft
         } catch {
             // Only off this phone: the relay may know them as the found player by now.
@@ -210,6 +216,19 @@ final class ProfileDraft: ObservableObject {
 
     private static func send(_ changes: PlayerProfile.Changes, as identity: PlayerIdentity) async throws -> PlayerProfile.Me {
         try await identity.call("POST", "v1/profile", body: changes)
+    }
+
+    /// For when they play, as the profile itself.
+    func setPhoto(_ photo: OwnPhoto?) {
+        let place = PlayerPlace.defaults(of: id)
+        OwnPhoto.write(photo, to: place)
+        if let photo, photo.isGoogle { OwnPhoto.writeGoogle(photo.image, to: place) }
+    }
+
+    private func takeGooglePhoto(_ image: UIImage?) {
+        let place = PlayerPlace.defaults(of: id)
+        OwnPhoto.writeGoogle(image, to: place)
+        if let image, OwnPhoto.read(from: place) == nil { setPhoto(OwnPhoto(image: image, isGoogle: true)) }
     }
 
     /// Where `PlayerProfile` finds it once they play.

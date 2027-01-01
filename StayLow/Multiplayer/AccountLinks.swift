@@ -18,7 +18,8 @@ final class AccountLinks: ObservableObject {
         return AccountLinks(
             identity: identity,
             onChange: { PhonePlayers.shared.setLinked($0, of: identity.owner) },
-            onMoved: { await profile.moved(to: $0) }
+            onMoved: { await profile.moved(to: $0) },
+            onPhoto: { profile.takeGooglePhoto($0) }
         )
     }
 
@@ -28,12 +29,17 @@ final class AccountLinks: ObservableObject {
     private let onChange: (Bool) -> Void
     /// Another profile is this player's from now on.
     private let onMoved: (PlayerProfile.Me) async -> Void
+    /// The photo of the Google account they signed in with. Nil once it's taken off.
+    private let onPhoto: (UIImage?) -> Void
+    /// Where that photo is, until it's known whose profile it goes to.
+    private var googlePhoto: URL?
 
-    init(identity: PlayerIdentity, onChange: @escaping (Bool) -> Void = { _ in }, onMoved: @escaping (PlayerProfile.Me) async -> Void) {
+    init(identity: PlayerIdentity, onChange: @escaping (Bool) -> Void = { _ in }, onMoved: @escaping (PlayerProfile.Me) async -> Void, onPhoto: @escaping (UIImage?) -> Void) {
         self.identity = identity
         defaults = PlayerPlace.defaults(of: identity.owner)
         self.onChange = onChange
         self.onMoved = onMoved
+        self.onPhoto = onPhoto
     }
 
     /// Whose accounts these are, on this phone.
@@ -228,7 +234,10 @@ final class AccountLinks: ObservableObject {
     /// Game Center, Sign in with Apple or Google. Throws for the page to show; `Stopped` when the player closed the sheet.
     func link(_ provider: Provider) async throws -> Outcome {
         if demo != nil { return demoConflict(provider) }
-        let reply = try await send(try await prove(provider))
+        let proof = try await prove(provider)
+        let reply = try await send(proof)
+        googlePhoto = proof.photo
+        if reply.linked == true { await showGooglePhoto() }
         // By hand: quiet linking may try again after a later Remove.
         if provider == .gamecenter { defaults.set(false, forKey: Self.quietOffKey) }
         return try finish(reply, for: provider)
@@ -238,6 +247,8 @@ final class AccountLinks: ObservableObject {
     struct Proof: Encodable {
         let provider: Provider
         fileprivate let body: any Encodable
+        /// Of the Google account. Not for the relay.
+        fileprivate var photo: URL?
 
         func encode(to encoder: Encoder) throws { try body.encode(to: encoder) }
     }
@@ -247,9 +258,18 @@ final class AccountLinks: ObservableObject {
         switch provider {
         case .gamecenter: return Proof(provider: provider, body: try await gameCenterProof())
         case .apple: return Proof(provider: provider, body: try await appleProof())
-        case .google: return Proof(provider: provider, body: try await googleProof())
+        case .google:
+            let (body, photo) = try await googleProof()
+            return Proof(provider: provider, body: body, photo: photo)
         case .email, .playgames: throw PlayerIdentity.Failure.refused("That can't be linked on this phone.")
         }
+    }
+
+    /// Fetched once, straight from Google. Without it the sign-in is as good.
+    func showGooglePhoto() async {
+        guard let url = googlePhoto else { return }
+        googlePhoto = nil
+        if let photo = try? await GoogleSignIn.photo(at: url) { onPhoto(photo) }
     }
 
     private func send(_ proof: Proof) async throws -> Reply {
@@ -263,6 +283,7 @@ final class AccountLinks: ObservableObject {
     func getBack(_ proof: Proof, refuse: (String) -> String?) async throws -> PlayerProfile.Me? {
         struct Empty: Decodable {}
         struct Friends: Decodable { let friends: [PlayerProfile.Friend] }
+        googlePhoto = proof.photo
         let kept = PlayerProfile.keptSecret(of: owner)
         // Not saved, and no name sent: nothing here changes if this comes to nothing.
         let blank: PlayerProfile.Me = try await identity.call(
@@ -310,7 +331,9 @@ final class AccountLinks: ObservableObject {
 
     func remove(_ provider: Provider) async throws {
         if demo != nil { return links.removeAll { $0.provider == provider.rawValue } }
-        take(try await identity.call("DELETE", "v1/links/\(provider.rawValue)"))
+        let reply: Reply = try await identity.call("DELETE", "v1/links/\(provider.rawValue)")
+        if provider == .google { onPhoto(nil) }
+        take(reply)
         // Their choice: don't link it again behind their back.
         if provider == .gamecenter { defaults.set(true, forKey: Self.quietOffKey) }
     }
@@ -334,6 +357,7 @@ final class AccountLinks: ObservableObject {
         guard let me = reply.profile else { throw PlayerIdentity.Failure.server }
         // First who they are now, then that an account is linked: a new profile starts on that.
         await onMoved(me)
+        if conflict.provider == .google { await showGooglePhoto() }
         take(reply)
         if found == conflict { found = nil }
         return (me, reply.leftOut ?? 0)
@@ -457,26 +481,11 @@ final class AccountLinks: ObservableObject {
     }
 
     /// Google's sign-in page in the system's web sheet, then its token for the relay.
-    private func googleProof() async throws -> GoogleProof {
+    private func googleProof() async throws -> (GoogleProof, photo: URL?) {
         let challenge = try await identity.fetchChallenge()
         let ask = GoogleSignIn.Ask(nonce: challenge)
-        let back = try await GoogleSheet().run(ask.url, scheme: GoogleSignIn.scheme)
-        let failed = PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again.")
-        guard let code = ask.code(in: back) else {
-            // "Cancel" on Google's own page comes back as an error, not as a closed sheet.
-            if GoogleSignIn.wasDenied(back) { throw Stopped() }
-            throw failed
-        }
-        var request = URLRequest(url: GoogleSignIn.tokenURL)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(ask.trade(code).utf8)
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else {
-            throw PlayerIdentity.Failure.refused("Couldn't reach Google. Check your connection.")
-        }
-        struct Tokens: Decodable { let id_token: String }
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let tokens = try? JSONDecoder().decode(Tokens.self, from: data) else { throw failed }
-        return GoogleProof(idToken: tokens.id_token, challenge: challenge)
+        let token = try await GoogleSignIn.token(for: ask)
+        return (GoogleProof(idToken: token, challenge: challenge), GoogleSignIn.photoURL(in: token, nonce: challenge))
     }
 
     // MARK: - Simulator checks
@@ -496,8 +505,9 @@ final class AccountLinks: ObservableObject {
             links: [
                 Link(provider: "gamecenter", since: Date.now.timeIntervalSince1970 * 1000 - 86_400_000 * 12, label: "LowRoller"),
                 Link(provider: "email", since: Date.now.timeIntervalSince1970 * 1000, label: "mu•••r@gmail.com"),
+                Link(provider: "google", since: Date.now.timeIntervalSince1970 * 1000, label: "mu•••r@gmail.com"),
             ],
-            methods: ["gamecenter", "apple", "email"]
+            methods: ["gamecenter", "apple", "google", "email"]
         ))
     }
 
@@ -576,6 +586,78 @@ enum GoogleSignIn {
     static var scheme: String { clientID.split(separator: ".").reversed().joined(separator: ".") }
     static var redirect: String { scheme + ":/oauth2redirect" }
 
+    /// Google's page in the system's web sheet, then the token Google signed.
+    @MainActor
+    static func token(for ask: Ask) async throws -> String {
+        let back = try await GoogleSheet().run(ask.url, scheme: scheme)
+        let failed = PlayerIdentity.Failure.refused("Google sign-in didn't work. Try again.")
+        guard let code = ask.code(in: back) else {
+            // "Cancel" on Google's own page comes back as an error, not as a closed sheet.
+            if wasDenied(back) { throw AccountLinks.Stopped() }
+            throw failed
+        }
+        var request = URLRequest(url: tokenURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(ask.trade(code).utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { throw unreachable }
+        struct Tokens: Decodable { let id_token: String }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let tokens = try? JSONDecoder().decode(Tokens.self, from: data) else { throw failed }
+        return tokens.id_token
+    }
+
+    private static let unreachable = PlayerIdentity.Failure.refused("Couldn't reach Google. Check your connection.")
+
+    /// The photo of the account the player picks. It links nothing, and the relay hears nothing of it.
+    @MainActor
+    static func photo() async throws -> UIImage {
+        #if DEBUG
+        // Simulator checks: `-accountDemo` has a made-up photo and no Google.
+        if UserDefaults.standard.string(forKey: "accountDemo") != nil { return demoPhoto }
+        #endif
+        let ask = Ask(nonce: Ask.random(), scope: "openid profile")
+        guard let url = photoURL(in: try await token(for: ask), nonce: ask.nonce) else { throw none }
+        return try await photo(at: url)
+    }
+
+    private static let none = PlayerIdentity.Failure.refused("That Google account has no photo.")
+
+    static func photo(at url: URL) async throws -> UIImage {
+        guard let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 8)) else { throw unreachable }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let photo = OwnPhoto.square(data) else { throw none }
+        return photo
+    }
+
+    /// Where the photo is, from a token that came straight from Google for this sign-in.
+    static func photoURL(in token: String, nonce: String) -> URL? {
+        struct Claims: Decodable {
+            let nonce: String?
+            let picture: String?
+        }
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var body = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        body += String(repeating: "=", count: (4 - body.count % 4) % 4)
+        guard let data = Data(base64Encoded: body), let claims = try? JSONDecoder().decode(Claims.self, from: data),
+              claims.nonce == nonce, let picture = claims.picture else { return nil }
+        // Google gives a small one, 96 across, and says so at the end of the address.
+        let large = picture.replacingOccurrences(of: #"=s\d+-c$"#, with: "=s\(OwnPhoto.side)-c", options: .regularExpression)
+        guard let url = URL(string: large), url.scheme == "https", url.host()?.hasSuffix(".googleusercontent.com") == true else { return nil }
+        return url
+    }
+
+    #if DEBUG
+    private static var demoPhoto: UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 65, y: 40, width: 70, height: 70))
+            context.cgContext.fillEllipse(in: CGRect(x: 30, y: 125, width: 140, height: 140))
+        }
+    }
+    #endif
+
     static func wasDenied(_ back: URL) -> Bool {
         URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "error" && $0.value == "access_denied" } ?? false
     }
@@ -586,9 +668,12 @@ enum GoogleSignIn {
         let nonce: String
         let verifier: String
         let state: String
+        let scope: String
 
-        init(nonce: String, verifier: String = Ask.random(), state: String = Ask.random()) {
+        /// Linking asks for who they are, their address, which the relay masks, and their photo, which stays on this phone.
+        init(nonce: String, scope: String = "openid email profile", verifier: String = Ask.random(), state: String = Ask.random()) {
             self.nonce = nonce
+            self.scope = scope
             self.verifier = verifier
             self.state = state
         }
@@ -603,14 +688,14 @@ enum GoogleSignIn {
             data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         }
 
-        /// Google's page. Only who they are and their address, which the relay masks, are asked for.
+        /// Google's page.
         var url: URL {
             var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
             parts.queryItems = [
                 URLQueryItem(name: "client_id", value: GoogleSignIn.clientID),
                 URLQueryItem(name: "redirect_uri", value: GoogleSignIn.redirect),
                 URLQueryItem(name: "response_type", value: "code"),
-                URLQueryItem(name: "scope", value: "openid email"),
+                URLQueryItem(name: "scope", value: scope),
                 URLQueryItem(name: "nonce", value: nonce),
                 URLQueryItem(name: "state", value: state),
                 URLQueryItem(name: "code_challenge", value: Ask.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))),

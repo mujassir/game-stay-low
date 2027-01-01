@@ -139,6 +139,7 @@ struct HomeColors {
 struct HomePlayer: Equatable {
     let name: String
     let avatar: String?
+    var photo: UIImage?
 }
 
 struct HomeView: View {
@@ -604,9 +605,9 @@ private struct HomeBall: View {
 
     @ViewBuilder
     private func picture(_ side: CGFloat) -> some View {
-        if let player, PlayerAvatar.known(player.avatar) != nil {
+        if let player, player.photo != nil || PlayerAvatar.known(player.avatar) != nil {
             // Some pictures have clear corners.
-            AvatarView(avatar: player.avatar, name: player.name, size: side)
+            AvatarView(avatar: player.avatar, name: player.name, size: side, photo: player.photo)
                 .background { Circle().fill(Color(hex: 0xD9F6FF)) }
         } else {
             // The first letter, on the color of the player's own ball.

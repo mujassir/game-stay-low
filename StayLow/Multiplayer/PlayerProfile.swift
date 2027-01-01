@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// This player's Stay Low profile and friends (#71), kept by the relay: no Game Center. The
 /// profile outlives the App Attest key: a secret in the Keychain gets it back after a
@@ -220,6 +221,31 @@ final class PlayerProfile: ObservableObject {
     /// Online play and friends wait for `make`.
     var needsProfile: Bool { isDeleted || !hasAgreed }
 
+    /// Shown to the player instead of their avatar. Never leaves the phone.
+    var photo: UIImage? { ownPhoto?.image }
+    @Published private(set) var ownPhoto = OwnPhoto.read(from: .player)
+
+    func setPhoto(_ photo: OwnPhoto?) {
+        guard photo?.image !== ownPhoto?.image else { return }
+        ownPhoto = photo
+        OwnPhoto.write(photo, to: defaults)
+        if let photo, photo.isGoogle { setGooglePhoto(photo.image) }
+    }
+
+    /// Their Google account's, for the list of accounts. Also when they show another one.
+    @Published private(set) var googlePhoto = OwnPhoto.readGoogle(from: .player)
+
+    private func setGooglePhoto(_ image: UIImage?) {
+        googlePhoto = image
+        OwnPhoto.writeGoogle(image, to: defaults)
+    }
+
+    /// From signing in with Google; nil when the account is taken off. It never replaces one they picked.
+    func takeGooglePhoto(_ image: UIImage?) {
+        setGooglePhoto(image)
+        if let image, ownPhoto == nil { setPhoto(OwnPhoto(image: image, isGoogle: true)) }
+    }
+
     /// Online first, then as in `people`.
     var friends: [Friend] { Self.onlineFirst(people.filter { $0.state == .friends }) { $0.online == true } }
     var received: [Friend] { people.filter { $0.state == .received } }
@@ -403,6 +429,11 @@ final class PlayerProfile: ObservableObject {
     }
 
     private func keep(_ me: Me?) {
+        // Gone, or someone else from now on: not their photo.
+        if me == nil || (self.me != nil && self.me?.id != me?.id) {
+            setPhoto(nil)
+            setGooglePhoto(nil)
+        }
         self.me = me
         defaults.set(me.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.savedKey)
         GameNotifications.shared.syncWithRelay()

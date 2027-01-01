@@ -1422,7 +1422,7 @@ struct GameOverlayView: View {
         // Simulator checks: `-ladderDemo` shows the name bar and its badges without a profile.
         if profile.needsProfile, UserDefaults.standard.string(forKey: "ladderDemo") != nil { return HomePlayer(name: "Player", avatar: nil) }
         #endif
-        return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar)
+        return profile.needsProfile ? nil : HomePlayer(name: profile.me?.name ?? nearby.displayName, avatar: profile.me?.avatar, photo: profile.photo)
     }
 
     private var home: some View {
