@@ -184,6 +184,7 @@ class GameEngineTest {
         // 200 a bar, and the landing on the new one in the lower half.
         assertEquals(bars * 200 + 200, engine.score)
         assertEquals(1, engine.barsCleared)
+        assertEquals(1, engine.barsInRun)
         val seat = engine.bars.first()
         assertEquals(field.playHeight - 52, seat.y, 0.0)
         assertEquals(160.0, seat.w, 0.0)
@@ -304,6 +305,16 @@ class GameEngineTest {
         }
         assertTrue(bursts > 0)
         assertTrue(bestTime > 60)
+    }
+
+    /** What a shared score says: the bars a head start skips were never cleared. */
+    @Test
+    fun barsInTheRunLeaveOutTheHeadStart() {
+        arcade(headStart = 5)
+        assertEquals(4 * Tuning.BARS_PER_LEVEL, engine.barsCleared)
+        assertEquals(0, engine.barsInRun)
+        arcade()
+        assertEquals(0, engine.barsInRun)
     }
 
     /** Rings collected since the last flush. */

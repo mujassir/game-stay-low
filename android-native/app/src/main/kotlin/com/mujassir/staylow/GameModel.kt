@@ -81,6 +81,7 @@ enum class Screen { HOME, MAP, ARCADE, PRACTICE, MISSIONS, INVENTORY, SHOP, FORG
 class Hud {
     var score by mutableIntStateOf(0)
     var rings by mutableIntStateOf(0)
+    var bars by mutableIntStateOf(0)
     var level by mutableIntStateOf(1)
     var burstCharge by mutableIntStateOf(0)
     var burstCost by mutableIntStateOf(50)
@@ -647,6 +648,7 @@ class GameModel(
         val h = hud
         h.score = e.score
         h.rings = e.ringsEarned
+        h.bars = e.barsInRun
         h.level = e.level
         h.burstCharge = min(e.burstCharge, e.burstCost)
         h.burstCost = e.burstCost

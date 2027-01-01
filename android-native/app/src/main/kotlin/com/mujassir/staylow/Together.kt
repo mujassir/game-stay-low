@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.runtime.Stable
@@ -246,15 +245,17 @@ class Together(
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** A score or a win: its picture with its text. Just the text if the picture can't be made. */
+    /** A score or a win: its moving or still picture with its text. Just the text if the picture can't be made. */
     internal fun share(result: ShareCard.Result) {
         if (sharing) return
         sharing = true
         val card = ShareCard.of(playerName, avatar, result)
         scope.launch {
             try {
-                val picture = withContext(Dispatchers.IO) { runCatching { save(card.draw(context)) }.getOrNull() } ?: return@launch share(card.text)
-                val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture).putExtra(Intent.EXTRA_TEXT, card.text)
+                val picture = withContext(Dispatchers.Default) { runCatching { save(card) }.getOrNull() } ?: return@launch share(card.text)
+                // Play Again was quicker: no share sheet over the new run.
+                if (game.runState in listOf(RunState.COUNTDOWN, RunState.PLAY, RunState.PAUSED)) return@launch
+                val send = Intent(Intent.ACTION_SEND).setType(card.type).putExtra(Intent.EXTRA_STREAM, picture).putExtra(Intent.EXTRA_TEXT, card.text)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 // Lets the share sheet itself show the picture.
                 send.clipData = ClipData.newRawUri(null, picture)
@@ -265,16 +266,17 @@ class Together(
         }
     }
 
-    private var sharing = false
+    /** A shared picture is being made. */
+    internal var sharing by mutableStateOf(false)
+        private set
 
     /** A new name each time, as apps remember pictures by it. Yesterday's are cleared. */
-    private fun save(picture: Bitmap): Uri {
+    private fun save(card: ShareCard): Uri {
         val folder = File(context.cacheDir, "share").apply { mkdirs() }
         val now = System.currentTimeMillis()
         folder.listFiles()?.forEach { if (now - it.lastModified() > 86_400_000) it.delete() }
-        val file = File(folder, "stay-low-$now.png")
-        file.outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        picture.recycle()
+        val file = File(folder, "stay-low-$now.${card.type.substringAfter('/')}")
+        file.outputStream().buffered().use { card.write(context, it) }
         return FileProvider.getUriForFile(context, "${context.packageName}.share", file)
     }
 
