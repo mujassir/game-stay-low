@@ -1826,7 +1826,7 @@ struct GameOverlayView: View {
         .background { GameCard() }
     }
 
-    /// Version, and What's New when this build has one.
+    /// Version, Rate Stay Low after a few days of play, and What's New when this build has one.
     private var aboutCard: some View {
         VStack(spacing: 0) {
             HStack {
@@ -1845,6 +1845,13 @@ struct GameOverlayView: View {
 
             aboutDivider
             updateRow
+
+            if ReviewPrompt.showsRateRow(playDays: challenges.progress.playDays) {
+                aboutDivider
+                aboutLink("Rate Stay Low", icon: "arrow.up.right") {
+                    openURL(UpdateChecker.writeReviewURL)
+                }
+            }
 
             if WhatsNew.release(for: WhatsNew.appVersion) != nil {
                 aboutDivider

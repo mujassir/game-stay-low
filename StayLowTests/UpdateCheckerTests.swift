@@ -31,4 +31,11 @@ final class UpdateCheckerTests: XCTestCase {
             .available(version: "1.4.0", url: UpdateChecker.appStoreURL)
         )
     }
+
+    func testRateRowShowsFromTheThirdDayOfPlay() {
+        XCTAssertFalse(ReviewPrompt.showsRateRow(playDays: 0))
+        XCTAssertFalse(ReviewPrompt.showsRateRow(playDays: 2))
+        XCTAssertTrue(ReviewPrompt.showsRateRow(playDays: 3))
+        XCTAssertEqual(UpdateChecker.writeReviewURL.absoluteString, "itms-apps://apps.apple.com/app/id6841689693?action=write-review")
+    }
 }

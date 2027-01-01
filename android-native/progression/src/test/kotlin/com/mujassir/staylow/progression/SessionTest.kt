@@ -401,6 +401,15 @@ class SessionTest {
     }
 
     @Test
+    fun settingsOffersARatingFromTheThirdDayOfPlay() {
+        for (day in 1..3) {
+            repeat(2) { profile.recordPlay(PlayDelta(seconds = 1.0)) }
+            assertEquals("day $day", day == 3, profile.showsRateRow)
+            clock.advance(Duration.ofDays(2))
+        }
+    }
+
+    @Test
     fun ratingsAreAskedAfterRealPlayOncePerVersion() {
         profile.noteHappyMoment()
         assertFalse(profile.shouldAskForReview("1.0"))

@@ -50,6 +50,14 @@ final class ReviewPrompt {
         level / levelMilestoneStep * levelMilestoneStep
     }
 
+    // MARK: - Settings
+
+    /// Settings has a Rate Stay Low row once the player has played on enough different days.
+    /// It opens the App Store: iOS's own prompt may not show when asked for by a tap.
+    static func showsRateRow(playDays: Int) -> Bool {
+        playDays >= minPlayDays
+    }
+
     // MARK: - Asking
 
     /// True when a happy moment is waiting, the player has played enough, and this
